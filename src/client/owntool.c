@@ -8,7 +8,7 @@
 static const char *const NAMES[YC_OWN_COUNT] = {
     [YC_OWN_READ] = "read_thread", [YC_OWN_START] = "start_thread", [YC_OWN_SEND] = "send_to_thread", [YC_OWN_WAIT] = "wait_thread",
     [YC_OWN_STOP] = "stop_thread", [YC_OWN_TELL] = "tell_driver", [YC_OWN_THREADS] = "list_threads", [YC_OWN_ROLES] = "list_roles",
-    [YC_OWN_PROJECTS] = "list_projects", [YC_OWN_WORKTREE] = "create_worktree", [YC_OWN_LOOK] = "look_into", [YC_OWN_SSH_HOSTS] = "ssh_hosts",
+    [YC_OWN_PROJECTS] = "list_projects", [YC_OWN_SEARCH] = "search_threads", [YC_OWN_WORKTREE] = "create_worktree", [YC_OWN_LOOK] = "look_into", [YC_OWN_SSH_HOSTS] = "ssh_hosts",
     [YC_OWN_SSH_EXEC] = "ssh_exec", [YC_OWN_SSH_WAIT] = "ssh_wait", [YC_OWN_SSH_INPUT] = "ssh_input", [YC_OWN_SSH_STOP] = "ssh_stop",
     [YC_OWN_SSH_OUTPUT] = "ssh_output", [YC_OWN_SSH_LIST] = "ssh_list", [YC_OWN_SSH_DOWNLOAD] = "ssh_download", [YC_OWN_SSH_UPLOAD] = "ssh_upload",
     [YC_OWN_AUTOS] = "list_automations", [YC_OWN_AUTO_NEW] = "create_automation", [YC_OWN_AUTO_CHANGE] = "update_automation",
@@ -131,7 +131,7 @@ static void from_input(const char *input, yc_own *o) {
         }
         if (o->nasks) memcpy(o->line, o->asks[0], sizeof o->asks[0]);
     }
-    static const char *const said[] = { "message", "task", "question", "text", "name", "purpose", "command" };
+    static const char *const said[] = { "message", "task", "question", "text", "name", "purpose", "command", "query" };
     for (size_t k = 0; k < sizeof said / sizeof said[0] && !o->line[0]; k++) take(o->line, sizeof o->line, a, said[k]);
     yyjson_doc_free(d);
 }

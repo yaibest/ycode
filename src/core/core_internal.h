@@ -9,7 +9,8 @@
  *   state.c           projects, threads, items, the event API below
  *   projsum.c         EV_PROJECT_SUMMARY: what each project's threads are at, counted again at a loop turn's end (batch 14)
  *   spaces.c          batch 23: the spaces (groups of projects), CMD_SPACE, CMD_PROJECT_SPACE, EV_SPACES
- *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared); storewt.c its worktrees; storeturns.c what turns
+ *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared); storewt.c its worktrees; storesearch.c what was
+ *                     said, looked for; storeturns.c what turns
  *                     changed in other folders
  *                     (store_internal.h: what the two share)
  *   lanes.c           the core's lanes on the thread pool (os/sched.h): every job goes through them, never uv_queue_work
@@ -76,6 +77,7 @@
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
  *     treetool.c      plan 25: create_worktree: what it checks, what it answers, the core's messages said to an agent
  *     errandtool.c    plan 26: look_into: what it checks (the errands themselves: agent/errand.c)
+ *     searchtool.c    plan 29: search_threads: a bot's search of its conversations, begun, answered
  *     owncall.c       plan 25: a call of these tools and its row in the conversation told together (owncall.h: the row's "own")
  *   net/              every outgoing HTTP(S) request (docs/design/os/network.md; the ways are os/http_*)
  *     net.c           the host: URLs allowed, the queue, deadlines, redirects, limits, the proxy, the pool's bridge

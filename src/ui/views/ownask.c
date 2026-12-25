@@ -178,7 +178,7 @@ const char *ui_own_ask_kind(const ui_thread *t, int *icon) {   /* NULL: not one 
     if (!tool) return NULL;
     yc_own_ask_short s;
     yc_own_ask_short_of(&(asked){ tool, false, NULL }, &s);
-    *icon = tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS ? KIT_TK_LIST : tool == YC_OWN_WORKTREE ? KIT_TK_OTHER : tool <= YC_OWN_TELL || tool == YC_OWN_LOOK ? KIT_TK_AGENT : KIT_TK_OTHER;
+    *icon = tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS ? KIT_TK_LIST : tool == YC_OWN_SEARCH ? KIT_TK_SEARCH : tool == YC_OWN_WORKTREE ? KIT_TK_OTHER : tool <= YC_OWN_TELL || tool == YC_OWN_LOOK ? KIT_TK_AGENT : KIT_TK_OTHER;
     kind_words(words, sizeof words, &s);
     return words;
 }

@@ -14,7 +14,7 @@
 enum {   /* the tools by what their rows are; the names are the core's (core/mcp/mcp.c's lists) */
     YC_OWN_NONE,
     YC_OWN_READ, YC_OWN_START, YC_OWN_SEND, YC_OWN_WAIT, YC_OWN_STOP, YC_OWN_TELL,   /* threads */
-    YC_OWN_THREADS, YC_OWN_ROLES, YC_OWN_PROJECTS,                                   /* lists */
+    YC_OWN_THREADS, YC_OWN_ROLES, YC_OWN_PROJECTS, YC_OWN_SEARCH,                    /* lists (SEARCH: a bot's, the conversations something was said in; count: the places) */
     YC_OWN_WORKTREE,
     YC_OWN_LOOK,   /* plan 26: agents sent to find something out (threads: their conversations, in the order asked) */
     YC_OWN_SSH_HOSTS, YC_OWN_SSH_EXEC, YC_OWN_SSH_WAIT, YC_OWN_SSH_INPUT, YC_OWN_SSH_STOP, YC_OWN_SSH_OUTPUT, YC_OWN_SSH_LIST,

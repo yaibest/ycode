@@ -9,6 +9,7 @@
  *                  starts none (no fan-out past one level), and a thread starts at most MCP_STARTS
  *   create_worktree   a worktree for the caller itself, attached to its conversation (treetool.c); held until it is made
  *   look_into      agents sent to look something up for the caller (errandtool.c, agent/errand.c); held until all are back
+ *   search_threads a bot's: what was said before (searchtool.c); held until the search is back
  *   wait_thread    held until that thread's turn ends (no polling: the agents' one lesson), or a timeout
  * The person still sees every thread, and an agent's MCP calls ask for permission as its other tools do. */
 #include "core/core_internal.h"
@@ -19,6 +20,7 @@
 #include "core/mcp/http.h"
 #include "core/mcp/mcp.h"
 #include "core/mcp/errandtool.h"
+#include "core/mcp/searchtool.h"
 #include "core/agent/intro.h"
 #include "core/group/group.h"
 #include "core/agent/introtext.h"
@@ -42,6 +44,7 @@
 #define MCP_WAIT_MAX 45       /* wakes the one that started it (G41), so it does not wait its turn away */
 #define MCP_LOOK_SECONDS 45     /* an automation's first look (its check has 60 s): answered without it after this (a client may give a tool a minute) */
 #define MCP_MEMORY_SECONDS 30   /* a memory tool's answer (its file written on the IO lane) waits at most this long */
+#define MCP_SEARCH_SECONDS 20     /* search_threads: its own deadline is YC_SEARCH_SECS, this one is for a DB lane that is full */
 #define REPORT_TREES 8            /* plan 25: worktrees a report names, the newest; read_thread and list_threads have the rest */
 #define REPORT_REPLY (8u << 10)   /* G43: a report's reply, cut there (read_thread has it whole) */
 #define MCP_TREE_SECONDS 1260     /* create_worktree: git's ten minutes and the setup's; past it cancelled, its rollback answers */
@@ -57,7 +60,8 @@ typedef struct conn {
     int held;                 /* 0 none, 1 wait, 2 read, 3 start (its worktree being made), 4 memory, 5 ask (J57: tell_driver
                                * waiting for its driver's answer; held_thread the one asking), 6 an automation's first look (held_auto),
                                * 7 a server's tool (srv), 8 a worktree being made for the caller (held_wt),
-                               * 9 agents it sent to look something up (held_batch), 10 list_projects, the READMEs being read */
+                               * 9 agents it sent to look something up (held_batch), 10 list_projects, the READMEs being read,
+                               * 11 a search of the conversations (held_batch) */
     int64_t held_wt, held_batch;
     yc_srvwait srv;
     int64_t held_thread;
@@ -362,8 +366,8 @@ static void send_tools(conn *c, const char *id, const yc_thread *me) {
     bool srv = yc_srvtools_offered(me);   /* plan 22: a server open to it */
     bool tree = yc_treetool_offered(me), look = yc_errandtool_offered(me);
     if (!mem && !tell && !srv && !tree && !look && !group_main(me)) { send_result(c, id, TOOLS); return; }
-    char *all = yb_printf("%.*s%s%s%s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, look ? yc_errandtool_list() : "", tree ? yc_treetool_list() : "", tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem || group_main(me) ? PROJ_TOOL : "",
-                          mem ? REPLY_TOOL : "", mem && (!tell || asked_elsewhere(me)) ? AUTO_TOOLS : "", srv ? yc_srvtools_list() : "");   /* (TOOLS ends "]}") */
+    char *all = yb_printf("%.*s%s%s%s%s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, look ? yc_errandtool_list() : "", tree ? yc_treetool_list() : "", tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem || group_main(me) ? PROJ_TOOL : "",
+                          mem ? REPLY_TOOL : "", mem && (!tell || asked_elsewhere(me)) ? AUTO_TOOLS : "", mem && (!tell || asked_elsewhere(me)) ? yc_searchtool_list() : "", srv ? yc_srvtools_list() : "");   /* (TOOLS ends "]}") */
     send_result(c, id, all);
     free(all);
 }
@@ -599,6 +603,20 @@ void yc_mcp_tree_made(const yc_tree_made *m) {
         else yc_owncall_name(c->own, m->branch);
         send_tool(c, c->held_id, text, m->err != NULL);
         free(text);
+        c->held = 0;
+        free(c->held_id);
+        c->held_id = NULL;
+        drain(c);
+        return;
+    }
+}
+
+void yc_mcp_searched(int64_t no, const char *text, bool error, const int64_t *threads, int nthreads, int places) {
+    for (conn *c = conns; c; c = c->next) {
+        if (c->held != 11 || c->held_batch != no) continue;
+        for (int i = 0; i < nthreads; i++) yc_owncall_listed(c->own, threads[i]);
+        if (!error) yc_owncall_count(c->own, places);
+        send_tool(c, c->held_id, text, error);
         c->held = 0;
         free(c->held_id);
         c->held_id = NULL;
@@ -846,6 +864,15 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
                            yyjson_get_str(yyjson_obj_get(args, "scope")), &now)) hold(c, 4, caller->id, MCP_MEMORY_SECONDS, id);
         else send_tool(c, id, now ? now : "?", true);
         free(now);
+        return;
+    }
+    if (!strcmp(name, "search_threads")) {   /* plan 29 BR1 */
+        char *no = NULL;
+        bool worker = caller->driven > 0 && !asked_elsewhere(caller);
+        int64_t search = !home_bot(caller) || worker ? 0 : yc_searchtool_start(caller, args, reaches, sees, &no);
+        if (!search) { send_tool(c, id, no ? no : "search_threads is for a bot's own conversations.", true); free(no); return; }
+        hold(c, 11, caller->id, MCP_SEARCH_SECONDS, id);
+        c->held_batch = search;
         return;
     }
     if (strstr(name, "_automation") || !strcmp(name, "ask_owner") || !strcmp(name, "set_purpose")) {   /* BT5, BT7, BT9: a bot's own conversations */
@@ -1193,7 +1220,7 @@ static void on_tick(uv_timer_t *h) {
             else if (c->held == 1 && !working && (t->loaded || t->load_failed)) answer_wait(c, t, false);
             else if (now > c->held_until) {
                 if (c->held == 1) answer_wait(c, t, true);
-                else { send_tool(c, c->held_id, "The thread could not be read in time.", true); c->held = 0; }
+                else { send_tool(c, c->held_id, c->held == 11 ? "The conversations could not be searched in time. Try again in a moment." : "The thread could not be read in time.", true); c->held = 0; }
             }
         }
         if (!c->held && !drain(c)) break;

@@ -3,6 +3,7 @@
 #include "core/core_internal.h"
 #include "core/store.h"
 #include "core/lanes.h"
+#include "core/mcp/searchtool.h"
 #include "proto/msg.h"
 #include "base/util.h"
 #include "os/fs.h"
@@ -102,6 +103,20 @@ static void reads(uv_timer_t *t) {   /* 10 at once, each 50 ms: a folder's tree 
     }
     if (nwaited >= 80) uv_close((uv_handle_t *)t, NULL);
 }
+/* plan 29 BR1: what search_threads is asked with */
+static void test_search_words(void) {
+    const char *w[YC_SEARCH_TERMS + 1];
+    char a[] = "  \xe9\x83\xa8\xe7\xbd\xb2\xe3\x80\x80token expired\n", b[] = "a b c d e f g h", c[] = "a b c d e f g h i", d[] = " \xe3\x80\x80 ";
+    CHECK(yc_search_words(a, w) == 3 && !strcmp(w[0], "\xe9\x83\xa8\xe7\xbd\xb2") && !strcmp(w[1], "token") && !strcmp(w[2], "expired"));
+    CHECK(yc_search_words(b, w) == YC_SEARCH_TERMS && !strcmp(w[7], "h"));
+    CHECK(yc_search_words(c, w) == YC_SEARCH_TERMS + 1);
+    CHECK(yc_search_words(d, w) == 0);
+    struct tm tm;
+    yb_localtime(yc_search_since("2026-12-01"), &tm);
+    CHECK(tm.tm_year == 126 && tm.tm_mon == 11 && tm.tm_mday == 1 && tm.tm_hour == 0);
+    CHECK(yc_search_since("2026-12-01 09:00") > 0 && yc_search_since("2026-13-01") == -1 && yc_search_since("last week") == -1 && yc_search_since("2026-12-01x") == -1);
+}
+
 static void test_lanes(void) {
     uv_loop_init(&CORE.loop);
     yb_sched_set_loop_thread();
@@ -247,6 +262,7 @@ int main(void) {
     test_spaces(dir);
     test_picture(dir);
     test_lanes();
+    test_search_words();
     yb_fs_rmtree(dir, 8, NULL);
     printf("core unit: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;

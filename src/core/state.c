@@ -2258,22 +2258,13 @@ char *yc_res_page(const char *root, yc_rkey key, const char *extra, size_t *n, c
 #define TS_SEARCH_PER_THREAD 3
 typedef struct { yb_buf b; const char *q; bool all; int64_t last; int run; } search_job;
 
-static void search_hit(void *u, int64_t thread, int seq, const char *text) {
+static void search_hit(void *u, int64_t thread, int seq, int kind, const char *text) {
+    (void)kind;
     search_job *j = u;
     if (thread != j->last) { j->last = thread; j->run = 0; }
     if (j->all && ++j->run > TS_SEARCH_PER_THREAD) return;   /* (all threads': ordered by rank, a thread's in a run or not) */
-    size_t qn = strlen(j->q), tn = text ? strlen(text) : 0, at = 0;
-    for (size_t i = 0; i + qn <= tn; i++) {   /* the first place, ASCII's case aside (as trigram matches) */
-        size_t k = 0;
-        while (k < qn && (text[i + k] == j->q[k] || ((text[i + k] | 32) == (j->q[k] | 32) && (j->q[k] | 32) >= 'a' && (j->q[k] | 32) <= 'z'))) k++;
-        if (k == qn) { at = i; break; }
-    }
-    size_t from = at > 40 ? at - 40 : 0, to = at + qn + 80 < tn ? at + qn + 80 : tn;
-    while (from > 0 && ((unsigned char)text[from] & 0xC0) == 0x80) from--;
-    while (to < tn && ((unsigned char)text[to] & 0xC0) == 0x80) to++;
-    char *snip = yb_strndup(text ? text + from : "", to - from);
-    for (char *p = snip; *p; p++) if (*p == '\n' || *p == '\t' || *p == '\r') *p = ' ';   /* one line, no tab */
-    char *line = yb_printf("%lld\t%d\t%s%s%s\n", (long long)thread, seq, from ? "\xe2\x80\xa6" : "", snip, to < tn ? "\xe2\x80\xa6" : "");
+    char *snip = yc_search_around(text, j->q, 40, 80);
+    char *line = yb_printf("%lld\t%d\t%s\n", (long long)thread, seq, snip);
     yb_buf_puts(&j->b, line);
     free(line);
     free(snip);
@@ -2282,7 +2273,8 @@ static void search_hit(void *u, int64_t thread, int seq, const char *text) {
 char *yc_res_threadsearch(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)extra;
     search_job j = { { 0 }, key.path ? key.path : "", key.id == 0, 0, 0 };
-    if (!yc_store_search(j.q, key.id, key.id ? TS_SEARCH_THREAD : TS_SEARCH_ALL, search_hit, &j)) { yb_buf_free(&j.b); *err = yb_strdup(YC_T("core-load-failed")); return NULL; }
+    yc_search q = { .terms = &j.q, .nterms = strlen(j.q) >= 3 ? 1 : 0, .thread = key.id, .limit = key.id ? TS_SEARCH_THREAD : TS_SEARCH_ALL };   /* (as typed: one phrase) */
+    if (!yc_store_search(&q, search_hit, &j)) { yb_buf_free(&j.b); *err = yb_strdup(YC_T("core-load-failed")); return NULL; }
     *n = j.b.len;
     char *data = j.b.len ? yb_buf_take(&j.b) : yb_strdup("");
     yb_buf_free(&j.b);

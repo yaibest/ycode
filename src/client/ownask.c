@@ -24,7 +24,7 @@ yc_own_asked yc_own_ask_read(const char *title, const char *text, size_t len, yy
 static const char *const KIND[YC_OWN_COUNT] = {
     [YC_OWN_READ] = "chat-own-ask-read", [YC_OWN_START] = "chat-own-ask-start", [YC_OWN_SEND] = "chat-own-ask-send", [YC_OWN_WAIT] = "chat-own-ask-wait",
     [YC_OWN_STOP] = "chat-own-ask-stop", [YC_OWN_TELL] = "chat-own-ask-tell", [YC_OWN_THREADS] = "chat-own-ask-threads", [YC_OWN_ROLES] = "chat-own-ask-roles",
-    [YC_OWN_PROJECTS] = "chat-own-ask-projects", [YC_OWN_WORKTREE] = "chat-own-ask-worktree", [YC_OWN_LOOK] = "chat-own-ask-look",
+    [YC_OWN_PROJECTS] = "chat-own-ask-projects", [YC_OWN_SEARCH] = "chat-own-ask-search", [YC_OWN_WORKTREE] = "chat-own-ask-worktree", [YC_OWN_LOOK] = "chat-own-ask-look",
 };
 
 static const char *str(yyjson_val *o, const char *k) { const char *s = yyjson_get_str(yyjson_obj_get(o, k)); return s ? s : ""; }
@@ -43,14 +43,14 @@ void yc_own_ask_short_of(const yc_own_asked *a, yc_own_ask_short *s) {
     s->kind = KIND[a->tool] ? KIND[a->tool] : "chat-own-ask-other";
     s->tool = yc_own_name(a->tool);
     s->thread = thread_id(yyjson_obj_get(a->args, "thread_id"));
-    const char *said = a->tool == YC_OWN_LOOK ? question(yyjson_arr_get_first(yyjson_obj_get(a->args, "tasks"))) : a->tool == YC_OWN_START ? str(a->args, "task") : a->tool == YC_OWN_WORKTREE || !s->thread ? str(a->args, "name") : "";
+    const char *said = a->tool == YC_OWN_LOOK ? question(yyjson_arr_get_first(yyjson_obj_get(a->args, "tasks"))) : a->tool == YC_OWN_START ? str(a->args, "task") : a->tool == YC_OWN_SEARCH ? str(a->args, "query") : a->tool == YC_OWN_WORKTREE || !s->thread ? str(a->args, "name") : "";
     said += strspn(said, " \n\r\t");
     size_t n = strcspn(said, "\r\n");
     if (!s->thread) yb_snprintf(s->what, sizeof s->what, "%.*s", (int)(n < sizeof s->what ? n : sizeof s->what), said);
 }
 
 bool yc_own_ask_plain(int tool) {
-    return tool == YC_OWN_READ || tool == YC_OWN_WAIT || tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS || tool == YC_OWN_STOP || tool == YC_OWN_AUTOS;
+    return tool == YC_OWN_READ || tool == YC_OWN_WAIT || tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS || tool == YC_OWN_SEARCH || tool == YC_OWN_STOP || tool == YC_OWN_AUTOS;
 }
 
 /* ---- the rows ---- */

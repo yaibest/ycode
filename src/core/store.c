@@ -1231,37 +1231,6 @@ bool yc_store_fts_backfill(void) {
     return next < last;
 }
 
-/* F3: what matches query (a phrase; 3 characters at least, trigram's), on a connection of its own (the pool): thread
- * 0 every thread's (not the sub-agents'), else that one's; each a thread, seq and the item's text */
-bool yc_store_search(const char *query, int64_t thread, int limit, void (*hit)(void *u, int64_t thread, int seq, const char *text), void *u) {
-    if (!db_path || !query || strlen(query) < 3) return true;
-    sqlite3 *rd = NULL;
-    if (sqlite3_open_v2(db_path, &rd, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { sqlite3_close(rd); return false; }
-    sqlite3_busy_timeout(rd, 2000);
-    yb_buf phrase = { 0 };   /* "the query", its quotes doubled */
-    yb_buf_puts(&phrase, "\"");
-    for (const char *p = query; *p; p++) { if (*p == '"') yb_buf_puts(&phrase, "\""); yb_buf_append(&phrase, p, 1); }
-    yb_buf_puts(&phrase, "\"");
-    const char *sql = thread
-        ? "SELECT i.thread_id, i.seq, i.text FROM items_fts f JOIN items i ON i.rowid = f.rowid WHERE items_fts MATCH ? AND i.thread_id = ?"
-          " ORDER BY i.seq LIMIT ?"
-        : "SELECT i.thread_id, i.seq, i.text FROM items_fts f JOIN items i ON i.rowid = f.rowid JOIN threads t ON t.id = i.thread_id AND t.deleted = 0"
-          " JOIN projects pj ON pj.id = t.project_id AND pj.deleted = 0"   /* (not a set-aside project's) */
-          " WHERE items_fts MATCH ? AND COALESCE(t.parent, 0) = 0 AND ? = 0 ORDER BY f.rank LIMIT ?";
-    sqlite3_stmt *st = NULL;
-    bool ok = sqlite3_prepare_v2(rd, sql, -1, &st, NULL) == SQLITE_OK;
-    if (ok) {
-        sqlite3_bind_text(st, 1, phrase.p, (int)phrase.len, SQLITE_TRANSIENT);
-        sqlite3_bind_int64(st, 2, thread);
-        sqlite3_bind_int(st, 3, limit);
-        while (sqlite3_step(st) == SQLITE_ROW) hit(u, sqlite3_column_int64(st, 0), sqlite3_column_int(st, 1), col(st, 2));
-        sqlite3_finalize(st);
-    }
-    yb_buf_free(&phrase);
-    sqlite3_close(rd);
-    return ok;
-}
-
 /* RK_PROMPTS: the person's messages in a project's conversations (not a sub-agent's, not a report of ycode's), newest first: its
  * threads by their last change, each one's from its last; on a connection of its own (the pool). limit messages at most, from
  * YC_PROMPT_THREADS threads at most (each one a seek on items' key); fn gets each one's thread and text */

@@ -243,8 +243,26 @@ int64_t yc_store_wt_add(int64_t project, const char *path, const char *branch, i
 void yc_store_wt_set(int64_t id, int state, int step, const char *base_ref, const char *base_oid);   /* NULL: kept */
 bool yc_store_wt_get(int64_t id, yc_wt_row *out);
 bool yc_store_fts_backfill(void);   /* F3: the next items of before the search, indexed; false when done (the loop's) */
-/* F3: the items whose text has the query (3 characters at least): thread 0 all (best first), else that thread's (in order) */
-bool yc_store_search(const char *query, int64_t thread, int limit, void (*hit)(void *u, int64_t thread, int seq, const char *text), void *u);
+/* F3, plan 29 BR1 (storesearch.c; on the pool): the messages and replies whose text has every term (each as it is written, ASCII's case
+ * aside). thread: that one's, in order; threads: only those', else all but sub-agents': best first. A term under 3 characters is
+ * in no index: with no longer one beside it only the YC_SEARCH_RECENT messages written last are looked at, newest first (recent) */
+#define YC_SEARCH_TERMS 8       /* at most: more are not looked at (search_threads says so) */
+#define YC_SEARCH_RECENT 5000
+#define YC_SEARCH_SECS 5.0      /* its deadline unless told: what was found until then, late set */
+typedef struct {
+    const char *const *terms;
+    int nterms;
+    int64_t thread;                          /* 0: threads, or all */
+    const int64_t *threads;
+    int nthreads;
+    int64_t but;                             /* this thread's messages from but_from on left out (the question itself); 0 none */
+    int but_from;
+    int limit;
+    double secs;                             /* 0: YC_SEARCH_SECS */
+    bool recent, late;                       /* set by it */
+} yc_search;
+bool yc_store_search(yc_search *q, void (*hit)(void *u, int64_t thread, int seq, int kind, const char *text), void *u);   /* false: the database could not be read */
+char *yc_search_around(const char *text, const char *term, size_t before, size_t after);   /* the first place term is, so many bytes around it, on one line; malloc'd */
 bool yc_store_prompts(int64_t project, int limit, void (*fn)(void *u, int64_t thread, const char *text), void *u);   /* RK_PROMPTS */
 int yc_store_wt_count(int64_t project, int64_t except);   /* its registered ones that are there, or being made */
 void yc_store_wt_set_opts(int64_t id, const char *opts);   /* schema 16: the options it was asked with (JSON) */

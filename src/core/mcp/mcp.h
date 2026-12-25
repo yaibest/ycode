@@ -15,6 +15,8 @@ void yc_mcp_tree_made(const struct yc_tree_made *m);   /* plan 25: a worktree an
 struct ya_conv;
 void yc_mcp_turn_ended(struct ya_conv *t);  /* a wait for it answered */
 void yc_mcp_forget(struct ya_conv *t);      /* J58: a thread going: its report held for its git facts dropped */
+/* plan 29 BR1: search_threads' search is back (searchtool.c): its words, the conversations found in (each once), how many places */
+void yc_mcp_searched(int64_t no, const char *text, bool error, const int64_t *threads, int nthreads, int places);
 void yc_mcp_poke(void);                    /* plan 22: a held call to a server's tool may have its answer */
 
 #endif

@@ -119,6 +119,17 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
 
 **项目是什么不进 bot 的记忆**（第 26 批）：主人说“记一下，这个项目是……”，bot 用 `set_project_intro` 写进那个项目的介绍（对话里那一行写“记下了项目是什么”），别的 bot 和会话也看得到；`list_projects` 带着每个项目的那句话。
 
+## 搜以前的对话
+
+`search_threads`（`core/mcp/searchtool.c`，第 29 批 BR1）：记忆里没有的，翻以前的对话。查询在 `core/storesearch.c`，和窗口的搜索是同一条，见 [`chat-review.md`](chat-review.md) 的“全文搜索”。
+
+- `query` 空格分开的词都要在同一条消息里（最多 8 个词）；`where` 是 `mine`（默认，它自己的会话和从那里派出去的）或 `all`（加上它能去的项目）；`since` 是日期，按会话最后的活动算（条目没有各自的时间）。
+- 回最多 20 处，一个会话最多 4 处：会话和条目的编号、标题、日期、前后各一段。看全文用 `read_thread` 的 `item`。
+- **这一轮自己的话不算**：从它这一轮的那条消息起不搜，否则每次都先找到问题本身。以前的轮次照搜，压缩过的长对话也翻得到。
+- 低一档的会话（群、成员、低权限的自动化）只搜自己和自己派出去的，写 `all` 也一样，回复里说明。bot 派出去的 worker 没有这个工具。
+- 走 DB 车道，截止 5 秒，到时间回已经找到的并写明。
+- 对话里的行写搜了什么、几处；点开列出那些会话。
+
 ## 渠道
 
 让主人和主人加的人在别处和它说话。现在只有 Telegram；飞书、GitHub 暂停，接口留好了。
@@ -175,6 +186,7 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
 | BOTOWN（1100×600、900×700） | 工具的行：自动化和问题的卡片在行上、只有一张；改、删、记忆、回复的行；点行打开的面板 |
 | BOTCRON、BOTASK（三次启动）、BOTCAP、AUTOMODE、RUNCAP、RESTARTAUTO | 定时、检查、bot 自己建、问主人、上限停得住、自动模式、重启 |
 | BOTFULL、BOTSPLIT（中间跑 `tests/botsplit.py`）、BOTSOFF | 完全访问和低一档、从角色拆出来、总开关 |
+| BOTSEARCH（900×700） | 搜以前的对话：两个字的中文词、两个词、`all`、没找到、低一档的；窗口的搜索和 ⌘F 用同样的短词 |
 | BOTMEM、BOTDELTA | 记忆的比对、确认、整理；送到会话 |
 | BOTTG（`tests/mock_telegram.py`）、BOTCHAN（`tests/mock_channel.py`，两次启动，900×700） | Telegram；按描述画的渠道、两个密钥、地址不是 id、回复问题、重启后接着用 |
 | TRAY、TRAYLOST、TRAYHANG | 托盘，见 [`testing.md`](testing.md) |

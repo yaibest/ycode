@@ -1020,7 +1020,109 @@ static bool own_test(void) {
     return true;
 }
 
+/* BOTSEARCH (plan 29 BR1): what was said in its main conversation found from another of its conversations, by a word of two Chinese
+ * characters too; a project's conversation only with where: all; the row's words. An automation a tier lower finds neither. The
+ * window's search and a conversation's find bar have the same short word */
+static bool search_test(void) {
+    static int phase, mine, all, row, none, low, window, infind;
+    static int64_t bid, bp, home, main_project;
+    static double at;
+    const ui_bot *bot = bot_named("Finder");
+    switch (phase) {
+    case 0:
+        for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot && !main_project) main_project = M.projects[i].id;
+        ui_bot_test_create("Finder", "mock-claude", "You find things.");
+        phase = 1; break;
+    case 1:
+        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) return true;
+        bid = bot ? bot->id : 0; bp = bot ? bot->project : 0;
+        ask_home(bp, "mock-claude", "quick \xe4\xb8\x8a\xe6\xac\xa1\xe9\x83\xa8\xe7\xbd\xb2\xe5\xa4\xb1\xe8\xb4\xa5\xe6\x98\xaf\xe8\xaf\x81\xe4\xb9\xa6\xe8\xbf\x87\xe6\x9c\x9f", true);   /* (the last deploy failed: a certificate expired) */
+        {
+            yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+            m->project = main_project;
+            m->s1 = yb_strdup("mock-claude");
+            m->s2 = yb_strdup("quick \xe9\xa1\xb9\xe7\x9b\xae\xe9\x87\x8c\xe7\x9a\x84\xe9\x83\xa8\xe7\xbd\xb2 zebra");   /* (the project's deploy) */
+            yc_core_send(m);
+        }
+        phase = 2; break;
+    case 2: {
+        if (bot && bot->home_thread) home = bot->home_thread;
+        ui_thread *t = model_thread(home), *o = titled(main_project, "zebra");
+        if (STILL_WAITING(!t || !o || ui_thread_busy(t) || ui_thread_busy(o) || !t->turn_count || !o->turn_count, at, 40)) return true;
+        if (yb_now() - at < 1.5) return true;   /* (written to the database within a second) */
+        ask_home(bp, "mock-claude", "ycode ops: botsearch.json [{\"tool\":\"search_threads\",\"args\":{\"query\":\"\xe9\x83\xa8\xe7\xbd\xb2\"}},"
+                                    "{\"tool\":\"search_threads\",\"args\":{\"query\":\"\xe8\xaf\x81\xe4\xb9\xa6\xe8\xbf\x87\xe6\x9c\x9f \xe9\x83\xa8\xe7\xbd\xb2\",\"where\":\"mine\"}},"
+                                    "{\"tool\":\"search_threads\",\"args\":{\"query\":\"\xe9\x83\xa8\xe7\xbd\xb2\",\"where\":\"all\",\"since\":\"2020-01-01\"}},"
+                                    "{\"tool\":\"search_threads\",\"args\":{\"query\":\"xylophone\"}},"
+                                    "{\"tool\":\"search_threads\",\"args\":{\"query\":\"zebra\",\"since\":\"last week\"}}]", false);
+        phase = 3; break;
+    }
+    case 3: {
+        ui_thread *t = titled(bp, "ycode ops");
+        look_at(t);
+        const ui_item *r[5];
+        for (int i = 0; i < 5; i++) r[i] = own_of(t, YC_OWN_SEARCH, i);
+        if (STILL_WAITING(!t || ui_thread_busy(t) || !r[4] || !r[4]->output, at, 40)) return true;
+        if (yb_now() - at < 0.8) return true;
+        if (r[4]) {
+            char in[40];
+            yb_snprintf(in, sizeof in, "thread %lld item ", (long long)home);
+            mine = r[0]->output && strstr(r[0]->output, in) && strstr(r[0]->output, "a message to it") && strstr(r[0]->output, "in the last 5000 messages") && !strstr(r[0]->output, "zebra") &&
+                   r[1]->output && strstr(r[1]->output, in) && !strstr(r[1]->output, "5000") && !strstr(r[1]->output, "ycode ops: ");
+            all = r[2]->output && strstr(r[2]->output, in) && strstr(r[2]->output, "zebra");
+            none = r[3]->output && strstr(r[3]->output, "Nothing found") && strstr(r[4]->output, "since is a date");
+            row = !strncmp(ui_chat_test_phrase(r[0]), "Searched the conversations: \xe9\x83\xa8\xe7\xbd\xb2", 34) && !strncmp(ui_chat_test_phrase(r[4]), "Could not search the conversations: since is", 40);
+        }
+        if (!mine || !all || !none || !row)
+            for (int i = 0; i < 5; i++) fprintf(stderr, "selftest: botsearch said %s\n%s\n", r[i] ? ui_chat_test_phrase(r[i]) : "-", r[i] && r[i]->output ? r[i]->output : "-");
+        if (r[2]) ui_chat_reveal(t, r[2]->seq);   /* (its run of rows and it, open) */
+        phase = 10; break;
+    }
+    case 4: {
+        if (selftest_shooting()) return true;
+        new_auto(bid, "\"name\":\"lower\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":1,\"permission\":\"low\",\"prompt\":\"bot tools: "
+                      "[[\\\"search_threads\\\",{\\\"query\\\":\\\"\xe9\x83\xa8\xe7\xbd\xb2\\\",\\\"where\\\":\\\"all\\\"}]]\"");
+        phase = 5; break;
+    }
+    case 5: {
+        ui_thread *t = titled(bp, "lower");
+        look_at(t);
+        if (STILL_WAITING(!says(t, IT_TEXT, "search_threads: "), at, 30)) return true;
+        low = says(t, IT_TEXT, "Nothing found") && says(t, IT_TEXT, "only it and what it sent out were looked in") && !says(t, IT_TEXT, "zebra");
+        ui_thread_list_test_search("\xe9\x83\xa8\xe7\xbd\xb2");
+        phase = 6; break;
+    }
+    case 6:
+        if (STILL_WAITING(ui_thread_list_test_content() < 2, at, 15)) return true;
+        window = ui_thread_list_test_content() >= 2;
+        ui_thread_list_test_search("");
+        look_at(model_thread(home));
+        phase = 7; break;
+    case 7:
+        ui_chat_test_find("\xe9\x83\xa8\xe7\xbd\xb2");
+        phase = 8; break;
+    case 8: {
+        int cur;
+        if (STILL_WAITING(ui_chat_test_find_hits(&cur) < 1, at, 10)) return true;
+        infind = ui_chat_test_find_hits(&cur) >= 1;
+        phase = 9; break;
+    }
+    case 10:
+        if (yb_now() - at < 0.8) return true;
+        selftest_shot("botsearch");
+        phase = 4; break;
+    default:
+        fprintf(stderr, "selftest: botsearch mine=%d all=%d none=%d row=%d low=%d window=%d infind=%d\n", mine, all, none, row, low, window, infind);
+        if (bid) bot_cmd(CMD_BOT_DELETE, bid, NULL);
+        selftest_done("YCODE_SELFTEST_BOTSEARCH");
+        return true;
+    }
+    at = yb_now();
+    return true;
+}
+
 bool selftest_bots(void) {
+    if (getenv("YCODE_SELFTEST_BOTSEARCH")) return search_test();
     if (getenv("YCODE_SELFTEST_BOTOWN")) return own_test();
     if (getenv("YCODE_SELFTEST_BOTSPLIT")) return split_test();
     if (getenv("YCODE_SELFTEST_BOTWATCH")) return watch_test();

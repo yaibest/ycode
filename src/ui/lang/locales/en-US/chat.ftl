@@ -388,6 +388,14 @@ chat-own-projects-done = { $n ->
    *[other] Listed { $n } projects
 }
 chat-own-projects-fail = Could not list the projects:
+chat-own-search-now = Searching the conversations:
+chat-own-search-done = Searched the conversations:
+chat-own-search-fail = Could not search the conversations:
+chat-own-search-found = { $n ->
+    [0] nothing found
+    [one] { $n } place
+   *[other] { $n } places
+}
 chat-own-worktree-now = Making a worktree
 chat-own-worktree-done = Made a worktree
 chat-own-worktree-fail = Could not make the worktree:
@@ -501,6 +509,7 @@ chat-own-ask-tell = Tell the conversation it works for
 chat-own-ask-threads = List the conversations
 chat-own-ask-roles = Look at who takes work
 chat-own-ask-projects = List the projects
+chat-own-ask-search = Search the conversations
 chat-own-ask-worktree = Make a worktree
 chat-own-ask-look = Send agents to find something out
 chat-own-ask-look-code = In the code

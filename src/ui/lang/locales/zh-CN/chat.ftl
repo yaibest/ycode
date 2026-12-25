@@ -309,6 +309,13 @@ chat-own-roles-fail = 没能看可以派活的：
 chat-own-projects-now = 正在列出项目
 chat-own-projects-done = 列出了 { $n } 个项目
 chat-own-projects-fail = 没能列出项目：
+chat-own-search-now = 正在搜以前的对话：
+chat-own-search-done = 搜了以前的对话：
+chat-own-search-fail = 没能搜以前的对话：
+chat-own-search-found = { $n ->
+    [0] 没有找到
+   *[other] { $n } 处
+}
 chat-own-worktree-now = 正在建工作树
 chat-own-worktree-done = 建了工作树
 chat-own-worktree-fail = 没能建工作树：
@@ -413,6 +420,7 @@ chat-own-ask-tell = 回话给派它的会话
 chat-own-ask-threads = 列出会话
 chat-own-ask-roles = 看有谁可以派活
 chat-own-ask-projects = 列出项目
+chat-own-ask-search = 搜以前的对话
 chat-own-ask-worktree = 建一个工作树
 chat-own-ask-look = 派人去查
 chat-own-ask-look-code = 看代码

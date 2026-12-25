@@ -66,7 +66,15 @@ static void raw(const char *path, const char *sql) {
 
 static int fts_n, fts_seq;
 static int64_t fts_thread;
-static void fts_hit(void *u, int64_t thread, int seq, const char *text) { (void)u; (void)text; fts_n++; fts_seq = seq; fts_thread = thread; }
+static void fts_hit(void *u, int64_t thread, int seq, int kind, const char *text) { (void)u; (void)text; (void)kind; fts_n++; fts_seq = seq; fts_thread = thread; }
+static bool fts_find(const char *a, const char *b, yc_search q) {   /* its hits in fts_*; b: a second word, NULL none */
+    const char *terms[2] = { a, b };
+    fts_n = 0;
+    q.terms = terms;
+    q.nterms = b ? 2 : 1;
+    q.limit = 10;
+    return yc_store_search(&q, fts_hit, NULL);
+}
 
 static int outbox_rows(const char *path, int state) {   /* the rows as another reader sees them */
     sqlite3 *d = NULL;
@@ -338,29 +346,68 @@ void test_store(void) {
         CHECK(yc_store_take_back_project("/tmp/ycode-unit-aside") == 0);   /* (purged with its threads) */
     }
     /* F3: the search. The old items once backfilled (not before), any script; a new one at once; one written over: its new
-     * words, not its old; a query under 3 characters finds nothing; a tool's text is not searched */
+     * words, not its old; a tool's text is not searched */
     fts_n = 0;
-    CHECK(yc_store_search("worktrees", 0, 10, fts_hit, NULL) && fts_n == 0);
+    CHECK(fts_find("worktrees", NULL, (yc_search){ 0 }) && fts_n == 0);
     while (yc_store_fts_backfill()) {}
     fts_n = 0;
-    CHECK(yc_store_search("worktrees", 0, 10, fts_hit, NULL) && fts_n == 1 && fts_seq == 1 && fts_thread == 4);
+    CHECK(fts_find("worktrees", NULL, (yc_search){ 0 }) && fts_n == 1 && fts_seq == 1 && fts_thread == 4);
     fts_n = 0;
-    CHECK(yc_store_search("登录页", 4, 10, fts_hit, NULL) && fts_n == 1 && fts_seq == 2);
+    CHECK(fts_find("登录页", NULL, (yc_search){ .thread = 4 }) && fts_n == 1 && fts_seq == 2);
     fts_n = 0;
-    CHECK(yc_store_search("edit", 0, 10, fts_hit, NULL) && fts_n == 0);   /* kind 4, a tool's */
+    CHECK(fts_find("edit", NULL, (yc_search){ 0 }) && fts_n == 0);   /* kind 4, a tool's */
     yc_item_row nr = { 4, 5, 2, 0, 0, "a reply that says platypus", NULL, NULL, NULL, false };
     yc_store_put_item(&nr);
     fts_n = 0;
-    CHECK(yc_store_search("platypus", 0, 10, fts_hit, NULL) && fts_n == 1 && fts_seq == 5);
+    CHECK(fts_find("platypus", NULL, (yc_search){ 0 }) && fts_n == 1 && fts_seq == 5);
     nr.text = "now it says wombat";
     yc_store_put_item(&nr);   /* (INSERT OR REPLACE: its old words out by the delete trigger) */
     fts_n = 0;
-    CHECK(yc_store_search("platypus", 0, 10, fts_hit, NULL) && fts_n == 0);
+    CHECK(fts_find("platypus", NULL, (yc_search){ 0 }) && fts_n == 0);
     fts_n = 0;
-    CHECK(yc_store_search("wombat", 0, 10, fts_hit, NULL) && fts_n == 1);
+    CHECK(fts_find("wombat", NULL, (yc_search){ 0 }) && fts_n == 1);
     fts_n = 0;
-    CHECK(yc_store_search("wo", 0, 10, fts_hit, NULL) && fts_n == 0);
-    CHECK(yc_store_search("say \"quoted\" OR x", 0, 10, fts_hit, NULL));   /* quotes and words of FTS's own: a phrase still */
+    {   /* plan 29 BR1: a word under three characters is in no trigram: compared with the newest messages; beside a longer one, with what that found */
+        yc_item_row a = { 4, 6, 1, 0, 0, "上次的部署是证书过期了 100%", NULL, NULL, NULL, false }, b1 = { 3, 6, 2, 0, 0, "部署好了，证书过期已经换过", NULL, NULL, NULL, false };
+        yc_store_put_item(&a);
+        yc_store_put_item(&b1);
+        CHECK(fts_find("wo", NULL, (yc_search){ 0 }) && fts_n >= 1);   /* (wombat's among them) */
+        CHECK(fts_find("部署", NULL, (yc_search){ 0 }) && fts_n == 2 && fts_thread == 4);   /* newest first: thread 3's, then 4's */
+        CHECK(fts_find("部署", NULL, (yc_search){ .thread = 4 }) && fts_n == 1 && fts_seq == 6);
+        CHECK(fts_find("部署", "证书过期", (yc_search){ 0 }) && fts_n == 2);
+        CHECK(fts_find("部署", "好了", (yc_search){ 0 }) && fts_n == 1 && fts_thread == 3);
+        CHECK(fts_find("证书过期", "上次", (yc_search){ 0 }) && fts_n == 1 && fts_thread == 4);
+        CHECK(fts_find("0%", NULL, (yc_search){ 0 }) && fts_n == 1);
+        CHECK(fts_find("_%", NULL, (yc_search){ 0 }) && fts_n == 0);   /* LIKE's own signs: as they are */
+        int64_t only[1] = { 3 };
+        CHECK(fts_find("部署", NULL, (yc_search){ .threads = only, .nthreads = 1 }) && fts_n == 1 && fts_thread == 3);
+        CHECK(fts_find("证书过期", NULL, (yc_search){ .threads = only, .nthreads = 1 }) && fts_n == 1 && fts_thread == 3);
+        CHECK(fts_find("部署", NULL, (yc_search){ .threads = only, .nthreads = 0 }) && fts_n == 0);   /* none it may see */
+        CHECK(fts_find("部署", NULL, (yc_search){ .but = 4, .but_from = 6 }) && fts_n == 1 && fts_thread == 3);
+        CHECK(fts_find("部署", NULL, (yc_search){ .but = 4, .but_from = 7 }) && fts_n == 2);
+        const char *one = "部署", *three = "证书过期";
+        yc_search q = { .terms = &one, .nterms = 1, .limit = 1 };
+        CHECK(yc_store_search(&q, fts_hit, NULL) && q.recent && !q.late);
+        q.terms = &three;
+        CHECK(yc_store_search(&q, fts_hit, NULL) && !q.recent);
+        /* past the newest YC_SEARCH_RECENT messages a short word is not looked for, a longer one is; out of time: what was found, said */
+        char sql[400];
+        yb_snprintf(sql, sizeof sql, "WITH RECURSIVE n(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n WHERE k < %d) INSERT INTO items(thread_id, seq, kind, text) SELECT 3, 1000 + k, 2, 'filler' FROM n", YC_SEARCH_RECENT);
+        raw(path, sql);
+        CHECK(fts_find("部署", NULL, (yc_search){ 0 }) && fts_n == 0);
+        CHECK(fts_find("部署", "证书过期", (yc_search){ 0 }) && fts_n == 2);
+        const char *none = "zq";
+        q = (yc_search){ .terms = &none, .nterms = 1, .limit = 10, .secs = 1e-9 };
+        CHECK(yc_store_search(&q, fts_hit, NULL) && q.late);
+        raw(path, "DELETE FROM items WHERE thread_id = 3 AND seq > 1000");
+        char *s1 = yc_search_around("one\ntwo PLATYPUS three", "platypus", 4, 3);
+        CHECK(!strcmp(s1, "\xe2\x80\xa6two PLATYPUS th\xe2\x80\xa6"));
+        free(s1);
+        s1 = yc_search_around("\xe5\xbe\x88\xe9\x95\xbf\xe7\x9a\x84\xe9\x83\xa8\xe7\xbd\xb2", "\xe9\x83\xa8\xe7\xbd\xb2", 4, 3);   /* cut at whole characters */
+        CHECK(!strcmp(s1, "\xe2\x80\xa6\xe9\x95\xbf\xe7\x9a\x84\xe9\x83\xa8\xe7\xbd\xb2"));
+        free(s1);
+    }
+    CHECK(fts_find("say \"quoted\" OR x", NULL, (yc_search){ 0 }));   /* quotes and words of FTS's own: a phrase still */
     {   /* worktree step 6: the auto clean's candidates: ready, made by ycode, not kept, idle before the time asked */
         int64_t idle = yc_store_wt_add(1, "/w/idle", "ycode/idle", YC_WT_READY);
         int64_t kept = yc_store_wt_add(1, "/w/kept", "ycode/kept", YC_WT_READY);

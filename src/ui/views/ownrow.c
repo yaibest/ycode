@@ -246,8 +246,9 @@ static void listed_server(cui_ctx *ui, ui_thread *t, const slot *s, const ui_ite
 /* an opened row: its list, the words the agent got under it; or, of the others, those at once */
 static void opened(cui_ctx *ui, ui_thread *t, ui_item *it, const slot *s) {
     const yc_own *o = &s->o;
-    int n = o->tool == YC_OWN_THREADS ? o->nthreads : o->tool == YC_OWN_SSH_HOSTS ? o->nsrvs : s->lines;
-    row_fn row = o->tool == YC_OWN_THREADS ? listed_thread : o->tool == YC_OWN_ROLES ? listed_role : o->tool == YC_OWN_PROJECTS ? listed_project
+    bool threads = o->tool == YC_OWN_THREADS || o->tool == YC_OWN_SEARCH;
+    int n = threads ? o->nthreads : o->tool == YC_OWN_SSH_HOSTS ? o->nsrvs : s->lines;
+    row_fn row = threads ? listed_thread : o->tool == YC_OWN_ROLES ? listed_role : o->tool == YC_OWN_PROJECTS ? listed_project
                : o->tool == YC_OWN_SSH_HOSTS ? listed_server : NULL;
     if (!row || !n) { ui_chat_tool_body(ui, t, it); if (yc_own_is_server(o->tool)) ui_ownsrv_links(ui, o); return; }
     int64_t raw = -ui_chat_item_key(t, it) - 2000000011LL;

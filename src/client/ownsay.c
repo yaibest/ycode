@@ -14,7 +14,7 @@ typedef struct { const char *now, *done, *fail, *ask; } words;   /* ask: a bot's
 #define WA(stem) { "chat-own-" stem "-now", "chat-own-" stem "-done", "chat-own-" stem "-fail", "chat-own-" stem "-ask" }
 static const words WORDS[YC_OWN_COUNT] = {
     [YC_OWN_READ] = W("read"), [YC_OWN_START] = W("start"), [YC_OWN_SEND] = W("send"), [YC_OWN_WAIT] = W("wait"), [YC_OWN_STOP] = W("stop"),
-    [YC_OWN_TELL] = W("tell"), [YC_OWN_THREADS] = W("threads"), [YC_OWN_ROLES] = W("roles"), [YC_OWN_PROJECTS] = W("projects"),
+    [YC_OWN_TELL] = W("tell"), [YC_OWN_THREADS] = W("threads"), [YC_OWN_ROLES] = W("roles"), [YC_OWN_PROJECTS] = W("projects"), [YC_OWN_SEARCH] = W("search"),
     [YC_OWN_WORKTREE] = W("worktree"), [YC_OWN_LOOK] = W("look"),
     [YC_OWN_SSH_HOSTS] = W("ssh-hosts"),
     [YC_OWN_SSH_EXEC] = { "chat-tool-execute-now", NULL, "chat-tool-execute-failed", NULL },   /* (done: the command alone, as any command's) */
@@ -117,6 +117,12 @@ void yc_own_say_of(const yc_own *o, const yc_own_row *r, yc_own_say *s) {
         if (bad) line_of(s->arg, sizeof s->arg, r->output);
         else if (s->n == 1) line_of(s->arg, sizeof s->arg, o->asks[0]);
         if (!running) s->ms = o->ms;
+        return;
+    }
+    if (o->tool == YC_OWN_SEARCH) {   /* what was looked for, how many places */
+        s->tk = YA_TK_SEARCH;
+        line_of(s->arg, sizeof s->arg, bad ? r->output : o->line);
+        if (!running && !bad && o->count >= 0) { s->how = "chat-own-search-found"; s->how_n = o->count; }
         return;
     }
     bool list = o->tool == YC_OWN_THREADS || o->tool == YC_OWN_ROLES || o->tool == YC_OWN_PROJECTS;

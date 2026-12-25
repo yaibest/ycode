@@ -2619,6 +2619,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BO/proj" YCODE_DATA_DIR="$WORK_
 if grep -q "selftest: botown cards=1 alone=1 words=1 memory=1 autos=1 deleted=1 late=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a bot's own tools: on their rows, the automation's and the question's cards there, each going where it is"
 else echo "FAIL  a bot's own tools on their rows"; grep "selftest: botown\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# plan 29 BR1: a bot finds what was said before, by a word of two Chinese characters too, in a project's conversations when it asks for
+# all; a tier lower only in its own; the window's search has the same short words (shot botsearch)
+WORK_BF1="$WORK/botsearch"; rm -rf "$WORK_BF1"; mkdir -p "$WORK_BF1/data" "$WORK_BF1/trash"; cp -R "$WORK/proj" "$WORK_BF1/proj"; cp "$WORK/data/agents.json" "$WORK_BF1/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BF1/proj" YCODE_DATA_DIR="$WORK_BF1/data" YCODE_TRASH_DIR="$WORK_BF1/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_BOT_TICK=1 YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTSEARCH=1 "$BIN" 2>&1)
+if grep -q "selftest: botsearch mine=1 all=1 none=1 row=1 low=1 window=1 infind=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a bot searches what was said before: short words, a project's when asked for all, a tier lower its own only; the window's search too"
+else echo "FAIL  a bot searches what was said before"; grep "selftest: botsearch\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # batch 21 BT9, BT10: a bot made with nothing filled in speaks first, writes who it is until its owner did (then it asks); named with @
 # it works in its own folder, no wider than the thread that named it, its answer back there (shots bot-new, bot-first, bot-card-purpose)
 WORK_BN="$WORK/botnew"; rm -rf "$WORK_BN"; mkdir -p "$WORK_BN/data" "$WORK_BN/trash"; cp -R "$WORK/proj" "$WORK_BN/proj"; cp "$WORK/data/agents.json" "$WORK_BN/data/"
