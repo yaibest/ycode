@@ -188,6 +188,21 @@ def memory_ops(text):   # bot memory (docs/design/bot/memory.md): MEMORY.md writ
         if "write" in op:
             with open("MEMORY.md", "w") as f: f.write(op["write"])
             out.append("wrote")
+        elif "skill" in op:   # one of the bot's own skills written (BOTSKILL): its SKILL.md, other files
+            for rel, body in dict(op.get("files", {}), **{"SKILL.md": op["md"]}).items():
+                p = os.path.join("skills", op["skill"], rel)
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "w") as f: f.write(body)
+            out.append("wrote " + op["skill"])
+        elif "rmskill" in op:
+            import shutil
+            shutil.rmtree(os.path.join("skills", op["rmskill"]))
+            out.append("removed " + op["rmskill"])
+        elif "told" in op:   # what its system prompt holds of these words (BOTSKILL: its folder's rules, its skills)
+            sysf = sys.argv[sys.argv.index("--append-system-prompt-file") + 1] if "--append-system-prompt-file" in sys.argv else ""
+            sysp = open(sysf, encoding="utf-8").read() if sysf and os.path.exists(sysf) else ""
+            out.append("told " + ",".join(str(int(w in sysp)) for w in op["told"]))
+        elif "saw" in op: out.append("saw " + text.split("memory ops:", 1)[0].strip())
         elif "sleep" in op:   # (the turn still running meanwhile: the owner's save in the editor, BOTWORK)
             time.sleep(op["sleep"])
             out.append("slept")

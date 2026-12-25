@@ -241,7 +241,7 @@ static void stopped_card(cui_ctx *ui, const ui_bot *b, yyjson_val *a) {
 }
 
 static int waiting_count(home_doc *h, yyjson_val *root) {
-    int n = (int)yyjson_arr_size(yyjson_obj_get(root, "memory"));
+    int n = (int)yyjson_arr_size(yyjson_obj_get(root, "memory")) + (int)yyjson_arr_size(yyjson_obj_get(root, "skills"));
     yyjson_val *asks = yyjson_obj_get(root, "asks"), *waits = yyjson_obj_get(root, "waits"), *x;
     size_t i, m;
     if (yyjson_is_arr(waits)) yyjson_arr_foreach(waits, i, m, x) { const ui_thread *t = model_thread(yyjson_get_sint(x)); n += t && t->pending > 0; }
@@ -254,10 +254,10 @@ static void waiting(cui_ctx *ui, const ui_bot *b, home_doc *h, yyjson_val *root,
     if (W.bot != b->id) { W.bot = b->id; W.shown = WAIT_STEP; }
     int k = 0;
     size_t i, m;
-    yyjson_val *x, *waits = yyjson_obj_get(root, "waits"), *asks = yyjson_obj_get(root, "asks"), *mem = yyjson_obj_get(root, "memory");
+    yyjson_val *x, *waits = yyjson_obj_get(root, "waits"), *asks = yyjson_obj_get(root, "asks"), *mem = yyjson_obj_get(root, "memory"), *skills = yyjson_obj_get(root, "skills");
     cui_column(ui, .width = CUI_FILL, .pad_x = PAD, .pad_top = PAD, .gap = 8) {
         head(ui, TR(bothome_waiting), n, KIT_TONE_WARNING);
-        /* what stops its work first: requests, then questions and proposals, automations stopped, memory */
+        /* what stops its work first: requests, then questions and proposals, automations stopped, skills, memory */
         cui_push_id(ui, "requests");
         if (yyjson_is_arr(waits)) yyjson_arr_foreach(waits, i, m, x) {
             ui_thread *t = model_thread(yyjson_get_sint(x));
@@ -280,6 +280,14 @@ static void waiting(cui_ctx *ui, const ui_bot *b, home_doc *h, yyjson_val *root,
             if (!stopped(h->autos[a]) || k++ >= W.shown) continue;
             cui_push_id_int(ui, (int)num(h->autos[a], "id"));
             stopped_card(ui, b, h->autos[a]);
+            cui_pop_id(ui);
+        }
+        cui_pop_id(ui);
+        cui_push_id(ui, "skills");
+        if (yyjson_is_arr(skills)) yyjson_arr_foreach(skills, i, m, x) {
+            if (k++ >= W.shown) continue;
+            cui_push_id(ui, str(x, "name"));
+            CARD(ui) { ui_bot_skill_card(ui, b, x); }
             cui_pop_id(ui);
         }
         cui_pop_id(ui);

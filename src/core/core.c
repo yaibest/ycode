@@ -1750,6 +1750,8 @@ static void prompt_to_agent(int64_t thread, void *u) {
         char *delta = t->drv ? yc_bot_memory_delta(t) : NULL;
         if (!delta && t->drv) delta = yc_group_delta(t);   /* plan 26: a project group's members, as they are now */
         if (delta) { char *with = yb_printf("%s%s", delta, p->text ? p->text : ""); free(p->text); p->text = with; free(delta); }
+        char *sk = yc_botskill_delta(t);   /* its skills: those it has now that its session did not start with, what was not taken */
+        if (sk) { char *with = yb_printf("%s%s", sk, p->text ? p->text : ""); free(p->text); p->text = with; free(sk); }
         if (!CORE.quitting) t->driver->prompt(t, p->text, p->files.n ? &p->files : NULL);
     }
     pending_free(p);
@@ -2351,6 +2353,7 @@ static void handle(yc_msg *m) {
     case CMD_BOT_CHANNEL: yc_chan_command((int64_t)m->ver, (int)m->i1, m->s1); break;   /* bot step 3 */
     case CMD_BOT_PROJECTS: yc_bot_projects_set((int64_t)m->ver, m->s1); break;   /* J55 */
     case CMD_BOT_HOME_NEW: yc_bot_home_new((int64_t)m->ver); break;
+    case CMD_BOT_SKILL: yc_botskill_command((int64_t)m->ver, m->i1, m->s1, m->thread); break;
     case CMD_BOT_MEMORY: yc_memory_command((int64_t)m->ver, m->i1, (int64_t)m->i2, m->s1, m->s2); break;
     case CMD_AUTOMATION_SET: yc_auto_set((int64_t)m->ver, m->s1); break;
     case CMD_AUTOMATION_DELETE: yc_auto_delete((int64_t)m->ver); break;

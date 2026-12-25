@@ -42,6 +42,7 @@ WINDOW_IDS = {
     # what a bot waits for its owner with (batch 21)
     "dialogs.ftl": ("bot-ask-", "bot-card-resume", "bot-card-stopped", "bot-card-changed", "bot-card-success", "bot-when-", "bot-day-", "bot-every-hour",
                     "bot-sun", "bot-mon", "bot-tue", "bot-wed", "bot-thu", "bot-fri", "bot-sat", "botmem-take", "botmem-drop", "bothome-memory-from",
+                    "botskill-from", "botskill-would-learn", "botskill-would-change", "botskill-refuse", "botskill-phone",
                     "bothome-more", "bothome-open"),
 }
 CHAT_IDS = ("chat-tool-", "chat-tools-", "chat-tool", "chat-thinking", "chat-thought", "chat-agent-steps", "chat-read-lines",

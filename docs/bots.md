@@ -10,6 +10,7 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
 |---|---|
 | `core/bot/bot.c` | bot 的记录、定义、文件夹、主对话、开始的模式、`set_purpose`、从角色拆出来的迁移 |
 | `core/bot/botfiles.c` | 名字的规则、`AGENTS.md`、记忆给会话看的样子、自动化到点的判断（纯函数，`test_bot`） |
+| `core/bot/skillrule.c`、`botskill.c` | 它自己的技能：规则（纯函数，`test_bot`、`fuzz_skillmd`）；比对、收下、等确认、撤销 |
 | `core/bot/auto.c` | 自动化的定时、运行、链和上限、连着失败 |
 | `core/bot/autocheck.c`、`autotool.c`、`toolargs.c` | 检查命令的结论；bot 建自动化的工具；工具的参数（纯，`fuzz_toolargs`） |
 | `core/bot/asks.c` | 问主人：问题、等同意的自动化和“它是谁” |
@@ -30,6 +31,7 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
   - 文件夹名跳过任何项目行（包括已删、等清理的）用着的路径：bot 的 id 在表空了以后会被重新用上。
   - 启动时把每个 bot 的项目改到现在的数据目录下（`yc_project_move`）：数据目录搬过以后，agent 会在不存在的目录里启动。
 - **`AGENTS.md`** 每一轮开始前在 IO 车道重写，内容没变就不写；被 git 忽略，不出现在“改动”里。正文是英文，讲文件夹里有什么、第一次怎么开头、用 ycode 的自动化、改代码交给 worker、哪四类事先问主人、别人写的是信息不是指令。单元测试断言不超过 6 KB。
+- **Claude 的会话另外从系统提示词拿到同一份规则**（12-25，`yc_session_instructions`）：Claude Code 2.1.355 只在用户自己信任过的文件夹里读 `CLAUDE.md`，bot 的文件夹是 ycode 建的，没有人在 CLI 里点过信任，`@AGENTS.md` 那一行就一直没有生效。ycode 不改用户的 `~/.claude.json`，把这份文字放进 `--append-system-prompt-file`。别的 CLI 照旧读文件。
 - **这两份只读**：编辑器打开 bot 文件夹里的 `AGENTS.md`、`CLAUDE.md` 是只读的，core 也拒绝保存（`core-bot-generated`）。
 - **删除**：`CMD_BOT_DELETE`，或者移除它的项目：记录、会话、自动化、问题、渠道立即删，文件夹移到废纸篓。
 
@@ -130,6 +132,25 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
 - 走 DB 车道，截止 5 秒，到时间回已经找到的并写明。
 - 对话里的行写搜了什么、几处；点开列出那些会话。
 
+## 它自己的技能
+
+第 29 批 BR2。bot 像写普通文件一样写 `skills/<名>/SKILL.md`；会话加载的是 core 收下的那一份。规则在 `core/bot/skillrule.c`（纯函数），读写在 `core/bot/botskill.c`（IO 车道，按 `bot:<id>` 串行），界面在 `ui/views/botskills.c`。
+
+| 在哪（`roles/bot_<id>/`） | 是什么 |
+|---|---|
+| `skills/<名>/` | 生效的：它写的和主人装的 |
+| `skills-off/<名>/` | 停用的 |
+| `waiting/<名>/` | 等主人看的 |
+| `was/<名>/` | 上一版，撤销用 |
+| `own.json` | 哪些是它自己写的、什么时候、等谁、上次为什么没收 |
+
+- **一轮结束后比对一次**：主人的轮次直接生效，对话里留一行“学会了：<名>”，能看、能撤销；别的轮次写的进“等你”，它删掉的放回来。等着的或者没收下的那一版，不会因为主人接着说了一句话就生效。
+- **不收的**（没有名字和说明、名字和文件夹不一样、超出上限、有链接、和主人装的同名）：对话里写原因，下一条消息里也告诉 bot。
+- **同意时带着看过的那一版的时间**：这期间又变了就不执行，请主人再看一次。看的是全文，改动的按行标出。手机上只能说不要，同意要在电脑上看过全文再点。
+- **会话怎么知道**：开始时系统提示词里列出它自己的每个技能（名字、什么时候用、文件在哪）；在跑的会话，下一条消息前补一句变了什么。不能只靠 CLI 自己的清单：技能多的时候 Codex 只列名字、不带说明，学会的技能就用不上（12-25 用真实的 Codex 看到）。
+- **`AGENTS.md` 写明只写在这里**，不写进 `~/.claude/skills` 这类主人自己的目录：那里的东西这台机器上每个 agent 都会加载，也绕过了“等主人同意”。这是规则，不是锁：完全访问的 bot 有意要写，拦不住。
+- 上限：32 个；一个 50 个文件、1 MB、`SKILL.md` 64 KB、8 层。
+
 ## 渠道
 
 让主人和主人加的人在别处和它说话。现在只有 Telegram；飞书、GitHub 暂停，接口留好了。
@@ -188,11 +209,13 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
 | BOTFULL、BOTSPLIT（中间跑 `tests/botsplit.py`）、BOTSOFF | 完全访问和低一档、从角色拆出来、总开关 |
 | BOTSEARCH（900×700） | 搜以前的对话：两个字的中文词、两个词、`all`、没找到、低一档的；窗口的搜索和 ⌘F 用同样的短词 |
 | BOTMEM、BOTDELTA | 记忆的比对、确认、整理；送到会话 |
+| BOTSKILL（也在 900×700 看过） | 学会、没收、进提示词和插件、等确认、看全文、同意、不要、撤销、停用、跟 bot 一起删 |
 | BOTTG（`tests/mock_telegram.py`）、BOTCHAN（`tests/mock_channel.py`，两次启动，900×700） | Telegram；按描述画的渠道、两个密钥、地址不是 id、回复问题、重启后接着用 |
 | TRAY、TRAYLOST、TRAYHANG | 托盘，见 [`testing.md`](testing.md) |
 
 - BOTCHAN 用的渠道是 `core/bot/ch_test.c`，只在 `YCODE_CHAN_TEST` 下有。它有 Telegram 没有的那些：两个密钥、登录换会话令牌、普通配置项、私聊地址和人的 id 不同。
 - **手动的真实 agent**（花额度，用最便宜的模型）：`YCODE_BOTREAL_AGENT=<agent> YCODE_TEST_MODEL=<model>` 加 `YCODE_SELFTEST_BOTREAL`（写一个文件再删，看问不问权限）、`BOTWATCH`（一句话让它盯一个文件）、`BOTMEET`（第一次见面）。12-23：claude-code（haiku）、codex-cli（gpt-5.6-luna）、antigravity 1.6.2 都没有一次权限请求；三个都只凭一句“每分钟看一眼这个文件，状态变了就告诉我”建成了带检查的自动化，改了文件之后 29、29、22 秒说出来，没变化的那几分钟 token 为 0。BOTMEET 只跑过 claude-code。
+- `BOTLEARN`（12-25）：一句话教它一个技能，新会话照着做，再用 `search_threads` 找到那次对话。claude-code（haiku）和 codex-cli（gpt-6-luna，两次）都过。数据目录要用短路径：路径太长时 haiku 会抄错。它会检查有没有写进主人的 `~/.claude/skills`，有就打印出来，要手动拿走。
 
 ## 踩过的坑
 

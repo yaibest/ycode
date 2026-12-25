@@ -91,6 +91,7 @@ YC_RES_COMPUTE(yc_res_bot_home) {   /* the DB lane */
         }
         yc_mem_facts_free(&one);
     }
+    yc_botskill_waiting_json(d, yyjson_mut_obj_add_arr(d, o, "skills"), key.id);   /* BR2: its skills waiting (their record is a file) */
     const char *lists[2] = { p1, p2 }, *names[2] = { "waits", "doing" };
     for (int k = 0; k < 2; k++) {
         yyjson_mut_val *ids = yyjson_mut_obj_add_arr(d, o, names[k]);

@@ -426,6 +426,8 @@ enum {
                               name, s2 its members (a JSON array of project ids, in their order), ver the space it goes into, 0 none; SET s2
                               the members of project from now on, s1 its name (NULL as it is). Deleted by CMD_REMOVE_PROJECT: its folder to the trash, its conversations
                               gone, its members untouched */
+    CMD_BOT_SKILL,         /* plan 29 BR2 (core/bot/botskill.c): ver the bot, i1 YC_BSKCMD_*, s1 the skill's name, thread what was looked at: its waiting
+                              version's "at" (ACCEPT, REFUSE; 0 whatever waits), its change's (UNDO). DELETE: one its owner installed to the trash */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -440,6 +442,7 @@ enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };  
 /* a bot's memory (core/bot/memory.c): who changed it (a history row's "by"); the window's edits (CMD_BOT_MEMORY) */
 enum { YC_MEMBY_OWNER, YC_MEMBY_BOT, YC_MEMBY_AUTO, YC_MEMBY_AGENT, YC_MEMBY_UNDO, YC_MEMBY_TIDY, YC_MEMBY_CHANNEL, YC_MEMBY_INTERRUPTED };
 enum { YC_MEMCMD_ACCEPT, YC_MEMCMD_DROP, YC_MEMCMD_EDIT, YC_MEMCMD_FORGET, YC_MEMCMD_UNDO, YC_MEMCMD_TIDY, YC_MEMCMD_TIDY_AUTO };   /* TIDY: now; TIDY_AUTO i2 1 each night */
+enum { YC_BSKCMD_ACCEPT, YC_BSKCMD_REFUSE, YC_BSKCMD_OFF, YC_BSKCMD_ON, YC_BSKCMD_DELETE, YC_BSKCMD_UNDO };   /* CMD_BOT_SKILL */
 /* what a bot asks its owner (core/bot/asks.c; RK_BOT's asks): a question of its own, or an automation it may not make, change or
  * delete by itself; how it stands; how it is answered (CMD_BOT_ANSWER) */
 enum { YC_ASK_QUESTION, YC_ASK_AUTO,
@@ -811,6 +814,11 @@ enum {
     RK_TURNMINE,       /* plan 26 step 3d: id a thread, n a member of its project group: whose the member's uncommitted changes are, a line
                           each: "o \t path" this thread's alone, "m \t path" its and others' ("others": the person, another thread, a turn
                           nobody looked before). Not listed: none of its. As of when it was asked for */
+    RK_BOT_SKILLS,     /* plan 29 BR2: id a bot: JSON {skills: [{name, desc, own (it wrote it; false: installed), off, at, undo, path (its SKILL.md)}],
+                          waiting: [{name, desc, at, thread, from, change}], gone: [{name, at}] (which can be undone), refused: [{name, why
+                          (YC_BSKW_*)}]}. path a name: that one: {name, there, waits, change, at, from, files: [{path, script, state (0 as it was, 1
+                          new, 2 changed, 3 gone)}], text (what waits, or is live: SKILL.md, then the others after a "==== path ====" line each;
+                          a changed file line by line, "+ ", "- " or two spaces before each), cut} */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

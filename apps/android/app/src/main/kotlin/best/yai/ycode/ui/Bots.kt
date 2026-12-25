@@ -103,10 +103,12 @@ private fun BotCard(c: J) {
             "change" -> L("bot-ask-change", "name" to c["title"].s)
             "delete" -> L("bot-ask-delete", "name" to c["title"].s)
             "purpose" -> L("bot-ask-purpose")
+            "skill" -> L(if (c["changed"].bool) "botskill-would-change" else "botskill-would-learn", "name" to c["title"].s)
             else -> c["title"].s
         }, style = MaterialTheme.typography.titleSmall, color = y.ink)
         if (kind == "stopped") Text(L("bot-card-stopped"), style = small, color = y.wait)
         if (kind == "memory") c["from"].str?.takeIf { it.isNotEmpty() }?.let { Text(L("bothome-memory-from", "from" to it), style = small, color = y.dim) }
+        if (kind == "skill") c["from"].str?.takeIf { it.isNotEmpty() }?.let { Text(L("botskill-from", "from" to coreText(it)), style = small, color = y.dim) }
         val check = c["check"].str ?: ""
         botWhen(c["when"])?.let { w ->
             Text(if (check.isEmpty()) w else w + " · " + L(if (c["changed"].bool) "bot-card-changed" else "bot-card-success"), style = small, color = y.dim)
@@ -136,6 +138,11 @@ private fun BotCard(c: J) {
                 }
             }
             "stopped" -> Button({ send("op" to "automation_on", "id" to id) }, enabled = on, colors = main, modifier = Modifier.testTag("bot-card-resume")) { Text(L("bot-card-resume")) }
+            "skill" -> {   // read whole, and agreed to, at the computer
+                Text(L("botskill-phone"), style = small, color = y.dim)
+                FilledTonalButton({ send("op" to "bot_skill_refuse", "bot" to c["bot"].i64, "name" to c["title"].s, "at" to c["at"].i64) }, enabled = on,
+                    modifier = Modifier.testTag("botskill-refuse")) { Text(L("botskill-refuse")) }
+            }
             "memory" -> Two(on, "botmem-take", "botmem-drop") { yes -> send("op" to "bot_memory", "bot" to c["bot"].i64, "id" to id, "take" to yes) }
             else -> Two(on, "bot-ask-agree", "bot-ask-refuse") { yes -> send("op" to "bot_answer", "id" to id, "how" to if (yes) "accept" else "refuse") }
         }

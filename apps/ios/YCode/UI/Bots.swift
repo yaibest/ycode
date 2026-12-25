@@ -55,6 +55,9 @@ private struct BotCard: View {
             Text(title(kind)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
             if kind == "stopped" { Text(L("bot-card-stopped")).font(.footnote).foregroundStyle(Theme.wait) }
             if kind == "memory", let from = c["from"].str, !from.isEmpty { Text(L("bothome-memory-from", ["from": from])).font(.footnote).foregroundStyle(Theme.dim) }
+            if kind == "skill" {
+                if let from = c["from"].str, !from.isEmpty { Text(L("botskill-from", ["from": coreText(from)])).font(.footnote).foregroundStyle(Theme.dim) }
+            }
             if let w = botWhen(c["when"]) {
                 Text(c["check"].s.isEmpty ? w : w + " · " + L(c["changed"].bool ? "bot-card-changed" : "bot-card-success")).font(.footnote).foregroundStyle(Theme.dim)
             }
@@ -80,6 +83,7 @@ private struct BotCard: View {
         case "change": L("bot-ask-change", ["name": c["title"].s])
         case "delete": L("bot-ask-delete", ["name": c["title"].s])
         case "purpose": L("bot-ask-purpose")
+        case "skill": L(c["changed"].bool ? "botskill-would-change" : "botskill-would-learn", ["name": c["title"].s])
         default: c["title"].s
         }
     }
@@ -113,6 +117,9 @@ private struct BotCard: View {
             Button(L("bot-ask-dismiss")) { send(["op": "bot_answer", "id": c["id"].i64, "how": "dismiss"]) }.font(.footnote).foregroundStyle(Theme.dim)
         case "stopped":
             pill("bot-card-resume", true) { send(["op": "automation_on", "id": c["id"].i64]) }
+        case "skill":   // read whole, and agreed to, at the computer
+            Text(L("botskill-phone")).font(.footnote).foregroundStyle(Theme.dim)
+            pill("botskill-refuse", false) { send(["op": "bot_skill_refuse", "bot": c["bot"].i64, "name": c["title"].s, "at": c["at"].i64]) }
         case "memory":
             HStack(spacing: 10) {
                 pill("botmem-take", true) { send(["op": "bot_memory", "bot": c["bot"].i64, "id": c["id"].i64, "take": true]) }

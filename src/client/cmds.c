@@ -191,6 +191,11 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
         yyjson_val *take = yyjson_obj_get(o, "take");
         if (!id(o, "bot", &p) || !id(o, "id", &t) || t > 0x7fffffff || !yyjson_is_bool(take)) why = "ycc-cmd-field";
         else { m = msg(CMD_BOT_MEMORY); m->ver = (uint64_t)p; m->i1 = yyjson_get_bool(take) ? YC_MEMCMD_ACCEPT : YC_MEMCMD_DROP; m->i2 = (int)t; }
+    } else if (!strcmp(op, "bot_skill_refuse")) {   /* a skill a bot wants to keep, not wanted: {bot, name, at (the version shown)} */
+        const char *name = str(o, "name");
+        long long at = 0;
+        if (!id(o, "bot", &p) || !name || !*name || strlen(name) > 64 || !num(o, "at", &at) || at <= 0) why = "ycc-cmd-field";
+        else { m = msg(CMD_BOT_SKILL); m->ver = (uint64_t)p; m->i1 = YC_BSKCMD_REFUSE; m->s1 = yb_strdup(name); m->thread = at; }
     } else if (!strcmp(op, "automation_on")) {   /* an automation that stopped itself, on again: {id} */
         if (!id(o, "id", &t)) why = "ycc-cmd-field";
         else { m = msg(CMD_AUTOMATION_SET); m->ver = (uint64_t)t; m->s1 = yb_strdup("{\"enabled\":true}"); }

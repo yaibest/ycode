@@ -662,7 +662,7 @@ static void view_inbox(doc *d, val *o) {
 }
 
 /* bots: what the bots' owner is waited for beside their conversations' requests (those are in the inbox's "waiting"): the
- * questions and proposals first, then the automations stopped by failures, then lines for their memory; each with what an app needs to
+ * questions and proposals first, then the automations stopped by failures, then skills it wants to keep, then lines for their memory; each with what an app needs to
  * show and answer it (commands bot_answer, automation_on, bot_memory). RK_BOT_HOME of the bots EV_BOT says have some */
 #define BOT_CARDS 60   /* listed at most, "count" the whole */
 
@@ -724,8 +724,8 @@ static void view_bots(doc *d, val *o) {
         if (r && r->blob) docs[i] = yyjson_read(r->blob, r->n, 0);
         else if (!r || r->state != RS_ERROR) ready = false;
     }
-    static const char *const lists[3] = { "asks", "automations", "memory" };
-    for (int pass = 0; pass < 3; pass++) for (int i = 0; i < cmodel_bot_count(); i++) {
+    static const char *const lists[4] = { "asks", "automations", "skills", "memory" };
+    for (int pass = 0; pass < 4; pass++) for (int i = 0; i < cmodel_bot_count(); i++) {
         const cm_bot *b = cmodel_bot_at(i);
         yyjson_val *l = yyjson_obj_get(yyjson_doc_get_root(docs[i]), lists[pass]), *q;
         size_t k, n;
@@ -760,6 +760,15 @@ static void view_bots(doc *d, val *o) {
                 copy_str(d, x, "title", q, "name");
                 copy_str(d, x, "detail", q, "last_note");
                 yyjson_mut_obj_add_sint(d, x, "at", yyjson_get_sint(yyjson_obj_get(q, "last_at")));
+            } else if (pass == 2) {   /* a skill it wrote in a turn not its owner's: refused here (bot_skill_refuse); read whole, and agreed to, at the computer */
+                int64_t at = yyjson_get_sint(yyjson_obj_get(q, "at"));
+                val *x = bot_card(d, arr, b, "skill", q);
+                yyjson_mut_obj_put(x, yyjson_mut_str(d, "id"), yyjson_mut_sint(d, (at & 0xffffffffffll) * 64 + (int64_t)(k & 63)));   /* (it has none: a name) */
+                copy_str(d, x, "title", q, "name");
+                copy_str(d, x, "detail", q, "desc");
+                copy_str(d, x, "from", q, "from");
+                yyjson_mut_obj_add_bool(d, x, "changed", yyjson_get_bool(yyjson_obj_get(q, "change")));
+                yyjson_mut_obj_add_sint(d, x, "at", at);
             } else {
                 val *x = bot_card(d, arr, b, "memory", q);
                 bool text = yyjson_get_len(yyjson_obj_get(q, "text")) > 0;

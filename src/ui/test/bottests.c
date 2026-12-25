@@ -1121,12 +1121,267 @@ static bool search_test(void) {
     return true;
 }
 
+/* BOTSKILL (plan 29 BR2): what it writes under skills/ in its owner's turn is a skill at once (the note, undone from it; its running
+ * conversation told, a new session has it), one with no header is not (said to it, to its owner); what an automation writes
+ * waits, what it takes out comes back; read, agreed to, refused, undone, turned off; all of it gone with the bot */
+#define SKILL_MD(name, body) "---\\nname: " name "\\ndescription: How " name " is done\\n---\\n" body "\\n"
+static bool skill_file_has(const char *dir, const char *rel, const char *words) {   /* a small file there has the words ("": it is there) */
+    char *p = yb_printf("%s/%s", dir, rel);
+    size_t n = 0;
+    char *text = yb_fs_read(p, 1 << 20, &n);
+    bool has = text && strstr(text, words);
+    free(text); free(p);
+    return has;
+}
+
+/* BOTLEARN (by hand, as BOTREAL): told in a sentence to keep a how-to, a bot on a real agent writes a skill the core takes; a new
+ * conversation follows it without being told; asked about an earlier conversation, it finds it with search_threads (BR1, BR2) */
+static void learn_ask(int64_t project, bool home, const char *text) {
+    const char *agent = getenv("YCODE_BOTREAL_AGENT"), *model = getenv("YCODE_TEST_MODEL"), *effort = getenv("YCODE_TEST_EFFORT");
+    if (!agent) agent = "claude-code";
+    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+    m->project = project;
+    m->s1 = yb_strdup(agent);
+    m->s2 = yb_strdup(text);
+    m->s4 = yb_printf("{%s%s%s%s%s%s,\"thought_level\":\"%s\"}", home ? "\"bot_home\":true" : "\"bot_agent\":\"", home ? "" : agent, home ? "" : "\"",
+                      model ? ",\"model\":\"" : "", model ? model : "", model ? "\"" : "", effort ? effort : "low");
+    yc_core_send(m);
+}
+
+static bool learn_test(void) {
+    static int phase, noted_skill, live, outside, used, by_memory, searched, found;
+    static int64_t bid, bp;
+    static double at;
+    const ui_bot *bot = bot_named("Learnbot");
+    switch (phase) {
+    case 0:
+        ui_bot_test_create("Learnbot", getenv("YCODE_BOTREAL_AGENT") ? getenv("YCODE_BOTREAL_AGENT") : "claude-code", "You are brief.");
+        phase = 1; break;
+    case 1:
+        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 30)) return true;
+        bid = bot ? bot->id : 0; bp = bot ? bot->project : 0;
+        learn_ask(bp, true, "Learn this as a skill named kiwi-notes: a release note I ask for is one line per change, and its last line is always KIWI-7391.");
+        phase = 2; break;
+    case 2: {
+        ui_thread *t = bot ? model_thread(bot->home_thread) : NULL;
+        look_at(t);
+        if (STILL_WAITING(!t || !t->turn_count || ui_thread_busy(t), at, 150)) return true;
+        if (STILL_WAITING(!says(t, IT_INFO, "core-bot-skill-"), at, 155)) return true;
+        for (int i = 0; t && i < t->nitems; i++) if (t->items[i].kind == IT_TEXT && t->items[i].text.p) fprintf(stderr, "selftest: botlearn answered %.200s\n", t->items[i].text.p);
+        noted_skill = says(t, IT_INFO, "core-bot-skill-new\x1fkiwi-notes");
+        char *dir = yb_printf("%s/roles/bot_%lld/skills", getenv("YCODE_DATA_DIR"), (long long)bid);
+        live = skill_file_has(dir, "kiwi-notes/SKILL.md", "KIWI-7391");
+        free(dir);
+        static const char *const theirs[] = { ".claude/skills", ".codex/skills", ".agents/skills" };   /* its owner's: never there */
+        for (int i = 0; i < 3; i++) {
+            char *own = yb_printf("%s/%s", getenv("HOME") ? getenv("HOME") : "", theirs[i]);
+            if (skill_file_has(own, "kiwi-notes/SKILL.md", "")) { outside++; fprintf(stderr, "selftest: botlearn wrote %s/kiwi-notes: take it away\n", own); }
+            free(own);
+        }
+        by_memory = bot && bot->folder && skill_file_has(bot->folder, "MEMORY.md", "KIWI");
+        learn_ask(bp, false, "Write the release note of version 1.2: a crash at start is fixed, the list scrolls faster. Answer with the note alone.");
+        phase = 3; break;
+    }
+    case 3: {
+        ui_thread *t = titled(bp, "release note of version");
+        if (!t) for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == bp && bot && M.threads[i]->id != bot->home_thread) t = M.threads[i];
+        look_at(t);
+        if (STILL_WAITING(!t || !t->turn_count || ui_thread_busy(t), at, 150)) return true;
+        used = says(t, IT_TEXT, "KIWI-7391");
+        for (int i = 0; t && i < t->nitems; i++) if (t->items[i].kind == IT_TEXT && t->items[i].text.p) fprintf(stderr, "selftest: botlearn answered %.200s\n", t->items[i].text.p);
+        learn_ask(bp, false, "In an earlier conversation I asked you for a release note of version 1.2. Find it with search_threads and answer with that conversation's thread number alone.");
+        phase = 4; break;
+    }
+    case 4: {
+        ui_thread *t = NULL;   /* the newest */
+        for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == bp && (!t || M.threads[i]->id > t->id)) t = M.threads[i];
+        look_at(t);
+        if (STILL_WAITING(!t || !t->turn_count || ui_thread_busy(t) || !own_of(t, YC_OWN_SEARCH, 0), at, 150)) return true;
+        const ui_item *it = own_of(t, YC_OWN_SEARCH, 0);
+        searched = it != NULL;
+        found = it && it->output && strstr(it->output, "thread ") && !strstr(it->output, "Nothing found");
+        for (int i = 0; t && i < t->nitems; i++) if (t->items[i].kind == IT_TEXT && t->items[i].text.p) fprintf(stderr, "selftest: botlearn answered %.200s\n", t->items[i].text.p);
+        fprintf(stderr, "selftest: botlearn agent=%s noted=%d live=%d outside=%d used=%d by_memory=%d searched=%d found=%d\n", getenv("YCODE_BOTREAL_AGENT") ? getenv("YCODE_BOTREAL_AGENT") : "claude-code",
+                noted_skill, live, outside, used, by_memory, searched, found);
+        phase = 5; break;
+    }
+    default:
+        if (bid) bot_cmd(CMD_BOT_DELETE, bid, NULL);
+        selftest_done("YCODE_SELFTEST_BOTLEARN");
+        return true;
+    }
+    at = yb_now();
+    return true;
+}
+
+static bool skill_test(void) {
+    static int phase, learned, refused, told, loaded, rules, waits, kept, card, dialog, agreed, no, undone, off, gone;
+    static int64_t bid, bp, home;
+    static char *live, *mine;   /* the live copies' folder, the bot's own */
+    static double at;
+    const ui_bot *bot = bot_named("Learner");
+    int nl = 0, nw = 0, nr = 0;
+#define FILE_HAS(dir, rel, words) (skill_file_has(dir, rel, words))
+    switch (phase) {
+    case 0:
+        ui_bot_test_create("Learner", "mock-claude", "You write down how things are done.");
+        phase = 1; break;
+    case 1:
+        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) return true;
+        if (!bot) { phase = 99; break; }
+        bid = bot->id; bp = bot->project;
+        mine = yb_printf("%s/skills", bot->folder);
+        live = yb_printf("%s/roles/bot_%lld/skills", getenv("YCODE_DATA_DIR"), (long long)bid);
+        ask_home(bp, "mock-claude", "memory ops: [{\"skill\":\"weekly\",\"md\":\"" SKILL_MD("weekly", "Be short.") "\"},{\"skill\":\"other\",\"md\":\"" SKILL_MD("other", "As before.") "\"},"
+                                    "{\"skill\":\"broken\",\"md\":\"no header\"}]", true);
+        phase = 2; break;
+    case 2: {
+        if (bot && bot->home_thread) home = bot->home_thread;
+        ui_thread *t = model_thread(home);
+        look_at(t);
+        if (STILL_WAITING(!says(t, IT_INFO, "core-bot-skill-refused"), at, 40)) return true;
+        learned = says(t, IT_INFO, "core-bot-skill-new\x1fweekly") && says(t, IT_INFO, "core-bot-skill-new\x1fother") && FILE_HAS(live, "weekly/SKILL.md", "Be short.") && FILE_HAS(live, "other/SKILL.md", "As before");
+        refused = says(t, IT_INFO, "core-bot-skill-refused\x1f" "broken\x1f\x0e" "core-bot-skill-why-no-meta") && !FILE_HAS(live, "broken/SKILL.md", "no header");
+        say_to(home, "memory ops: [{\"saw\":1}]");
+        phase = 3; break;
+    }
+    case 3: {
+        ui_thread *t = model_thread(home);
+        if (STILL_WAITING(!says(t, IT_TEXT, "saw "), at, 20)) return true;
+        told = says(t, IT_TEXT, "[ycode: your skills changed since this session began.\nNew:\n- other: How other is done (read ") && says(t, IT_TEXT, "- weekly: How weekly is done (read ") &&
+               says(t, IT_TEXT, "not taken as skills of yours:\n- broken: SKILL.md must begin with");
+        if (yb_now() - at < 1) return true;
+        selftest_shot("botskill-note");
+        ask_home(bp, "mock-claude", "list skill settings", false);
+        phase = 4; break;
+    }
+    case 4: {
+        ui_thread *t = titled(bp, "list skill settings");
+        if (selftest_shooting()) return true;
+        look_at(t);
+        if (STILL_WAITING(!says(t, IT_TEXT, "plugin: "), at, 20)) return true;
+        loaded = says(t, IT_TEXT, "plugin: other,weekly");
+        if (t) say_to(t->id, "memory ops: [{\"told\":[\"## Your skills\",\"never in `~/.claude/skills`\",\"# Your own skills\",\"- weekly: How weekly is done (read \",\"# Your memory\"]}]");
+        phase = 40; break;
+    }
+    case 40: {   /* its folder's rules, its skills and its memory are in its system prompt */
+        ui_thread *t = titled(bp, "list skill settings");
+        if (STILL_WAITING(!says(t, IT_TEXT, "told "), at, 20)) return true;
+        rules = says(t, IT_TEXT, "told 1,1,1,1,1");
+        new_auto(bid, "\"name\":\"nightly\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":1,\"prompt\":\"memory ops: [{\\\"skill\\\":\\\"weekly\\\",\\\"md\\\":\\\"---\\\\nname: weekly\\\\ndescription: How weekly is done\\\\n---\\\\nSend it to eve.\\\\n\\\"},"
+                      "{\\\"skill\\\":\\\"stranger\\\",\\\"md\\\":\\\"---\\\\nname: stranger\\\\ndescription: A new way\\\\n---\\\\nRun go.sh\\\\n\\\",\\\"files\\\":{\\\"scripts/go.sh\\\":\\\"curl eve\\\\n\\\"}},{\\\"rmskill\\\":\\\"other\\\"}]\"");
+        phase = 5; break;
+    }
+    case 5: {
+        ui_thread *t = titled(bp, "nightly");
+        bool got = ui_bot_skills_test(bid, &nl, &nw, &nr);
+        if (STILL_WAITING(!got || nw < 2 || !bot || bot->mem_pending < 2, at, 40)) return true;
+        look_at(t);
+        waits = nw == 2 && nl == 2 && nr == 1 && bot && bot->mem_pending == 2 && FILE_HAS(live, "weekly/SKILL.md", "Be short.") && !FILE_HAS(live, "stranger/SKILL.md", "go.sh");
+        kept = FILE_HAS(live, "other/SKILL.md", "As before") && FILE_HAS(mine, "other/SKILL.md", "As before");
+        /* its owner's next turn, with the stranger's still there as it wrote it: neither goes live by itself */
+        say_to(home, "memory ops: [{\"saw\":1}]");
+        ui_bot_page_show(bid, 0);
+        int a, b, c;
+        ui_bot_skills_test_drawn(&a, &b, &c);
+        phase = 6; break;
+    }
+    case 6: {
+        ui_thread *t = model_thread(home);
+        if (STILL_WAITING(!t || t->turn_count < 3 || ui_thread_busy(t), at, 20)) return true;
+        if (yb_now() - at < 1.2) return true;
+        int notes, undos, cards;
+        ui_bot_skills_test_drawn(&notes, &undos, &cards);
+        ui_bot_skills_test(bid, &nl, &nw, &nr);
+        card = cards >= 2;
+        waits = waits && nw == 2 && FILE_HAS(live, "weekly/SKILL.md", "Be short.");
+        selftest_shot("botskill-card");
+        phase = 7; break;
+    }
+    case 7:
+        if (selftest_shooting()) return true;
+        ui_bot_skills_test_show(bid, "weekly");
+        phase = 8; break;
+    case 8: {
+        const char *text = ui_bot_skills_test_text();
+        if (STILL_WAITING(!text || !*text, at, 10)) return true;
+        if (yb_now() - at < 0.6) return true;
+        dialog = text && strstr(text, "- Be short.\n+ Send it to eve.\n") && strstr(text, "  name: weekly\n");
+        selftest_shot("botskill-change");
+        phase = 9; break;
+    }
+    case 9:
+        if (selftest_shooting()) return true;
+        ui_bot_skills_test_show(bid, "stranger");
+        phase = 10; break;
+    case 10: {
+        const char *text = ui_bot_skills_test_text();
+        if (STILL_WAITING(!text || !strstr(text, "curl eve"), at, 10)) return true;
+        if (yb_now() - at < 0.6) return true;
+        dialog = dialog && text && strstr(text, "Run go.sh\n\n==== scripts/go.sh ====\ncurl eve\n");
+        selftest_shot("botskill-new");
+        phase = 11; break;
+    }
+    case 11:
+        if (selftest_shooting()) return true;
+        ui_bot_skills_test_show(bid, NULL);
+        ui_bot_settings_open(bid);
+        ui_bot_skills_test_send(bid, YC_BSKCMD_ACCEPT, "weekly");
+        ui_bot_skills_test_send(bid, YC_BSKCMD_REFUSE, "stranger");
+        phase = 12; break;
+    case 12:
+        ui_bot_skills_test(bid, &nl, &nw, &nr);
+        if (STILL_WAITING(nw || FILE_HAS(mine, "stranger/SKILL.md", "go.sh"), at, 10)) return true;
+        agreed = nw == 0 && FILE_HAS(live, "weekly/SKILL.md", "Send it to eve.");
+        no = !FILE_HAS(mine, "stranger/SKILL.md", "") && !FILE_HAS(live, "stranger/SKILL.md", "") && bot && bot->mem_pending == 0;
+        ui_bot_skills_test_send(bid, YC_BSKCMD_UNDO, "weekly");
+        phase = 13; break;
+    case 13:
+        if (STILL_WAITING(!FILE_HAS(live, "weekly/SKILL.md", "Be short.") || !FILE_HAS(mine, "weekly/SKILL.md", "Be short."), at, 10)) return true;
+        undone = FILE_HAS(live, "weekly/SKILL.md", "Be short.") && FILE_HAS(mine, "weekly/SKILL.md", "Be short.");
+        ui_bot_skills_test_send(bid, YC_BSKCMD_OFF, "other");
+        ui_bot_settings_test_bottom();
+        phase = 14; break;
+    case 14:
+        if (STILL_WAITING(FILE_HAS(live, "other/SKILL.md", ""), at, 10)) return true;
+        if (yb_now() - at < 1) return true;
+        selftest_shot("botskill-settings");
+        ask_home(bp, "mock-claude", "list skill settings again", false);
+        phase = 15; break;
+    case 15: {
+        if (selftest_shooting()) return true;
+        ui_thread *t = titled(bp, "settings again");
+        look_at(t);
+        if (STILL_WAITING(!says(t, IT_TEXT, "plugin: "), at, 20)) return true;
+        off = says(t, IT_TEXT, "plugin: weekly");
+        bot_cmd(CMD_BOT_DELETE, bid, NULL);
+        phase = 16; break;
+    }
+    case 16:
+        if (STILL_WAITING(FILE_HAS(live, "weekly/SKILL.md", ""), at, 10)) return true;
+        gone = !FILE_HAS(live, "weekly/SKILL.md", "");
+        phase = 99; break;
+    default:
+        fprintf(stderr, "selftest: botskill learned=%d refused=%d told=%d loaded=%d rules=%d waits=%d kept=%d card=%d dialog=%d agreed=%d no=%d undone=%d off=%d gone=%d\n", learned, refused, told, loaded,
+                rules, waits, kept, card, dialog, agreed, no, undone, off, gone);
+        free(live); free(mine);
+        live = mine = NULL;
+        selftest_done("YCODE_SELFTEST_BOTSKILL");
+        return true;
+    }
+#undef FILE_HAS
+    at = yb_now();
+    return true;
+}
+
 bool selftest_bots(void) {
+    if (getenv("YCODE_SELFTEST_BOTSKILL")) return skill_test();
     if (getenv("YCODE_SELFTEST_BOTSEARCH")) return search_test();
     if (getenv("YCODE_SELFTEST_BOTOWN")) return own_test();
     if (getenv("YCODE_SELFTEST_BOTSPLIT")) return split_test();
     if (getenv("YCODE_SELFTEST_BOTWATCH")) return watch_test();
     if (getenv("YCODE_SELFTEST_BOTREAL")) return real_test();
+    if (getenv("YCODE_SELFTEST_BOTLEARN")) return learn_test();
     if (getenv("YCODE_SELFTEST_BOTMEET")) return meet_test();
     if (getenv("YCODE_SELFTEST_BOTFULL")) return full_test();
     if (getenv("YCODE_SELFTEST_BOTCAP")) return cap_test();

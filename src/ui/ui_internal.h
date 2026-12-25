@@ -63,6 +63,7 @@
  *     platfield.c   batch 9: the platform's field (an address looked up, a link, a config; the official one offered)
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; an automation's form; the tray started
+ *     botskills.c a bot's own skills: the settings' section, one that waits, the note that learned one, one whole (RK_BOT_SKILLS)
  *     botchannels.c a bot's channels in its settings: Telegram's token, state, owner to confirm, members, access asked for
  *     bothome.c     the bot page's overview: what waits for the owner, what works, its automations, what went on lately (RK_BOT_HOME)
  *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
@@ -1293,6 +1294,17 @@ int ui_bot_card_there(const ui_bot *b, int64_t automation, int64_t ask);   /* on
 void ui_bot_card_body(cui_ctx *ui, const ui_bot *b, int64_t automation, int64_t ask, const char *words, double since);   /* in the caller's box; words: while it is not here; since: seconds it has been in view */
 void ui_bot_cards_test(int *autos, int *asks, int *open);
 int64_t ui_bot_cards_test_open(int64_t bot, int kind, int n);
+/* botskills.c (BR2): in its settings; a card's body for one that waits (w: RK_BOT_HOME's, RK_BOT_SKILLS'); the note of a turn that
+ * learned one (false: not such a note); the dialogs (one whole, "delete it?") */
+void ui_bot_skills_section(cui_ctx *ui, const ui_bot *b);
+void ui_bot_skill_card(cui_ctx *ui, const ui_bot *b, struct yyjson_val *w);
+bool ui_bot_skill_note(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char *text);
+void ui_bot_skill_dialogs(cui_ctx *ui);
+bool ui_bot_skills_test(int64_t bot, int *live, int *waits, int *refused);
+bool ui_bot_skills_test_send(int64_t bot, int op, const char *name);
+void ui_bot_skills_test_show(int64_t bot, const char *name);
+const char *ui_bot_skills_test_text(void);
+void ui_bot_skills_test_drawn(int *notes, int *undos, int *cards);
 void ui_bot_channels_section(cui_ctx *ui, int64_t bot);   /* botchannels.c: who can reach it */
 void ui_bot_channels_test(int64_t bot, int *chans, int *pending, int *requests, int *members);
 void ui_bot_channels_test_confirm(void);

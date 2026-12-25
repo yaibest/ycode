@@ -96,7 +96,7 @@ CMake：`ycode_client` 是静态库（base、proto、`os/fs.c`、`src/client/` �
 | `mark {thread, what: pin/archive/snooze, value}`、`seen {thread, turn}` | `toast_done {id}` |
 | | `reconnect {}`：连接断着时马上再试；`foreground {on}`：应用在前台（断着时马上试、之后每 15 s 一次，见 `docs/remote.md`“重连”） |
 | `rename_thread {thread, title}`、`add_project {path}`、`queue {thread, action, id?, text?}` | |
-| `bot_answer {id, how: reply/dismiss/accept/refuse, option? 或 text?}`、`bot_memory {bot, id, take}`、`automation_on {id}`（第 21 批） | |
+| `bot_answer {id, how: reply/dismiss/accept/refuse, option? 或 text?}`、`bot_memory {bot, id, take}`、`bot_skill_refuse {bot, name, at}`（只有不要；同意要在电脑上看过全文）、`automation_on {id}`（第 21 批） | |
 
 出错（字段不对、没连上、环境不存在）都变成 `app` 里的一条提示，文字是 `ycc-…` 的 id。
 

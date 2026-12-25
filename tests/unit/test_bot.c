@@ -3,6 +3,7 @@
 #include "unit.h"
 #include "base/util.h"
 #include "core/core_internal.h"
+#include "core/bot/skillrule.h"
 #include "core/bot/toolargs.h"
 #include "proto/cronsay.h"
 #include "proto/evhead.h"
@@ -17,6 +18,7 @@ void test_bot_toolargs(void);
 void test_bot_purpose(void);
 void test_bot_evhead(void);
 static void test_bot_cronsay(void);
+static void test_bot_skills(void);
 
 void test_bot(void) {
     test_bot_schedule();
@@ -25,6 +27,7 @@ void test_bot(void) {
     test_bot_purpose();
     test_bot_evhead();
     test_bot_cronsay();
+    test_bot_skills();
     const char *good[] = { "Daily report", "值班", "日报 bot-2", "Zoë", "レビュー", "a", "x-1" };
     for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) CHECK(yc_bot_name_ok(good[i]));
     const char *bad[] = { NULL, "", " lead", "trail ", "two\nlines", "a/b", "..", "a\\b", "tab\there", "-", "   ",
@@ -232,4 +235,68 @@ void test_bot_evhead(void) {   /* the line over what ycode brings to a bot, as a
     CHECK(head_is("[ycode: your owner answers what you asked them (question 3: \"Merge \"it\"?\")]\n\nYes", YC_HEAD_ANSWER, "Merge \"it\"?", "", "Yes"));
     CHECK(head_is("[ycode: your owner did not answer in 14 days.]", YC_HEAD_NOTE, "your owner did not answer in 14 days.", "", ""));
     CHECK(head_is("[ycode event: schedule]", 0, "", "", "") && head_is("hello [ycode: x]", 0, "", "", "") && head_is("[ycode event: a \xc2\xb7 b]\n\nx", 0, "", "", "") && head_is("", 0, "", "", ""));
+}
+
+/* BR2: what becomes of a skill after a turn; its SKILL.md's start; its changes line by line; what a session is told */
+static void test_bot_skills(void) {
+#define DECIDE(...) yc_bsk_decide(&(yc_bsk_state){ __VA_ARGS__ })
+    yc_bsk_do d = DECIDE(.there = true, .sig = 5, .owner = true);
+    CHECK(d.act == YC_BSKD_TAKE);
+    CHECK(DECIDE(.there = true, .sig = 5).act == YC_BSKD_WAIT);   /* not the owner's turn */
+    CHECK(DECIDE(.there = true, .sig = 5, .own = true, .live_sig = 5).act == YC_BSKD_NOTHING);
+    CHECK(DECIDE(.there = true, .sig = 6, .own = true, .live_sig = 5).act == YC_BSKD_WAIT);
+    CHECK(DECIDE(.there = true, .sig = 6, .own = true, .live_sig = 5, .owner = true).act == YC_BSKD_TAKE);
+    /* what waits does not go live with the owner's next turn, as it was or written on */
+    CHECK(DECIDE(.there = true, .sig = 6, .waits = true, .wait_sig = 6, .owner = true).act == YC_BSKD_NOTHING);
+    d = DECIDE(.there = true, .sig = 7, .waits = true, .wait_sig = 6, .owner = true);
+    CHECK(d.act == YC_BSKD_WAIT && !d.unwait);
+    d = DECIDE(.there = true, .sig = 5, .own = true, .live_sig = 5, .waits = true, .wait_sig = 6);   /* put back as it was: nothing waits */
+    CHECK(d.act == YC_BSKD_NOTHING && d.unwait);
+    /* taken out */
+    CHECK(DECIDE(.own = true, .owner = true).act == YC_BSKD_GONE && DECIDE(.own = true).act == YC_BSKD_PUT_BACK && DECIDE(.waits = true).unwait);
+    CHECK(DECIDE(.installed = true, .owner = true).act == YC_BSKD_NOTHING);   /* (one its owner installed: never in the bot's folder) */
+    /* refused, once a version; another's hand in it is remembered */
+    d = DECIDE(.there = true, .sig = 5, .installed = true, .owner = true);
+    CHECK(d.act == YC_BSKD_REFUSE && d.why == YC_BSKW_TAKEN && !d.other);
+    d = DECIDE(.there = true, .sig = 5, .why = YC_BSKW_NO_META);
+    CHECK(d.act == YC_BSKD_REFUSE && d.why == YC_BSKW_NO_META && d.other);
+    CHECK(DECIDE(.there = true, .sig = 5, .why = YC_BSKW_NO_META, .refused = true, .refused_sig = 5).act == YC_BSKD_NOTHING);
+    d = DECIDE(.there = true, .sig = 6, .refused = true, .refused_other = true, .refused_sig = 5, .owner = true);
+    CHECK(d.act == YC_BSKD_WAIT && d.unrefuse);
+    CHECK(DECIDE(.there = true, .sig = 6, .refused = true, .refused_sig = 5, .owner = true).act == YC_BSKD_TAKE);
+    d = DECIDE(.there = true, .sig = 7, .why = YC_BSKW_LINK, .waits = true, .wait_sig = 6, .owner = true);
+    CHECK(d.act == YC_BSKD_REFUSE && d.unwait && d.other);
+    /* the most there are: a new one refused, one of them still changed */
+    CHECK(DECIDE(.there = true, .sig = 5, .full = true, .owner = true).why == YC_BSKW_FULL);
+    CHECK(DECIDE(.there = true, .sig = 6, .own = true, .live_sig = 5, .full = true, .owner = true).act == YC_BSKD_TAKE);
+    CHECK(DECIDE(.there = true, .why = YC_BSKW_UNREAD, .own = true, .live_sig = 5, .owner = true).act == YC_BSKD_NOTHING);   /* (not read just now) */
+#undef DECIDE
+    static const char ok[] = "---\nname: weekly\ndescription: How the week is told\n---\nBody\n", none[] = "# Weekly\n", nodesc[] = "---\nname: weekly\n---\n";
+    char desc[64];
+    CHECK(yc_bsk_meta("weekly", ok, sizeof ok - 1, desc, sizeof desc) == YC_BSKW_OK && !strcmp(desc, "How the week is told"));
+    CHECK(yc_bsk_meta("daily", ok, sizeof ok - 1, NULL, 0) == YC_BSKW_NAME && yc_bsk_meta("weekly", none, sizeof none - 1, NULL, 0) == YC_BSKW_NO_META);
+    CHECK(yc_bsk_meta("weekly", nodesc, sizeof nodesc - 1, NULL, 0) == YC_BSKW_NO_META && yc_bsk_meta("weekly", NULL, 0, desc, sizeof desc) == YC_BSKW_NO_META && !desc[0]);
+    for (int w = 1; w < YC_BSKW_KINDS; w++) CHECK(*yc_bsk_why_words(w));
+    static const struct { const char *a, *b, *d; } T[] = {
+        { "a\nb\nc\n", "a\nX\nc\n", "  a\n- b\n+ X\n  c\n" }, { "", "a\n", "+ a\n" }, { "a\nb", "a\nb", "  a\n  b\n" }, { "a\nb\n", "b\n", "- a\n  b\n" },
+        { "a\n", "a\nb", "  a\n+ b\n" }, { "1\n2\n3\n4\n5\n", "1\n3\n4\nx\n5\n", "  1\n- 2\n  3\n  4\n+ x\n  5\n" }, { "", "", "" }, { "a\n", "", "- a\n" } };
+    for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) {
+        char *s = yc_bsk_diff(T[i].a, strlen(T[i].a), T[i].b, strlen(T[i].b));
+        CHECK(s && !strcmp(s, T[i].d));
+        if (s && strcmp(s, T[i].d)) fprintf(stderr, "  diff %zu: %s\n", i, s);
+        free(s);
+    }
+    static const char v1[] = "a\x1f" "1\x1f/s/a/SKILL.md\x1fOne\n" "b\x1f" "2\x1f/s/b/SKILL.md\x1fTwo\n", v2[] = "b\x1f" "3\x1f/s/b/SKILL.md\x1fTwo b\n" "ab\x1f" "1\x1f/s/ab/SKILL.md\x1fThree\n";
+    CHECK(!yc_bsk_delta(v1, v1) && !yc_bsk_delta("", "") && !yc_bsk_delta(NULL, ""));
+    char *s = yc_bsk_delta(v1, v2);
+    CHECK(s && !strcmp(s, "[ycode: your skills changed since this session began.\nNew:\n- ab: Three (read /s/ab/SKILL.md before you use it)\n"
+                          "Changed:\n- b: Two b (read /s/b/SKILL.md before you use it)\nNo longer there: a]\n\n"));
+    free(s);
+    s = yc_bsk_delta(NULL, v1);
+    CHECK(s && strstr(s, "[ycode: your skills.\n- a: One (read") && strstr(s, "- b: Two"));
+    free(s);
+    s = yc_bsk_list(v1);
+    CHECK(s && !strcmp(s, "- a: One (read /s/a/SKILL.md before you use it)\n- b: Two (read /s/b/SKILL.md before you use it)\n"));
+    free(s);
+    CHECK(!yc_bsk_list("") && !yc_bsk_list(NULL));
 }

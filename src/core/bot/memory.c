@@ -519,7 +519,9 @@ void yc_memory_before_turn(yc_thread *t, int64_t bot) {   /* bot.c, before its A
     mem_job *j = job_new(OP_BEGIN, bot);
     j->accept = !others(t, false);   /* no other turn in the home: the file's changes since are the owner's */
     j->by = YC_MEMBY_OWNER;
+    bool accept = j->accept;
     run(j);
+    if (accept) yc_botskill_before_turn(t, bot);   /* (its skills the same way: botskill.c) */
 }
 
 void yc_memory_turn_ended(yc_thread *t) {
@@ -532,6 +534,7 @@ void yc_memory_turn_ended(yc_thread *t) {
     j->by = j->turn.owner ? YC_MEMBY_BOT : by_of(t);
     j->thread = t->id;
     j->last = !others(t, false);
+    yc_botskill_turn_ended(t, bot, j->turn.owner);   /* (first: the marker goes with this job) */
     if (!j->turn.owner) {   /* M4: what tidy-ups took out lately, by identity ("\nkey\n" each) */
         char *lines = yc_store_mem_tidied(bot, yc_bot_now() - (int64_t)TIDY_GUARD_DAYS * 86400);
         yb_buf g = { 0 };
@@ -563,6 +566,7 @@ void yc_memory_load(void) {
         char *rec = record_path(b), *mark = yb_printf("%s.turn", rec);
         bool cut = yb_fs_exists(mark);   /* (a small stat at start, before the loop runs) */
         free(rec); free(mark);
+        yc_botskill_load(b, cut);
         if (!cut) continue;
         mem_job *j = job_new(OP_TURN, b);
         j->turn.owner = false;

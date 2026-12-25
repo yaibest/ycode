@@ -287,6 +287,7 @@ void ui_bot_settings(cui_ctx *ui, const ui_bot *b) {
             kit_text(ui, yc_tr(e->mode[0] ? TR_bot_permission_asks : TR_bot_permission_full), .small = true, .tone = KIT_TONE_DIM, .fill = true);
             projects_field(ui);
             ui_bot_channels_section(ui, b->id);
+            ui_bot_skills_section(ui, b);
             if (rf_more(ui, "bs-more", &BS.more)) { more(ui, b); rf_more_end(ui); }
         }
     }

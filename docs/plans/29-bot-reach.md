@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[bot 补全](../design/bot/reach.md)（BR1–BR10） · 飞书协议：[`feishu.md`](../design/bot/feishu.md)
 
-**状态**：2026-12-25 立项，设计写完，等用户看过再开工。
+**状态**：2026-12-25 立项并开工，分支 `ycode/bot-reach-29-489`。
 
 ## 目标
 
@@ -81,6 +81,7 @@
 
 | 步 | 状态 |
 |---|---|
-| 0 | Codex 那项在第 2 步前做；飞书那项等用户扫码 |
-| 1 | 做完（12-25）：`search_threads`、短词；单元测试、BOTSEARCH 过。真实 agent 没跑，放到第 2 步一起 |
-| 2–8 | 没开工 |
+| 0 | Codex 那项成立（12-25）；飞书那项等用户扫码 |
+| 1 | 做完（12-25）：`search_threads`、短词；单元测试、BOTSEARCH 过；真实 Claude、Codex 都用它找到了旧对话 |
+| 2 | 做完（12-25）：BOTSKILL、`fuzz_skillmd` 过；BOTLEARN 用真实 Claude（haiku）、Codex（gpt-6-luna）过。顺带修了两处：Claude 的 bot 会话一直没拿到 `AGENTS.md`；技能多时 Codex 不知道学会的技能什么时候用。手机应用没编译 |
+| 3–8 | 没开工 |

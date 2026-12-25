@@ -105,6 +105,8 @@
  *     autocheck.c     what an automation's check says (changed or not, the new lines), one time and an end (pure)
  *     memlines.c      MEMORY.md as lines: kinds, the owner's, a turn's end reconciled, the edits (pure: fuzz_memlines)
  *     memory.c        a bot's memory kept: the record, its history and pending lines, the tools, RK_BOT_MEMORY
+ *     skillrule.c     its own skills: what becomes of one after a turn, what a session is told of them (pure)
+ *     botskill.c      ... kept: the live copy its sessions load, what waits for its owner, the undo, RK_BOT_SKILLS
  *     auto.c          its automations: schedules looked at, caught up or missed, runs recorded
  *     bothome.c       its page: RK_BOT_HOME, which of its threads wait and work, what waits for its owner counted
  *     toolargs.c      what a bot says to its own tools: times, fields, a sentence for each mistake (pure: fuzz_toolargs)
@@ -313,6 +315,7 @@ typedef struct ya_conv {
     char *pref_pending;                    /* the person's picks its agent has not taken yet (catalog.c), JSON {id: value}; not kept */
     char *role;                            /* batch 8: the role it runs as (roles.c), NULL the agent's own */
     char *group_seen;                      /* plan 26 step 3: a project group's members as its session was told them last (group/group.c) */
+    char *skills_seen;                     /* ... and its skills (botskill.c): what its session has, NULL not known */
     char *mem_seen;                        /* a bot's home: the memory view its session was given last (its instructions, a
                                               change told, its own turn's writes), NULL not known; at most a view's size */
     int turn_from;                         /* YC_FROM_*: who started its current (or last) turn (bot memory M1) */
@@ -504,6 +507,19 @@ void yc_memory_command(int64_t bot, int op, int64_t row, const char *s1, const c
 void yc_memory_forget_bot(int64_t bot);          /* its home taken down */
 int yc_memory_pending(int64_t bot);              /* lines waiting for the owner */
 char *yc_memory_extra(int64_t bot);              /* RK_BOT_MEMORY's: its home's folder */
+/* a bot's own skills (bot/botskill.c, docs/design/bot/reach.md BR2), the loop's */
+void yc_botskill_load(int64_t bot, bool cut);    /* at start (memory.c); cut: its last turn was cut off */
+void yc_botskill_before_turn(yc_thread *t, int64_t bot);   /* what its owner changed by hand since */
+void yc_botskill_turn_ended(yc_thread *t, int64_t bot, bool owner);
+void yc_botskill_command(int64_t bot, int op, const char *name, int64_t at);   /* CMD_BOT_SKILL */
+void yc_botskill_forget_bot(int64_t bot);
+void yc_botskill_free(void);
+int yc_botskill_waiting(int64_t bot);            /* waiting for the owner */
+void yc_botskill_seen(yc_thread *t);             /* t's session starts with what is live now */
+char *yc_botskill_list(yc_thread *t);            /* a line a skill of its own, for its system prompt; NULL none */
+char *yc_botskill_delta(yc_thread *t);           /* before a message: what changed since, what was not taken; NULL nothing */
+struct yyjson_mut_doc; struct yyjson_mut_val;
+void yc_botskill_waiting_json(struct yyjson_mut_doc *d, struct yyjson_mut_val *arr, int64_t bot);   /* the pool: RK_BOT_HOME's "skills" */
 void yc_mcp_memory_done(int64_t thread, const char *text, bool error, bool asked);   /* mcp.c: a memory tool's answer; asked: kept for its owner to confirm */
 /* automations (bot/auto.c), the loop's */
 void yc_autos_load(void);                       /* at start, after the bots: runs left going marked unknown */

@@ -107,7 +107,7 @@ static void yc_emit_bot(const yc_bot *b) {
     m->i1 = b->paused;
     int64_t next = yc_autos_next(b->id);
     m->i2 = next > 0 ? (int)(next / 60) : 0;       /* its soonest automation, in minutes (the tray's "next 18:00") */
-    int pend = yc_memory_pending(b->id), asks = yc_asks_open(b->id), perms = yc_bot_perms_open(b->id), stopped = yc_autos_stopped(b->id), wait = asks + perms + stopped;   /* waiting for the owner */
+    int pend = yc_memory_pending(b->id) + yc_botskill_waiting(b->id), asks = yc_asks_open(b->id), perms = yc_bot_perms_open(b->id), stopped = yc_autos_stopped(b->id), wait = asks + perms + stopped;   /* waiting for the owner */
     m->seq = (perms > 255 ? 255 : perms) | (asks > 255 ? 255 : asks) << 8 | (stopped > 255 ? 255 : stopped) << 16;
     m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0) | (yc_bot_shown(b->id) ? 4 : 0) | ((pend > 255 ? 255 : pend) << 8) | ((wait > 255 ? 255 : wait) << 16);
     yc_thread *home = b->home_thread ? yc_thread_get(b->home_thread) : NULL;
@@ -748,6 +748,7 @@ void yc_bot_delete(int64_t id) {
     yc_res_invalidate((yc_rkey){ RK_ROLES, 0, 0, NULL });
     yc_chans_bot_gone(b->id);   /* bot step 3: its channels, their events and outbox */
     yc_memory_forget_bot(b->id);
+    yc_botskill_forget_bot(b->id);
     if (b->project > 0) yc_remove_project(b->project, false);
     yc_msg *g = yc_msg_new(EV_BOT_GONE);
     g->ver = (uint64_t)b->id;
@@ -862,5 +863,6 @@ char *yc_bot_memory_delta(yc_thread *t) {
 }
 
 void yc_bots_free(void) {
+    yc_botskill_free();
     while (bots) { yc_bot *b = bots; bots = b->next; bot_free(b); }
 }

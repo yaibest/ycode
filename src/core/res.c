@@ -83,6 +83,7 @@ static const provider PROVIDERS[] = {
     { RK_THREADSEARCH, YC_LANE_DB, false, yc_res_threadsearch, NULL, WATCH_NONE, ID_NONE, 0 },   /* F3: the conversations' words (FTS5) */
     { RK_BOT_HOME, YC_LANE_DB, false, yc_res_bot_home, NULL, WATCH_NONE, ID_NONE, 0 },   /* bot/bothome.c: extra its project, its threads that wait and work */
     { RK_BOT_MEMORY, YC_LANE_IO, false, yc_res_bot_memory, NULL, WATCH_NONE, ID_NONE, 0 },   /* bot/memory.c: extra its home's folder */
+    { RK_BOT_SKILLS, YC_LANE_IO, false, yc_res_bot_skills, NULL, WATCH_NONE, ID_NONE, 0 },   /* bot/botskill.c: extra its folder */
     { RK_BGOUT, YC_LANE_IO, false, yc_res_bgout, NULL, WATCH_NONE, ID_NONE, 0 },   /* F5: a background task's output, its end */
     { RK_BGCMD, YC_LANE_IO, false, NULL, yc_res_bgcmd_now, WATCH_NONE, ID_NONE, 0 },   /* its command whole: in memory (state.c) */
     { RK_LOG, YC_LANE_GIT, true, yc_res_log, NULL, WATCH_ROOT, ID_ROOT, 1000 },   /* F7 (git/history.c) */
@@ -575,6 +576,7 @@ static void compute(entry *e) {
              : id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder)
              : e->key.kind == RK_BOT_MEMORY ? yc_memory_extra(e->key.id)
+             : e->key.kind == RK_BOT_SKILLS ? yc_bot_folder(e->key.id)
              : e->key.kind == RK_PROJECT_ICON ? yc_project_icon_extra(e->key.id)   /* (the project's record is the loop's) */
              : e->key.kind == RK_BOT_HOME ? yc_bot_home_extra(e->key.id)
              : e->key.kind == RK_SKILLS ? yc_skills_dirs(folder)   /* (the agent catalog is the loop's) */

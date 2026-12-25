@@ -504,3 +504,23 @@ core-srvf-server = 服务器说：{ $a }
 core-srvf-not-empty = 文件夹不是空的：这里只能删除空文件夹。
 core-srvf-outside = 这台电脑上的文件不在这个会话的文件夹里。
 core-srvf-full = 等着传的文件太多了（256 个）。
+
+# bot 自己积累的技能（docs/design/bot/reach.md BR2）
+core-bot-skill-new = 学会了：{ $a }
+core-bot-skill-changed = 改了技能：{ $a }
+core-bot-skill-gone = 收起了技能：{ $a }
+core-bot-skill-waits = 写了一个技能，等你同意：{ $a }
+core-bot-skill-refused = 没有收作技能：{ $a }。{ $b }
+core-bot-skill-moved = 技能 { $a } 这期间又变了：请再看一次。
+core-bot-skill-taken = 你已经给这个 bot 装了叫 { $a } 的技能：它自己写的同名技能不收。
+core-bot-skill-failed = 技能改不了：{ $a }
+core-bot-skill-why-no-md = 里面没有 SKILL.md。
+core-bot-skill-why-no-meta = SKILL.md 开头没有名字和说明。
+core-bot-skill-why-name = 名字和文件夹的名字不一样，或者超过 64 字节。
+core-bot-skill-why-md-big = SKILL.md 超过 64 KB。
+core-bot-skill-why-files = 文件超过 50 个。
+core-bot-skill-why-bytes = 文件加起来超过 1 MB。
+core-bot-skill-why-link = 里面有链接。
+core-bot-skill-why-deep = 文件夹超过 8 层。
+core-bot-skill-why-taken = 你已经给它装了同名的技能。
+core-bot-skill-why-full = 它已经有 32 个技能了。

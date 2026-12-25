@@ -97,7 +97,7 @@ static void job_free(skill_job *j) {
 
 static bool is_url(const char *s) { return !strncmp(s, "https://", 8) || !strncmp(s, "http://", 7) || !strncmp(s, "git@", 4) || !strncmp(s, "ssh://", 6) || !strncmp(s, "file://", 7); }   /* (file://: a repository here) */
 
-static bool copy_tree(const char *from, const char *to, int *files, uint64_t *bytes, int depth) {
+static bool copy_tree(const char *from, const char *to, int *files, uint64_t *bytes, int max_files, uint64_t max_bytes, int depth) {
     if (depth > 16) return false;
     yb_fs_mkdirs(to, YB_FS_SHARED, NULL);
     uv_fs_t req;
@@ -109,12 +109,12 @@ static bool copy_tree(const char *from, const char *to, int *files, uint64_t *by
         char *a = yb_printf("%s/%s", from, e.name), *b = yb_printf("%s/%s", to, e.name);
         uv_fs_t st;
         if (uv_fs_lstat(NULL, &st, a, NULL) == 0) {
-            if ((st.statbuf.st_mode & 0170000) == 0040000) ok = copy_tree(a, b, files, bytes, depth + 1);
+            if ((st.statbuf.st_mode & 0170000) == 0040000) ok = copy_tree(a, b, files, bytes, max_files, max_bytes, depth + 1);
             else if ((st.statbuf.st_mode & 0170000) == 0100000) {   /* (links in a skill are not followed) */
                 *files += 1;
                 *bytes += st.statbuf.st_size;
                 bool cloned = false;
-                ok = *files <= SKILL_COPY_FILES && *bytes <= SKILL_COPY_BYTES && yb_copy_file(a, b, &cloned) == 0;
+                ok = *files <= max_files && *bytes <= max_bytes && yb_copy_file(a, b, &cloned) == 0;
             }
         }
         uv_fs_req_cleanup(&st);
@@ -122,6 +122,22 @@ static bool copy_tree(const char *from, const char *to, int *files, uint64_t *by
     }
     uv_fs_req_cleanup(&req);
     return ok;
+}
+
+bool yc_skill_copy_tree(const char *from, const char *to, int max_files, uint64_t max_bytes) {   /* (bot/botskill.c) */
+    int files = 0;
+    uint64_t bytes = 0;
+    return copy_tree(from, to, &files, &bytes, max_files, max_bytes, 0);
+}
+
+bool yc_skill_is_script(const char *path) {   /* what an agent may run: its mode, or its kind */
+    static const char *const SCRIPTS[] = { ".sh", ".bash", ".zsh", ".py", ".js", ".mjs", ".ts", ".rb", ".pl", ".ps1", ".bat", ".cmd", ".exe", NULL };
+    const char *slash = strrchr(path, '/'), *dot = strrchr(slash ? slash : path, '.');
+    uv_fs_t st;
+    bool script = uv_fs_lstat(NULL, &st, path, NULL) == 0 && (st.statbuf.st_mode & 0111) != 0;
+    uv_fs_req_cleanup(&st);
+    for (int k = 0; dot && SCRIPTS[k] && !script; k++) script = !strcasecmp(dot, SCRIPTS[k]);
+    return script;
 }
 
 static void list_files(const char *dir, const char *rel, yb_buf *b, int *n, int depth) {   /* "path \t 1 (a script)" lines */
@@ -135,11 +151,7 @@ static void list_files(const char *dir, const char *rel, yb_buf *b, int *n, int 
         if (uv_fs_lstat(NULL, &st, p, NULL) == 0) {
             if ((st.statbuf.st_mode & 0170000) == 0040000) list_files(p, r, b, n, depth + 1);
             else {
-                const char *dot = strrchr(e.name, '.');
-                static const char *const SCRIPTS[] = { ".sh", ".bash", ".zsh", ".py", ".js", ".mjs", ".ts", ".rb", ".pl", ".ps1", ".bat", ".cmd", ".exe", NULL };
-                bool script = (st.statbuf.st_mode & 0111) != 0;
-                for (int k = 0; dot && SCRIPTS[k] && !script; k++) script = !strcasecmp(dot, SCRIPTS[k]);
-                char *line = yb_printf("%s\t%d\n", r, script);
+                char *line = yb_printf("%s\t%d\n", r, yc_skill_is_script(p));
                 yb_buf_puts(b, line);
                 free(line);
                 (*n)++;
@@ -167,7 +179,7 @@ static void stage_work(void *u) {
     } else {
         int files = 0;
         uint64_t bytes = 0;
-        if (!copy_tree(j->source, j->tmp, &files, &bytes, 0)) { j->err = yb_strdup(YC_T("core-skill-copy-failed")); return; }
+        if (!copy_tree(j->source, j->tmp, &files, &bytes, SKILL_COPY_FILES, SKILL_COPY_BYTES, 0)) { j->err = yb_strdup(YC_T("core-skill-copy-failed")); return; }
     }
     char *mdp = yb_printf("%s/SKILL.md", j->tmp);
     size_t n = 0;
@@ -297,6 +309,27 @@ static void done_after(void *u, bool ran) {
     yc_res_invalidate_kind(RK_SKILLS);   /* (every folder's list: the window may be on a worktree's) */
     yc_skills_catalog_refresh();          /* J32, J33 */
     job_free(j);
+}
+
+/* one deleted some other way (a bot's settings, bot/botskill.c): its record goes, whatever its name was */
+static void forget_work(void *u) {
+    const char *path = u;
+    yyjson_mut_doc *md = record_read();
+    yyjson_mut_val *root = yyjson_mut_doc_get_root(md), *k, *v;
+    size_t i, n;
+    yyjson_mut_obj_foreach(root, i, n, k, v) {
+        const char *at = yyjson_mut_get_str(yyjson_mut_obj_get(v, "path"));
+        if (!at || strcmp(at, path)) continue;
+        yyjson_mut_obj_remove_key(root, yyjson_mut_get_str(k));
+        record_write(md);
+        break;
+    }
+    yyjson_mut_doc_free(md);
+}
+static void forget_after(void *u, bool ran) { (void)ran; free(u); yc_res_invalidate_kind(RK_SKILLS); }
+
+void yc_skill_forget_path(char *path) {
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "skills.json" }, forget_work, forget_after, path);
 }
 
 /* ---- updates (J31: git pull, its diff confirmed first) ---- */

@@ -508,3 +508,23 @@ core-srvf-server = The server says: { $a }
 core-srvf-not-empty = The folder is not empty: only an empty one can be removed here.
 core-srvf-outside = The file on this computer is not inside the conversation’s folder.
 core-srvf-full = Too many files are waiting already (256).
+
+# a bot's own skills (docs/design/bot/reach.md BR2)
+core-bot-skill-new = Learned a skill: { $a }
+core-bot-skill-changed = Changed its skill { $a }
+core-bot-skill-gone = Put its skill { $a } away
+core-bot-skill-waits = Wrote a skill that waits for you: { $a }
+core-bot-skill-refused = Not taken as a skill: { $a }. { $b }
+core-bot-skill-moved = The skill { $a } changed meanwhile: look at it again.
+core-bot-skill-taken = You installed a skill named { $a } for this bot: its own of that name is not taken.
+core-bot-skill-failed = The skill could not be changed: { $a }
+core-bot-skill-why-no-md = It has no SKILL.md.
+core-bot-skill-why-no-meta = Its SKILL.md does not begin with a name and a description.
+core-bot-skill-why-name = Its name is not its folder’s, or is longer than 64 bytes.
+core-bot-skill-why-md-big = Its SKILL.md is larger than 64 KB.
+core-bot-skill-why-files = It has more than 50 files.
+core-bot-skill-why-bytes = Its files are larger than 1 MB together.
+core-bot-skill-why-link = It has a link in it.
+core-bot-skill-why-deep = Its folders go more than 8 deep.
+core-bot-skill-why-taken = You installed one of that name for it.
+core-bot-skill-why-full = It has 32 skills already.

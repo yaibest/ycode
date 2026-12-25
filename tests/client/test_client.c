@@ -913,12 +913,13 @@ static void test_bots(void) {
            "{\"id\":22,\"kind\":1,\"question\":\"Watch\",\"payload\":{\"op\":\"create\",\"fields\":{\"prompt\":\"look\",\"schedule\":\"*/7 9-18 * * 1-5\",\"precheck\":\"glab\",\"check_when\":1}},\"state\":0},"
            "{\"id\":23,\"kind\":1,\"question\":\"Old\",\"payload\":{\"op\":\"delete\",\"id\":7},\"state\":0},"
            "{\"id\":20,\"kind\":0,\"question\":\"Before\",\"state\":1}],"
+           "\"skills\":[{\"name\":\"weekly\",\"desc\":\"How the week is told\",\"at\":77,\"from\":\"Nightly\",\"change\":true}],"
            "\"memory\":[{\"id\":3,\"label\":\"Ann\",\"line\":\"- (user) short\",\"text\":\"short\"}]}";
     feed(RK_BOT_HOME, 2, 0, NULL, home, strlen(home));
     CHECK(ycc_view_use("bots") != none);
     d = view("bots");
     yyjson_val *l = yyjson_obj_get(yyjson_doc_get_root(d), "waiting"), *x = yyjson_arr_get(l, 0), *w;
-    CHECK(ycc_view_ready() && yyjson_arr_size(l) == 5);
+    CHECK(ycc_view_ready() && yyjson_arr_size(l) == 6);
     CHECK(yyjson_equals_str(yyjson_obj_get(x, "kind"), "question") && yyjson_get_int(yyjson_obj_get(x, "id")) == 21 && yyjson_get_int(yyjson_obj_get(x, "bot")) == 2
           && yyjson_equals_str(yyjson_obj_get(x, "name"), "GitLab") && yyjson_arr_size(yyjson_obj_get(x, "options")) == 2 && yyjson_get_int(yyjson_obj_get(x, "thread")) == 40);
     x = yyjson_arr_get(l, 1);
@@ -929,6 +930,9 @@ static void test_bots(void) {
     x = yyjson_arr_get(l, 3);
     CHECK(yyjson_equals_str(yyjson_obj_get(x, "kind"), "stopped") && yyjson_get_int(yyjson_obj_get(x, "id")) == 7 && yyjson_equals_str(yyjson_obj_get(x, "detail"), "boom"));
     x = yyjson_arr_get(l, 4);
+    CHECK(yyjson_equals_str(yyjson_obj_get(x, "kind"), "skill") && yyjson_equals_str(yyjson_obj_get(x, "title"), "weekly") && yyjson_get_sint(yyjson_obj_get(x, "at")) == 77
+          && yyjson_get_sint(yyjson_obj_get(x, "id")) == 77 * 64 && yyjson_get_bool(yyjson_obj_get(x, "changed")));
+    x = yyjson_arr_get(l, 5);
     CHECK(yyjson_equals_str(yyjson_obj_get(x, "kind"), "memory") && yyjson_equals_str(yyjson_obj_get(x, "title"), "short") && yyjson_equals_str(yyjson_obj_get(x, "from"), "Ann"));
     yyjson_doc_free(d);
     m = ev(EV_BOT_GONE); m->ver = 2;
@@ -947,6 +951,9 @@ static void test_bots(void) {
     CHECK(!parse("{\"op\":\"bot_memory\",\"bot\":2,\"id\":3,\"take\":true}", &op) && op.msg->kind == CMD_BOT_MEMORY && op.msg->ver == 2 && op.msg->i1 == YC_MEMCMD_ACCEPT && op.msg->i2 == 3);
     ycc_op_free(&op);
     CHECK(parse("{\"op\":\"bot_memory\",\"bot\":2,\"id\":3}", &op));
+    CHECK(!parse("{\"op\":\"bot_skill_refuse\",\"bot\":2,\"name\":\"weekly\",\"at\":77}", &op) && op.msg->kind == CMD_BOT_SKILL && op.msg->i1 == YC_BSKCMD_REFUSE && op.msg->thread == 77 && !strcmp(op.msg->s1, "weekly"));
+    ycc_op_free(&op);
+    CHECK(parse("{\"op\":\"bot_skill_refuse\",\"bot\":2,\"name\":\"weekly\"}", &op) && parse("{\"op\":\"bot_skill_refuse\",\"bot\":2,\"at\":77}", &op));
     CHECK(!parse("{\"op\":\"automation_on\",\"id\":7}", &op) && op.msg->kind == CMD_AUTOMATION_SET && op.msg->ver == 7 && !strcmp(op.msg->s1, "{\"enabled\":true}"));
     ycc_op_free(&op);
 }
