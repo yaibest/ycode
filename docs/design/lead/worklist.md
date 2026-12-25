@@ -2,7 +2,7 @@
 
 [设计总览](../README.md) · 计划：[第 30 批](../../plans/30-lead.md) · 同组：[主会话和清单](lead.md)（LD1–LD10，先读它）、[合并和撤回](merge.md)（MG1–MG7） · 建在上面的：[派活链](../roles/chain.md)、[工作树](../worktree/model-create.md)、[bot 的问主人](../bot/assistant.md)（BT7）、[跑腿](../group/errand.md)（ER3 的挑错）
 
-**状态**：2026-12-25 写成设计，没有开工。代码行号是 `30556306` 的。
+**状态**：2026-12-25 写成设计，当天开工；做到哪一步见计划。代码行号是 `db7d9ebf` 的。
 
 一件事走完是这样：
 
@@ -30,7 +30,7 @@
 | 来源 | 你说的，agent 加的，agent 加的但你点过头 | 程序 |
 | 状态、经过、花费、改动、检查结果 | | 程序 |
 
-schema 的编号开工时再定（现在 master 是 44，第 29 批用了 45）。
+数据库从 48 起（第 29 批用到 47）。
 
 ```sql
 CREATE TABLE leads(                          -- 一个项目最多一行
@@ -116,7 +116,7 @@ CREATE TABLE command_consents(               -- 你同意过的、来自仓库�
 | 参数 | 做什么 |
 |---|---|
 | `add` | 加几件：标题、`said`、做到什么算完、给干活的、在哪做、等哪几件、碰哪里、给谁做、要不要你看 |
-| `change` | 改几件的上面任何一栏，或者挪位置 |
+| `change` | 改几件的上面任何一栏，或者挪位置。`said` 只往上加，不换掉原来的。正在做的那件，改了什么由程序告诉做它的会话 |
 | `judge` | 对检查过了的一件表态：`pass`，或 `return` 加上哪里不对 |
 | `start` | 现在就开。手动档里，只在你说话的那一轮能用 |
 | `drop` | 不做了，写为什么。你说的事，它只能在你说话的那一轮放下 |
@@ -124,6 +124,9 @@ CREATE TABLE command_consents(               -- 你同意过的、来自仓库�
 | `ask_switch` | 请你开全自动、开合并开关、调高上限：变成一张卡片，你点了才算 |
 
 答复是每一样的结果，加上清单现在的样子。拒绝时写明现在能做什么。
+
+- 一次调用里，同一件只能出现在 `change`、`judge`、`drop` 其中一样里。
+- 做完的、放下的不能再改、再表态、再放下：拒绝，写明“想要不一样的，加一件新的”。
 
 干活的一个：**`hand_in`**（WL7）。
 
@@ -383,7 +386,7 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 | `core/lead/workargs.c`、`said.c`、`leadtext.c` | 读参数、核对原话、拼任务书和叫醒的消息。纯函数 |
 | `ui/leads.c`，`ui/views/leadpanel.c`、`leadlist.c`、`workview.c`、`workcards.c` | 副本、面板、清单、一件的详情、对话里的卡片 |
 
-改到的：`core/state.c`（`yc_ev_turn_ended` 先问推进）、`core/mcp/mcp.c`（工具表；`MCP_STARTS` 改成只数没做完的，`mcp.c:133` 现在做完的也算）、`core/bot/asks.c`（带上主会话和哪一件）、`core/git/worktree.c`（setup、子模块）、`core/term/runconfig.c`（`check`）、`core/lanes.c`（`CHECK`）、`core/group/grouptext.c`（主会话的说明）、`proto/msg.h`、`proto/route.c`。
+改到的：`core/state.c`（`yc_ev_turn_ended` 先问推进）、`core/mcp/mcp.c`（工具表；`MCP_STARTS` 改成只数没做完的，`mcp.c:138` 现在做完的也算）、`core/bot/asks.c`（带上主会话和哪一件）、`core/git/worktree.c`（setup、子模块）、`core/term/runconfig.c`（`check`）、`core/lanes.c`（`CHECK`）、`core/group/grouptext.c`（主会话的说明）、`proto/msg.h`、`proto/route.c`。
 
 ## 怎么测
 
