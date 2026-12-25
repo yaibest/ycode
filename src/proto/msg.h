@@ -195,6 +195,12 @@ enum {
                           (core/bot/botpack.h's JSON), i3 how many things could not be taken along; IN ver the bot made, s1 its name, s2 the
                           agent it runs on when that is not the one it ran on (NULL the same), i2 its automations (all off), i3 those not
                           taken; FAILED s1 why (a YC_T id) */
+    EV_LEAD,           /* plan 30 (docs/design/lead/worklist.md; core/lead/lead.c): a project's list of work in short, for where the list itself
+                          (RK_LEAD) is not looked at: project it, thread its main conversation (0 none), i1 YC_LEAD_*, i2 how many are being
+                          done, i3 how many go no further without the person, seq the unfinished in all, ver those they are to look at. One
+                          for each project that has a list, when a client is greeted and when one of these changed */
+    EV_LEAD_DONE,      /* CMD_LEAD's, CMD_WORK's answer, to the client that asked: seq its, project, ver the item (the first one added), i1
+                          YC_LEADNO_OK or why nothing was done */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -439,6 +445,12 @@ enum {
                               on when they are off: it is the person's doing) */
     CMD_BOT_LOOK,          /* plan 29 BR7 (core/bot/look.c): ver the bot, i1 YC_LOOK_*: NOW it has a look (nothing new since the last: nobody is
                               sent); GO, NO thread one of its suggestions (RK_BOT_HOME): to its main conversation as the owner's words; not wanted */
+    CMD_LEAD,              /* plan 30 (core/lead/lead.c): project's list of work, made when it has none; seq the client's (EV_LEAD_DONE), i1 YC_LEADCMD_*:
+                              KEEPER thread the main conversation from now on (0 none); SET s1 JSON of what changes: {"together": how many at
+                              once, "who": {"role" or "agent", "model", "thought_level", "mode"} (null: as the person starts their own)} */
+    CMD_WORK,              /* plan 30 (core/lead/lead.c): an item of project's list, by the person: seq the client's (EV_LEAD_DONE), ver the item, i1
+                              YC_WORKCMD_*: SET s1 what set_work takes (core/lead/workargs.c), theirs: ver not used. SAY s1 to the one who does it: it
+                              goes on with that. AGREE s1 the command it waits for them to agree to, as they were shown it */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -583,8 +595,15 @@ enum { YC_WORKF_LOOK = 1 /* only the person can say that it is right */, YC_WORK
        YC_WORKF_TAKEN = 8 /* its conversation is theirs now */, YC_WORKF_GO = 16 /* by hand: told to start */, YC_WORKF_HALT = 32 /* they stopped it */,
        YC_WORKF_EMPTY = 64 /* back with nothing changed: nothing to merge */ };
 enum { YC_LEAD_HAND = 0, YC_LEAD_AUTO, YC_LEAD_FULL };
+enum { YC_LEADCMD_KEEPER = 0, YC_LEADCMD_SET };
+enum { YC_WORKCMD_SET = 0, YC_WORKCMD_YES /* an idea: wanted */, YC_WORKCMD_LATER, YC_WORKCMD_READY /* put off; not any more */, YC_WORKCMD_LOOKED,
+       YC_WORKCMD_SAY, YC_WORKCMD_AGREE, YC_WORKCMD_MERGED /* it is in the main branch already, however it came there */ };
+/* EV_LEAD_DONE: not to an item as it is now; no such item, project, conversation; the list is full; what was asked cannot be read; no such agent or
+ * role; that conversation cannot keep a list (sent out by another, a bot's, its agent takes no tools of ycode's) */
+enum { YC_LEADNO_OK = 0, YC_LEADNO_NOW, YC_LEADNO_GONE, YC_LEADNO_FULL, YC_LEADNO_BAD, YC_LEADNO_WHO, YC_LEADNO_KEEPER };
 #define YC_LEAD_TOGETHER 3          /* items of a list done at once, at most */
 #define YC_LEAD_PAGE 50             /* rows of a page of RK_LEADDONE, RK_LEADLOG */
+#define YC_LEAD_MOST (64u << 10)    /* RK_LEAD's bytes: past them the reports are left out, then the last items */
 /* What happened to an item, kept (work_log: when, whose doing, `n` and a text besides; "" none): RK_LEADLOG, RK_WORK. A number is added
  * at the end only. TURN and WAITED are for the numbers alone, not shown */
 enum { YC_WL_ADDED = 1 /* n: YC_WORK_SAID ... */, YC_WL_YES /* an agent's idea agreed to */, YC_WL_LATER, YC_WL_READY /* put off; not any more */, YC_WL_GO /* told
@@ -870,6 +889,16 @@ enum {
                           (YC_BSKW_*)}]}. path a name: that one: {name, there, waits, change, at, from, files: [{path, script, state (0 as it was, 1
                           new, 2 changed, 3 gone)}], text (what waits, or is live: SKILL.md, then the others after a "==== path ====" line each;
                           a changed file line by line, "+ ", "- " or two spaces before each), cut} */
+    RK_LEAD,           /* plan 30 (core/lead/works.c): id a project: its list of work, JSON {thread (its main conversation, 0 none), mode, together, who,
+                          today: {done, tokens}, works: [...], more (how many of the last ones are left out: YC_LEAD_MOST)}. Each of works, in their
+                          order: {id, state, title, project, source, flags, thread, was, fails, backs, tokens, created, started, ended, asked, after:
+                          [ids], gone, gone_title, command, who, report (its beginning), whom, why, item} (YC_WORK_*, YC_WORKF_*; whom it waits for,
+                          YC_FOR_*, YC_WAIT_*): a number that is 0 and a text that is none are left out. {} it has none yet */
+    RK_LEADDONE,       /* id a project, n a page: those that are over, the last first: {total, works: [... as above]} */
+    RK_LEADLOG,        /* id a project, n a page: what happened, the last first: {total, rows: [{id, at, kind (YC_WL_*), whose (YC_BY_*), n, text, work,
+                          title}], weeks (page 0): [{from, done, said, returned, tokens, lead_tokens, waited}]} */
+    RK_WORK,           /* id an item: as in RK_LEAD, with {done, brief, touches, watch, files, branch, tree, base, on: [ids], said: [{text, thread, seq}]},
+                          its report whole, log: [... as rows above, the first first] */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

@@ -1,0 +1,345 @@
+/* What is asked of the lists: by the clients (CMD_LEAD, CMD_WORK: the person themselves) and by set_work, whoever calls it (leads.h;
+ * docs/design/lead/worklist.md WL2-WL4, lead.md LD5, LD9). It is read whole first; then done, then written, and only then is anyone
+ * told of it: a conversation what is wrong with what it did, or what its item is now; one whose item is dropped is stopped. */
+#include "core/lead/leads.h"
+#include "core/core_internal.h"
+#include "core/agent/roles.h"
+#include "core/group/group.h"
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define ASKED_MOST (128u << 10)   /* bytes of a command's JSON; more is refused */
+
+static bool runs(const yc_thread *t) { return t->status == TH_RUNNING || t->status == TH_STARTING; }
+
+/* ---- what the arguments name ---- */
+
+int64_t yc_lead_where(const yc_lead *l, yyjson_val *item, char **no) {
+    yyjson_val *v = yyjson_obj_get(item, "project");
+    const char *name = yyjson_get_str(v);
+    const int64_t id = yyjson_is_int(v) ? yyjson_get_sint(v) : 0;
+    if (!yc_group_is(l->project)) {
+        const yc_project *p = yc_project_get(l->project);
+        if ((!name && !id) || id == l->project || (name && p && p->name && !strcmp(name, p->name))) return l->project;
+        *no = yb_strdup("project: this list is of one project: leave it out");
+        return 0;
+    }
+    int64_t member[YC_GROUP_MEMBERS];
+    const int n = yc_group_members(l->project, member);
+    yb_buf names = { 0 };
+    for (int i = 0; i < n; i++) {
+        const yc_project *p = yc_project_get(member[i]);
+        if (member[i] == id || (name && p && p->name && !strcmp(name, p->name))) { yb_buf_free(&names); return member[i]; }
+        yb_buf_puts(&names, i ? ", \"" : "\"");
+        yb_buf_puts(&names, p && p->name ? p->name : "");
+        yb_buf_puts(&names, "\"");
+    }
+    char *all = names.len ? yb_buf_take(&names) : NULL;
+    *no = all ? yb_printf("project: which repository it is done in, one of %s", all) : yb_strdup("project: this group has no projects yet");
+    free(all);
+    return 0;
+}
+
+char *yc_lead_who(const char *name, char **no) {
+    const yc_role *r = yc_role_find(name);
+    if (!r) r = yc_role_named(name);
+    if (r && !yc_role_is_bot(r->id)) return yc_json_with(NULL, "role", r->id);
+    if (!r && yc_agent_find(name)) return yc_json_with(NULL, "agent", name);
+    *no = r ? yb_strdup("who: a bot does no items: name a role or an agent") : yb_printf("who: there is no role or agent \"%.*s\"", (int)yb_utf8_cut(name, strlen(name), 80), name);
+    return NULL;
+}
+
+/* who does it as the clients say it, an object: only what is known of it, and there. NULL: it is not (*why YC_LEADNO_*) */
+static char *who_of(yyjson_val *o, int *why) {
+    static const char *const keys[] = { "role", "agent", "model", "thought_level", "mode" };
+    char *json = NULL;
+    *why = YC_LEADNO_BAD;
+    if (!yyjson_is_obj(o)) return NULL;
+    const char *role = yyjson_get_str(yyjson_obj_get(o, "role")), *agent = yyjson_get_str(yyjson_obj_get(o, "agent"));
+    if (!role == !agent) return NULL;
+    *why = YC_LEADNO_WHO;
+    if (role ? !yc_role_exists(role) || yc_role_is_bot(role) : !yc_agent_find(agent)) return NULL;
+    *why = YC_LEADNO_BAD;
+    for (int i = 0; i < 5; i++) {
+        const char *v = yyjson_get_str(yyjson_obj_get(o, keys[i]));
+        if (!v || !*v) continue;
+        if (strlen(v) > 200) { free(json); return NULL; }
+        char *more = yc_json_with(json, keys[i], v);
+        free(json);
+        json = more;
+    }
+    *why = YC_LEADNO_OK;
+    return json;
+}
+
+/* ---- set_work ---- */
+
+typedef struct { int64_t thread; char *say; const char *card; bool stop, gone; } deed;   /* once the list is written. gone: deleted (its worktree is only being made) */
+
+bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int whose, int64_t *first, yb_buf *no) {
+    yc_changes c;
+    *first = 0;
+    if (!yc_changes_read(args, ask, &c, no)) { yc_changes_free(&c); return false; }
+    struct { int state; int64_t thread; bool halted, taken, making; } was[YC_WORK_CHANGES];
+    for (int i = 0; i < c.n; i++) {
+        const yc_work *w = c.c[i].id > 0 ? yc_lead_work(l, c.c[i].id) : NULL;
+        was[i].state = w ? w->state : -1;
+        was[i].thread = w ? w->thread : 0;
+        was[i].halted = w && (w->flags & YC_WORKF_HALT);
+        was[i].taken = w && (w->flags & YC_WORKF_TAKEN);
+        was[i].making = w && w->making;
+    }
+    yc_changes_do(l, &c, yc_works_last(), (int64_t)time(NULL));
+    deed todo[2 * YC_WORK_CHANGES];
+    int n = 0;
+    for (int i = 0; i < c.n; i++) {
+        const yc_change *x = &c.c[i];
+        yc_work *w = yc_lead_work(l, x->id);
+        if (x->kind == YC_WC_DECIDED) {   /* (it may be of an item that is over, or of none) */
+            char *json = yc_json_with(NULL, "what", x->what ? x->what : "");
+            const char *const more[2][2] = { { "why", x->why }, { "undo", x->undo } };
+            for (int k = 0; k < 2; k++) if (more[k][1]) { char *s = yc_json_with(json, more[k][0], more[k][1]); free(json); json = s; }
+            yc_lead_log(l, &(yc_work){ .id = x->id }, YC_WL_DECIDED, whose, 0, json);
+            free(json);
+            continue;
+        }
+        if (!w) continue;
+        const bool held = was[i].state == YC_WORK_STUCK || was[i].halted || ((was[i].state == YC_WORK_BACK || was[i].state == YC_WORK_DONE) && !was[i].thread);
+        switch (x->kind) {
+        case YC_WC_ADD:
+            if (!*first) *first = w->id;
+            yc_lead_log(l, w, YC_WL_ADDED, whose, w->source, NULL);
+            break;
+        case YC_WC_CHANGE:
+            yc_lead_log(l, w, YC_WL_CHANGED, whose, 0, NULL);
+            if (was[i].state == YC_WORK_IDEA && w->state != YC_WORK_IDEA) yc_lead_log(l, w, YC_WL_YES, whose, 0, NULL);
+            if (held && (x->has & YC_WH_WHO) && w->state == YC_WORK_QUEUED) yc_lead_log(l, w, YC_WL_AGAIN, whose, 0, NULL);
+            break;
+        case YC_WC_JUDGE:
+            yc_lead_log(l, w, x->pass ? YC_WL_PASSED : YC_WL_RETURNED, whose, 0, x->why);
+            if (x->pass && w->state == YC_WORK_MERGED) yc_lead_log(l, w, YC_WL_MERGED, YC_BY_APP, 0, NULL);   /* (nothing of it is to be merged) */
+            if (x->pass || w->state != YC_WORK_DOING) break;
+            todo[n++] = (deed){ .thread = w->thread, .say = yc_work_word(w, x->why, ask->person), .card = ask->person ? NULL : YC_CARD_MORE };
+            w->untold = 0;
+            w->told = w->nsaid;
+            break;
+        case YC_WC_START:
+            if (w->state == YC_WORK_QUEUED) yc_lead_log(l, w, held ? YC_WL_AGAIN : YC_WL_GO, whose, 0, NULL);
+            break;
+        case YC_WC_DROP:
+            yc_lead_log(l, w, YC_WL_DROPPED, whose, 0, x->why);
+            if (was[i].state == YC_WORK_DOING && was[i].thread && !was[i].taken) todo[n++] = (deed){ .thread = was[i].thread, .stop = !was[i].making, .gone = was[i].making };
+            break;
+        default: break;
+        }
+    }
+    for (int i = 0; i < c.n; i++) {   /* those at work on it: what it is now. (Back, or stopped by the person: with what they are told next) */
+        yc_work *w = yc_lead_work(l, c.c[i].id);
+        if (!w || !w->untold || w->state != YC_WORK_DOING || !w->thread || (w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)) || n == 2 * YC_WORK_CHANGES) continue;
+        todo[n++] = (deed){ .thread = w->thread, .say = yc_work_word(w, NULL, ask->person), .card = YC_CARD_MORE };
+        w->untold = 0;
+        w->told = w->nsaid;
+    }
+    yc_changes_free(&c);
+    yc_lead_save(l);
+    for (int i = 0; i < n; i++) {
+        yc_thread *t = yc_thread_get(todo[i].thread);
+        if (t && todo[i].say) yc_work_say(t, todo[i].say, todo[i].card);
+        if (t && todo[i].stop && runs(t)) yc_driven_stop(t);
+        if (t && todo[i].gone) yc_thread_delete(t);
+        free(todo[i].say);
+    }
+    yc_lead_due(l);
+    return true;
+}
+
+/* ---- the clients ---- */
+
+static void answer(const yc_msg *m, int64_t item, int why) {
+    yc_msg *r = yc_msg_new(EV_LEAD_DONE);
+    r->seq = m->seq;
+    r->project = m->project;
+    r->ver = (uint64_t)item;
+    r->i1 = why;
+    yc_emit(r);
+}
+
+/* the main conversation from now on; what is being done goes on, and reports to it */
+static int keep(int64_t project, int64_t thread) {
+    yc_thread *t = thread ? yc_thread_get(thread) : NULL;
+    if (thread && !t) return YC_LEADNO_GONE;
+    if (t && (t->project != project || t->parent || t->errand || yc_bot_of_project(project) || yc_lead_work_of(t, NULL) || !yc_thread_can_dispatch(t))) return YC_LEADNO_KEEPER;
+    yc_lead *l = t ? yc_lead_made(project) : yc_lead_of(project);
+    if (!l) return t ? YC_LEADNO_GONE : YC_LEADNO_OK;   /* (none and no list: as it is) */
+    if (l->thread == thread) return YC_LEADNO_OK;
+    yc_thread *was = l->thread ? yc_thread_get(l->thread) : NULL;
+    l->thread = thread;
+    l->now->put = true;
+    yc_lead_log(l, NULL, YC_WL_KEEPER, YC_BY_PERSON, thread, NULL);
+    for (int i = 0; i < l->nworks; i++) {
+        yc_thread *x = l->works[i]->thread ? yc_thread_get(l->works[i]->thread) : NULL;
+        if (!x || (l->works[i]->flags & YC_WORKF_TAKEN) || x->driven == thread) continue;
+        x->driven = thread;
+        yc_store_set_driven(x->id, thread);
+        yc_emit_thread(x);
+    }
+    yc_lead_save(l);
+    yc_lead_due(l);
+    if (was) yc_emit_summary(was);
+    if (t) yc_emit_summary(t);
+    return YC_LEADNO_OK;
+}
+
+static int set(int64_t project, const char *json) {
+    yyjson_doc *d = json && strlen(json) <= ASKED_MOST ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d), *together = yyjson_obj_get(o, "together"), *who = yyjson_obj_get(o, "who");
+    int why = yyjson_is_obj(o) && (!together || (yyjson_is_int(together) && yyjson_get_sint(together) >= 1 && yyjson_get_sint(together) <= YC_LEAD_TOGETHER)) ? YC_LEADNO_OK : YC_LEADNO_BAD;
+    char *by = why == YC_LEADNO_OK && who && !yyjson_is_null(who) ? who_of(who, &why) : NULL;
+    yc_lead *l = why == YC_LEADNO_OK ? yc_lead_made(project) : NULL;
+    if (why == YC_LEADNO_OK && !l) why = YC_LEADNO_GONE;
+    if (l) {
+        if (together) l->together = (int)yyjson_get_sint(together);
+        if (who) { free(l->who); l->who = by; by = NULL; }
+        l->now->put = true;
+        yc_lead_save(l);
+        yc_lead_due(l);
+    }
+    free(by);
+    yyjson_doc_free(d);
+    return why;
+}
+
+void yc_lead_cmd(const yc_msg *m) {
+    switch (m->i1) {
+    case YC_LEADCMD_KEEPER: answer(m, 0, keep(m->project, m->thread)); break;
+    case YC_LEADCMD_SET: answer(m, 0, set(m->project, m->s1)); break;
+    default: answer(m, 0, YC_LEADNO_BAD); break;
+    }
+}
+
+/* The person changes the list: the same words as set_work's, theirs, so nothing is looked for in what they said */
+typedef struct { yc_lead *l; int nobody; } asked;   /* nobody: YC_LEADNO_WHO, that agent or role is not there */
+static int over(void *u, int64_t id) { return yc_store_work_state(((const asked *)u)->l->id, id); }
+static bool said(void *u, const char *words, int64_t *thread, int *seq) { (void)u; (void)words; *thread = 0; *seq = 0; return true; }
+static int64_t where(void *u, yyjson_val *item, char **no) { return yc_lead_where(((const asked *)u)->l, item, no); }
+static char *who(void *u, const char *name, char **no) {   /* its id; or an object, with a model and the like */
+    asked *a = u;
+    char *json = NULL;
+    if (*name == '{') {
+        yyjson_doc *d = yyjson_read(name, strlen(name), 0);
+        json = who_of(yyjson_doc_get_root(d), &a->nobody);
+        yyjson_doc_free(d);
+        if (!json) *no = yb_strdup("who");
+    } else if (!(json = yc_lead_who(name, no))) a->nobody = YC_LEADNO_WHO;
+    return json;
+}
+
+static int change(const yc_msg *m, int64_t *first) {
+    yyjson_doc *d = m->s1 && strlen(m->s1) <= ASKED_MOST ? yyjson_read(m->s1, strlen(m->s1), 0) : NULL;
+    yc_lead *l = d ? yc_lead_made(m->project) : NULL;
+    int why = !d ? YC_LEADNO_BAD : !l ? YC_LEADNO_GONE : YC_LEADNO_OK;
+    if (l) {
+        asked a = { l, YC_LEADNO_OK };
+        const yc_change_ask ask = { .lead = l, .person_spoke = true, .person = true, .u = &a, .over = over, .said = said, .where = where, .who = who };
+        yb_buf no = { 0 };
+        const bool full = l->nworks + (int)yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "add")) > YC_WORKS_MAX;
+        if (!yc_lead_change(l, yyjson_doc_get_root(d), &ask, YC_BY_PERSON, first, &no)) why = a.nobody ? a.nobody : full ? YC_LEADNO_FULL : YC_LEADNO_BAD;
+        yb_buf_free(&no);   /* (in an agent's words: the window says it in its own) */
+    }
+    yyjson_doc_free(d);
+    return why;
+}
+
+/* to the one who does it, as if written to it there; nobody does it any more: its item's, and another one takes it over */
+static int say(yc_lead *l, yc_work *w, const char *text) {
+    yc_thread *t = w->thread ? yc_thread_get(w->thread) : NULL;
+    if (!text || !*text) return YC_LEADNO_BAD;
+    if (t && !w->making) {
+        char *s = yc_work_word(w, text, true);
+        w->untold = 0;
+        w->told = w->nsaid;
+        yc_work_say(t, s, NULL);
+        free(s);
+        return YC_LEADNO_OK;
+    }
+    if (strlen(text) > YC_WORK_SAID_MAX || w->nsaid == YC_WORK_SAIDS) return YC_LEADNO_BAD;
+    if (!yc_work_on(l, w, YC_WE_AGAIN)) return YC_LEADNO_NOW;
+    w->said[w->nsaid++] = (yc_said){ yb_strdup(text), 0, 0 };
+    yc_lead_log(l, w, YC_WL_AGAIN, YC_BY_PERSON, 0, NULL);
+    return YC_LEADNO_OK;
+}
+
+/* its repository's setup may be run, this one, word for word: for all that wait for it, in every list */
+static int agree(int64_t project, const char *command, const char *shown) {
+    if (!command || !shown || strcmp(command, shown)) return YC_LEADNO_NOW;   /* (it is another one by now: they are to see that one) */
+    char *cmd = yb_strdup(command);   /* (an item's own: it goes below) */
+    yc_store_consent(project, YC_CONSENT_SETUP, cmd);
+    for (yc_lead *l = yc_leads_all(); l; l = l->next)
+        for (int i = 0; i < l->nworks; i++) {
+            yc_work *w = l->works[i];
+            if (w->project != project || !w->command || strcmp(w->command, cmd)) continue;
+            yb_replace(&w->command, NULL);
+            yc_lead_log(l, w, YC_WL_AGREED, YC_BY_PERSON, 0, cmd);
+            yc_lead_due(l);
+        }
+    free(cmd);
+    return YC_LEADNO_OK;
+}
+
+void yc_work_cmd(const yc_msg *m) {
+    static const struct { int event, log; } plain[] = {
+        [YC_WORKCMD_YES] = { YC_WE_YES, YC_WL_YES }, [YC_WORKCMD_LATER] = { YC_WE_LATER, YC_WL_LATER }, [YC_WORKCMD_READY] = { YC_WE_READY, YC_WL_READY },
+        [YC_WORKCMD_LOOKED] = { YC_WE_LOOKED, YC_WL_LOOKED }, [YC_WORKCMD_MERGED] = { YC_WE_MERGED, YC_WL_MERGED } };
+    int64_t id = (int64_t)m->ver;
+    if (m->i1 == YC_WORKCMD_SET) {
+        id = 0;
+        const int why = change(m, &id);
+        answer(m, id, why);
+        return;
+    }
+    yc_lead *l = yc_lead_of(m->project);
+    yc_work *w = l ? yc_lead_work(l, id) : NULL;
+    int why = YC_LEADNO_BAD;
+    if (!w) why = YC_LEADNO_GONE;
+    else if (m->i1 == YC_WORKCMD_SAY) why = say(l, w, m->s1);
+    else if (m->i1 == YC_WORKCMD_AGREE) why = agree(w->project, w->command, m->s1);
+    else if (m->i1 > 0 && m->i1 < (int)(sizeof plain / sizeof plain[0]) && plain[m->i1].event) {
+        why = yc_work_on(l, w, plain[m->i1].event) ? YC_LEADNO_OK : YC_LEADNO_NOW;
+        if (why == YC_LEADNO_OK) {
+            yc_lead_log(l, w, plain[m->i1].log, YC_BY_PERSON, 0, NULL);
+            if (yc_work_over(w->state)) {
+                w->ended = (int64_t)time(NULL);
+                if (plain[m->i1].log != YC_WL_MERGED) yc_lead_log(l, w, YC_WL_MERGED, YC_BY_APP, 0, NULL);   /* (looked at, and nothing of it is to be merged) */
+            }
+        }
+    }
+    if (why == YC_LEADNO_OK) { yc_lead_save(l); yc_lead_due(l); }
+    answer(m, id, why);
+}
+
+/* ---- a conversation the person takes over ---- */
+
+bool yc_lead_taken(yc_thread *t) {
+    yc_lead *l = NULL;
+    yc_work *w = yc_lead_work_of(t, &l);
+    if (!w) return false;
+    if (!yc_work_on(l, w, YC_WE_TAKE)) return true;
+    w->job = 0;
+    yc_lead_log(l, w, YC_WL_TAKEN, YC_BY_PERSON, 0, NULL);
+    yc_lead_save(l);
+    yc_lead_due(l);
+    return true;
+}
+
+bool yc_lead_given(yc_thread *t) {
+    yc_lead *l = NULL;
+    yc_work *w = yc_lead_work_of(t, &l);
+    if (!w) return false;
+    if (!yc_work_on(l, w, w->state == YC_WORK_DOING ? YC_WE_GIVE_BUSY : YC_WE_GIVE)) return true;   /* (they worked on it: looked at as after any turn of its) */
+    if (!runs(t) && t->last_end == YC_END_STOPPED) t->last_end = YC_END_DONE;   /* (they stopped it, then gave it back: that is not to wait for them) */
+    yc_lead_log(l, w, YC_WL_GIVEN, YC_BY_PERSON, 0, NULL);
+    yc_lead_save(l);
+    yc_lead_due(l);
+    return true;
+}

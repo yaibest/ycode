@@ -3,9 +3,11 @@
 #include "core/core_internal.h"
 #include "core/store.h"
 #include "core/lanes.h"
+#include "core/lead/leads.h"
 #include "core/mcp/searchtool.h"
 #include "proto/msg.h"
 #include "base/util.h"
+#include "os/env.h"
 #include "os/fs.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -247,6 +249,214 @@ static void test_picture(const char *dir) {
     CHECK(yc_picture_put(root, "none/a.md", "x", 1, &made) < 0 && !made);
 }
 
+/* plan 30 (core/lead/): a project's list of work -- the commands as a client's, what comes back, what is kept over an end of the app, and what
+ * the program finds by itself in a repository. Its conversations are made by hand here: no agent is started (WORKLIST does that) */
+static struct { int done, why; int64_t item, thread; int lists, mode, running, asks, left, look; } heard;
+static void hear(void) {   /* what the clients were told since the last time */
+    memset(&heard, 0, sizeof heard);
+    heard.why = -1;
+    for (yc_msg *m = yc_queue_take_all(yc_core_out), *n; m; m = n) {
+        n = m->next;
+        if (m->kind == EV_LEAD_DONE) { heard.done = m->seq; heard.why = (int)m->i1; heard.item = (int64_t)m->ver; }
+        if (m->kind == EV_LEAD) { heard.lists++; heard.thread = m->thread; heard.mode = (int)m->i1; heard.running = (int)m->i2; heard.asks = (int)m->i3; heard.left = m->seq; heard.look = (int)m->ver; }
+        yc_msg_free(m);
+    }
+}
+static int lead_seq;
+static int lead_cmd(int kind, int64_t project, int what, int64_t item, int64_t thread, const char *s1) {   /* the answer (YC_LEADNO_*) */
+    yc_msg *m = yc_msg_new(kind);
+    m->project = project; m->i1 = what; m->ver = (uint64_t)item; m->thread = thread; m->seq = ++lead_seq;
+    m->s1 = yb_strdup(s1);
+    yc_core_handle(m);
+    yc_msg_free(m);
+    hear();
+    CHECK(heard.done == lead_seq);
+    return heard.why;
+}
+#define WORK(what, item, s1) lead_cmd(CMD_WORK, lp, what, item, 0, s1)
+#define KEEP(thread) lead_cmd(CMD_LEAD, lp, YC_LEADCMD_KEEPER, 0, thread, NULL)
+static int64_t lp;
+static bool list_says(const char *what) {   /* RK_LEAD has this in it */
+    size_t n = 0;
+    char *err = NULL, *json = yc_res_lead_now((yc_rkey){ RK_LEAD, lp, 0, NULL }, &n, &err);
+    const bool yes = json && strlen(json) == n && strstr(json, what);
+    if (!yes) printf("  (the list: %s)\n", json ? json : err);
+    free(json);
+    free(err);
+    return yes;
+}
+static yc_thread *a_thread(int64_t project, const char *title) {
+    yc_thread *t = yc_thread_alloc(yc_store_add_thread(project, title, "claude-code"), project);
+    t->title = yb_strdup(title);
+    t->agent = yb_strdup("claude-code");
+    t->driver = &YA_DRIVER_CLAUDE;
+    t->next = CORE.threads;
+    CORE.threads = t;
+    return t;
+}
+static void says(yc_thread *t, int kind, const char *text) {
+    yc_item *it = yc_item_new(t, kind);
+    yb_buf_puts(&it->text, text);
+    yc_item_save(t, it);
+}
+static void run_git(const char *dir, const char *cmds) {
+    char *line = yb_printf("cd '%s' && export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t && { %s; } >/dev/null 2>&1", dir, cmds);
+    CHECK(system(line) == 0);
+    free(line);
+}
+static void tick(uv_timer_t *h) { (void)h; }
+static bool loop_until(bool (*ok)(void)) {   /* the loop turned until then, 8 s at most */
+    uv_timer_t on;   /* (the core's own timers do not keep a loop going) */
+    uv_timer_init(&CORE.loop, &on);
+    uv_timer_start(&on, tick, 2, 2);
+    for (const double end = yb_now() + 8; !ok() && yb_now() < end;) uv_run(&CORE.loop, UV_RUN_ONCE);
+    uv_close((uv_handle_t *)&on, NULL);
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    return ok();
+}
+static yc_work *lw;   /* the item looked at */
+static bool w_back(void) { return lw->state == YC_WORK_BACK; }
+static bool w_asks(void) { return lw->command != NULL; }
+static bool none_left(void) { return !yc_lead_of(lp)->nworks; }
+static bool w_failed(void) { return lw->state == YC_WORK_STUCK; }
+
+static void test_leads(const char *dir) {
+    char path[1100], root[1100], tree[1200], text[1400];
+    snprintf(path, sizeof path, "%s/leads.db", dir);
+    snprintf(root, sizeof root, "%s/repo", dir);
+    snprintf(tree, sizeof tree, "%s/tree", dir);
+    CORE.threads = NULL;
+    CORE.projects = NULL;
+    if (!yc_core_out) yc_core_out = yc_queue_new();
+    CHECK(yc_store_open(path));
+    CHECK(yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    run_git(root, "git init -q -b main && echo one > a.txt && git add -A && git commit -qm one");
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    lp = p->id;
+    if (!yb_env_ready()) { yb_env_prepare(); yb_env_init(); }   /* (git is found through PATH, as the core's) */
+    if (!CORE.data_dir) CORE.data_dir = yb_strdup(dir);
+    yc_agents_load();   /* (which there are to be: none of them is started) */
+    yc_leads_init(&CORE.loop);
+
+    /* none yet; the person's first item makes it */
+    CHECK(list_says("{}") && WORK(YC_WORKCMD_YES, 1, NULL) == YC_LEADNO_GONE && !yc_lead_of(lp));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"title\":\"Faster list\",\"said\":\"make it faster\"},{\"title\":\"Docs\"}]}") == YC_LEADNO_OK && heard.item == 1);
+    CHECK(heard.lists == 1 && heard.left == 2 && !heard.asks && heard.mode == YC_LEAD_HAND);
+    yc_lead *l = yc_lead_of(lp);
+    CHECK(l && l->nworks == 2 && l->works[0]->state == YC_WORK_QUEUED && l->works[0]->source == YC_WORK_SAID && list_says("\"title\":\"Faster list\"") && list_says("\"whom\":1,\"why\":9"));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "nonsense") == YC_LEADNO_BAD && WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"said\":\"no title\"}]}") == YC_LEADNO_BAD && l->nworks == 2);
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"change\":[{\"id\":1,\"who\":\"nobody-of-that-name\"}]}") == YC_LEADNO_WHO && !l->works[0]->who);
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"change\":[{\"id\":1,\"who\":\"{\\\"agent\\\":\\\"claude-code\\\",\\\"model\\\":\\\"haiku\\\",\\\"x\\\":1}\"}]}") == YC_LEADNO_OK && l->works[0]->who && !strcmp(l->works[0]->who, "{\"agent\":\"claude-code\",\"model\":\"haiku\"}"));
+    CHECK(lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"together\":2,\"who\":{\"agent\":\"codex-cli\"}}") == YC_LEADNO_OK && l->together == 2 && list_says("\"together\":2,\"who\":{\"agent\":\"codex-cli\"}"));
+    CHECK(lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"together\":9}") == YC_LEADNO_BAD && lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"who\":{\"agent\":\"none\"}}") == YC_LEADNO_WHO && l->together == 2);
+    CHECK(WORK(YC_WORKCMD_LATER, 2, NULL) == YC_LEADNO_OK && WORK(YC_WORKCMD_LATER, 2, NULL) == YC_LEADNO_OK && WORK(YC_WORKCMD_READY, 2, NULL) == YC_LEADNO_OK && WORK(YC_WORKCMD_READY, 2, NULL) == YC_LEADNO_NOW);
+    CHECK(WORK(YC_WORKCMD_LOOKED, 2, NULL) == YC_LEADNO_NOW && WORK(YC_WORKCMD_SAY, 2, "go on") == YC_LEADNO_NOW && WORK(YC_WORKCMD_MERGED, 2, NULL) == YC_LEADNO_NOW && WORK(77, 2, NULL) == YC_LEADNO_BAD);
+
+    /* who keeps it: a conversation of that project, sent out by nobody */
+    yc_thread *k = a_thread(lp, "main"), *sent = a_thread(lp, "sent"), *t = a_thread(lp, "does #1");
+    sent->driven = sent->origin = k->id;
+    CHECK(KEEP(9999) == YC_LEADNO_GONE && KEEP(sent->id) == YC_LEADNO_KEEPER && KEEP(k->id) == YC_LEADNO_OK && heard.thread == k->id && l->thread == k->id);
+    CHECK(yc_lead_kept_by(k) == l && !yc_lead_kept_by(sent) && yc_thread_can_dispatch(k) && !yc_thread_can_dispatch(sent));
+
+    /* over an end of the app: as it was */
+    yc_leads_free();
+    CHECK(!yc_lead_of(lp));
+    yc_leads_load(0);
+    l = yc_lead_of(lp);
+    CHECK(l && l->nworks == 2 && l->thread == k->id && l->together == 2 && !strcmp(l->works[1]->title, "Docs") && *yc_works_last() == 2);
+
+    /* one done by a conversation, in a worktree: what it left there comes back with it */
+    run_git(root, "git worktree add -q -b ycode/one '../tree'");
+    lw = l->works[0];
+    size_t len = 0;
+    snprintf(text, sizeof text, "%s/.git/refs/heads/main", root);
+    char *base = yb_fs_read(text, 100, &len);
+    if (base) base[strcspn(base, "\n")] = 0;
+    lw->state = YC_WORK_DOING;
+    lw->thread = t->id;
+    lw->started = 5;
+    yb_replace(&lw->tree, tree); yb_replace(&lw->branch, "ycode/one"); yb_replace(&lw->base, base);
+    t->worktree = yb_strdup(tree);
+    t->driven = t->origin = k->id;
+    t->turn = 1;
+    CHECK(yc_lead_work_of(t, NULL) == lw && !yc_thread_can_dispatch(t) && yc_lead_goes_on(t));
+    says(t, IT_USER, "do it"); says(t, IT_TEXT, "Looking."); says(t, IT_TEXT, "Done: it is fast now.");
+    run_git(tree, "printf 'one\\ntwo\\n' > a.txt && printf 'x\\ny\\n' > 'new file.txt' && git add a.txt && git commit -qm two");
+    yc_leads_start();
+    t->ended_at = yb_now();
+    t->last_end = YC_END_DONE;
+    t->turn_spent.out = 1234;
+    k->turn = 1; k->status = TH_RUNNING;   /* (the report waits in its queue) */
+    yc_lead_turn_ended(t);
+    CHECK(loop_until(w_back));
+    CHECK(lw->tokens == 1234 && lw->report && !strcmp(lw->report, "Done: it is fast now.") && lw->files && !strcmp(lw->files, "a.txt +1 -0\nnew file.txt +2 -0") && lw->tip && base && strcmp(lw->tip, base));
+    CHECK(k->nqueue == 1 && k->queue[0].reports == 1 && strstr(k->queue[0].text, "item #1 of the list is back") && strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 1."));
+    CHECK(list_says("\"whom\":2,\"why\":17") && list_says("\"today\":{\"done\":0,\"tokens\":1234}"));
+
+    /* the person says what is wrong, to it itself: it goes on. (Nobody runs it here: only what is told of it) */
+    yc_lead_turn_began(t, "no, faster");
+    CHECK(lw->state == YC_WORK_DOING && !(lw->flags & YC_WORKF_EMPTY));
+    t->last_end = YC_END_ERROR;
+    says(t, IT_USER, "no, faster"); says(t, IT_ERROR, "the network is down");
+    yc_lead_turn_ended(t);
+    CHECK(loop_until(w_failed) && lw->report && !strcmp(lw->report, "the network is down") && lw->fails == 1);
+    CHECK(k->nqueue == 1 && k->queue[0].reports == 2 && strstr(k->queue[0].text, "item #1 of the list is held up"));   /* (the two reports in one message) */
+
+    /* merged by hand, however: found in the main branch */
+    run_git(root, "git merge -q --no-ff -m merged ycode/one");
+    yc_leads_stats before, now;
+    yc_leads_get_stats(&before);
+    yc_lead_turn_ended(k);   /* (it may have been the main conversation) */
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":2}]}") == YC_LEADNO_OK);
+    CHECK(loop_until(none_left));
+    lw = NULL;
+    yc_leads_get_stats(&now);
+    CHECK(now.merged == before.merged + 1 && now.works == 0 && now.lists == 1 && !now.unwritten && !now.notes_lost);
+    size_t n = 0;
+    char *done = yc_store_lead_done_json(lp, 0, &n), *log = yc_store_lead_log_json(lp, 0, &n);
+    CHECK(done && strstr(done, "\"total\":2") && log && strstr(log, "\"text\":\"no, faster\"") && strstr(log, "\"text\":\"the network is down\""));
+    free(done); free(log);
+
+    /* its repository's setup: what is not agreed to is not run, and nothing is started before */
+    run_git(root, "mkdir .ycode && printf '{\"worktree\":{\"setup\":\"touch ready\"}}' > .ycode/run.json");
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"title\":\"Next\",\"ref\":\"n\"}],\"start\":[\"n\"]}") == YC_LEADNO_OK && heard.item == 3);
+    lw = l->nworks ? l->works[0] : NULL;
+    CHECK(lw && lw->id == 3 && loop_until(w_asks) && lw->state == YC_WORK_QUEUED && !lw->thread && !strcmp(lw->command, "touch ready"));
+    CHECK(list_says("\"command\":\"touch ready\"") && l->now->sent.asks == 1);
+    CHECK(WORK(YC_WORKCMD_AGREE, 3, "touch other") == YC_LEADNO_NOW && !yc_store_consented(lp, YC_CONSENT_SETUP, "touch ready"));
+    CHECK(WORK(YC_WORKCMD_AGREE, 3, "touch ready") == YC_LEADNO_OK && yc_store_consented(lp, YC_CONSENT_SETUP, "touch ready") && !lw->command);
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":3}]}") == YC_LEADNO_OK && !l->nworks);   /* (before the loop turns: it would be started) */
+
+    /* its conversations deleted: the main one, the one that does an item */
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"title\":\"Last\",\"said\":\"last\"}]}") == YC_LEADNO_OK && heard.item == 4);
+    lw = l->works[0];
+    lw->state = YC_WORK_DOING; lw->thread = t->id; lw->started = 5; lw->changed = true;
+    yc_thread_delete(k);
+    CHECK(!l->thread && !t->driven);
+    yc_thread_delete(t);
+    CHECK(lw->state == YC_WORK_STUCK && !lw->thread && lw->report && strstr(lw->report, "core-work-lost"));
+    yc_leads_run();
+    hear();
+    CHECK(heard.asks == 1 && heard.left == 1);
+
+    /* the project taken off the list and added again: its list with it */
+    yc_remove_project(lp, true);
+    CHECK(!yc_lead_of(lp));
+    p = yc_add_project_named(root, NULL);
+    l = yc_lead_of(lp);
+    CHECK(p && p->id == lp && l && l->nworks == 1 && l->works[0]->state == YC_WORK_STUCK);
+    hear();
+    CHECK(heard.lists == 1 && heard.asks == 1);
+
+    yc_leads_close();
+    yc_leads_free();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    free(base);
+    yc_store_close();
+}
+
 int main(void) {
     char tpl[1024], dir[1024];
     size_t n = sizeof tpl - 32;
@@ -262,6 +472,7 @@ int main(void) {
     test_spaces(dir);
     test_picture(dir);
     test_lanes();
+    test_leads(dir);
     test_search_words();
     yb_fs_rmtree(dir, 8, NULL);
     printf("core unit: %d checks, %d failed\n", checks, failed);

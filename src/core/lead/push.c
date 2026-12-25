@@ -1,0 +1,627 @@
+/* What follows from how the lists stand, done by the program (leads.h; docs/design/lead/worklist.md WL5-WL8, WL11): an item whose turn
+ * it is gets a worktree and a conversation; one whose conversation ended its turn is looked at and given back to the main conversation;
+ * what is in the main branch already is found there. What happens only says that a list is to be looked at (yc_lead_due); the look
+ * (pass) goes by how things are and not by what happened. So a start in the middle of it, or something that was missed, comes to the same:
+ * every list is looked at each minute as well. */
+#include "core/lead/leads.h"
+#include "core/core_internal.h"
+#include "core/agent/intro.h"
+#include "core/agent/roles.h"
+#include "core/git/gitops.h"
+#include "core/group/group.h"
+#include "core/lanes.h"
+#include "core/mcp/treetool.h"
+#include "core/term/runconfig.h"
+#include "os/fs.h"
+#include "os/proc.h"
+#include "os/sched.h"
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define GIT_SECS 30             /* git at one item, at most */
+#define FIND_SECS 60            /* ... at all of a list's */
+#define GIT_LIST (4u << 20)     /* bytes of a list of git's read; past it what is there of it is taken */
+#define NEW_COUNTED 100         /* files git does not know yet whose lines are counted ... */
+#define NEW_MOST (1u << 20)     /* ... and of what size at most; the others are named without */
+
+static uv_timer_t soon;
+static bool on;                 /* the loop has the timer */
+static bool going;              /* conversations can be started (yc_leads_start) */
+static unsigned jobs;           /* what is looked at on the pool, numbered: yc_work.job */
+static double looked;           /* when all lists were looked at for the time's sake (yb_now) */
+
+static void pass(yc_lead *l);
+
+/* ---- small things ---- */
+
+static bool runs(const yc_thread *t) { return t->status == TH_RUNNING || t->status == TH_STARTING; }
+
+/* Its turn is over and nothing it started is to come: neither a message that waits, nor its account's limit, nor a sub-agent or a command
+ * in the background (those only so long: an agent may leave a server running) */
+static bool rests(const yc_thread *t, double now) {
+    if (runs(t) || t->turn_open || t->wt_wait || t->cap_wait || t->prompt_waiting || t->limit_until || t->asking || t->deferred || (t->nqueue && !t->queue_held)) return false;
+    bool behind = t->bg != NULL;
+    for (int i = 0; i < t->nsubs; i++) behind |= !t->subs[i].ended_ms;
+    return !behind || (t->ended_at > 0 && now - t->ended_at > YC_LEAD_BG_SECS);
+}
+
+static const char *member_name(const yc_lead *l, const yc_work *w) {   /* a project group's list: whose repository it is in; NULL: the list is one project's */
+    const yc_project *p = yc_group_is(l->project) ? yc_project_get(w->project) : NULL;
+    return p ? p->name : NULL;
+}
+
+static void spent(yc_lead *l, yc_work *w, int kind, int whose, const char *text) {   /* its turn ended so: with what it spent since the last time */
+    yc_lead_log(l, w, kind, whose, w->tokens > w->counted ? w->tokens - w->counted : 0, text);
+    w->counted = w->tokens;
+}
+
+/* ---- what one is like after its turn, looked at on the pool ---- */
+
+typedef struct {
+    int64_t lead, work, thread;
+    unsigned job;
+    char *tree, *base;                     /* its worktree, and the commit it began from; NULL: the project's own folder, nothing is counted */
+    bool read;                             /* (from here on: what was found) */
+    char *said, *error;
+    bool failed;
+    int dirty, ahead, nfiles;              /* -1 not known */
+    char *files, *tip;
+} gathered;
+
+static int new_lines(void *u, const char *path) {   /* a file git does not know yet: its lines, 0 one of bytes or too large */
+    const char *tree = u;
+    char *full = yb_printf("%s/%s", tree, path);
+    size_t n = 0;
+    char *text = yb_fs_kind_of(full, false) == YB_FS_FILE ? yb_fs_read(full, NEW_MOST, &n) : NULL;
+    int lines = 0;
+    if (text && !memchr(text, 0, n)) {
+        for (const char *p = text; (p = memchr(p, '\n', (size_t)(text + n - p))); p++) lines++;
+        lines += n && text[n - 1] != '\n';
+    }
+    free(text);
+    free(full);
+    return lines;
+}
+
+typedef struct { const char *tree; int left; } counting;
+static int new_file(void *u, const char *path) { counting *c = u; return c->left-- > 0 ? new_lines((void *)c->tree, path) : 0; }
+
+static void gather_work(void *u) {
+    gathered *j = u;
+    j->dirty = j->ahead = j->nfiles = -1;
+    j->read = yc_store_last_words(j->thread, YC_WORK_REPORT, &j->said, &j->error, &j->failed);
+    if (!j->tree || !j->read) return;
+    char *st[] = { "git", "status", "--porcelain", NULL }, *out = NULL;
+    size_t n = 0;
+    bool cut = false;
+    if (yb_run_bytes_head(j->tree, st, &out, &n, GIT_LIST, &cut) == 0 && out) {
+        j->dirty = 0;
+        for (size_t i = 0; i < n; i++) j->dirty += out[i] == '\n';
+    }
+    free(out);
+    j->tip = yc_git_head_oid(j->tree, NULL);
+    if (!j->base) return;
+    char *range = yb_printf("%s..HEAD", j->base), *rl[] = { "git", "rev-list", "--count", range, NULL }, *count = NULL;
+    if (yb_run(j->tree, rl, NULL, &count, 64) == 0 && count) j->ahead = atoi(count);
+    free(count);
+    free(range);
+    char *df[] = { "git", "diff", "--numstat", "-z", "--no-renames", j->base, "--", NULL }, *ls[] = { "git", "ls-files", "--others", "--exclude-standard", "-z", NULL };
+    char *stat = NULL, *others = NULL;
+    size_t nstat = 0, nothers = 0;
+    if (yb_run_bytes_head(j->tree, df, &stat, &nstat, GIT_LIST, &cut) == 0 && yb_run_bytes_head(j->tree, ls, &others, &nothers, GIT_LIST, &cut) == 0) {
+        counting c = { j->tree, NEW_COUNTED };
+        j->files = yc_work_files(stat, nstat, others, nothers, new_file, &c, &j->nfiles);
+    }
+    free(stat);
+    free(others);
+}
+
+/* the main conversation is told of one that is back or held up (t: who did it, NULL it is gone; j: what was found, NULL nothing was looked at) */
+static void report(yc_lead *l, const yc_work *w, yc_thread *t, const gathered *j) {
+    yc_thread *k = l->thread ? yc_thread_get(l->thread) : NULL;
+    if (!k) return;
+    char *facts = t ? yc_thread_facts(t) : NULL, *why = w->state == YC_WORK_STUCK ? yc_treetool_said(w->report) : NULL;
+    const yc_back b = { .project = member_name(l, w), .facts = facts, .why = why, .said = t ? t->said : NULL, .dirty = j ? j->dirty : -1, .ahead = j ? j->ahead : -1, .files = j && j->nfiles > 0 ? j->nfiles : 0 };
+    size_t at = 0, len = 0;
+    char *text = yc_work_back(w, &b, &at, &len);
+    yc_queue_report(k, text, &(yc_card){ .kind = YC_CARD_REPORT, .from = t, .end = w->state == YC_WORK_STUCK ? YC_END_ERROR : YC_END_DONE, .files = j ? j->nfiles : -1, .body_at = at, .body_len = len });
+    if (t) { free(t->said); t->said = NULL; }   /* (passed on) */
+    free(text);
+    free(why);
+    free(facts);
+}
+
+/* it does not go on by itself: why; told, unless the main conversation did it */
+static void held_up(yc_lead *l, yc_work *w, yc_thread *t, const char *why, const gathered *j, bool told) {
+    char *text = yc_lead_clean(why, why ? strlen(why) : 0, YC_WORK_REPORT);
+    if (!yc_work_on(l, w, YC_WE_FAIL)) { free(text); return; }
+    free(w->report);
+    w->report = text ? text : yb_strdup(YC_T("core-work-failed"));
+    w->job = 0;
+    w->stopping = false;
+    spent(l, w, YC_WL_STUCK, YC_BY_APP, w->report);
+    yc_leads_count.stuck++;
+    if (told) report(l, w, t, j);
+}
+
+static void settle(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
+    if (j->tree) {
+        if (j->nfiles >= 0) { free(w->files); w->files = j->files; j->files = NULL; }
+        if (j->tip) yb_replace(&w->tip, j->tip);
+    }
+    yb_replace(&w->head, NULL);   /* (what it is now has not been looked for in the main branch) */
+    const bool stopped = w->stopping;
+    if (stopped || (t->ended_at > 0 ? t->last_end == YC_END_ERROR : j->failed)) {
+        held_up(l, w, t, stopped ? YC_T("core-work-stopped") : j->error, j, !stopped);
+        return;
+    }
+    if (!yc_work_on(l, w, YC_WE_END)) return;
+    free(w->report);
+    w->report = j->said;
+    j->said = NULL;
+    if (w->plain || (j->ahead == 0 && j->dirty == 0)) w->flags |= YC_WORKF_EMPTY;   /* nothing of it is to be merged */
+    spent(l, w, YC_WL_BACK, YC_BY_WORKER, NULL);
+    yc_leads_count.back++;
+    l->now->find = true;
+    report(l, w, t, j);
+}
+
+static void gather_after(void *u, bool ran) {   /* (not run: the app ends, or it was in the way: the next look does it again) */
+    gathered *j = u;
+    yc_lead *l = yc_lead_by_id(j->lead);
+    yc_work *w = l ? yc_lead_work(l, j->work) : NULL;
+    if (w && w->job == j->job) {
+        w->job = 0;
+        yc_thread *t = yc_thread_get(j->thread);
+        if (ran && j->read && t && w->thread == t->id && w->state == YC_WORK_DOING && !w->making && !(w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)) && rests(t, yb_now())) {
+            settle(l, w, t, j);   /* (the main conversation has it in its queue before the item is written: killed between them, it is told twice, not never) */
+            yc_lead_save(l);
+            yc_lead_due(l);       /* there is room for the next one */
+        }
+    }
+    free(j->tree); free(j->base); free(j->said); free(j->error); free(j->files); free(j->tip);
+    free(j);
+}
+
+static void gather(yc_lead *l, yc_work *w, yc_thread *t) {
+    gathered *j = yb_calloc(1, sizeof *j);
+    j->lead = l->id;
+    j->work = w->id;
+    j->thread = t->id;
+    j->job = w->job = ++jobs ? jobs : ++jobs;
+    if (!w->plain && t->worktree) { j->tree = yb_strdup(t->worktree); j->base = yb_strdup(w->base); }
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND, .seconds = GIT_SECS }, gather_work, gather_after, j);
+}
+
+/* ---- one is started ---- */
+
+typedef struct {
+    int64_t lead, work, project;
+    unsigned job;
+    char *root, *tree;                     /* its project's folder; the worktree it was done in before, NULL none */
+    bool plain, there;                     /* (found) no git repository; that worktree is there still */
+    char *command;                         /* its setup, not agreed to */
+} opening;
+
+static void open_work(void *u) {
+    opening *j = u;
+    j->plain = !yc_git_ref_exists(j->root, "HEAD");
+    j->there = !j->plain && j->tree && yb_fs_exists(j->tree) && yc_git_ref_exists(j->tree, "HEAD");
+    if (j->plain || j->there) return;
+    j->command = yc_run_setup(j->root);
+    if (j->command && yc_store_consented(j->project, YC_CONSENT_SETUP, j->command)) { free(j->command); j->command = NULL; }
+}
+
+/* Who does it: as the item says, else the list, else as the person starts their own conversations. *agent, and the choices its session begins
+ * with, under the agent's own names for them (its options, by what each is for): the item's, the list's where that is the same agent, the
+ * agent's as they stand. False: that agent or role is not there (any more) */
+static bool who_does(const yc_lead *l, const yc_work *w, char **agent, char **choices) {
+    static const char *const parts[] = { "model", "thought_level", "mode" };
+    yyjson_doc *own = w->who ? yyjson_read(w->who, strlen(w->who), 0) : NULL, *lists = l->who ? yyjson_read(l->who, strlen(l->who), 0) : NULL;
+    yyjson_val *mine = yyjson_doc_get_root(own), *theirs = yyjson_doc_get_root(lists), *from = yyjson_get_str(yyjson_obj_get(mine, "agent")) || yyjson_get_str(yyjson_obj_get(mine, "role")) ? mine : theirs;
+    const char *role = yyjson_get_str(yyjson_obj_get(from, "role"));
+    bool ok = true;
+    *agent = *choices = NULL;
+    if (role) {
+        ok = yc_role_exists(role) && !yc_role_is_bot(role) && (!yc_role_agent(role) || yc_agent_find(yc_role_agent(role)));
+        if (ok) *choices = yc_json_with(NULL, "role", role);
+        if (ok && !yc_role_agent(role)) *agent = yc_prefs_agent();
+    } else {
+        const char *named = yyjson_get_str(yyjson_obj_get(from, "agent"));
+        *agent = named ? yb_strdup(named) : yc_prefs_agent();
+        ok = !named || yc_agent_find(named);
+        const char *lists_agent = yyjson_get_str(yyjson_obj_get(theirs, "agent"));
+        const bool same = !yyjson_get_str(yyjson_obj_get(theirs, "role")) && (!lists_agent || (*agent && !strcmp(lists_agent, *agent)));   /* (a model is one agent's) */
+        const char *want[3];
+        for (int i = 0; i < 3; i++) {
+            want[i] = yyjson_get_str(yyjson_obj_get(mine, parts[i]));
+            if (!want[i] && same) want[i] = yyjson_get_str(yyjson_obj_get(theirs, parts[i]));
+        }
+        char *options = ok && *agent ? yc_catalog_options(*agent, want[0], NULL, 0) : NULL;
+        yyjson_doc *od = options ? yyjson_read(options, strlen(options), 0) : NULL;
+        yyjson_val *o, *all = yyjson_doc_get_root(od);
+        for (int i = 0; ok && i < 3; i++) {
+            const char *id = NULL, *now = NULL;
+            size_t k, n;
+            if (yyjson_is_arr(all)) yyjson_arr_foreach(all, k, n, o) {
+                const char *oid = yyjson_get_str(yyjson_obj_get(o, "id")), *cat = yyjson_get_str(yyjson_obj_get(o, "category"));
+                if (!oid || !((cat && !strcmp(cat, parts[i])) || !strcmp(oid, parts[i]))) continue;
+                id = oid;
+                now = yyjson_get_str(yyjson_obj_get(o, "currentValue"));
+                break;
+            }
+            const char *value = want[i] ? want[i] : now;
+            if (!value || (!id && od)) continue;   /* (its agent has none of the kind) */
+            char *more = yc_json_with(*choices, id ? id : parts[i], value);
+            free(*choices);
+            *choices = more;
+        }
+        yyjson_doc_free(od);
+        free(options);
+    }
+    yyjson_doc_free(own);
+    yyjson_doc_free(lists);
+    if (!ok) { free(*agent); free(*choices); *agent = *choices = NULL; }
+    return ok;
+}
+
+static void opened(yc_lead *l, yc_work *w, const yc_thread *t) {   /* its conversation has a folder to work in */
+    if (t->wt_id) {   /* one made for it. (In the worktree of the one before: that one's stay) */
+        yb_replace(&w->branch, t->branch);
+        yb_replace(&w->tree, t->worktree);
+        yb_replace(&w->base, t->wt_base);
+    }
+    w->plain = !t->worktree;
+    if (!w->started) w->started = (int64_t)time(NULL);
+    if (!yc_work_on(l, w, YC_WE_OPENED)) return;
+    yc_lead_log(l, w, YC_WL_STARTED, YC_BY_APP, t->id, NULL);
+    yc_leads_count.opened++;
+}
+
+void yc_lead_order(yc_lead *l, yc_work *w, yc_thread *t) {
+    yb_buf before = { 0 };
+    for (int i = 0; i < w->non; i++) {
+        yc_work *on_it = NULL;
+        if (!yc_store_works_over(l->id, w->on[i], &on_it, 1)) continue;
+        char *s = yc_work_before(on_it);
+        yb_buf_puts(&before, s);
+        free(s);
+        yc_work_free(on_it);
+    }
+    char *built_on = before.len ? yb_buf_take(&before) : NULL, *intro = yc_intro_brief(w->project), *why = w->fails && w->report ? yc_treetool_said(w->report) : NULL;
+    const yc_order o = { .project = member_name(l, w), .intro = intro, .before = built_on, .git = !w->plain, .driver = t->driven > 0, .was = w->was,
+                         .here = t->worktree && w->tree && !t->wt_id, .why = why };
+    char *text = yc_work_order(w, &o);
+    w->untold = 0;
+    w->told = w->nsaid;
+    if (intro) yc_intro_use(w->project);
+    yc_work_say(t, text, YC_CARD_TASK);
+    free(text); free(built_on); free(intro); free(why);
+}
+
+static void opens(yc_lead *l, yc_work *w, opening *j, bool ran) {
+    if (!ran || CORE.quitting) { yc_work_on(l, w, YC_WE_REDO); return; }
+    if (!yc_project_get(w->project)) { held_up(l, w, NULL, YC_T("core-work-no-project"), NULL, true); return; }
+    if (j->command) {
+        free(w->command);
+        w->command = j->command;
+        j->command = NULL;
+        yc_work_on(l, w, YC_WE_HELD);
+        return;
+    }
+    bool other = false;   /* no copies of it to work in: one at a time, in the folder itself */
+    for (int i = 0; i < l->nworks; i++) {
+        yc_work *x = l->works[i];
+        if (x->project != w->project) continue;
+        x->plain = j->plain;
+        other |= x != w && x->state == YC_WORK_DOING && !(x->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)) && !x->permit;
+    }
+    if (j->plain && other) { yc_work_on(l, w, YC_WE_REDO); return; }
+    char *agent = NULL, *choices = NULL, *in = j->there ? yc_json_with(NULL, "existing", j->tree) : NULL;
+    if (!who_does(l, w, &agent, &choices)) held_up(l, w, NULL, YC_T("core-work-no-agent"), NULL, true);
+    else {
+        yc_thread *t = yc_work_thread(w->project, agent, choices, !j->plain && !j->there, in, w->title, l->thread ? yc_thread_get(l->thread) : NULL);
+        if (!t) held_up(l, w, NULL, YC_T("core-work-no-project"), NULL, true);
+        else {
+            w->thread = t->id;
+            yc_lead_save(l);   /* the item knows its conversation before that is told anything */
+            yc_lead_order(l, w, t);
+        }
+    }
+    free(agent); free(choices); free(in);
+}
+
+static void open_after(void *u, bool ran) {
+    opening *j = u;
+    yc_lead *l = yc_lead_by_id(j->lead);
+    yc_work *w = l ? yc_lead_work(l, j->work) : NULL;
+    if (w && w->job == j->job) {
+        w->job = 0;
+        if (w->state == YC_WORK_DOING && w->making && !w->thread) {
+            opens(l, w, j, ran);
+            yc_lead_save(l);
+            if (ran) yc_lead_due(l);   /* (not run: with the next look, not at once again) */
+        }
+    }
+    free(j->root); free(j->tree); free(j->command);
+    free(j);
+}
+
+static void open_it(yc_lead *l, yc_work *w) {   /* its turn has come: what its project's folder is like, looked at first */
+    const yc_project *p = yc_project_get(w->project);
+    if (!p || !p->path) { held_up(l, w, NULL, YC_T("core-work-no-project"), NULL, true); return; }
+    opening *j = yb_calloc(1, sizeof *j);
+    j->lead = l->id;
+    j->work = w->id;
+    j->project = w->project;
+    j->job = w->job = ++jobs ? jobs : ++jobs;
+    j->root = yb_strdup(p->path);
+    j->tree = yb_strdup(w->tree);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .seconds = GIT_SECS }, open_work, open_after, j);
+}
+
+/* ---- what is in the main branch already ---- */
+
+/* An item's last commit is in what its project's folder is at: it was merged, by whoever and however git does it. One squashed into
+ * another commit is not found so; the person says it themselves (YC_WORKCMD_MERGED) */
+typedef struct { int64_t work; char *root, *tip, *head; bool in; } sought;   /* head: where it was looked for before; then where it was now */
+typedef struct { int64_t lead; int n; sought s[]; } finding;
+
+static void find_work(void *u) {
+    finding *f = u;
+    char *head = NULL;
+    for (int i = 0; i < f->n; i++) {
+        sought *s = &f->s[i];
+        if (!i || strcmp(s->root, f->s[i - 1].root)) { free(head); head = yc_git_head_oid(s->root, NULL); }
+        if (!head || (s->head && !strcmp(s->head, head))) continue;   /* (nothing new there) */
+        char *in[] = { "git", "merge-base", "--is-ancestor", s->tip, head, NULL };
+        const int rc = yb_run(s->root, in, NULL, NULL, 0);
+        s->in = rc == 0;
+        if (rc >= 0) yb_replace(&s->head, head);
+    }
+    free(head);
+}
+
+static void find_after(void *u, bool ran) {
+    finding *f = u;
+    yc_lead *l = yc_lead_by_id(f->lead);
+    if (l) l->now->finding = false;
+    bool any = false;
+    for (int i = 0; i < f->n; i++) {
+        sought *s = &f->s[i];
+        yc_work *w = l && ran ? yc_lead_work(l, s->work) : NULL;
+        if (w && w->tip && !strcmp(w->tip, s->tip)) {   /* (it was not changed meanwhile) */
+            if (!s->in) yb_replace(&w->head, s->head);
+            else if (yc_work_on(l, w, YC_WE_MERGED)) {
+                w->ended = (int64_t)time(NULL);
+                yc_lead_log(l, w, YC_WL_MERGED, YC_BY_APP, 0, NULL);
+                yc_leads_count.merged++;
+                any = true;
+            }
+        }
+        free(s->root); free(s->tip); free(s->head);
+    }
+    free(f);
+    if (any) { yc_lead_save(l); yc_lead_due(l); }
+}
+
+static void find_merged(yc_lead *l) {
+    if (!l->now->find || l->now->finding || CORE.quitting) return;
+    l->now->find = false;
+    finding *f = yb_calloc(1, sizeof *f + (size_t)l->nworks * sizeof f->s[0]);
+    f->lead = l->id;
+    for (int i = 0; i < l->nworks; i++) {
+        const yc_work *w = l->works[i];
+        const yc_project *p = yc_project_get(w->project);
+        if ((w->state != YC_WORK_BACK && w->state != YC_WORK_DONE && w->state != YC_WORK_STUCK) || !w->tip || (w->base && !strcmp(w->tip, w->base)) || !p || !p->path) continue;
+        sought *s = &f->s[f->n++];
+        s->work = w->id;
+        s->root = yb_strdup(p->path);
+        s->tip = yb_strdup(w->tip);
+        s->head = yb_strdup(w->head);
+    }
+    if (!f->n) { free(f); return; }
+    l->now->finding = true;
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND, .seconds = FIND_SECS }, find_work, find_after, f);
+}
+
+/* ---- a look at a list ---- */
+
+static void lost(yc_lead *l, yc_work *w) {   /* its conversation is deleted */
+    const bool doing = w->state == YC_WORK_DOING || w->state == YC_WORK_CHECK;
+    if (!yc_work_on(l, w, YC_WE_LOST)) return;
+    w->job = 0;
+    w->stopping = false;
+    yc_leads_count.lost++;
+    if (!doing) return;   /* (judged, merged and dropped without it) */
+    yb_replace(&w->report, YC_T("core-work-lost"));
+    spent(l, w, YC_WL_STUCK, YC_BY_PERSON, w->report);
+    report(l, w, NULL, NULL);
+}
+
+static void making(yc_lead *l, yc_work *w, yc_thread *t) {   /* its worktree: being made, there, or not to be had */
+    if (!t || t->wt_state == YC_WT_PREPARING) return;
+    if (t->wt_state != YC_WT_FAILED) { opened(l, w, t); return; }
+    char *why = yb_strdup(t->wt_error);
+    const bool cut = why && !strcmp(why, YC_T("core-worktree-interrupted"));   /* the app went in the middle of it */
+    w->thread = 0;   /* (first: it is not lost, there was nothing in it) */
+    yc_thread_delete(t);
+    if (cut) yc_work_on(l, w, YC_WE_REDO);
+    else held_up(l, w, NULL, why, NULL, true);
+    free(why);
+}
+
+static void look_at(yc_lead *l, yc_work *w, double now) {
+    yc_thread *t = w->thread ? yc_thread_get(w->thread) : NULL;
+    if (w->thread && !t) { lost(l, w); return; }
+    if (w->making) { making(l, w, t); return; }
+    if (!t) return;
+    if (w->state != YC_WORK_DOING) {   /* (a turn of it that nobody told of) */
+        if (runs(t) && (w->state == YC_WORK_BACK || w->state == YC_WORK_DONE || w->state == YC_WORK_STUCK)) yc_work_on(l, w, YC_WE_TURN);
+        return;
+    }
+    w->permit = t->pending > 0;
+    w->until = t->limit_until;
+    if ((w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)) || w->job || runs(t)) return;
+    if (t->wt_state == YC_WT_MISSING || t->wt_state == YC_WT_DELETED) { held_up(l, w, t, YC_T("core-work-no-folder"), NULL, true); return; }
+    if (t->turn_open && !t->cap_wait) {   /* cut off by the end of the app: it goes on by itself (core.c), when it can */
+        if (now - l->now->since > YC_LEAD_CUT_SECS) held_up(l, w, t, YC_T("core-work-cut"), NULL, true);
+        return;
+    }
+    if (!rests(t, now)) return;
+    if (!t->turn) { yc_lead_order(l, w, t); return; }   /* the app went after it was made and before it was told */
+    if (t->ended_at > 0 && t->last_end == YC_END_STOPPED && !w->stopping) {   /* the person stopped it: theirs to go on with */
+        if (yc_work_on(l, w, YC_WE_HALT)) spent(l, w, YC_WL_STOPPED, YC_BY_PERSON, NULL);
+        return;
+    }
+    gather(l, w, t);
+}
+
+static void pass(yc_lead *l) {
+    const double now = yb_now();
+    yc_leads_count.passes++;
+    l->now->due = false;
+    l->crowded = !yc_agents_room();
+    for (int i = 0; i < l->nworks; i++) look_at(l, l->works[i], now);   /* (none is freed before the save) */
+    find_merged(l);
+    for (yc_work *w; !CORE.quitting && (w = yc_lead_next(l)) && yc_work_on(l, w, YC_WE_OPEN);) {
+        yc_lead_save(l);   /* written first: killed now, the next start finds that it was being started */
+        open_it(l, w);
+    }
+    yc_lead_save(l);
+}
+
+void yc_leads_run(void) {
+    if (CORE.quitting) return;
+    for (yc_lead *l = yc_leads_all(); l; l = l->next) if (l->now->due) pass(l);   /* (a look makes and frees no list) */
+}
+
+static void fire(uv_timer_t *h) { (void)h; yc_leads_run(); }
+
+void yc_lead_due(yc_lead *l) {
+    l->now->due = true;
+    if (on && going && !CORE.quitting) uv_timer_start(&soon, fire, 0, 0);
+}
+
+void yc_leads_init(uv_loop_t *loop) {
+    uv_timer_init(loop, &soon);
+    uv_unref((uv_handle_t *)&soon);
+    on = true;
+}
+
+void yc_leads_close(void) {
+    if (on) uv_close((uv_handle_t *)&soon, NULL);
+    on = going = false;
+}
+
+void yc_leads_start(void) {
+    if (going) return;
+    going = true;
+    looked = yb_now();
+    for (yc_lead *l = yc_leads_all(); l; l = l->next) { l->now->find = true; yc_lead_due(l); }
+}
+
+void yc_leads_tick(void) {
+    const double now = yb_now(), since = now - looked;
+    if (!going || CORE.quitting || (since >= 0 && since < YC_LEAD_LOOK_SECS)) return;   /* (below 0: the clock was set back) */
+    looked = now;
+    for (yc_lead *l = yc_leads_all(); l; l = l->next) {
+        const bool due = l->now->due;
+        const int64_t day = l->now->day;
+        const uint64_t was = l->now->shown;
+        l->now->find = true;
+        yc_leads_count.looks++;
+        pass(l);
+        if (!due && l->now->shown != was && l->now->day == day) yc_leads_count.acted++;
+    }
+}
+
+/* ---- what is told of the conversations ---- */
+
+void yc_lead_turn_began(yc_thread *t, const char *text) {
+    yc_lead *l = NULL;
+    yc_work *w = yc_lead_work_of(t, &l);
+    if (!w) return;
+    w->job = 0;   /* (what was being looked at is another thing now) */
+    w->stopping = false;
+    if (w->making) {
+        if (t->wt_state == YC_WT_PREPARING) return;   /* (its first message waits for the worktree) */
+        opened(l, w, t);
+    }
+    yc_work_on(l, w, YC_WE_TURN);
+    if (text && *text) {
+        char *s = yb_strndup(text, yb_utf8_cut(text, strlen(text), 400));
+        yc_lead_log(l, w, YC_WL_SPOKE, YC_BY_PERSON, 0, s);
+        free(s);
+    }
+    yc_lead_due(l);
+}
+
+void yc_lead_turn_ended(yc_thread *t) {
+    if (!yc_leads_all()) return;
+    const int64_t n = yc_spent_tokens(&t->turn_spent);
+    yc_lead *l = yc_lead_kept_by(t);
+    if (l) {
+        yc_lead_log(l, NULL, YC_WL_TURN, yc_from_owner(t->turn_from) ? YC_BY_PERSON : YC_BY_APP, n, NULL);
+        l->now->find = true;   /* (it may have merged something) */
+        yc_lead_due(l);
+    }
+    yc_work *w = yc_lead_work_of(t, &l);
+    if (w) {
+        w->tokens += n;
+        w->changed = true;
+        yc_lead_due(l);
+    }
+    for (l = yc_leads_all(); l; l = l->next) if (l->crowded) yc_lead_due(l);   /* a place among all the agents is free */
+}
+
+void yc_lead_changed(const yc_thread *t) {
+    yc_lead *l = NULL;
+    const yc_work *w = yc_leads_all() ? yc_lead_work_of(t, &l) : NULL;
+    if (w && w->state == YC_WORK_DOING && !w->making && (w->permit != (t->pending > 0) || w->until != t->limit_until)) yc_lead_due(l);
+}
+
+void yc_lead_settled(const yc_thread *t) {
+    yc_lead *l = NULL;
+    if (yc_lead_work_of(t, &l)) yc_lead_due(l);
+}
+
+void yc_lead_thread_gone(const yc_thread *t) {
+    for (yc_lead *l = yc_leads_all(); l; l = l->next) {
+        if (l->thread == t->id) {   /* what it would do is the person's; those that do the items have nobody to ask but them */
+            l->thread = 0;
+            l->now->put = true;
+            yc_lead_log(l, NULL, YC_WL_KEEPER, YC_BY_PERSON, 0, NULL);
+            for (int i = 0; i < l->nworks; i++) {
+                yc_thread *x = l->works[i]->thread ? yc_thread_get(l->works[i]->thread) : NULL;
+                if (x && x->driven == t->id) { x->driven = 0; yc_store_set_driven(x->id, 0); yc_emit_thread(x); }
+            }
+            yc_lead_due(l);
+        }
+        for (int i = 0; i < l->nworks; i++) {
+            yc_work *w = l->works[i];
+            if (w->was == t->id) { w->was = 0; w->changed = true; }
+            if (w->thread == t->id) { lost(l, w); yc_lead_due(l); }
+        }
+    }
+}
+
+/* A folder no window looks at is not watched: then what was merged in it is found after a turn of the main conversation, or within the minute */
+void yc_lead_git_moved(int64_t root) {
+    const char *folder = yc_leads_all() ? yc_root_path(root) : NULL;
+    for (yc_lead *l = folder ? yc_leads_all() : NULL; l; l = l->next)
+        for (int i = 0; i < l->nworks; i++) {
+            const yc_project *p = l->works[i]->tip && l->works[i]->state != YC_WORK_DOING ? yc_project_get(l->works[i]->project) : NULL;
+            if (!p || !p->path || strcmp(p->path, folder)) continue;
+            l->now->find = true;
+            yc_lead_due(l);
+            break;
+        }
+}
+
+bool yc_lead_goes_on(const yc_thread *t) {
+    const yc_work *w = yc_lead_work_of(t, NULL);
+    return w && w->state == YC_WORK_DOING && !w->making && !(w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT))
+           && t->wt_state != YC_WT_FAILED && t->wt_state != YC_WT_PREPARING && t->wt_state != YC_WT_MISSING;
+}

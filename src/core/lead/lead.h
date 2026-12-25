@@ -208,7 +208,15 @@ typedef struct {
     const char *why;                   /* stuck: its report in an agent's words; NULL: as it is */
     const char *said;                  /* what the person said to its conversation itself, NULL */
     int dirty, ahead;                  /* files not committed, commits; -1 not known */
+    int files;                         /* files changed in all, where w->files has not all of them; 0: it has */
 } yc_back;
 /* to the main conversation, one that is back or stuck; where the account is in it: *at, *len (what is there of it) */
 char *yc_work_back(const yc_work *w, const yc_back *b, size_t *at, size_t *len);
+#define YC_WORK_FILES 200              /* files yc_work.files names, and its bytes; past them they are counted */
+#define YC_WORK_FILES_MAX (16u << 10)
+/* yc_work.files from git's words: diff --numstat -z --no-renames, and ls-files --others -z (those it does not know yet: lines(u, path) says how many
+ * lines one has). *n: how many files in all. NULL: none */
+char *yc_work_files(const char *stat, size_t nstat, const char *others, size_t nothers, int (*lines)(void *u, const char *path), void *u, int *n);
+/* s, n bytes of it, as text that can be kept and shown: at most max bytes, what is no UTF-8 a question mark, a NUL its end. malloc'd; NULL: nothing is left */
+char *yc_lead_clean(const char *s, size_t n, size_t max);
 #endif

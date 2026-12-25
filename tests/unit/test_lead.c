@@ -344,6 +344,9 @@ static void the_person(void) {
     yc_work *c = l->works[2];
     CHECK(c->source == YC_WORK_SAID && c->state == YC_WORK_QUEUED && c->nsaid == 1 && !c->said[0].thread && !c->done);
     CHECK(refused(l, "{\"add\":[{\"said\":\"x\"}]}", NULL, false, "a title is needed") && refused(l, "{\"add\":[{\"title\":\"x\",\"after\":[77]}]}", NULL, false, "no #77"));
+    CHECK(taken(l, "{\"add\":[{\"title\":\"only that\"}]}", NULL, false, &last) && l->works[3]->source == YC_WORK_SAID && l->works[3]->state == YC_WORK_QUEUED && !l->works[3]->nsaid);   /* (theirs, though it is only a title) */
+    CHECK(taken(l, "{\"drop\":[{\"id\":4}]}", NULL, false, &last));
+    yc_lead_sweep(l);
     /* an idea started is one agreed to; done, returned as often as they like, and let go of after all */
     CHECK(taken(l, "{\"start\":[1]}", NULL, false, &last) && a->state == YC_WORK_QUEUED && a->source == YC_WORK_AGREED && (a->flags & YC_WORKF_GO) && yc_lead_next(l) == a);
     CHECK(yc_work_on(l, a, YC_WE_OPEN));
@@ -560,6 +563,49 @@ static void texts(void) {
     CHECK(strstr(s, "Nothing was changed") && strstr(s, "without a word") && !n);
     free(s);
     yc_lead_free(l);
+}
+
+/* what git says of an item's files, and any bytes as text */
+static int seven(void *u, const char *path) { ++*(int *)u; return strlen(path) > 1 ? 7 : 0; }
+static void files(void) {
+#define GIT(s) s, sizeof s - 1
+    int n, asked = 0;
+    char *s = yc_work_files(GIT("12\t3\tsrc/a b.c\0-\t-\tlogo.png\0"), GIT("new file.txt\0b\0"), seven, &asked, &n);
+    CHECK(s && !strcmp(s, "src/a b.c +12 -3\nlogo.png +0 -0\nnew file.txt +7 -0\nb +0 -0") && n == 4 && asked == 2);
+    free(s);
+    s = yc_work_files(GIT("1\t0\ta\nb\tc\0nothing of git's\0" "2\t1\t\xff.txt\0"), NULL, 0, NULL, NULL, &n);   /* (a path is a line, whatever is in it) */
+    CHECK(s && !strcmp(s, "a b c +1 -0\n?.txt +2 -1") && n == 2);
+    free(s);
+    s = yc_work_files(GIT("1\t0\twhole\0" "1\t0\tcut-of"), GIT("too\0to"), NULL, NULL, &n);
+    CHECK(s && !strcmp(s, "whole +1 -0\ntoo +0 -0") && n == 2);
+    free(s);
+    CHECK(!yc_work_files(NULL, 0, NULL, 0, NULL, NULL, &n) && !n && !yc_work_files(GIT("\0\0"), GIT("\0"), NULL, NULL, &n) && !n);
+    yb_buf many = { 0 };
+    for (int i = 0; i < YC_WORK_FILES + 50; i++) { char one[40]; snprintf(one, sizeof one, "1\t1\tf%d", i); yb_buf_append(&many, one, strlen(one) + 1); }
+    s = yc_work_files(many.p, many.len, GIT("last\0"), seven, &asked, &n);
+    int lines = 1;
+    for (const char *p = s; (p = strchr(p, '\n')); p++) lines++;
+    CHECK(lines == YC_WORK_FILES && n == YC_WORK_FILES + 51 && !strstr(s, "last") && asked == 2);   /* (counted, and nobody asked how long it is) */
+    free(s);
+    yb_buf_free(&many);
+    static char longs[3 * 4096 + 40];   /* names of 4 KB: as many as there is room for, the others counted */
+    size_t at = 0;
+    for (int i = 0; i < 3; i++) { memcpy(longs + at, "1\t1\t", 4); memset(longs + at + 4, 'x', 4090); at += 4095; }
+    s = yc_work_files(longs, at, longs, at, NULL, NULL, &n);
+    CHECK(s && strlen(s) <= YC_WORK_FILES_MAX && n == 6);
+    free(s);
+
+    s = yc_lead_clean(GIT("a\xff" "b\0cd"), 100);
+    CHECK(s && !strcmp(s, "a?b"));
+    free(s);
+    s = yc_lead_clean(GIT("a\xc3\xa9"), 3);
+    CHECK(s && !strcmp(s, "a\xc3\xa9"));
+    free(s);
+    s = yc_lead_clean(GIT("a\xc3\xa9"), 2);   /* (not in the middle of a character) */
+    CHECK(s && !strcmp(s, "a"));
+    free(s);
+    CHECK(!yc_lead_clean(NULL, 0, 10) && !yc_lead_clean("", 0, 10) && !yc_lead_clean(GIT("\0a"), 10));
+#undef GIT
 }
 
 /* ---- a made-up world ---- */
@@ -855,6 +901,7 @@ void test_lead(void) {
     moving();
     kept();
     texts();
+    files();
     const char *n = getenv("YCODE_LEAD_STEPS");   /* the rules changed: a million once */
     const long each = (n ? atol(n) : 100000) / 4;
     seed = 30;

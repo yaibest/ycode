@@ -1,0 +1,338 @@
+/* The lists of work in memory and in the database, and what the clients see of them (leads.h; docs/design/lead/worklist.md WL1,
+ * WL12). What changed is written in one piece with the record of it, before anything is done about it: a start after the app was
+ * killed finds what was decided and goes on from there. What could not be written (a full disk) is kept and tried again. */
+#include "core/lead/leads.h"
+#include "core/core_internal.h"
+#include "core/res.h"
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+yc_leads_stats yc_leads_count;
+static yc_lead *all;
+static int64_t last;   /* the highest number an item was given */
+
+yc_lead *yc_leads_all(void) { return all; }
+int64_t *yc_works_last(void) { return &last; }
+
+yc_lead *yc_lead_of(int64_t project) {
+    for (yc_lead *l = all; l; l = l->next) if (l->project == project) return l;
+    return NULL;
+}
+
+yc_lead *yc_lead_by_id(int64_t id) {
+    for (yc_lead *l = all; l; l = l->next) if (l->id == id) return l;
+    return NULL;
+}
+
+yc_lead *yc_lead_kept_by(const yc_thread *t) {
+    for (yc_lead *l = all; l; l = l->next) if (l->thread == t->id) return l;
+    return NULL;
+}
+
+yc_work *yc_lead_work_of(const yc_thread *t, yc_lead **of) {
+    for (yc_lead *l = all; l; l = l->next)
+        for (int i = 0; i < l->nworks; i++)
+            if (l->works[i]->thread == t->id) { if (of) *of = l; return l->works[i]; }
+    return NULL;
+}
+
+/* ---- written ---- */
+
+static int write_out(yc_lead *l) {   /* 1 written, 0 nothing to write, -1 not one of it: all kept for the next time */
+    struct yc_lead_now *x = l->now;
+    bool any = x->put || x->nnotes;
+    for (int i = 0; i < l->nworks && !any; i++) any = l->works[i]->changed;
+    if (!any) return 0;
+    yc_store_begin();
+    if (x->put) yc_store_lead_put(l);
+    for (int i = 0; i < l->nworks; i++) if (l->works[i]->changed) yc_store_work_put(l->id, l->works[i]);
+    for (int i = 0; i < x->nnotes; i++) yc_store_lead_note(l->id, &x->notes[i]);
+    if (!yc_store_commit()) { yc_leads_count.unwritten++; return -1; }
+    x->put = false;
+    for (int i = 0; i < l->nworks; i++) l->works[i]->changed = false;
+    while (x->nnotes) free(x->notes[--x->nnotes].text);
+    return 1;
+}
+
+static void today(yc_lead *l) {   /* another day: counted from nothing */
+    struct tm tm;
+    yb_localtime((int64_t)time(NULL), &tm);
+    tm.tm_hour = tm.tm_min = tm.tm_sec = 0;
+    tm.tm_isdst = -1;
+    const int64_t day = (int64_t)mktime(&tm);
+    if (l->now->day == day) return;
+    l->now->day = day;
+    l->now->done = 0;
+    l->now->tokens = 0;
+}
+
+void yc_lead_log(yc_lead *l, const yc_work *w, int kind, int whose, int64_t n, const char *text) {
+    struct yc_lead_now *x = l->now;
+    if (x->nnotes == YC_LEAD_NOTES) write_out(l);   /* (frees no item: those who call this hold one) */
+    if (x->nnotes == YC_LEAD_NOTES) {
+        free(x->notes[0].text);
+        memmove(&x->notes[0], &x->notes[1], (YC_LEAD_NOTES - 1) * sizeof x->notes[0]);
+        x->nnotes--;
+        yc_leads_count.notes_lost++;
+    }
+    yc_lead_note *r = &x->notes[x->nnotes++];
+    memset(r, 0, sizeof *r);
+    r->work = w ? w->id : 0;
+    r->at = (int64_t)time(NULL);
+    r->n = n;
+    r->kind = kind;
+    r->whose = whose;
+    r->text = text && *text ? yb_strdup(text) : NULL;
+    today(l);
+    if (kind == YC_WL_MERGED) x->done++;
+    if (kind == YC_WL_BACK || kind == YC_WL_STUCK || kind == YC_WL_STOPPED || kind == YC_WL_TURN) x->tokens += n;
+}
+
+/* since when each goes no further without the person; how long that was, once it does again */
+static void ask_times(yc_lead *l) {
+    const int64_t now = (int64_t)time(NULL);
+    for (int i = 0; i < l->nworks; i++) {
+        yc_work *w = l->works[i];
+        const bool asks = yc_work_asks(l, w);
+        if (asks == (w->asked != 0)) continue;
+        if (!asks) yc_lead_log(l, w, YC_WL_WAITED, YC_BY_PERSON, now > w->asked ? now - w->asked : 0, NULL);
+        w->asked = asks ? now : 0;
+        w->changed = true;
+    }
+}
+
+/* ---- told ---- */
+
+static bool count(yc_lead *l) {   /* what EV_LEAD says, as it is now; whether that is something else than the clients have */
+    const struct yc_lead_now *x = l->now;
+    int left = 0, look = 0;
+    for (int i = 0; i < l->nworks; i++) {
+        left += !yc_work_over(l->works[i]->state);
+        look += yc_work_waits(l, l->works[i]).why == YC_WAIT_LOOK;
+    }
+    const int running = yc_lead_running(l), asks = yc_lead_for_person(l);
+    if (x->sent.any && x->sent.thread == l->thread && x->sent.mode == l->mode && x->sent.running == running && x->sent.asks == asks && x->sent.left == left && x->sent.look == look) return false;
+    l->now->sent.any = true;
+    l->now->sent.thread = l->thread;
+    l->now->sent.mode = l->mode;
+    l->now->sent.running = running;
+    l->now->sent.asks = asks;
+    l->now->sent.left = left;
+    l->now->sent.look = look;
+    return true;
+}
+
+static void emit(const yc_lead *l) {
+    yc_msg *m = yc_msg_new(EV_LEAD);
+    m->project = l->project;
+    m->thread = l->now->sent.thread;
+    m->i1 = l->now->sent.mode;
+    m->i2 = l->now->sent.running;
+    m->i3 = l->now->sent.asks;
+    m->seq = l->now->sent.left;
+    m->ver = (uint64_t)l->now->sent.look;
+    yc_emit(m);
+}
+
+void yc_leads_emit(void) { for (yc_lead *l = all; l; l = l->next) emit(l); }   /* (as the other clients have it) */
+
+void yc_lead_tell_again(int64_t project) {
+    yc_lead *l = yc_lead_of(project);
+    if (!l) return;
+    count(l);
+    emit(l);
+}
+
+/* a number for all that RK_LEAD says and no row has: what each waits for, and today's */
+static uint64_t shown(const yc_lead *l) {
+    uint64_t h = 14695981039346656037u;   /* (FNV-1a, a number at a time) */
+#define MIX(v) (h = (h ^ (uint64_t)(v)) * 1099511628211u)
+    MIX(l->now->done); MIX(l->now->tokens);
+    for (int i = 0; i < l->nworks; i++) {
+        const yc_wait q = yc_work_waits(l, l->works[i]);
+        MIX(l->works[i]->id); MIX(q.whom); MIX(q.why); MIX(q.item);
+    }
+#undef MIX
+    return h;
+}
+
+static void tell(yc_lead *l, bool written) {
+    today(l);
+    if (count(l)) emit(l);
+    const uint64_t h = shown(l);
+    if (!written && h == l->now->shown) return;
+    l->now->shown = h;
+    yc_res_invalidate((yc_rkey){ RK_LEAD, l->project, 0, NULL });
+    yc_res_invalidate_kind(RK_WORK);
+    if (written) yc_res_invalidate_kind(RK_LEADLOG);
+}
+
+void yc_lead_save(yc_lead *l) {
+    ask_times(l);
+    bool over = false;
+    for (int i = 0; i < l->nworks; i++) over |= yc_work_over(l->works[i]->state);
+    const int wrote = write_out(l);
+    if (over && wrote >= 0) {
+        yc_lead_sweep(l);
+        yc_store_works_trim(l->id);
+        yc_res_invalidate_kind(RK_LEADDONE);
+    }
+    tell(l, wrote > 0);
+}
+
+/* ---- read ---- */
+
+/* An item as it was when the app went. Its conversation gone: it was deleted with the database written and the item not. Being done
+ * with no conversation: it was being started and nothing came of it. Its conversation there, its worktree's not in the item yet:
+ * it is still being made as far as the item is concerned, and the next look at it (push.c) goes on from there */
+static void found(yc_lead *l, yc_work *w) {
+    w->counted = w->tokens;
+    w->told = w->nsaid;
+    yc_thread *t = w->thread ? yc_thread_get(w->thread) : NULL;
+    const bool doing = w->state == YC_WORK_DOING || w->state == YC_WORK_CHECK;
+    if (w->thread && !t) {
+        if (!yc_work_on(l, w, YC_WE_LOST) || !doing) return;
+        yb_replace(&w->report, YC_T("core-work-lost"));
+        yc_lead_log(l, w, YC_WL_STUCK, YC_BY_APP, 0, w->report);
+        yc_leads_count.lost++;
+        return;
+    }
+    if (t) t->report_quiet = true;   /* (its turns' ends are the item's to tell of) */
+    if (!doing) return;
+    if (!t) { yc_work_on(l, w, YC_WE_REDO); return; }
+    w->plain = !t->worktree;
+    w->making = t->wt_state == YC_WT_PREPARING || !w->started || (t->wt_id && (!w->tree || strcmp(w->tree, t->worktree ? t->worktree : "")));
+}
+
+void yc_leads_load(int64_t project) {
+    const int64_t given = yc_store_work_last();
+    if (given > last) last = given;   /* (one given out may not be written yet) */
+    for (yc_lead *l = yc_store_leads(project), *next; l; l = next) {
+        next = l->next;
+        l->next = NULL;
+        if (yc_lead_of(l->project)) { yc_lead_free(l); continue; }   /* (it is here already) */
+        l->now = yb_calloc(1, sizeof *l->now);
+        l->now->since = yb_now();
+        today(l);
+        yc_store_lead_since(l->id, l->now->day, &l->now->done, &l->now->tokens);
+        if (l->thread && !yc_thread_get(l->thread)) { l->thread = 0; l->now->put = true; }
+        for (int i = 0; i < l->nworks; i++) found(l, l->works[i]);
+        yc_lead_places(l);
+        write_out(l);
+        count(l);
+        l->now->shown = shown(l);
+        yc_lead **p = &all;
+        while (*p) p = &(*p)->next;
+        *p = l;
+    }
+}
+
+yc_lead *yc_lead_made(int64_t project) {
+    yc_lead *l = yc_lead_of(project);
+    if (l || !yc_project_get(project) || yc_bot_of_project(project)) return l;
+    yc_store_lead_add(project);
+    yc_leads_load(project);   /* (a new list is as one that is read: one item at a time, by hand) */
+    return yc_lead_of(project);
+}
+
+static void drop(yc_lead *l) {
+    while (l->now->nnotes) free(l->now->notes[--l->now->nnotes].text);
+    free(l->now);
+    yc_lead_free(l);
+}
+
+void yc_leads_project_gone(int64_t project) {
+    for (yc_lead **p = &all; *p; p = &(*p)->next) {
+        yc_lead *l = *p;
+        if (l->project != project) continue;
+        write_out(l);   /* (it may be taken back) */
+        *p = l->next;
+        drop(l);
+        return;
+    }
+}
+
+void yc_leads_free(void) {
+    while (all) { yc_lead *l = all; all = l->next; write_out(l); drop(l); }
+    last = 0;
+}
+
+void yc_leads_get_stats(yc_leads_stats *out) {
+    *out = yc_leads_count;
+    out->lists = out->works = 0;
+    for (const yc_lead *l = all; l; l = l->next) { out->lists++; out->works += l->nworks; }
+}
+
+/* ---- the resources ---- */
+
+static yyjson_mut_val *show(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_lead *l, const yc_work *w, bool whole) {
+    yc_work_show(d, o, w, whole);
+    const yc_wait q = yc_work_waits(l, w);
+    yyjson_mut_obj_add_int(d, o, "whom", q.whom);
+    yyjson_mut_obj_add_int(d, o, "why", q.why);
+    if (q.item) yyjson_mut_obj_add_int(d, o, "item", q.item);
+    return o;
+}
+
+static char *listed(const yc_lead *l, int shows, bool reports, size_t *n) {   /* the list, its first so many items, with what those who did them wrote or not */
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *root = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, root);
+    if (l->thread) yyjson_mut_obj_add_int(d, root, "thread", l->thread);
+    yyjson_mut_obj_add_int(d, root, "mode", l->mode);
+    yyjson_mut_obj_add_int(d, root, "together", l->together);
+    yyjson_doc *who = l->who ? yyjson_read(l->who, strlen(l->who), 0) : NULL;
+    if (who) yyjson_mut_obj_add_val(d, root, "who", yyjson_val_mut_copy(d, yyjson_doc_get_root(who)));
+    yyjson_doc_free(who);
+    yyjson_mut_val *t = yyjson_mut_obj_add_obj(d, root, "today");
+    yyjson_mut_obj_add_int(d, t, "done", l->now->done);
+    yyjson_mut_obj_add_int(d, t, "tokens", l->now->tokens);
+    yyjson_mut_val *works = yyjson_mut_obj_add_arr(d, root, "works");
+    int put = 0, left = 0;
+    for (int i = 0; i < l->nworks; i++) {
+        if (yc_work_over(l->works[i]->state)) continue;   /* (over, and that not written yet: a full disk) */
+        if (++left > shows) continue;
+        yyjson_mut_val *o = show(d, yyjson_mut_arr_add_obj(d, works), l, l->works[i], false);
+        if (!reports) yyjson_mut_obj_remove_key(o, "report");
+        put++;
+    }
+    if (left > put) yyjson_mut_obj_add_int(d, root, "more", left - put);
+    char *json = yyjson_mut_write(d, 0, n);
+    yyjson_mut_doc_free(d);
+    return json;
+}
+
+char *yc_res_lead_now(yc_rkey key, size_t *n, char **err) {
+    yc_lead *l = yc_lead_of(key.id);
+    if (!l) { *n = 2; return yb_strdup("{}"); }
+    today(l);
+    bool reports = true;
+    for (int shows = l->nworks;;) {   /* shorter each time, until it is short enough */
+        char *json = listed(l, shows, reports, n);
+        if (!json) *err = yb_strdup(YC_T("core-work-unread"));
+        if (!json || *n <= YC_LEAD_MOST || (!reports && !shows)) return json;
+        free(json);
+        if (reports) reports = false;
+        else shows = shows * 3 / 4;
+    }
+}
+
+char *yc_lead_work_extra(int64_t id) {
+    for (const yc_lead *l = all; l; l = l->next) {
+        const yc_work *w = yc_lead_work(l, id);
+        if (!w) continue;
+        yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+        yyjson_mut_doc_set_root(d, show(d, yyjson_mut_obj(d), l, w, true));
+        char *json = yyjson_mut_write(d, 0, NULL);
+        yyjson_mut_doc_free(d);
+        return json;
+    }
+    return NULL;
+}
+
+/* on the pool */
+static char *read_or(char *json, char **err) { if (!json) *err = yb_strdup(YC_T("core-work-unread")); return json; }
+YC_RES_COMPUTE(yc_res_leaddone) { (void)root; (void)extra; return read_or(yc_store_lead_done_json(key.id, key.n, n), err); }
+YC_RES_COMPUTE(yc_res_leadlog) { (void)root; (void)extra; return read_or(yc_store_lead_log_json(key.id, key.n, n), err); }
+YC_RES_COMPUTE(yc_res_work) { (void)root; return read_or(yc_store_work_json(key.id, extra, n), err); }

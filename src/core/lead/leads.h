@@ -1,0 +1,87 @@
+/* The lists of work as the core has them (plan 30 step 1b, docs/design/lead/worklist.md; their rules are lead.h's, pure): in memory
+ * and in the database (works.c), moved on by the program (push.c), changed by the clients and by the main conversation (lead.c).
+ * The loop's thread only. A pointer to an item stands until its list is saved (yc_lead_save): then those that are over are freed. */
+#ifndef YC_LEADS_H
+#define YC_LEADS_H
+#include "core/lead/lead.h"
+#include "core/store.h"
+#include <uv.h>
+
+#define YC_LEAD_NOTES 64        /* what happened and is not written yet, a list's: past it it is written at once; if that fails the oldest goes, counted */
+#define YC_LEAD_LOOK_SECS 60    /* every list is looked at so often though nothing called for it */
+#define YC_LEAD_BG_SECS 900     /* what a conversation left running in the background is waited for so long after its turn's end */
+#define YC_LEAD_CUT_SECS 120    /* a turn cut off by the end of the app that has not gone on so long after the start: its item is held up */
+
+struct ya_conv;                 /* a conversation (core_internal.h yc_thread) */
+
+struct yc_lead_now {            /* yc_lead.now */
+    yc_lead_note notes[YC_LEAD_NOTES];
+    int nnotes;
+    bool put;                   /* the list's own row is to be written */
+    bool due;                   /* to be looked at before the loop turns again */
+    bool find, finding;         /* which of its items are in the main branch: to be looked for; being looked for, on the pool */
+    double since;               /* when it was read from the database (yb_now) */
+    int64_t day;                /* today's midnight; from then on: */
+    int done;                   /* ... finished */
+    int64_t tokens;             /* ... spent */
+    struct { bool any; int64_t thread; int mode, running, asks, left, look; } sent;   /* EV_LEAD as the clients have it */
+    uint64_t shown;             /* what RK_LEAD says besides the rows (yc_work_waits of each, today's): it is told when that is another */
+};
+
+/* ---- works.c: in memory and in the database, and what the clients see ---- */
+void yc_leads_load(int64_t project);            /* a project's (0 every one's), after its conversations: at the start, when it is taken back */
+void yc_leads_free(void);
+void yc_leads_emit(void);                       /* EV_LEAD of each: a client is greeted */
+yc_lead *yc_leads_all(void);                    /* the first; the others are its next */
+yc_lead *yc_lead_of(int64_t project);           /* NULL it has none */
+yc_lead *yc_lead_by_id(int64_t id);
+yc_lead *yc_lead_made(int64_t project);         /* made when it has none; NULL: no such project, a bot's folder, not written */
+yc_lead *yc_lead_kept_by(const struct ya_conv *t);              /* the one whose main conversation it is; NULL none */
+yc_work *yc_lead_work_of(const struct ya_conv *t, yc_lead **l);   /* the item it does, and whose list that is in; NULL none */
+int64_t *yc_works_last(void);                   /* the highest number an item was given (yc_changes_do) */
+void yc_lead_log(yc_lead *l, const yc_work *w, int kind, int whose, int64_t n, const char *text);   /* it happened: YC_WL_*, YC_BY_*; w NULL the list itself */
+/* what changed is written, with what happened, and told to the clients; those that are over are freed: no pointer to one stands after it.
+ * Not between yc_store_begin and yc_store_commit */
+void yc_lead_save(yc_lead *l);
+void yc_leads_project_gone(int64_t project);    /* it leaves the list of projects: its list with it (its rows go or stay as the project's do) */
+void yc_lead_tell_again(int64_t project);       /* EV_LEAD though nothing changed: the project is a new one to the clients */
+char *yc_res_lead_now(yc_rkey key, size_t *n, char **err);   /* RK_LEAD */
+char *yc_lead_work_extra(int64_t id);           /* RK_WORK: an unfinished one as it is in memory, JSON, for the pool; NULL: its row has it */
+
+/* ---- push.c: what follows, done by the program ---- */
+void yc_leads_init(uv_loop_t *loop);
+void yc_leads_close(void);
+void yc_leads_start(void);                      /* conversations can be started from now on (the shell's environment is there) */
+void yc_leads_tick(void);                       /* each second */
+void yc_leads_run(void);                        /* those that are due, now (tests; the loop does it by itself) */
+void yc_lead_due(yc_lead *l);
+void yc_lead_turn_began(struct ya_conv *t, const char *text);   /* text: what the person themselves said to it; NULL it was not them */
+void yc_lead_turn_ended(struct ya_conv *t);
+void yc_lead_changed(const struct ya_conv *t);  /* it stops at something only the person can answer, or its account's limit; or not any more */
+void yc_lead_settled(const struct ya_conv *t);  /* its worktree is there, or could not be made */
+void yc_lead_thread_gone(const struct ya_conv *t);   /* it is deleted */
+bool yc_lead_goes_on(const struct ya_conv *t);  /* its turn was cut off by the end of the app: it is to go on by itself */
+void yc_lead_git_moved(int64_t root);           /* the commits of a folder are others now (seen by its watch, or ycode's own git) */
+void yc_lead_order(yc_lead *l, yc_work *w, struct ya_conv *t);   /* what it is to do, said to it */
+
+/* ---- lead.c: what is asked for ---- */
+void yc_lead_cmd(const yc_msg *m);              /* CMD_LEAD */
+void yc_work_cmd(const yc_msg *m);              /* CMD_WORK */
+/* set_work, whoever calls it (whose: YC_BY_*): done, written, and those it is about told; or false, nothing done, and every mistake a line
+ * each in *no. *first: the first item added, 0 none */
+bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int whose, int64_t *first, yb_buf *no);
+int64_t yc_lead_where(const yc_lead *l, yyjson_val *item, char **no);   /* yc_change_ask's where: the project an item is done in; 0 and why not */
+char *yc_lead_who(const char *name, char **no);                         /* ... and who: a role (not a bot) or an agent, by its id or name; NULL and why not */
+/* the person takes over the conversation that does an item (CMD_TAKEOVER), gives it back (CMD_HANDBACK); false: it does none */
+bool yc_lead_taken(struct ya_conv *t);
+bool yc_lead_given(struct ya_conv *t);
+
+typedef struct {
+    unsigned long passes, looks, acted;         /* lists looked at; of them because of the time alone, and of those the ones where something had been missed */
+    unsigned long opened, back, stuck, merged, lost;
+    unsigned long unwritten, notes_lost;        /* times nothing could be written (kept, tried again); records given up for want of room */
+    int lists, works;
+} yc_leads_stats;
+extern yc_leads_stats yc_leads_count;           /* (works.c; yc_leads_get_stats has the last two too) */
+void yc_leads_get_stats(yc_leads_stats *out);
+#endif

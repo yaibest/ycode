@@ -14,6 +14,7 @@
 #include "core/git/turnfolders.h"
 #include "os/proc.h"
 #include "core/lanes.h"
+#include "core/lead/leads.h"
 #include "core/res.h"
 #include "text/linediff.h"
 #include "core/store.h"
@@ -170,6 +171,7 @@ static void git_changed(const char *repo) {
     int64_t root = yc_root_of(repo);
     int kinds[] = { RK_GITSTATUS, RK_CHANGES, RK_DIFFFILE, RK_MARKS, RK_REPOS, RK_BLAME, RK_TREE };
     for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) yc_res_invalidate_root(kinds[i], root);
+    yc_lead_git_moved(root);   /* plan 30: something of a list may be merged */
 }
 
 /* ---- commit and push ---- */

@@ -541,3 +541,14 @@ core-bot-skill-why-taken = 你已经给它装了同名的技能。
 core-bot-skill-why-full = 它已经有 32 个技能了。
 core-bot-look-title = 看一看
 core-bot-look-unread = 它说的话读不出建议。
+
+## 项目的清单（core/lead/）：一件事为什么停住
+
+core-work-no-project = 它的项目已经不在 YCode 里了。
+core-work-no-agent = 要做它的 agent 或角色已经不在了。换一个，再重新开始。
+core-work-lost = 做它的会话被删掉了。
+core-work-no-folder = 它的工作树文件夹不见了。
+core-work-stopped = 主会话把它停下了。
+core-work-cut = 做到一半时 YCode 退出了，之后没有自己接着做下去。
+core-work-failed = 它出错结束了，没有说是什么错。
+core-work-unread = 读不出清单。

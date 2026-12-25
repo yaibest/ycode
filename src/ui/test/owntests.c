@@ -493,5 +493,5 @@ bool selftest_own(void) {
     if (getenv("YCODE_SELFTEST_OWNMANY")) return many_test(t);
     if (getenv("YCODE_SELFTEST_OWNREAL")) return real_test(t);
     if (getenv("YCODE_SELFTEST_OWNTOOLS")) return tools_test(t);
-    return selftest_look() || selftest_intro() || selftest_trees();
+    return selftest_look() || selftest_intro() || selftest_trees() || selftest_lead();
 }

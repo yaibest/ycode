@@ -12,6 +12,7 @@
 #include "core/res.h"
 #include "proto/items.h"
 #include "core/lanes.h"
+#include "core/lead/leads.h"
 #include "core/store.h"
 #include "core/git/turnfolders.h"
 #include "core/git/wttrees.h"
@@ -456,6 +457,7 @@ static char *summary_tasks(yc_thread *t) {
 
 void yc_emit_summary(yc_thread *t) {
     yc_bot_summary_changed(t);   /* (a bot's home: its "waiting for you" again) */
+    yc_lead_changed(t);   /* plan 30: the item it does */
     yc_msg *m = yc_msg_new(EV_SUMMARY);
     m->thread = t->id;
     m->i1 = t->pending;
@@ -1739,6 +1741,7 @@ void yc_ev_turn_unasked(yc_thread *t) {
     if (!t->parent && t->id > 0) { t->turn_open = t->turn > 0 ? t->turn : 1; yc_store_set_turn_open(t->id, t->turn_open); }   /* J50 */
     t->turn_spent = YC_SPENT_NONE;   /* J54: from here */
     yc_autos_turn_began(t);   /* J51 */
+    yc_lead_turn_began(t, NULL);   /* plan 30 */
 }
 
 void yc_agent_stop(yc_thread *t) {
@@ -1886,6 +1889,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     yc_set_status(t, error ? TH_ERROR : TH_IDLE);
     yc_queue_turn_ended(t, !error && (!stop || strcmp(stop, "cancelled")));   /* the next message waiting, or held */
     t->last_end = error ? YC_END_ERROR : stop && !strcmp(stop, "cancelled") ? YC_END_STOPPED : YC_END_DONE;
+    yc_lead_turn_ended(t);   /* plan 30 */
     yc_owncall_turn_ended(t);
     yc_mcp_turn_ended(t);   /* an agent waiting for this thread (wait_thread) answered; else its origin told (G41) */
 }

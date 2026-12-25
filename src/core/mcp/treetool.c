@@ -77,6 +77,14 @@ char *yc_treetool_said(const char *err) {
         { "core-git-step-failed", "git %a failed." },
         { "core-git-timeout", "git took too long." },
         { "core-git-too-large", "the uncommitted changes are too large to be taken along." },
+        { "core-worktree-interrupted", "ycode ended while the worktree was being made. Nothing of it was left." },
+        { "core-work-no-project", "its project is not in ycode any more." },   /* (plan 30: why an item of a list is held up) */
+        { "core-work-no-agent", "the agent or role that was to do it is not there any more: give it to another (change with who), or leave who out." },
+        { "core-work-lost", "the conversation that did it was deleted." },
+        { "core-work-no-folder", "its worktree's folder is gone." },
+        { "core-work-stopped", "you stopped it." },
+        { "core-work-cut", "ycode ended while it was being done, and it did not go on by itself." },
+        { "core-work-failed", "it ended with an error and did not say which." },
     };
     if (!err || !*err) return yb_strdup("no reason was given.");
     while (*err && *err != '\x01' && strchr(err, '\x01') && (unsigned char)*err < 0x20) err++;   /* (YC_ERR_TRANSIENT's mark) */

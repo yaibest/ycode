@@ -1,7 +1,7 @@
 /* The list of work (core/lead/, plan 30): any bytes as set_work's arguments, on a list that has an item in every state (the
  * first byte: which of the four; what is set beside); as the person's words and the message they are looked for in; as a
- * column of an item's row, and of a list's. A call is refused with a reason or done whole, and after it every item says whom
- * it waits for; what agents are told is text in its bounds; what the clients get is JSON. */
+ * column of an item's row, and of a list's; as what git says of its files. A call is refused with a reason or done whole, and
+ * after it every item says whom it waits for; what agents are told is text in its bounds; what the clients get is JSON. */
 #include "core/lead/lead.h"
 #include <stdlib.h>
 #include <string.h>
@@ -102,11 +102,26 @@ static void call(uint8_t how, const char *json, size_t n) {
     yc_lead_free(l);
 }
 
+static int lines(void *u, const char *path) { (void)u; return (int)strlen(path); }
+
+static void of_git(const char *in, size_t n) {   /* its first byte: how much of the rest is the first list */
+    const size_t all = n - 1, first = all * (uint8_t)in[0] / 255;
+    int files;
+    char *s = yc_work_files(in + 1, first, in + 1 + first, all - first, lines, NULL, &files);
+    int named = 0;
+    for (const char *p = s; p; p = strchr(p, '\n'), p += p != NULL) named++;
+    if (files < named || named > YC_WORK_FILES || (files && !s)) abort();
+    if (s) text(s, YC_WORK_FILES_MAX);
+    s = yc_lead_clean(in, n, 100);
+    if (s) text(s, 100);
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (size < 2 || size > (256u << 10)) return 0;
     const char *in = (const char *)data + 1;
     const size_t n = size - 1;
     if (data[0] % 4 <= 1) { call(data[0] & 0xfc, in, n); return 0; }
+    if (data[0] % 4 == 2 && data[0] >= 128) { of_git(in, n); return 0; }
     if (data[0] % 4 == 2) {   /* the words, a NUL, the message */
         const char *nul = memchr(in, 0, n);
         const size_t words = nul ? (size_t)(nul - in) : n / 2;

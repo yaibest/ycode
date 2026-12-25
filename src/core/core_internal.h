@@ -100,7 +100,10 @@
  *   group/            project groups (plan 26 step 3, docs/design/group/group.md)
  *     group.c         a group's members and its folder: made, changed, deleted; what its conversations are told of them (group.h)
  *     grouptext.c     that text: the members a line each, how to work across them (pure)
- *   lead/             a project's list of work and the conversation that keeps it (plan 30, docs/design/lead/; lead.h)
+ *   lead/             a project's list of work and the conversation that keeps it (plan 30, docs/design/lead/; the rules lead.h, the lists leads.h)
+ *     works.c         the lists in memory and in the database, EV_LEAD, RK_LEAD, RK_LEADDONE, RK_LEADLOG, RK_WORK
+ *     push.c          what the program does by itself: an item started, looked at when its conversation is done, found in the main branch
+ *     lead.c          what is asked of a list: CMD_LEAD, CMD_WORK, set_work done; a conversation taken over and given back
  *     pushrule.c      whom each item waits for, and so which one is started next (pure)
  *     workstep.c      what becomes of an item: everything that changes where one stands (pure)
  *     workargs.c      set_work's arguments read against the list, every mistake named (pure: fuzz_work); said.c whose words they are
@@ -1362,6 +1365,11 @@ bool yc_term_busy(void);                   /* termhost.c: a terminal runs a prog
 void yc_greet(uint32_t client, const char *name);   /* core.c: everything a client shows, then EV_HELLO */
 yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt, int64_t origin, const char *choices,
                          const char *wt_opts);   /* core.c: made by the core (mcp.c) */
+/* plan 30 (core.c): the conversation that does an item of a list (lead/push.c), made and said nothing to yet, sent out by keeper (NULL nobody); NULL: no
+ * such project. Then what is said to it: card YC_CARD_TASK or _MORE from the main conversation, NULL the person's own words */
+yc_thread *yc_work_thread(int64_t project, const char *agent, const char *choices, bool worktree, const char *wt_opts, const char *title, yc_thread *keeper);
+void yc_work_say(yc_thread *t, const char *text, const char *card);
+bool yc_thread_can_dispatch(const yc_thread *t);   /* it can send others out, and keep a list: not one that was sent out itself, one whose agent takes no tools of ycode's */
 /* handoff.c: the first message to an agent taking a thread over: the conversation so far, then message */
 typedef struct {
     int after;              /* back to an agent: only what came after this item's seq; 0 all */

@@ -545,3 +545,14 @@ core-bot-skill-why-taken = You installed one of that name for it.
 core-bot-skill-why-full = It has 32 skills already.
 core-bot-look-title = A look around
 core-bot-look-unread = What it said could not be read as suggestions.
+
+## A project's list of work (core/lead/): why an item is held up
+
+core-work-no-project = Its project is not in YCode any more.
+core-work-no-agent = The agent or role that was to do it is not there any more. Choose another, then start it again.
+core-work-lost = The thread that did it was deleted.
+core-work-no-folder = Its worktree's folder is gone.
+core-work-stopped = The main thread stopped it.
+core-work-cut = YCode ended while it was being done, and it did not go on by itself.
+core-work-failed = It ended with an error and did not say which.
+core-work-unread = Could not read the list of work.

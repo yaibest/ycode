@@ -315,6 +315,9 @@ void yc_store_lead_since(int64_t lead, int64_t at, int *done, int64_t *tokens); 
 char *yc_store_lead_done_json(int64_t project, int page, size_t *n); /* RK_LEADDONE, RK_LEADLOG, RK_WORK (now: an unfinished one, as the loop has it; NULL: from its row), the pool */
 char *yc_store_lead_log_json(int64_t project, int page, size_t *n);
 char *yc_store_work_json(int64_t id, const char *now, size_t *n);
+/* what a conversation answered to the last message it was given (the pool): its last text, its last error (at most max bytes of each; NULL none), and
+ * whether that came after the text. False: the database could not be read */
+bool yc_store_last_words(int64_t thread, size_t max, char **said, char **error, bool *failed);
 void yc_wt_row_free(yc_wt_row *r);
 void yc_store_wt_trash(int64_t id, const char *ref);
 char *yc_store_storage_json(size_t *n);           /* RK_STORAGE's rows (any thread), JSON; NULL on error */

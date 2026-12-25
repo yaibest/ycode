@@ -327,3 +327,26 @@ char *yc_store_work_json(int64_t id, const char *now, size_t *n) {
     yc_work_free(w);
     return json;
 }
+
+bool yc_store_last_words(int64_t thread, size_t max, char **said, char **error, bool *failed) {
+    *said = *error = NULL;
+    *failed = false;
+    sqlite3 *rd = yc_db_open_reader();
+    if (!rd) return false;
+    const int64_t from = one(ASK(rd, "SELECT MAX(seq) FROM items WHERE thread_id = ? AND kind = ?", thread, IT_USER));
+    int64_t at[2] = { 0, 0 };
+    bool ok = true;
+    for (int i = 0; i < 2; i++) {
+        sqlite3_stmt *st = ASK(rd, "SELECT seq, text FROM items WHERE thread_id = ? AND seq > ? AND kind = ? AND COALESCE(text, '') <> '' ORDER BY seq DESC LIMIT 1",
+                               thread, from, i ? IT_ERROR : IT_TEXT);
+        if (!st) ok = false;
+        else if (sqlite3_step(st) == SQLITE_ROW) {
+            at[i] = sqlite3_column_int64(st, 0);
+            *(i ? error : said) = yc_lead_clean(col(st, 1), (size_t)sqlite3_column_bytes(st, 1), max);
+        }
+        sqlite3_finalize(st);
+    }
+    sqlite3_close(rd);
+    *failed = at[1] > at[0];
+    return ok;
+}

@@ -20,8 +20,8 @@ keep_out() {   # keep_out <line>: a failed check's whole output, in tmp/logs/fai
     local gn=${g:-top}; gn=${gn##*/}; gn=${gn%.sh}
     printf '%s\n' "${out:-}" "${out2:-}" > "$ROOT/tmp/logs/fail-$gn-$1.txt" 2>/dev/null || true
 }
-fresh() {   # a git repository and a data dir that knows the mock agent
-    rm -rf "$WORK/proj" "$WORK/data" "$WORK/trash" && mkdir -p "$WORK/proj/src" "$WORK/data" "$WORK/shots" "$WORK/trash"
+fresh() {   # a git repository and a data dir that knows the mock agent (the worktrees of the one before gone too: threads count from 1 again, theirs would be in the way)
+    rm -rf "$WORK/proj" "$WORK/data" "$WORK/trash" "$WORK/worktrees" && mkdir -p "$WORK/proj/src" "$WORK/data" "$WORK/shots" "$WORK/trash"
     (cd "$WORK/proj" && printf '# demo\n' > README.md && printf 'int main(void) { return 0; }\n' > src/main.c &&
         git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
     git -C "$WORK/proj" config user.email t@t && git -C "$WORK/proj" config user.name t
@@ -72,7 +72,7 @@ else echo "FAIL  KIT_AT_ONCE(cui_time(ui)) each frame"; head -5 <<<"$bad"; keep_
 # the ones only for looking by hand are listed with why
 manual="NPFBENCH CLAIM DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET BOTLEARN BOTLOOKREAL OWNREAL WTREAL LOOKREAL INTROREAL GROUPREAL"   # GROUPREAL: a real agent works across a project group; INTROREAL: a real agent writes the introductions of the folders in YCODE_INTRO_DIRS (docs/testing.md); OWNREAL, WTREAL, LOOKREAL: a real agent calls ycode's own tools, makes a worktree with one, costs turns (docs/testing.md); BOTREAL, BOTWATCH, BOTMEET, BOTLEARN: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
 unrun=""
-for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" "$ROOT/src/ui/test/owntests.c" "$ROOT/src/ui/test/treetests.c" "$ROOT/src/ui/test/looktests.c" "$ROOT/src/ui/test/introtests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
+for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" "$ROOT/src/ui/test/owntests.c" "$ROOT/src/ui/test/treetests.c" "$ROOT/src/ui/test/looktests.c" "$ROOT/src/ui/test/introtests.c" "$ROOT/src/ui/test/leadtests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n |^ *spaces $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
 done
 if [ -z "$unrun" ]; then echo "ok    every self-test option is run here"
@@ -259,6 +259,23 @@ trees "made with ycode's tool, rolled back by the next core" "selftest: wtleft r
 trees "what cannot be made says why" "selftest: wtfail start=1 bare=1 reads=1 many=1 left=1" YCODE_SELFTEST_WTTOOLFAIL=1
 # its conversation deleted: what goes too, what stays. Shot wtkids
 trees "a conversation deleted, with its worktrees" "selftest: wtkids asked=1 gone=1 kept=1 shared=1 found=1" YCODE_WINDOW=900x700 YCODE_SELFTEST_WTKIDS=1
+# plan 30, the list of work (leadtests.c; docs/design/lead/): its first item started, back, returned, passed, merged and found; the second's
+# report to the main conversation. Shot worklist. Then the core gone in the middle of an item: the next one goes on with it
+lists() {   # lists <name> <the line it must say> VAR=value ...
+    local name=$1 want=$2; shift 2
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_CORE_LINGER=0 \
+          YCODE_SELFTEST_FILE=README.md "$@" "$BIN" 2>&1)
+    if grep -q "$want" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    the list of work: $name"
+    else echo "FAIL  the list of work: $name"; grep "selftest: worklist\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -6; keep_out "${BASH_LINENO[0]}"; fail=1; fi
+}
+fresh
+run "the list of work: the folder's first run"
+lists "started, back, returned, passed, merged; a report" "selftest: worklist added=1 started=1 order=1 back=1 files=1 returned=1 passed=1 merged=1 freed=1 told=1 dropped=1 log=1 counts=1" YCODE_WINDOW=1100x600 YCODE_SELFTEST_WORKLIST=1
+fresh
+run "the list of work: another folder's first run"
+lists "the core gone in the middle of an item" "selftest: worklist left=1" YCODE_SELFTEST_WORKLIST=left
+lists "gone on with by the next core" "selftest: worklist again on=1 back=1 over=1" YCODE_SELFTEST_WORKLIST=after
 #@ group 1
 fresh
 run "turn, permission, plan, diff"

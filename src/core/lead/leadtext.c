@@ -327,7 +327,7 @@ char *yc_work_back(const yc_work *w, const yc_back *k, size_t *at, size_t *len) 
             else {
                 int more = 0;
                 for (const char *q = p; *q; q += strcspn(q, "\n"), q += *q == '\n') more++;
-                put(&b, yb_printf("  (and %d more)\n", more));
+                put(&b, yb_printf("  (and %d more)\n", k->files > n + more ? k->files - n : more));
                 break;
             }
             p += e + (p[e] == '\n');
@@ -355,4 +355,61 @@ char *yc_work_back(const yc_work *w, const yc_back *k, size_t *at, size_t *len) 
     }
     yb_buf_puts(&b, tail);
     return yb_buf_take(&b);
+}
+
+/* ---- what git says, as an item keeps it ---- */
+
+char *yc_lead_clean(const char *s, size_t n, size_t max) {
+    yb_buf b = { 0 };
+    for (size_t at = 0; s && at < n && s[at];) {
+        size_t len = 1;
+        bool good = (unsigned char)s[at] < 0x80;
+        for (; !good && len < 4 && at + len < n;) good = yb_utf8_valid(s + at, ++len);
+        if (!good) len = 1;
+        if (b.len + len > max) break;
+        yb_buf_append(&b, good ? s + at : "?", len);
+        at += len;
+    }
+    return b.len ? yb_buf_take(&b) : NULL;
+}
+
+/* one more: named while there is room */
+static void file(yb_buf *b, const char *path, size_t len, int added, int removed, int *n) {
+    if (!len || (*n)++ >= YC_WORK_FILES) return;
+    char *name = yc_lead_clean(path, len, 4096), counts[40];
+    if (!name) return;
+    for (char *p = name; *p; p++) if ((unsigned char)*p < 0x20 || *p == 0x7f) *p = ' ';
+    yb_snprintf(counts, sizeof counts, " +%d -%d", added, removed);
+    if (b->len + strlen(name) + strlen(counts) + 1 <= YC_WORK_FILES_MAX) {
+        if (b->len) yb_buf_puts(b, "\n");
+        yb_buf_puts(b, name);
+        yb_buf_puts(b, counts);
+    }
+    free(name);
+}
+
+static int lines_of(const char *p, const char *end) {   /* a number, "-" (a file of bytes, not lines) none; no more than an int */
+    long n = 0;
+    while (p < end && *p >= '0' && *p <= '9' && n < 100000000) n = n * 10 + (*p++ - '0');
+    return (int)n;
+}
+
+char *yc_work_files(const char *stat, size_t nstat, const char *others, size_t nothers, int (*lines)(void *u, const char *path), void *u, int *n) {
+    yb_buf b = { 0 };
+    *n = 0;
+    for (size_t at = 0; stat && at < nstat;) {   /* "12\t3\tpath", a NUL */
+        const char *row = stat + at, *end = memchr(row, 0, nstat - at);
+        if (!end) break;   /* (cut short: no whole path) */
+        const char *second = memchr(row, '\t', (size_t)(end - row)), *path = second ? memchr(second + 1, '\t', (size_t)(end - second - 1)) : NULL;
+        if (path) file(&b, path + 1, (size_t)(end - path - 1), lines_of(row, second), lines_of(second + 1, path), n);
+        at = (size_t)(end - stat) + 1;
+    }
+    for (size_t at = 0; others && at < nothers;) {   /* a path, a NUL */
+        const char *row = others + at, *end = memchr(row, 0, nothers - at);
+        if (!end) break;
+        const bool named = *n < YC_WORK_FILES && end > row;
+        file(&b, row, (size_t)(end - row), named && lines ? lines(u, row) : 0, 0, n);
+        at = (size_t)(end - others) + 1;
+    }
+    return b.len ? yb_buf_take(&b) : NULL;
 }

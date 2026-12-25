@@ -11,6 +11,7 @@
 #include "core/agent/errand.h"
 #include "core/agent/intro.h"
 #include "core/group/group.h"
+#include "core/lead/leads.h"
 #include "core/mcp/owncall.h"
 #include "core/git/gitops.h"   /* YC_ERR_TRANSIENT */
 #include "core/git/wttrees.h"
@@ -102,6 +103,10 @@ static const provider PROVIDERS[] = {
     { RK_BOT_CHANNELS, YC_LANE_IO, false, NULL, yc_res_bot_channels_now, WATCH_NONE, ID_NONE, 0 },   /* bot step 3 (bot/chanhost.c): in memory */
     { RK_SKILLS, YC_LANE_IO, false, yc_res_skills, NULL, WATCH_SKILLS, ID_ROOT, 0 },        /* batch 8 step 4 (agent/skills.c) */
     { RK_MCP, YC_LANE_IO, false, yc_res_mcp, NULL, WATCH_NONE, ID_ROOT, 0 },              /* batch 8 step 5 (mcp/mcpstate.c) */        /* batch 8: in memory (agent/roles.c) */      /* worktree step 6 (git/storage.c) */
+    { RK_LEAD, YC_LANE_IO, false, NULL, yc_res_lead_now, WATCH_NONE, ID_NONE, 0 },        /* plan 30 (lead/works.c): in memory */
+    { RK_LEADDONE, YC_LANE_DB, false, yc_res_leaddone, NULL, WATCH_NONE, ID_NONE, 0 },
+    { RK_LEADLOG, YC_LANE_DB, false, yc_res_leadlog, NULL, WATCH_NONE, ID_NONE, 0 },
+    { RK_WORK, YC_LANE_DB, false, yc_res_work, NULL, WATCH_NONE, ID_NONE, 0 },            /* extra: an unfinished one, as it is in memory */
     { RK_STATS, YC_LANE_IO, false, NULL, yc_res_stats_now, WATCH_NONE, ID_NONE, 0 },   /* V3: in memory, as of its subscription */
     { RK_DIRSIZE, YC_LANE_BULK, false, yc_res_dirsize, NULL, WATCH_NONE, ID_NONE, 0 },
     { RK_USAGE, YC_LANE_DB, false, yc_res_usage, NULL, WATCH_NONE, ID_NONE, 0 },        /* batch 13 (usage/uquery.c): invalidated as batches go in */
@@ -585,6 +590,7 @@ static void compute(entry *e) {
              : e->key.kind == RK_BOT_SKILLS ? yc_bot_folder(e->key.id)
              : e->key.kind == RK_PROJECT_ICON ? yc_project_icon_extra(e->key.id)   /* (the project's record is the loop's) */
              : e->key.kind == RK_BOT_HOME ? yc_bot_home_extra(e->key.id)
+             : e->key.kind == RK_WORK ? yc_lead_work_extra(e->key.id)
              : e->key.kind == RK_SKILLS ? yc_skills_dirs(folder)   /* (the agent catalog is the loop's) */
              : e->key.kind == RK_MCP ? yc_mcp_extra(folder)        /* (the library is the loop's) */
              : e->key.kind == RK_SSHCONF ? yc_srv_aliases()
@@ -826,8 +832,12 @@ static bool touches(const entry *e, const provider *p, const char *path) {
 }
 
 void yc_res_paths_changed(int64_t root, const char *const *paths, int n, bool all) {
-    bool git = all;
-    for (int i = 0; i < n && !git; i++) git = !strncmp(paths[i], ".git/", 5);
+    bool git = all, commits = all;
+    for (int i = 0; i < n; i++) {
+        git |= !strncmp(paths[i], ".git/", 5);
+        commits |= !strcmp(paths[i], ".git/HEAD") || !strncmp(paths[i], ".git/refs/heads/", 16);
+    }
+    if (commits) yc_lead_git_moved(root);   /* plan 30: something of a list may be merged */
     for (entry *e = entries; e; e = e->next) {
         const provider *p = provider_of(e->key.kind);
         if (e->root != root || !p || p->watch == WATCH_NONE) continue;
@@ -896,6 +906,12 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yc_group_stats gs;   /* plan 26 step 3: the project groups */
     yc_group_get_stats(&gs);
     yb_snprintf(line, sizeof line, "group\t%lu\t%lu\t%lu\t%lu\t%d\t%d\n", gs.made, gs.failed, gs.refused, gs.told, gs.groups, gs.members);
+    yb_buf_puts(&b, line);
+    yc_leads_stats ls;   /* plan 30: the lists looked at (for the time's sake, and those where something had been missed), items started, back, held up, merged, their
+                          * conversation lost; writes that failed, records given up; lists and items in memory */
+    yc_leads_get_stats(&ls);
+    yb_snprintf(line, sizeof line, "lead\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%d\n", ls.passes, ls.looks, ls.acted, ls.opened, ls.back, ls.stuck, ls.merged,
+                ls.lost, ls.unwritten, ls.notes_lost, ls.lists, ls.works);
     yb_buf_puts(&b, line);
     yc_turns_stats tu;   /* plan 26 step 3b: a turn's looks at other folders, those too late, folders past the limits, files put back, left, undone */
     yc_turns_get_stats(&tu);
