@@ -239,7 +239,7 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 - 划词翻译这批的全量（2026-12-13，分支 `ycode/select-translate`）：376 过、2 败：“terminal Kitty image”和 PARKFULL（“a full park area loses unsaved edits”，`parkfull missing i=0 dirty=0`；12-10 的全量里也败过）。两项单独各跑 2 次都过，按负载下偶发记。
 - 远程这批合进 master 后的全量（2026-12-16）：408 过、1 败：socket 的 “automations' runs cut off by a killed core”（杀掉 core 后等连接断开就超时了：`yc_link_state() != YC_LINK_UP` 等了 15 s，后面两个运行状态也就等不到）。`ONLY=10` 单独重跑，这项和另外三个杀 core 的场景都过；按负载下偶发记（102windev 上单独跑第 10 组时它也败过，见上面 Windows 的记录）。
 - 重连这批的全量（2026-12-17，分支 `ycode/reconnect`）：404 过、1 败：组 8 的 “talking to a driven thread”（`back=0`：交还后等了 20 s；Windows 的全量里也是这样败的）。`ONLY=8` 单独跑 2 次都过，按负载下偶发记。worktree 里跑全量时平台那组找不到 `../ycode-platform`（多了两层目录），要设 `YCODE_PLATFORM_BIN`；`ONLY=29` 设上以后整组过。
-- 组 24 的 “driven threads”：接管后主会话收不到 “took over” 的报告（`told=0`，等了 20 s），2026-12-02 出现过一次，重跑就过；之前和之后的几次都过。没查清。
+- 组 24 的 “driven threads”：接管后主会话收不到 “took over” 的报告（`told=0`，等了 20 s），2026-12-02 出现过一次，重跑就过；之前和之后的几次都过。**12-25 查清、改了**：报告每次都到（库里都有），是场景在看没显示在屏幕上的主会话，条目只发给正在看它的窗口（`YC_AUD_WATCHERS`），看不看得到靠运气。现在先切到主会话再等，改完 8 份同时跑都过（改之前 18 次败 7 次）。
 - **组 24 的 “dispatch”**（12-04 记“3 次失败 2 次，`as_role=0 reported=0`，等报告超时”）：12-05 第 12 批第 0 步查过，**复现不出来**。G11 之前的 `6baf61e` 和当时的 HEAD 上，单独跑各 10 次、`ONLY=24` 三份同时跑各 3 次，DRIVEN 单独 10 次，共 39 次全过。最可能是全量时负载重（6 组并行加 ASan），30 秒的等报告不够。现在等 60 秒，超时时打一行 `selftest: dispatch waiting: child=… status=… wt=… | parent status=… queue=… held=…`（子会话和主会话各自停在哪），再出现时照这一行查。
 - 同一次查的时候，`ONLY=24` 三份同时跑还见到 “roles”（等 bot 的家建好，15 s）、“tray”（`!seen`，10 s）、“bot” 各失败一次，都是三份并行的重负载下等待超时，单独跑都过。
 - 2026-12-04 的全量（`502023d`）另有 5 项失败：“request card in the composer's place”、socket 的 “a core that loses the lock, started again” 和 “not started again (1)”、“skills off”、“MCP own off”；`ONLY=10,24,26` 单独重跑都过（负载）。
@@ -340,7 +340,7 @@ libnpf 的 `NPF_TEST_STATS_MS=<毫秒>`（`testhooks.h`）每隔这么久在日�
 - `tests/bench.sh threadlist`（不在默认的一组里）：40 个项目、250 个会话的会话列表，没有空间和三个空间各量一次。Release，每帧 p95 1.31 / 1.33 ms。
 - 这一批的全量（12-23，macOS，同时在构建和跑 fuzz）：559 过、2 败，两个都不是这一批带来的，第 31、34 组随后单独重跑都通过：
   - “bot's own automations and questions”的 `woke=0`：上一节说的那个，还没查。
-  - “driven threads”的 `told=0`（接管以后，驱动方的会话 20 s 内没有显示“被接管”的那张卡片）：第 34 组单独再跑 4 次败 1 次。在一个数据目录里先跑 DISPATCH、PICKMODEL 再跑 DRIVEN，这一批之前的构建和现在的各 6 次、各败 1 次；只跑 DRIVEN 时两个构建各 12 次都过。还没查。
+  - “driven threads”的 `told=0`（接管以后，驱动方的会话 20 s 内没有显示“被接管”的那张卡片）：第 34 组单独再跑 4 次败 1 次。在一个数据目录里先跑 DISPATCH、PICKMODEL 再跑 DRIVEN，这一批之前的构建和现在的各 6 次、各败 1 次；只跑 DRIVEN 时两个构建各 12 次都过。12-25 查清、改了，见上面的“偶发的失败”。
 - 和 Markdown 那一批合到一起之后再跑一次全量（12-23，机器空闲）：561 过、1 败，还是 `woke=0`。
 - 默认的性能项里 `type` 超预算（4.32 ms，预算 4）：和这一批之前的构建交替各跑 4 次，之前 2.68–4.66 ms，现在 2.85–4.47 ms，没有变慢；其余都在预算内。
 

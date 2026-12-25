@@ -6404,12 +6404,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_cmd(CMD_TAKEOVER, 0, child, NULL, NULL, 0, 0);
                 at = yb_now(); phase = 5; break;
             }
-            if (phase == 5) {   /* its own again; the driver told (a report) */
-                bool mine = c && !c->driven;
+            if (phase == 5) {   /* its own again */
+                if (STILL_WAITING(!c || c->driven, at, 20)) break;
+                taken = c && !c->driven;
+                ui_select_thread(parent);   /* (one not on the screen has no new items here: the report seen there or not was a matter of luck) */
+                at = yb_now(); phase = 55; break;
+            }
+            if (phase == 55) {   /* the driver told (a report) */
                 bool heard = false;
                 for (int i = 0; p && i < p->nitems; i++) if (p->items[i].kind == IT_USER && p->items[i].text.p && strstr(p->items[i].text.p, "took over")) heard = true;
-                if (STILL_WAITING(!mine || !heard, at, 20)) break;
-                taken = mine;
+                if (STILL_WAITING(!heard, at, 20)) break;
                 told = heard;
                 phase = 6; break;
             }
