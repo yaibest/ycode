@@ -22,6 +22,10 @@ typedef struct yc_isolate {
     const char *def_home;       /* its own folder and the sessions in it, which its accounts share; NULL: each its own */
     const char *sessions;
     const char *serve;          /* the word its server's arguments begin with: cut, with what follows, for a command */
+    bool check;                 /* AC4: nothing documents its way: tried in an empty folder before it is relied on (isocheck.h) */
+    const char *terminal;       /* what logs it in in a terminal, after its variables */
+    /* its login by commands that print text (agent/login.c, logintext.h), NULL ended; NULL: by its driver's own way */
+    const char *const *status, *const *login, *const *logout;   /* logout NULL: not from the window */
 } yc_isolate;
 
 const yc_isolate *yc_isolate_named(const char *cli);          /* NULL: none */
@@ -31,6 +35,7 @@ const yc_isolate *yc_isolate_of_program(const char *cmd);     /* by the command'
 #define YC_ISOLATE_SET 4
 int yc_isolate_env(const yc_isolate *w, const char *home, bool command, char **set);
 char *yc_isolate_arg(const yc_isolate *w, const char *home);
+char *yc_isolate_terminal(const yc_isolate *w, const char *home);   /* the line that logs the account in, for a terminal (malloc'd) */
 int yc_isolate_serve_at(const yc_isolate *w, char *const *argv);   /* where its server's arguments begin in argv, its length when nowhere */
 
 /* AC2: Claude Code reads neither ~/.claude/CLAUDE.md nor ~/.claude/rules when its config folder is another one (2.1.347 on).

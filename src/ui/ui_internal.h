@@ -367,6 +367,12 @@ void ui_accounts_page(cui_ctx *ui);            /* the settings' Accounts page: a
 void ui_permissions_page(cui_ctx *ui);         /* the settings' Permissions page (permsview.c) */
 bool ui_permissions_test_state(int *full, int *screen, int *access, char *owner, size_t cap);   /* self test: what it holds */
 void ui_account_open(int cli);
+/* the CLIs that can have accounts here (providerview.c): each one's card on the Accounts page, its choice in the add dialog.
+ * The first two are there always, the others when they are installed (ui_account_cli_shown) */
+#define UI_ACCOUNT_CLIS 4
+typedef struct { const char *cli, *agent, *name, *folder; } ui_account_cli;   /* its row in the core's table, its built-in agent, its folder's name */
+extern const ui_account_cli UI_ACCOUNT_CLI[UI_ACCOUNT_CLIS];
+bool ui_account_cli_shown(int c);
 void ui_account_pending_login(double now);
 void ui_account_test_add(cui_ctx *ui, const char *base, const char *name, const char *folder, const char *how);   /* self test */     /* settingsview.c: an account just added logged in once it is listed */                 /* settingsview.c: "Add an account" for Claude Code (0) or Codex (1) */
 void ui_provider_test_fill(const char *base, int cli, const char *name, const char *url, const char *key);   /* self test */

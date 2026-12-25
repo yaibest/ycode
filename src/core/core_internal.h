@@ -20,6 +20,8 @@
  *     catalog.c       each agent's models and levels (from its sessions and from probes with no turn) and the person's
  *                     last picks: the options a draft, an old thread or a switch not made yet shows (RK_AGENTOPTS)
  *     accounts.c      an account or provider added, changed or removed from the settings window: agents.json
+ *     isocheck.c      whether a CLI keeps accounts apart, tried in an empty folder before one is used (isocheck.h)
+ *     logintext.c     what the CLIs' login commands print, read (logintext.h)
  *     isolate.c       accounts of one CLI kept apart: what an account's folder needs (isolate.h)
  *     providers.c     a provider's models as its API lists them; yc_api_req (core/net's bridge)
  *     modellist.c     that list's shapes parsed, where a base URL's list is (pure)
@@ -1110,6 +1112,14 @@ char **yc_agent_argv(const yc_agent *a, char **err);
  * routing, its family's), its home and variables set, `extra` (NAME=value) on top. NULL and *err when a ${NAME} it uses
  * is not set. Free with yb_env_free_list */
 char **yc_agent_env(const yc_agent *a, char **extra, char **err);
+/* the same two for the account in home (NULL: the CLI's own folder), whatever a's is; command: for one of its commands,
+ * not a session (isolate.h). For agent/isocheck.c, which asks before a folder may be used (yc_agent_env refuses then) */
+char **yc_agent_argv_at(const yc_agent *a, const char *home, char **err);
+char **yc_agent_env_at(const yc_agent *a, const char *home, bool command, char **extra, char **err);
+/* a command of its CLI (login, usage): its program and own arguments, not its server's, then words; free with yc_argv_free.
+ * Its environment; over: for yb_run, which adds it to the login shell's: what must not be there is set empty */
+char **yc_agent_command(const yc_agent *a, const char *const *words, char **err);
+char **yc_agent_command_env(const yc_agent *a, bool over, char **err);
 char *yc_agent_expand(const char *raw, char **missing);
 bool yc_env_name_secret(const char *name, size_t n);
 char *yc_key_hint(const char *key);              /* "••••abcd", or a ${NAME} as written; NULL none (malloc'd) */   /* KEY, TOKEN, SECRET, PASSWORD, AUTH in it: its value is not shown */   /* ${NAME} from the login shell; NULL and *missing when unset */

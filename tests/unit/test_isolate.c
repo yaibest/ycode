@@ -1,6 +1,7 @@
 /* Accounts of one CLI kept apart (core/agent/isolate.c, plan 28). */
 #include "unit.h"
 #include "core/agent/isolate.h"
+#include "core/agent/logintext.h"
 #include "base/util.h"
 #include "os/fs.h"
 #include <stdio.h>
@@ -91,8 +92,48 @@ static void table(void) {
     CHECK(yc_isolate_serve_at(yc_isolate_named("claude"), agy) == 3 && yc_isolate_serve_at(NULL, agy) == 3);
 }
 
+/* what the login commands print: read as it comes, a piece not whole not taken */
+static void texts(void) {
+    static const char AGY[] = "Open this URL in a browser to sign in with Google:\n\n  https://accounts.google.com/o/oauth2/auth?a=b&c=d\n\n"
+                              "Paste the authorization code (or full callback URL) and press Enter:";
+    static const char GROK[] = "\x1b[1mTo sign in, open this URL in your browser:\x1b[0m\n\n  \x1b[36mhttps://accounts.x.ai/oauth2/device?user_code=ABCD-1234\x1b[0m\n\n"
+                               "Confirm this code in your browser:\n\n  \x1b[1mABCD-1234\x1b[0m\n\nWaiting for authorization...";
+    for (int g = 0; g < 2; g++) {
+        const char *t = g ? GROK : AGY;
+        size_t n = g ? sizeof GROK - 1 : sizeof AGY - 1;
+        yc_login_said s;
+        for (size_t k = 0; k <= n; k++) {
+            yc_login_read(t, k, &s);
+            CHECK(!s.url || !strcmp(s.url, g ? "https://accounts.x.ai/oauth2/device?user_code=ABCD-1234" : "https://accounts.google.com/o/oauth2/auth?a=b&c=d"));
+            CHECK(!s.user_code || !strcmp(s.user_code, "ABCD-1234"));
+            if (k == n) CHECK(s.url && !s.user_code == !g && s.wants_code == !g);
+            free(s.url); free(s.user_code);
+        }
+    }
+    static const struct { const char *cli; int status; const char *text; int in; const char *email; } ST[] = {
+        { "agy", 0, "Signed in as you.x@example.com (Google OAuth).\n", 1, "you.x@example.com" }, { "agy", 0, "Signed in with an API key.\n", 1, NULL },
+        { "agy", 1, "Error: not signed in; run 'agy login' to sign in\n", 0, NULL }, { "agy", 1, "Error: the network is down\n", -1, NULL }, { "agy", 0, "", -1, NULL },
+        { "grok", 0, "You are not authenticated.\n\nDefault model: x\n", 0, NULL }, { "grok", 0, "Default model: grok-5\n", 1, NULL }, { "grok", 1, "error: no such command\n", -1, NULL },
+        { "omp", 0, "Signed in", -1, NULL },
+    };
+    for (size_t i = 0; i < sizeof ST / sizeof ST[0]; i++) {
+        char *email = NULL;
+        CHECK(yc_login_state(ST[i].cli, ST[i].status, ST[i].text, strlen(ST[i].text), &email) == ST[i].in);
+        CHECK(ST[i].email ? email && !strcmp(email, ST[i].email) : !email);
+        free(email);
+    }
+    char *why = yc_login_why("one\n\x1b[31mError: no\x1b[0m\n\n", 24);
+    CHECK(why && !strcmp(why, "Error: no"));
+    free(why);
+    CHECK(!yc_login_why("", 0) && !yc_login_why("\xff\xfe", 2));
+    char *t = yc_isolate_terminal(yc_isolate_named("grok"), "/a b"), *c = yc_isolate_terminal(yc_isolate_named("claude"), "/a");
+    CHECK(t && !strcmp(t, "GROK_HOME='/a b' grok login") && c && !strcmp(c, "CLAUDE_CONFIG_DIR=/a claude"));
+    free(t); free(c);
+}
+
 void test_isolate(void) {
     table();
+    texts();
     char buf[256], *work = unit_tmpdir(buf, sizeof buf, "ycode-isolate");
     CHECK(work != NULL);
     if (!work) return;

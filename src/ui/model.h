@@ -247,6 +247,8 @@ typedef struct {
     char *args_text;              /* the arguments a person added (a built-in's after its own; a custom one's), one line */
     char *env_text;               /* its variables, NAME=value a line, secrets' values as hints */
     char *driver;                 /* "claude", "codex", "acp" */
+    char *cli;                    /* which CLI it is, for its accounts ("claude", "codex", "agy", "grok"), NULL: it has none here */
+    char *login_cmd;              /* an account's: the line that logs it in in a terminal */
     char *key_hint;               /* its key as shown: "••••abcd", or the ${NAME} it is taken from; never the key */
     char *models;                 /* its models, JSON [{value, name}], NULL the agent's own */
     int nmodels;
@@ -263,6 +265,7 @@ typedef struct {
     int state;                    /* YC_AUTH_* */
     char *email, *plan, *method, *expires, *url, *user_code, *error;
     bool needs_code, codex;
+    bool no_logout;               /* it cannot be logged out from here */
     double asked;                 /* when the window last asked for its state (cui time), 0 never */
 } ui_auth;
 

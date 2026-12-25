@@ -7,6 +7,7 @@
 #include "core/core_internal.h"
 #include "core/agent/errand.h"
 #include "core/agent/intro.h"
+#include "core/agent/isocheck.h"
 #include "core/group/group.h"
 #include "rpc/acp.h"   /* (YAgent: ya_rpc_backlog) */
 #include "os/net.h"
@@ -1716,9 +1717,15 @@ static void prompt_after_checkpoint(int64_t thread, void *u) {
 }
 
 /* ... and the files its session starts with (sessfiles.c) */
+static void prompt_again(void *u) { pending_prompt *p = u; prompt_to_agent(p->thread, p); }
 static void prompt_to_agent(int64_t thread, void *u) {
     pending_prompt *p = u;
     yc_thread *t = yc_thread_get(thread);
+    if (t && p->gen == t->turn_gen && !t->drv && !CORE.quitting) {   /* AC4: an account to start: its CLI keeps them apart? */
+        const yc_agent *a = t->agent ? yc_agent_find(t->agent) : NULL;
+        p->thread = thread;
+        if (a && a->home && yc_isocheck_hold(a, prompt_again, p)) return;
+    }
     if (t && p->gen == t->turn_gen) {   /* else stopped meanwhile (G1): the turn has ended, the agent is not started */
         t->prompt_waiting = false;
         if (t->wt_state == YC_WT_MISSING && !t->wt_wait) {   /* its folder went (the checkpoint found it gone): waits for it */
@@ -2131,6 +2138,7 @@ static void cmd_quit(void) {
     yc_textjob_shutdown();   /* a translation running: ended */
     yc_translate_shutdown();
     yc_errands_quit();
+    yc_isocheck_stop();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->drv) { yc_config_keep(t); t->driver->shutdown(t); }   /* G7: a restart starts it as it was */
         yc_bg_gone(t);   /* its background tasks end with it: a note each, seen at the next start */

@@ -1,5 +1,5 @@
 /* Accounts and providers added from the settings window (research/ycode-多账号与多供应商设计.html 2, 3): a profile of Claude Code
- * or Codex with a config folder of its own, written into <data dir>/agents.json. The person logs in there themselves
+ * or Codex (or another CLI isolate.h has a row for) with a config folder of its own, written into <data dir>/agents.json. The person logs in there themselves
  * (the window shows the command); ycode makes the folder and links its sessions folder to the one of the agent it is
  * added from (the CLI's default, for the CLI itself), so a thread switched between accounts goes on in the same session (t3code's Codex "shadow home", for Claude the same).
  * Removing takes the entry out of agents.json and leaves the folder (its login is the person's).
@@ -12,6 +12,7 @@
 #include "core/core_internal.h"
 #include "core/res.h"
 #include "core/lanes.h"
+#include "core/agent/isocheck.h"
 #include "core/agent/isolate.h"
 #include <uv.h>
 #include <stdio.h>
@@ -130,6 +131,15 @@ static void account_after(void *u, bool ran) {
     free(j);
 }
 
+/* an add waiting to know whether its CLI keeps accounts apart (AC4) */
+typedef struct { char *base, *name, *home; bool instructions; } add_wait;
+static void add_wait_free(add_wait *h) { free(h->base); free(h->name); free(h->home); free(h); }
+static void add_again(void *u) {
+    add_wait *h = u;
+    yc_agent_account(true, h->base, h->name, h->home, h->instructions);
+    add_wait_free(h);
+}
+
 /* CMD_AGENT_ACCOUNT: add (base the CLI's agent, name, home its folder) or remove (base: the profile's id) */
 void yc_agent_account(bool add, const char *base, const char *name, const char *home, bool instructions) {
     const yc_agent *b = yc_agent_find(base);
@@ -137,7 +147,17 @@ void yc_agent_account(bool add, const char *base, const char *name, const char *
     if (!b) return;
     if (!add && !b->user) return;   /* only what agents.json has */
     const yc_isolate *w = b->iso;
-    if (add && (!w || !w->sessions || !name || !*name || !home || !*home)) return;
+    if (add && (!w || !name || !*name || !home || !*home)) return;
+    if (add && w->check) {
+        add_wait *h = calloc(1, sizeof *h);
+        if (!h) abort();
+        h->base = yb_strdup(base); h->name = yb_strdup(name); h->home = yb_strdup(home);
+        h->instructions = instructions;
+        if (yc_isocheck_hold(b, add_again, h)) return;
+        add_wait_free(h);
+        char *err = NULL;
+        if (!yc_isocheck_ok(b, &err)) { yc_toast(err, 2); free(err); return; }
+    }
     account_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->add = add;
@@ -157,11 +177,12 @@ void yc_agent_account(bool add, const char *base, const char *name, const char *
         }
         j->name = yb_strdup(name);
         j->base = yb_strdup(b->base ? b->base : b->id);   /* a profile of the CLI itself, not of another profile */
-        j->link_name = yb_strdup(w->sessions);
-        /* the sessions of the agent it is added from: its own folder's (a profile's), else the CLI's default */
-        char *def = b->home ? yb_strdup(b->home) : expand(w->def_home);
-        j->link_to = yb_printf("%s/%s", def, j->link_name);
-        free(def);
+        if (w->sessions) {   /* the sessions of the agent it is added from: its own folder's (a profile's), else the CLI's default */
+            char *def = b->home ? yb_strdup(b->home) : expand(w->def_home);
+            j->link_name = yb_strdup(w->sessions);
+            j->link_to = yb_printf("%s/%s", def, j->link_name);
+            free(def);
+        }
         if (b->driver == &YA_DRIVER_CLAUDE && instructions) j->global = expand("~/.claude");
     } else j->id = yb_strdup(b->id);
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .flags = YB_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);

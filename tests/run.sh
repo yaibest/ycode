@@ -2153,7 +2153,7 @@ else echo "FAIL  quotas"; grep "selftest: quota\|Sanitizer\|ERROR\|timeout at st
 fresh
 run "base for the CLIs' quotas"
 "$PY" -I - "$WORK/data/agents.json" "$PY" "$ROOTW" <<'PYEOF'
-import json, sys
+import json, os, sys
 path, py, root = sys.argv[1], sys.argv[2], sys.argv[3]
 a = json.load(open(path))
 for e in a:   # the mocks of Claude Code and Codex asked too (a self test asks only the ones that say so)
@@ -2161,13 +2161,18 @@ for e in a:   # the mocks of Claude Code and Codex asked too (a self test asks o
     if e.get("id") == "mock-codex": e["quota"] = {"cli": "codex"}
 a.append({"id": "mock-agy", "name": "Mock agy", "command": py, "args": ["-I", root + "/tests/mock_agy.py", "acp"], "quota": {"cli": "agy"}})
 a.append({"id": "mock-agy-spend", "name": "Mock agy that spends", "command": py, "args": ["-I", root + "/tests/mock_agy.py", "--spend", "acp"], "quota": {"cli": "agy"}})
+home = path[:-len("/agents.json")] + "/agy-two"   # plan 28: an account of it, logged in, asked in its own folder
+os.makedirs(home + "/.gemini")
+open(home + "/.gemini/mock-login", "w").write("two@example.com")
+a[-2]["cli"] = "agy"
+a.append({"id": "agy-two", "name": "Agy Two", "base": "mock-agy", "home": home})
 a.append({"id": "mock-omp", "name": "Mock omp", "command": py, "args": ["-I", root + "/tests/mock_omp.py", "acp"], "quota": {"cli": "omp"}})
 json.dump(a, open(path, "w"))
 PYEOF
 out=$(env MOCK_CLI_QUOTA=1 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUOTACLI=1 "$BIN" 2>&1)
-if grep -q "selftest: quotacli answered=[4-9] errors=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    quotas: the CLIs asked their own way (Claude, Codex, agy, omp); one that spends refused"
+if grep -q "selftest: quotacli answered=[5-9] errors=[1-9] apart=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    quotas: the CLIs asked their own way (Claude, Codex, agy and an account of it, omp); one that spends refused"
 else echo "FAIL  quotas: the CLIs asked their own way"; grep "selftest: quotacli\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 ls "$WORK/data"/curl-*.cfg >/dev/null 2>&1 && { echo "FAIL  providers: a curl config (with a key) left behind"; fail=1; } || echo "ok    providers: no curl config left behind"
 # the CLIs' logins from the Accounts page (core/agent/login.c) on the mocks: an account folder of mock-claude (claude auth
@@ -2186,9 +2191,36 @@ PY
 run "base for the logins"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LOGINS=1 "$BIN" 2>&1)
-if grep -q "selftest: logins claude_out=1 waiting=1 in=1 out=1 codex_in=1 device=1 key=1 added=1 refused=1 pasted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: logins claude_out=1 waiting=1 in=1 out=1 codex_in=1 device=1 key=1 added=1 refused=1 pasted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|not JSON" <<<"$out"
 then echo "ok    logins: Claude Code and Codex logged in and out from the Accounts page"
 else echo "FAIL  logins: Claude Code and Codex logged in and out from the Accounts page"; grep "selftest: logins\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# plan 28: accounts of agy on its mock (tests/mock_agy.py): added once an empty folder is seen to be signed out, logged in
+# with the page's code, a thread on it and on agy's own login each its own; then, the variable that keeps them apart doing
+# nothing any more, none is added, started or asked (nothing of the account's runs)
+fresh
+"$PY" -I - "$WORK/data/agents.json" "$PY" "$ROOTW" <<'PY'
+import json, sys
+path, py, root = sys.argv[1:4]
+a = json.load(open(path))
+a.append({"id": "mock-agy", "name": "Mock agy", "command": py, "args": ["-I", root + "/tests/mock_agy.py", "acp"], "cli": "agy"})
+json.dump(a, open(path, "w"))
+PY
+run "base for the accounts"
+out=$(env GEMINI_API_KEY=shell-key YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ACCOUNTS=1 "$BIN" 2>&1)
+runs=$WORK/data/mock-agy-runs
+if grep -q "selftest: accounts waiting=1 in=1 mine=1 own=1 out=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|not JSON" <<<"$out" \
+   && [ "$(grep -c "^session/new isocheck - key=0" "$runs")" = 1 ] && grep -q "^session/new acc2 two@example.com key=0" "$runs" \
+   && grep -q "^session/new .* owner@example.com key=1" "$runs" && [ ! -e "$WORK/data/isocheck" ]
+then echo "ok    accounts: agy's checked, added, logged in, each thread on its own"
+else echo "FAIL  accounts: agy's checked, added, logged in, each thread on its own"; grep "selftest: accounts\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; cat "$runs"; keep_out $LINENO; fail=1; fi
+touch "$WORK/data/mock-agy-leaks"; : > "$runs"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ACCOUNTS=leaks "$BIN" 2>&1)
+if grep -q "selftest: accounts leaks state=1 refused=1 stopped=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" && ! grep -q "acc[234]" "$runs"
+then echo "ok    accounts: agy no longer keeping them apart, none added, started or asked"
+else echo "FAIL  accounts: agy no longer keeping them apart, none added, started or asked"; grep "selftest: accounts\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; cat "$runs"; keep_out $LINENO; fail=1; fi
+rm -f "$WORK/data/mock-agy-leaks"
 # G3: the Claude mock's stored session gone (out before system/init on --resume): the message goes to a new
 # session with the conversation so far, a note says so, and the thread works on
 #@ group 17

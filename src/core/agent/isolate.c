@@ -14,13 +14,21 @@ static const char *const CODEX_DROP[] = { "OPENAI_*", "CODEX_HOME", "CODEX_API_K
 static const char *const AGY_DROP[] = { "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_*", "AGY_ACCOUNT", "AGY_ADC_AUTH", NULL };
 static const char *const GROK_DROP[] = { "GROK_HOME", "XAI_API_KEY", "GROK_LEADER_SOCKET", NULL };
 
+static const char *const AGY_STATUS[] = { "login", "--status", NULL };
+static const char *const AGY_LOGIN[] = { "login", "--no-browser", NULL };      /* prints the page's address, reads the code it gives */
+static const char *const GROK_STATUS[] = { "models", NULL };                  /* says first when nobody is logged in */
+static const char *const GROK_LOGIN[] = { "login", "--device-auth", NULL };    /* prints an address and a code, waits by itself */
+static const char *const GROK_LOGOUT[] = { "logout", NULL };
+
 static const yc_isolate TABLE[] = {
-    { .cli = "claude", .home_env = "CLAUDE_CONFIG_DIR", .drop = CLAUDE_DROP, .drop_own_env = true, .def_home = "~/.claude", .sessions = "projects" },
-    { .cli = "codex", .home_env = "CODEX_HOME", .drop = CODEX_DROP, .drop_own_env = true, .def_home = "~/.codex", .sessions = "sessions" },
+    { .cli = "claude", .home_env = "CLAUDE_CONFIG_DIR", .drop = CLAUDE_DROP, .drop_own_env = true, .def_home = "~/.claude", .sessions = "projects", .terminal = "claude" },
+    { .cli = "codex", .home_env = "CODEX_HOME", .drop = CODEX_DROP, .drop_own_env = true, .def_home = "~/.codex", .sessions = "sessions", .terminal = "codex login" },
     /* its login is in the keychain whatever its folder is, unless the variable (in none of its documents) puts it there */
     { .cli = "agy", .program = "agy", .home_arg = "--gemini-dir=", .home_sub = "/.gemini", .set = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1",
-      .command_home = true, .drop = AGY_DROP, .serve = "acp" },
-    { .cli = "grok", .program = "grok", .home_env = "GROK_HOME", .drop = GROK_DROP, .serve = "agent" },
+      .command_home = true, .drop = AGY_DROP, .serve = "acp", .check = true, .terminal = "agy login",
+      .status = AGY_STATUS, .login = AGY_LOGIN },   /* (no logout: whether it leaves the keychain's login alone was not tried) */
+    { .cli = "grok", .program = "grok", .home_env = "GROK_HOME", .drop = GROK_DROP, .serve = "agent", .terminal = "grok login",
+      .status = GROK_STATUS, .login = GROK_LOGIN, .logout = GROK_LOGOUT },
 };
 
 const yc_isolate *yc_isolate_named(const char *cli) {
@@ -54,6 +62,24 @@ int yc_isolate_env(const yc_isolate *w, const char *home, bool command, char **s
 
 char *yc_isolate_arg(const yc_isolate *w, const char *home) {
     return w && home && w->home_arg ? yb_printf("%s%s%s", w->home_arg, home, w->home_sub ? w->home_sub : "") : NULL;
+}
+
+char *yc_isolate_terminal(const yc_isolate *w, const char *home) {
+    if (!w || !home || !w->terminal) return NULL;
+    char *set[YC_ISOLATE_SET];
+    int n = yc_isolate_env(w, home, true, set);
+    yb_buf b = { 0 };
+    for (int i = 0; i < n; i++) {
+        char *v = strchr(set[i], '=');
+        bool quote = v && strpbrk(v, " \t'\"$&;()*?[]<>|`!#") && !strchr(v, '\'');
+        if (quote) *v++ = 0;
+        yb_buf_puts(&b, set[i]);
+        if (quote) { yb_buf_puts(&b, "='"); yb_buf_puts(&b, v); yb_buf_puts(&b, "'"); }
+        yb_buf_puts(&b, " ");
+        free(set[i]);
+    }
+    yb_buf_puts(&b, w->terminal);
+    return yb_buf_take(&b);
 }
 
 int yc_isolate_serve_at(const yc_isolate *w, char *const *argv) {

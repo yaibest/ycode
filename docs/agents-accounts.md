@@ -16,6 +16,15 @@
 - **换过账号的会话**（第 28 批，2026-12-25，设计 `docs/design/agent/accounts.md` AC1）：Claude Code 从 2.1.341 起逐步开始拦“另一个账号的会话”。用户在 YCode 里换过账号的会话记 `threads.account_ok`（schema 44），续接时带 `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`（用变量不用 `--allow-account-switch`：旧版本遇到不认识的参数会退出）。没换过却被拦的（CLI 的话里有 `--allow-account-switch`）：`yc_ev_account_stop` 结束这一轮、留着会话、什么都不发，错误条目的 `title` 是 `account-stop`，下面有“用现在的账号继续”（`CMD_CONTINUE`：记下同意，把那条消息再发一次）。以前这种情况会被当成会话丢了，把整段对话交给新账号的新会话。
 - **账号读全局说明**（同上，AC2，`agent/isolate.c`）：设了 `CLAUDE_CONFIG_DIR` 以后 Claude Code 不再读 `~/.claude/CLAUDE.md` 和 `rules`（2.1.355 上确认过）。加账号时默认写一个 `@~/.claude/CLAUDE.md`、把 `rules` 链过去；文件夹里已有的一律不动。没读的账号在它那一行下面说明，点“也读它们”才加（`CMD_AGENT_ACCOUNT` i1 4）；`RK_AGENTS` 的 `no_instructions` 在线程池上看文件算出来。
 
+## agy 的账号（第 28 批，2026-12-25）
+
+- **怎么分开**：会话的命令行带 `--gemini-dir=<账号>/.gemini`，环境带 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`（没有它，登录在钥匙串里，不跟目录走）；登录和查额度的命令不认那个参数，改用 `HOME=<账号>`，只给这些命令用，会话的 `HOME` 不变（git、ssh 要用户自己的配置）。`GEMINI_API_KEY` 这类会指向别的账号的变量去掉。命令由 `yc_agent_command` 拼：程序和它自己的参数，去掉从 `acp` 开始的那一段。
+- **先确认，再使用**（`agent/isocheck.c`，AC4）：那个变量没有写进 agy 的文档，所以每次 core 启动后第一次用 agy 的账号前，在 `<数据目录>/isocheck` 这个空文件夹里试两样：`acp` 开会话要回答“需要登录”，`login --status` 要说没登录。程序换了（真实路径、大小、修改时间）就再试。空文件夹里已经登录，说明没有分开：账号不加、会话不启动、状态和额度不查、也不登录，原因照实写；默认登录照常能用。真实的 agy 1.6.4 上试一次约 1–3 秒，等着它的消息、登录和额度随后自己继续（`yc_isocheck_hold`）。`yc_agent_env` 和 `yc_agent_command_env` 最后把关：没有确认过的不给环境，所以漏掉等待的地方也启动不了。
+- **登录**：`agy login --no-browser`，链接和粘贴验证码的输入框显示在账号那一行下面；状态用 `agy login --status`。两条都是文字，由 `agent/logintext.c` 读（`fuzz_logintext`）。YAgent 的 `ya_rpc` 对没有 `on_message` 的子进程不按 JSON 行读，登录链接和邮箱因此不进日志。
+- **没有退出按钮**：没有试过 `agy logout` 在账号的 `HOME` 下会不会连钥匙串里的默认登录一起清掉。要退出，在终端里用“复制登录命令”那一行的变量跑 `agy logout`，或者删掉账号和它的文件夹。
+- 会话不共用：换到另一个账号按换 agent 处理，带交接。额度用 `agy usage --json`（没登录时立刻退出；`-p /usage` 会自己开始登录并等 60 秒）。用量统计也扫每个账号的 `.gemini/antigravity*/conversations`。
+- 自测 ACCOUNTS（`tests/mock_agy.py`：登录按文件夹区分；数据目录里有 `mock-agy-leaks` 时变量不起作用）和 QUOTACLI 的第二个账号。真实的 CLI 手动跑：`YCODE_SELFTEST_ACCOUNTS=1 YCODE_ACCOUNTS_OF=antigravity`，加账号、拿到登录链接后取消、发一条消息看它说要登录；不登录，不花额度（12-25 在 1.6.4 上跑过）。
+
 ## 供应商
 
 - **供应商**（设计第 7 节）：带 `url`、`key` 的档案，Claude Code 经 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN`（别名 `ANTHROPIC_DEFAULT_*_MODEL` 都指向它的第一个模型），Codex 经命令行上的 `-c model_providers.ycode.*`（`yc_agent_codex_args`，`wire` 选 responses / chat，模型在 `thread/start` 里给）；起始模型是这个线程上次的，否则第一个（`yc_agent_start_model`）。那一页的“添加供应商”对话框（`views/providerview.c`：选 CLI、预设（常见供应商的端点）或自定义 / 中转、URL、key、拉取模型列表后勾选、按 id 添加），保存是 `CMD_AGENT_ACCOUNT` 的 i1 为 2（key 留空保留原来的）；拉列表是 `CMD_PROVIDER_MODELS` / `EV_PROVIDER_MODELS`（`core/agent/providers.c`：NET 车道的任务经 core/net 请求（`yc_api_get` / `yc_api_req`，`docs/network.md`），key 只在请求头里，不进命令行和文件；启动时仍清理旧版本留下的 `curl-*.cfg`；`modellist.c` 猜列表地址、解析各家的形状，`fuzz_models`）。自测 PROVIDERS（`tests/mock_api.py` 是假的模型列表 API）。

@@ -5,6 +5,7 @@
  * The loop owns the work list and the counts; a task gets a copy of what it needs and gives back what it did. */
 #include "base/util.h"
 #include "core/core_internal.h"
+#include "core/agent/isolate.h"
 #include "core/usage/usage.h"
 #include "core/lanes.h"
 #include "core/res.h"
@@ -70,6 +71,15 @@ static void add_list(roots *r, int src, const char *list, const char *sub) {   /
     free(copy);
 }
 
+static void add_agy(roots *r, const char *gemini) {   /* the conversations folder of each antigravity... in a .gemini (the CLI's, the IDE's, its backups) */
+    uv_fs_t req;
+    uv_dirent_t ent;
+    if (uv_fs_scandir(NULL, &req, gemini, 0, NULL) >= 0)
+        while (uv_fs_scandir_next(&req, &ent) != UV_EOF)
+            if (ent.type == UV_DIRENT_DIR && !strncmp(ent.name, "antigravity", 11)) { char *p = yb_printf("%s/%s/conversations", gemini, ent.name); add_root(r, YC_USRC_AGY, p); free(p); }
+    uv_fs_req_cleanup(&req);
+}
+
 static char *roots_now(void) {
     roots r = { 0 };
     const char *home = getenv("YCODE_IMPORT_HOME");   /* tests: a home of their own */
@@ -90,15 +100,8 @@ static char *roots_now(void) {
     const char *xdg = getenv("YCODE_IMPORT_HOME") ? NULL : yb_env_get("XDG_DATA_HOME");   /* OpenCode: its database */
     if (xdg && *xdg) { p = yb_printf("%s/opencode", xdg); add_root(&r, YC_USRC_OPENCODE, p); free(p); }
     p = yb_printf("%s/.local/share/opencode", home); add_root(&r, YC_USRC_OPENCODE, p); free(p);
-    {   /* Antigravity: the conversations folder of each ~/.gemini/antigravity... (the CLI's, the IDE's, its backups), ~/.config/antigravity's */
-        char *g = yb_printf("%s/.gemini", home);
-        uv_fs_t req;
-        uv_dirent_t ent;
-        if (uv_fs_scandir(NULL, &req, g, 0, NULL) >= 0)
-            while (uv_fs_scandir_next(&req, &ent) != UV_EOF)
-                if (ent.type == UV_DIRENT_DIR && !strncmp(ent.name, "antigravity", 11)) { p = yb_printf("%s/%s/conversations", g, ent.name); add_root(&r, YC_USRC_AGY, p); free(p); }
-        uv_fs_req_cleanup(&req);
-        free(g);
+    {   /* Antigravity: ~/.gemini's, ~/.config/antigravity's */
+        p = yb_printf("%s/.gemini", home); add_agy(&r, p); free(p);
         p = yb_printf("%s/.config/antigravity/conversations", home); add_root(&r, YC_USRC_AGY, p); free(p);
     }
     for (int i = 0; yc_agent_nth(i); i++) {   /* each account's own config folder */
@@ -108,7 +111,7 @@ static char *roots_now(void) {
         else if (a->driver == &YA_DRIVER_CODEX) {
             p = yb_printf("%s/sessions", a->home); add_root(&r, YC_USRC_CODEX, p); free(p);
             p = yb_printf("%s/archived_sessions", a->home); add_root(&r, YC_USRC_CODEX, p); free(p);
-        }
+        } else if (a->iso && !strcmp(a->iso->cli, "agy")) { p = yb_printf("%s/.gemini", a->home); add_agy(&r, p); free(p); }
     }
     return r.b.p;
 }

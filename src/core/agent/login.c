@@ -10,10 +10,16 @@
  *                the person opens from the window), chatgptDeviceCode (a code to enter at a URL) or apiKey; account/login/completed when
  *                done; account/logout; account/login/cancel.
  *
+ *   agy, Grok    commands that print text, in the agent's environment, read by logintext.c (isolate.h's row has their words):
+ *                `agy login --status`, `agy login --no-browser` (an address, then the code its page gives on stdin);
+ *                `grok models`, `grok login --device-auth` (an address and a code to compare, then it waits), `grok logout`.
+ *
  * No credential passes through ycode but a Codex API key typed for apiKey login, handed to codex and not kept. */
 #include "core/core_internal.h"
 #include "core/lanes.h"
+#include "core/agent/isocheck.h"
 #include "core/agent/isolate.h"
+#include "core/agent/logintext.h"
 #include "rpc/acp.h"
 #include "os/env.h"
 #include "os/proc.h"
@@ -27,7 +33,7 @@
 #define STATUS_SECONDS 20         /* claude auth status / logout */
 
 enum { OP_STATUS, OP_LOGIN, OP_CODE, OP_CANCEL, OP_LOGOUT };   /* CMD_AGENT_AUTH's i1 */
-enum { CX_READ, CX_LOGIN, CX_LOGOUT };                          /* what a Codex app-server was started for */
+enum { CX_READ, CX_LOGIN, CX_LOGOUT };                          /* what a Codex app-server was started for, or a text command */
 
 typedef struct {
     char *agent;
@@ -36,6 +42,7 @@ typedef struct {
     bool needs_code;              /* Claude asked for a code to be pasted */
     ya_rpc *rpc;                  /* a login under way (Claude) or the app-server (Codex) */
     bool codex;
+    bool text;                    /* by commands that print text */
     int cx_op;                    /* CX_*: what the app-server is for */
     char *cx_method, *cx_key;     /* its login's kind ("chatgpt", "chatgptDeviceCode", "apiKey") and key */
     int64_t init_id, read_id, login_id, logout_id;
@@ -71,6 +78,8 @@ static void emit(auth *a) {
     for (size_t k = 0; k < sizeof f / sizeof f[0]; k++) if (f[k][1]) yyjson_mut_obj_add_strcpy(d, o, f[k][0], f[k][1]);
     if (a->needs_code) yyjson_mut_obj_add_bool(d, o, "needs_code", true);
     if (a->codex) yyjson_mut_obj_add_bool(d, o, "codex", true);
+    const yc_agent *ag = a->text ? yc_agent_find(a->agent) : NULL;
+    if (ag && ag->iso && !ag->iso->logout) yyjson_mut_obj_add_bool(d, o, "no_logout", true);
     yyjson_mut_doc_set_root(d, o);
     yc_msg *m = yc_msg_new(EV_AGENT_AUTH);
     m->s1 = yb_strdup(a->agent);
@@ -237,6 +246,101 @@ static void claude_login(auth *a, const yc_agent *ag, const char *method) {
     emit(a);
 }
 
+/* ---- agy, Grok: commands that print text ---- */
+
+static void text_start(auth *a, const yc_agent *ag, int op);
+
+static void text_raw(ya_rpc *r, const char *data, size_t n, void *u) {
+    (void)r;
+    auth *a = u;
+    if (!a || a->out.len + n > LOGIN_OUT_MAX) return;
+    yb_buf_append(&a->out, data, n);
+    if (a->cx_op != CX_LOGIN) return;
+    yc_login_said s;
+    yc_login_read(a->out.p, a->out.len, &s);
+    bool changed = (s.url && (!a->url || strcmp(a->url, s.url))) || (s.user_code && !a->user_code) || s.wants_code != a->needs_code;
+    if (s.url) yb_replace(&a->url, s.url);
+    if (s.user_code) yb_replace(&a->user_code, s.user_code);
+    a->needs_code = s.wants_code;
+    free(s.url); free(s.user_code);
+    if (changed) { a->state = YC_AUTH_WAITING; emit(a); }
+}
+
+static void text_exit(ya_rpc *r, int64_t status, const char *tail, void *u) {
+    (void)r;
+    auth *a = u;
+    if (!a) return;   /* let go of: a new login or a cancel took its place */
+    a->rpc = NULL;
+    a->started = 0;
+    const yc_agent *ag = yc_agent_find(a->agent);
+    const char *said = a->out.p ? a->out.p : "";
+    char *email = NULL, *why = NULL;
+    int in = ag && ag->iso && a->cx_op == CX_READ ? yc_login_state(ag->iso->cli, status, said, a->out.len, &email) : -1;
+    if (in >= 0) {
+        clear_fields(a);
+        a->state = in ? YC_AUTH_IN : YC_AUTH_OUT;
+        a->email = email;
+        emit(a);
+    } else if (a->cx_op != CX_READ && status == 0 && ag) text_start(a, ag, CX_READ);   /* what it says now */
+    else {
+        why = yc_login_why(tail && *tail ? tail : said, tail && *tail ? strlen(tail) : a->out.len);
+        fail(a, why ? why : a->cx_op == CX_READ ? YC_T("core-auth-no-status") : YC_T("core-auth-ended"));
+    }
+    free(why);
+    if (!a->rpc) yb_buf_free(&a->out);
+}
+
+static const ya_rpc_handlers TEXT = { NULL, text_exit, text_raw };
+
+static void text_start(auth *a, const yc_agent *ag, int op) {
+    if (a->rpc) { ya_rpc_set_user(a->rpc, NULL); ya_rpc_kill(a->rpc); a->rpc = NULL; }   /* one at a time: the last asked */
+    const char *const *words = op == CX_LOGIN ? ag->iso->login : op == CX_LOGOUT ? ag->iso->logout : ag->iso->status;
+    if (!words) return;
+    char *err = NULL;
+    char **argv = yc_agent_command(ag, words, &err);
+    char **env = argv ? yc_agent_command_env(ag, false, &err) : NULL;
+    a->cx_op = op;
+    yb_buf_free(&a->out);
+    if (op == CX_LOGIN) clear_fields(a);
+    a->rpc = env ? ya_rpc_spawn(&CORE.loop, argv, yb_home_dir(), env, &TEXT, a, &err) : NULL;
+    yb_env_free_list(env);
+    yc_argv_free(argv);
+    if (!a->rpc) { fail(a, err ? err : "?"); free(err); return; }
+    if (op == CX_LOGIN) { ya_rpc_keep_rest(a->rpc); a->started = yb_now(); }   /* (a browser it opens may be of its group) */
+    else ya_rpc_expect(a->rpc, words[0], STATUS_SECONDS);   /* (ended by then) */
+    a->state = op == CX_LOGIN ? YC_AUTH_WAITING : YC_AUTH_CHECKING;
+    emit(a);
+}
+
+/* AC4: asked for once it is known whether its CLI keeps accounts apart */
+typedef struct { char *agent, *arg, *key; int op; } held_op;
+
+static void held_go(void *u) {
+    held_op *h = u;
+    auth *a = find(h->agent, false);
+    if (a && a->state == YC_AUTH_CHECKING && !a->rpc) a->state = YC_AUTH_UNKNOWN;
+    yc_agent_auth(h->agent, h->op, h->arg, h->key);
+    free(h->agent); free(h->arg); free(h->key);
+    free(h);
+}
+
+static bool hold(auth *a, const yc_agent *ag, int op, const char *arg, const char *key) {
+    if (!ag->home || a->rpc) return false;
+    held_op *h = calloc(1, sizeof *h);
+    if (!h) abort();
+    h->agent = yb_strdup(ag->id);
+    h->arg = yb_strdup(arg);
+    h->key = yb_strdup(key);
+    h->op = op;
+    if (yc_isocheck_hold(ag, held_go, h)) {
+        if (a->state != YC_AUTH_CHECKING) { a->state = YC_AUTH_CHECKING; emit(a); }
+        return true;
+    }
+    free(h->agent); free(h->arg); free(h->key);
+    free(h);
+    return false;
+}
+
 /* ---- Codex: its app-server for the while ---- */
 
 static void cx_request(auth *a, int64_t *id, const char *method, const char *const *kv) {
@@ -395,19 +499,27 @@ static void on_deadline(uv_timer_t *t) {
 
 void yc_agent_auth(const char *agent, int op, const char *arg, const char *key) {
     const yc_agent *ag = agent ? yc_agent_find(agent) : NULL;
-    if (!ag || ag->url || (ag->driver != &YA_DRIVER_CLAUDE && ag->driver != &YA_DRIVER_CODEX)) return;   /* a subscription's CLI only */
+    bool text = ag && ag->iso && ag->iso->status;
+    if (!ag || ag->url || (ag->driver != &YA_DRIVER_CLAUDE && ag->driver != &YA_DRIVER_CODEX && !text)) return;   /* a subscription's CLI only */
+    const char *st = getenv("YCODE_SELFTEST");   /* the self tests never ask the person's own CLIs: only the mocks */
+    if (text && ag->builtin && st && *st) return;
     auth *a = find(ag->id, true);
     if (!a) return;
     a->codex = ag->driver == &YA_DRIVER_CODEX;
+    a->text = text;
+    if (text && hold(a, ag, op, arg, key)) return;
     if (!timer_on) { uv_timer_init(&CORE.loop, &deadline_timer); uv_timer_start(&deadline_timer, on_deadline, 30000, 30000); uv_unref((uv_handle_t *)&deadline_timer); timer_on = true; }
     switch (op) {
     case OP_STATUS:
         if (a->rpc) { emit(a); return; }   /* a login under way: its state as it is */
         if (a->state == YC_AUTH_UNKNOWN) { a->state = YC_AUTH_CHECKING; emit(a); }
-        if (a->codex) codex_start(a, ag, CX_READ, NULL, NULL); else claude_status(ag);
+        if (a->text) text_start(a, ag, CX_READ);
+        else if (a->codex) codex_start(a, ag, CX_READ, NULL, NULL);
+        else claude_status(ag);
         break;
     case OP_LOGIN:
-        if (a->codex) codex_start(a, ag, CX_LOGIN, arg && *arg ? arg : "chatgpt", key);
+        if (a->text) text_start(a, ag, CX_LOGIN);
+        else if (a->codex) codex_start(a, ag, CX_LOGIN, arg && *arg ? arg : "chatgpt", key);
         else {
             if (a->rpc) { ya_rpc_set_user(a->rpc, NULL); ya_rpc_kill(a->rpc); a->rpc = NULL; }   /* the new one in its place */
             claude_login(a, ag, arg);
@@ -424,10 +536,12 @@ void yc_agent_auth(const char *agent, int op, const char *arg, const char *key) 
         a->started = 0;
         clear_fields(a);
         a->state = YC_AUTH_UNKNOWN;
-        if (a->codex) codex_start(a, ag, CX_READ, NULL, NULL); else claude_status(ag);
+        if (a->text) text_start(a, ag, CX_READ);
+        else if (a->codex) codex_start(a, ag, CX_READ, NULL, NULL); else claude_status(ag);
         break;
     case OP_LOGOUT:
-        if (a->codex) codex_start(a, ag, CX_LOGOUT, NULL, NULL);
+        if (a->text) text_start(a, ag, CX_LOGOUT);
+        else if (a->codex) codex_start(a, ag, CX_LOGOUT, NULL, NULL);
         else { static const char *const more[] = { "auth", "logout", NULL }; a->state = YC_AUTH_CHECKING; emit(a); claude_run(ag, more, true); }
         break;
     }

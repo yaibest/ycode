@@ -19,6 +19,7 @@
  * folder the CLI keeps its login and sessions in; `env` variables, `${NAME}` taken from the login
  * shell's environment when it starts (keys stay out of ycode's files and messages); `models` replace
  * the ones the agent reports. Only installed commands are offered; nothing is downloaded or bundled. */
+#include "core/agent/isocheck.h"
 #include "core/agent/isolate.h"
 #include "core/core_internal.h"
 #include "os/env.h"
@@ -337,14 +338,40 @@ static char *expand_vars(const char *raw, char **missing) { return yb_expand_var
 char *yc_agent_expand(const char *raw, char **missing) { return expand_vars(raw, missing); }
 
 char **yc_agent_env(const yc_agent *a, char **extra, char **err) {
+    if (a->home && !yc_isocheck_ok(a, err)) return NULL;   /* AC4: not in a folder that may not be one of its own */
+    return yc_agent_env_at(a, a->home, false, extra, err);
+}
+
+char **yc_agent_command_env(const yc_agent *a, bool over, char **err) {
+    if (a->home && !yc_isocheck_ok(a, err)) return NULL;
+    char **env = yc_agent_env_at(a, a->home, true, NULL, err), **shell = yb_env_list();
+    if (!env || !over || !a->iso || !a->home) return env;
+    int n = 0, more = 0;
+    while (env[n]) n++;
+    for (int i = 0; shell && shell[i]; i++) more += yb_env_dropped(shell[i], a->iso->drop);
+    env = realloc(env, sizeof *env * (size_t)(n + more + 1));
+    if (!env) abort();
+    int own = n;
+    for (int i = 0; shell && shell[i]; i++) {
+        if (!yb_env_dropped(shell[i], a->iso->drop)) continue;
+        size_t nl = strcspn(shell[i], "=") + 1;
+        bool set = false;
+        for (int k = 0; k < own && !set; k++) set = !strncmp(env[k], shell[i], nl);   /* (the account's own) */
+        if (!set) env[n++] = yb_printf("%.*s", (int)nl, shell[i]);
+    }
+    env[n] = NULL;
+    return env;
+}
+
+char **yc_agent_env_at(const yc_agent *a, const char *home, bool command, char **extra, char **err) {
     const char *drop[32];
     int nd = 0;
     for (size_t i = 0; i < sizeof HOST_SESSION / sizeof HOST_SESSION[0]; i++) drop[nd++] = HOST_SESSION[i];
     const yc_isolate *w = a->iso;
-    if (w && (a->home || (w->drop_own_env && (a->env[0] || a->url)))) for (int i = 0; w->drop[i] && nd < 31; i++) drop[nd++] = w->drop[i];
+    if (w && (home || (w->drop_own_env && (a->env[0] || a->url)))) for (int i = 0; w->drop[i] && nd < 31; i++) drop[nd++] = w->drop[i];
     drop[nd] = NULL;
     char *set[YC_AGENT_ENV + 40];   /* the profile's, its home (YC_ISOLATE_SET) and provider (7), extra (at most 15) */
-    int ns = yc_isolate_env(w, a->home, false, set);
+    int ns = yc_isolate_env(w, home, command, set);
     if (a->url) {   /* a provider's API: Claude Code by its variables, Codex by -c options (yc_agent_codex_args) and the key here */
         char *missing = NULL, *key = a->key ? expand_vars(a->key, &missing) : yb_strdup("");
         if (!key) {
@@ -491,8 +518,11 @@ char *yc_agents_snapshot(void) {
         yyjson_mut_val *o = yyjson_mut_obj(d);
         const char *f[][2] = { { "id", a->id }, { "name", a->name }, { "detail", a->detail }, { "driver", a->driver ? a->driver->id : "api" }, { "cmd", a->cmd },
                                { "brand", a->brand }, { "base", a->base }, { "home", a->home }, { "url", a->url }, { "wire", a->wire },
-                               { "models_url", a->models_url }, { "key", a->key }, { "provider", a->provider }, { "quota", a->quota } };
+                               { "models_url", a->models_url }, { "key", a->key }, { "provider", a->provider }, { "quota", a->quota }, { "cli", a->iso ? a->iso->cli : NULL } };
         for (size_t k = 0; k < sizeof f / sizeof f[0]; k++) if (f[k][1]) yyjson_mut_obj_add_strcpy(d, o, f[k][0], f[k][1]);
+        char *login = yc_isolate_terminal(a->iso, a->home);
+        if (login) yyjson_mut_obj_add_strcpy(d, o, "login_cmd", login);
+        free(login);
         if (a->user) yyjson_mut_obj_add_bool(d, o, "user", true);
         if (a->quota_cred) yyjson_mut_obj_add_bool(d, o, "quota_cred_set", true);   /* (its value stays here) */
         if (a->disabled) yyjson_mut_obj_add_bool(d, o, "disabled", true);
@@ -559,7 +589,7 @@ char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n,
         free(keyvar);
         yyjson_mut_val *o = yyjson_mut_obj(d);
         static const char *const COPY[] = { "id", "name", "detail", "driver", "cmd", "brand", "base", "home", "url", "wire", "models_url", "provider", "quota",
-                                            "api", "direct_why" };
+                                            "api", "direct_why", "cli", "login_cmd" };
         for (size_t k = 0; k < sizeof COPY / sizeof COPY[0]; k++)
             if (ya_jstr(a, COPY[k])) yyjson_mut_obj_add_strcpy(d, o, COPY[k], ya_jstr(a, COPY[k]));
         bool off = yyjson_get_bool(yyjson_obj_get(a, "disabled"));
@@ -610,7 +640,23 @@ char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n,
     return json;
 }
 
-char **yc_agent_argv(const yc_agent *a, char **err) {
+char **yc_agent_argv(const yc_agent *a, char **err) { return yc_agent_argv_at(a, a->home, err); }
+
+char **yc_agent_command(const yc_agent *a, const char *const *words, char **err) {
+    char **base = yc_agent_argv_at(a, NULL, err);
+    if (!base) return NULL;
+    int n = yc_isolate_serve_at(a->iso, base), m = 0;
+    if (!a->iso && n > 1 && !strcmp(base[n - 1], "acp")) n--;   /* (omp: no row of its own, its server's word the same) */
+    while (words && words[m]) m++;
+    char **argv = calloc((size_t)(n + m + 1), sizeof *argv);
+    if (!argv) abort();
+    for (int i = 0; i < n; i++) argv[i] = yb_strdup(base[i]);
+    for (int i = 0; i < m; i++) argv[n + i] = yb_strdup(words[i]);
+    yc_argv_free(base);
+    return argv;
+}
+
+char **yc_agent_argv_at(const yc_agent *a, const char *home, char **err) {
     char **head = yb_env_command(a->cmd);   /* the program, or node and the script of an npm .cmd shim (Windows, L4) */
     if (!head) {
         if (err) *err = yb_printf("%s is not installed (could not find `%s` on PATH).", a->name, a->cmd);
@@ -622,7 +668,7 @@ char **yc_agent_argv(const yc_agent *a, char **err) {
     for (; head[n]; n++) argv[n] = head[n];
     free(head);   /* (its strings now argv's) */
     for (int k = 0; k < 8 && a->args[k]; k++) argv[n++] = yb_strdup(a->args[k]);
-    argv[n] = yc_isolate_arg(a->iso, a->home);
+    argv[n] = yc_isolate_arg(a->iso, home);
     return argv;
 }
 

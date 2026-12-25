@@ -642,7 +642,23 @@ static ui_auth *auth_of(cui_ctx *ui, const ui_agent *a) {
     return s;
 }
 
+const ui_account_cli UI_ACCOUNT_CLI[UI_ACCOUNT_CLIS] = {
+    { "claude", "claude-code", "Claude Code", "claude" }, { "codex", "codex-cli", "Codex", "codex" },
+    { "agy", "antigravity", "Antigravity", "agy" }, { "grok", "grok", "Grok", "grok" },
+};
+
+bool ui_account_cli_shown(int c) {
+    const ui_agent *a = c >= 0 && c < UI_ACCOUNT_CLIS ? model_agent(UI_ACCOUNT_CLI[c].agent) : NULL;
+    return c < 2 || (a && a->installed && !a->disabled);
+}
+
+static bool by_text(const ui_agent *a) { return a->cli && strcmp(a->cli, "claude") && strcmp(a->cli, "codex"); }   /* one way to log in, by its command */
+
 static void login_menu(cui_ctx *ui, const ui_agent *a, bool codex) {
+    if (by_text(a)) {
+        if (kit_button(ui, "login", TR(accounts_login), KIT_BUTTON_NEUTRAL, true)) auth_cmd(a->id, 1, NULL, NULL);
+        return;
+    }
     kit_dropdown(ui, "login", .label = TR(accounts_login), .placement = CUI_PLACE_BOTTOM_END, .width = 260) {
         if (codex) {   /* (on a remote machine the code first: the browser's way back goes to that machine's localhost) */
             if (M.core.remote && kit_menu_item(ui, TR(accounts_login_device))) auth_cmd(a->id, 1, "chatgptDeviceCode", NULL);
@@ -663,11 +679,12 @@ static void login_menu(cui_ctx *ui, const ui_agent *a, bool codex) {
 
 /* under the row while it logs in: the page to sign in on, and Claude's code or Codex's device code */
 static void login_panel(cui_ctx *ui, const ui_agent *a, ui_auth *s) {
+    bool text = by_text(a);
     cui_column(ui, .width = CUI_FILL, .gap = 8, .pad_left = 14, .pad_right = 14, .pad_bottom = 12) {
         if (s->user_code) {
             kit_text(ui, TR(accounts_device), .small = true, .tone = KIT_TONE_DIM);
             kit_text(ui, s->user_code, .medium = true, .mono = true);
-        } else kit_text(ui, s->codex ? TR(accounts_browser_codex) : TR(accounts_browser_claude), .small = true, .tone = KIT_TONE_DIM);
+        } else kit_text(ui, !s->codex && !text ? TR(accounts_browser_claude) : s->url ? TR(accounts_browser_codex) : TR(accounts_browser_soon), .small = true, .tone = KIT_TONE_DIM);
         if (s->url) cui_row(ui, .gap = 8) {
             if (kit_button(ui, "open-page", TR(accounts_open_page), KIT_BUTTON_NEUTRAL, true)) cui_app_open_url(s->url);
             if (kit_button(ui, "copy-link", TR(accounts_copy_link), KIT_BUTTON_GHOST, true)) cui_set_clipboard_text(ui, s->url);
@@ -675,7 +692,7 @@ static void login_panel(cui_ctx *ui, const ui_agent *a, ui_auth *s) {
         /* what the sign-in page gives back, for when its own way back to this computer does not work: Claude's code (it
          * asks for one on its stdin; the field is there the whole login, whether or not its prompt was seen), or the
          * address a ChatGPT sign-in ended on (http://localhost:1455/auth/callback?code=…), fetched here for Codex */
-        bool by_device = s->codex && s->user_code;
+        bool by_device = s->user_code || (text && !s->needs_code);   /* (nothing to paste) */
         int port = M.core.remote && !by_device ? ui_login_callback_port(s->url) : 0;
         if (port || (M.core.remote && !by_device && s->codex)) {   /* the page's way back is the remote machine's localhost */
             char note[400];
@@ -683,7 +700,7 @@ static void login_panel(cui_ctx *ui, const ui_agent *a, ui_auth *s) {
             kit_text(ui, note, .small = true, .tone = KIT_TONE_WARNING);
         }
         if (!by_device) {
-            kit_text(ui, s->codex ? TR(accounts_callback_hint) : TR(accounts_code_hint), .small = true, .tone = KIT_TONE_DIM);
+            kit_text(ui, s->codex ? TR(accounts_callback_hint) : text ? TR(accounts_code_paste) : TR(accounts_code_hint), .small = true, .tone = KIT_TONE_DIM);
             if (s->error) kit_text(ui, yc_tr_core_rot(s->error), .small = true, .tone = KIT_TONE_ERROR);   /* the core's words, in this language */
         }
         if (!by_device) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
@@ -733,14 +750,10 @@ static void account_row(cui_ctx *ui, const ui_agent *a, bool codex) {
     if (a->home) short_path(a->home, folder, sizeof folder);
     yb_snprintf(desc, sizeof desc, "%s\n%s", state, a->home ? folder : TR(accounts_default_desc));
     kit_setting_begin_ex(ui, "account", !a->home && !a->user ? TR(accounts_default) : a->name, &(kit_setting_opts){ .description = desc });
-    if (a->home) {
-        char login[600];
-        yb_snprintf(login, sizeof login, codex ? "CODEX_HOME=%s codex login" : "CLAUDE_CONFIG_DIR=%s claude", a->home);
-        if (kit_icon_button(ui, CUI_ICON_COPY, TR(settings_agent_copy_login))) cui_set_clipboard_text(ui, login);
-    }
+    if (a->login_cmd && kit_icon_button(ui, CUI_ICON_COPY, TR(settings_agent_copy_login))) cui_set_clipboard_text(ui, a->login_cmd);
     if (a->user && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_agent_remove))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
     if (a->available) {
-        if (st == YC_AUTH_IN) { if (kit_button(ui, "logout", TR(accounts_logout), KIT_BUTTON_GHOST, true)) auth_cmd(a->id, 4, NULL, NULL); }
+        if (st == YC_AUTH_IN) { if (!s->no_logout && kit_button(ui, "logout", TR(accounts_logout), KIT_BUTTON_GHOST, true)) auth_cmd(a->id, 4, NULL, NULL); }
         else if (st == YC_AUTH_WAITING) { if (kit_button(ui, "cancel-login", TR(common_cancel), KIT_BUTTON_GHOST, true)) auth_cmd(a->id, 3, NULL, NULL); }
         else if (st != YC_AUTH_CHECKING) login_menu(ui, a, codex);
     }
@@ -784,17 +797,17 @@ void ui_accounts_page(cui_ctx *ui) {
     }
     cui_gap(ui, 16);
     /* the subscriptions: each CLI's own login and the accounts added beside it */
-    static const char *const DRIVERS[2] = { "claude", "codex" };
-    for (int c = 0; c < 2; c++) {
+    for (int c = 0; c < UI_ACCOUNT_CLIS; c++) {
         bool any = false;
         /* the CLI itself and its accounts (a folder of their own); another agent on its driver is no login of it */
-        #define ON_CARD(a) ((a)->driver && !strcmp((a)->driver, DRIVERS[c]) && !(a)->url && ((a)->home || !strcmp((a)->id, CLIS[c])))
+        #define ON_CARD(a) ((a)->cli && !strcmp((a)->cli, UI_ACCOUNT_CLI[c].cli) && !(a)->url && ((a)->home || (!strcmp((a)->id, UI_ACCOUNT_CLI[c].agent) && ui_account_cli_shown(c))))
         for (int i = 0; i < M.nagents && !any; i++) any = ON_CARD(&M.agents[i]);
         if (!any) continue;
         cui_push_id_int(ui, c);
         kit_section(ui, NULL) {
-            const ui_agent *cli = model_agent(CLIS[c]);
-            if (card_head(ui, c ? TR(accounts_codex) : TR(accounts_claude), cli ? cli->detail : NULL, TR(accounts_add_account_here))) ui_account_open(c);
+            const ui_agent *cli = model_agent(UI_ACCOUNT_CLI[c].agent);
+            const char *const titles[UI_ACCOUNT_CLIS] = { TR(accounts_claude), TR(accounts_codex), TR(accounts_agy), TR(accounts_grok) };
+            if (card_head(ui, titles[c], cli ? cli->detail : NULL, TR(accounts_add_account_here))) ui_account_open(c);
             for (int i = 0; i < M.nagents; i++) {
                 const ui_agent *a = &M.agents[i];
                 if (!ON_CARD(a)) continue;

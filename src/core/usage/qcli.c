@@ -2,7 +2,8 @@
  * never with its credentials (CLAUDE.md: ycode does not touch the CLIs' logins):
  *   Claude Code  stream-json, initialize then the control request get_usage (skip_behaviors): answered with no turn
  *   Codex        app-server, initialize then account/rateLimits/read
- *   agy          `agy -p /usage --output-format json`: a slash command run by the CLI itself, no turn
+ *   agy          `agy -p /usage --output-format json`: a slash command run by the CLI itself, no turn. An account of it:
+ *                `agy usage --json`, the same answer; signed out it says so at once, where -p would start a sign-in
  *   omp          `omp usage --json`: each account omp is logged in to
  * Claude and Codex keep stdin open until they answer: a child on the loop (acp.c's transport, its deadline); agy and omp
  * print and end: a command on the pool. Each is the agent's own command, environment and config folder (yc_agent_argv,
@@ -15,6 +16,8 @@
 #include "core/usage/qcli.h"
 #include "rpc/acp.h"
 #include "core/lanes.h"
+#include "core/agent/isocheck.h"
+#include "core/agent/isolate.h"
 #include "os/proc.h"
 #include "os/env.h"
 #include <stdio.h>
@@ -61,10 +64,11 @@ int yc_qcli_kind(const yc_agent *a) {
     }
     const char *st = getenv("YCODE_SELFTEST");   /* the self tests never ask the person's own CLIs: only the mocks that say so */
     if (st && *st && !getenv("YCODE_QUOTA_REAL")) return YC_QCLI_NONE;   /* (YCODE_QUOTA_REAL: by hand, docs/testing.md) */
-    if (a->driver == &YA_DRIVER_CLAUDE) return YC_QCLI_CLAUDE;
-    if (a->driver == &YA_DRIVER_CODEX) return YC_QCLI_CODEX;
+    const char *cli = a->iso ? a->iso->cli : "";
+    if (!strcmp(cli, "claude")) return YC_QCLI_CLAUDE;
+    if (!strcmp(cli, "codex")) return YC_QCLI_CODEX;
+    if (!strcmp(cli, "agy")) return YC_QCLI_AGY;
     const char *b = base_name(a->cmd);
-    if (b && (!strcmp(b, "agy") || !strcmp(b, "agy.exe"))) return YC_QCLI_AGY;
     if (b && (!strcmp(b, "omp") || !strcmp(b, "omp.exe"))) return YC_QCLI_OMP;
     return YC_QCLI_NONE;
 }
@@ -240,31 +244,31 @@ static void cmd_after(void *u, bool ran) {
 
 static bool run_cmd(qjob *j, const yc_agent *a) {
     char *err = NULL;
-    char **base = yc_agent_argv(a, &err);
-    if (!base) { finish(j, NULL, "unsupported", err ? err : yb_strdup("no command")); return false; }
-    int n = 0;
-    while (base[n]) n++;
-    if (n > 1 && !strcmp(base[n - 1], "acp")) { free(base[n - 1]); base[--n] = NULL; }   /* its ACP server's argument: not for this */
+    static const char *const AGY_ACCOUNT[] = { "usage", "--json", NULL };
     static const char *const AGY[] = { "-p", "/usage", "--output-format", "json", "--print-timeout", "30s", NULL };
     static const char *const OMP[] = { "usage", "--json", NULL };
-    const char *const *more = j->cli == YC_QCLI_AGY ? AGY : OMP;
-    int m = 0;
-    while (more[m]) m++;
-    char **argv = calloc((size_t)(n + m + 1), sizeof *argv);
-    if (!argv) abort();
-    for (int i = 0; i < n; i++) argv[i] = base[i];
-    for (int i = 0; i < m; i++) argv[n + i] = yb_strdup(more[i]);
-    free(base);   /* (its strings moved to argv) */
+    char **argv = yc_agent_command(a, j->cli == YC_QCLI_AGY ? a->home ? AGY_ACCOUNT : AGY : OMP, &err);
+    if (!argv) { finish(j, NULL, "unsupported", err ? err : yb_strdup("no command")); return false; }
+    char **env = yc_agent_command_env(a, true, &err);   /* (yb_run adds it over the login shell's) */
+    if (!env) { yc_argv_free(argv); finish(j, NULL, "transient", err ? err : yb_strdup("no environment")); return false; }
     cmd_job *c = calloc(1, sizeof *c);
     if (!c) abort();
     c->j = j;
     c->argv = argv;
-    c->env = yc_agent_env(a, NULL, &err);   /* (yb_run adds it over the login shell's: the same names) */
+    c->env = env;
     free(err);
     char key[160];
     yb_snprintf(key, sizeof key, "qcli:%s", j->agent);
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_NET, .prio = YC_PRIO_BACKGROUND, .key = key, .seconds = QCLI_SECONDS + 5 }, cmd_work, cmd_after, c);
     return true;
+}
+
+static void ask_now(void *u) {   /* (AC4: once it is known whether its CLI keeps accounts apart) */
+    qjob *j = u;
+    const yc_agent *a = yc_agent_find(j->agent);
+    if (!a) finish(j, NULL, "transient", yb_strdup("gone"));
+    bool ok = a && (j->cli == YC_QCLI_CLAUDE || j->cli == YC_QCLI_CODEX ? spawn_rpc(j, a) : run_cmd(j, a));
+    if (!ok) job_free(j);   /* (done was called) */
 }
 
 bool yc_qcli_ask(const yc_agent *a, yc_qcli_done done) {
@@ -278,8 +282,7 @@ bool yc_qcli_ask(const yc_agent *a, yc_qcli_done done) {
     j->next = running;
     running = j;
     nrunning++;
-    bool ok = cli == YC_QCLI_CLAUDE || cli == YC_QCLI_CODEX ? spawn_rpc(j, a) : run_cmd(j, a);
-    if (!ok) job_free(j);   /* (done was called) */
+    if (!a->home || !yc_isocheck_hold(a, ask_now, j)) ask_now(j);
     return true;
 }
 

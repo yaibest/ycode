@@ -415,7 +415,7 @@ static void free_agent_list(ui_agent *list, int n) {
         ui_agent *a = &list[i];
         free(a->id); free(a->name); free(a->detail); free(a->brand); free(a->base); free(a->home); free(a->missing);
         free(a->url); free(a->wire); free(a->models_url); free(a->key_hint); free(a->models); free(a->provider); free(a->driver); free(a->quota);
-        free(a->args_text); free(a->env_text); free(a->cmd); free(a->api); free(a->direct_why);
+        free(a->args_text); free(a->env_text); free(a->cmd); free(a->api); free(a->direct_why); free(a->cli); free(a->login_cmd);
     }
     free(list);
 }
@@ -465,6 +465,8 @@ static void parse_agents(const char *json) {
             a->env_text = et.len ? yb_buf_take(&et) : NULL;
             yb_buf_free(&at); yb_buf_free(&et);
             a->driver = yb_strdup(js(o, "driver"));
+            a->cli = yb_strdup(js(o, "cli"));
+            a->login_cmd = yb_strdup(js(o, "login_cmd"));
             a->key_hint = yb_strdup(js(o, "key_hint"));
             yyjson_val *mv = yyjson_obj_get(o, "models");
             a->models = yyjson_is_arr(mv) ? yyjson_val_write(mv, 0, NULL) : NULL;
@@ -2099,6 +2101,7 @@ void model_apply(yc_msg *m) {
         yb_replace(&a->error, js(o, "error"));
         a->needs_code = yyjson_get_bool(yyjson_obj_get(o, "needs_code"));
         a->codex = yyjson_get_bool(yyjson_obj_get(o, "codex"));
+        a->no_logout = yyjson_get_bool(yyjson_obj_get(o, "no_logout"));
         yyjson_doc_free(d);
         break;
     }

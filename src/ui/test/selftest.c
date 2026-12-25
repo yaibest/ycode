@@ -3860,14 +3860,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 0) { ui_usage_page_part(1); ui_settings_open(SET_PAGE_USAGE); at = yb_now(); phase = 1; break; }
             if (phase == 1) {
                 ui_usage_test_cli(&answered, &errors);
-                if (STILL_WAITING(answered < 4 || errors < 1, at, 90)) break;   /* (five CLIs two at a time, under the full run's load) */
+                if (STILL_WAITING(answered < 5 || errors < 1, at, 90)) break;   /* (six two at a time, under the full run's load) */
                 if (yb_now() - at < 0.8) break;
                 shot("usage-quota-cli");
                 phase = 2; break;
             }
             if (S.shot_pending) break;
             ui_settings_test_close();
-            fprintf(stderr, "selftest: quotacli answered=%d errors=%d\n", answered, errors);
+            char agy[96];   /* plan 28: an account of agy's has its own figures, not those of its CLI's login */
+            yb_snprintf(agy, sizeof agy, "%s", ui_quota_summary("mock-agy"));
+            fprintf(stderr, "selftest: quotacli answered=%d errors=%d apart=%d (%s, %s)\n", answered, errors,
+                    strstr(ui_quota_summary("agy-two"), "75%") && agy[0] && !strstr(agy, "75%"), agy, ui_quota_summary("agy-two"));
             clear_env("YCODE_SELFTEST_QUOTACLI");
             S.step_t = yb_now() - 1.6;
             break;
@@ -14144,6 +14147,158 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: switch switched=%d handed=%d plain=%d sent=%d\n", switched, handed, plain, sent);
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_SWITCH");
+            S.step_t = yb_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_ACCOUNTS") && yb_now() - S.step_t > 1.5) {
+            /* plan 28: accounts of a CLI on the ACP driver, on its mock (YCODE_ACCOUNTS_OF: the base's id; its sign-in gives a
+             * code to paste, or shows one). "1": one added from the Accounts page and logged in; a thread on it, then on the
+             * CLI's own login, each says whose it is; one never logged in says so. "leaks", the next run over the same data:
+             * the CLI keeps them apart no more; none is added, the one there is not started nor asked for its state. By hand,
+             * YCODE_ACCOUNTS_OF a real CLI's id ("antigravity", "grok"): added, its login's page got and the login cancelled,
+             * a message says to log in: nobody logged in, nothing spent */
+            static int phase, waiting = -1, in = -1, mine = -1, own = -1, out = -1, refused = -1, state = -1, stopped = -1;
+            static int64_t th;
+            static double at;
+            static char z[96], y[96];
+            const char *base = getenv("YCODE_ACCOUNTS_OF") ? getenv("YCODE_ACCOUNTS_OF") : "mock-agy", *dir = getenv("YCODE_DATA_DIR");
+            bool leaks = !strcmp(getenv("YCODE_SELFTEST_ACCOUNTS"), "leaks");
+            bool real = strncmp(base, "mock", 4) != 0;
+            #define ACC_IS(a, st) ((a) && (a)->state == (st))
+            for (int i = 0; i < M.nagents; i++) {
+                if (M.agents[i].name && !strcmp(M.agents[i].name, "Acc Two")) yb_snprintf(z, sizeof z, "%s", M.agents[i].id);
+                if (M.agents[i].name && !strcmp(M.agents[i].name, "Acc Three")) yb_snprintf(y, sizeof y, "%s", M.agents[i].id);
+            }
+            ui_auth *za = z[0] ? model_auth(z, false) : NULL;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            char folder[1100];
+            const char *last_text = "", *last_err = "";
+            for (int i = 0; w && i < w->nitems; i++) {
+                if (w->items[i].kind == IT_TEXT && w->items[i].text.p) last_text = w->items[i].text.p;
+                if (w->items[i].kind == IT_ERROR && w->items[i].text.p) last_err = w->items[i].text.p;
+            }
+            if (phase == 0) {
+                if (!t || !M.nagents) break;
+                ui_settings_open(SET_PAGE_ACCOUNTS);
+                at = yb_now(); phase = leaks ? 20 : 1; break;
+            }
+            if (phase == 1) {
+                yb_snprintf(folder, sizeof folder, "%s/acc2", dir);
+                ui_account_test_add(ui, base, "Acc Two", folder, "");
+                at = yb_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* checked first, then added, its login started: the page's address, and a code one way or the other */
+                if (STILL_WAITING(!(ACC_IS(za, YC_AUTH_WAITING) && za->url && (za->needs_code || za->user_code)), at, 25)) break;
+                waiting = ACC_IS(za, YC_AUTH_WAITING) && za->url && strstr(za->url, real ? "https://accounts." : "example.test") && (za->needs_code || za->user_code);
+                at = yb_now(); phase = 3; break;
+            }
+            if (phase == 3) { if (yb_now() - at < 0.5) break; shot("accounts-text-waiting"); phase = 4; break; }
+            if (phase == 4) {
+                if (S.shot_pending) break;
+                if (real) { ui_agent_auth(z, 3, NULL, NULL); at = yb_now(); phase = 14; break; }
+                if (za && za->needs_code) ui_agent_auth(z, 2, "good-two", NULL);
+                else { yb_snprintf(folder, sizeof folder, "%s/mock-login-ok", dir); yb_fs_write_atomic(folder, "two", 3, YB_FS_FILE_PRIVATE, NULL); }   /* (its page done, for a mock that waits by itself) */
+                at = yb_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (STILL_WAITING(!ACC_IS(za, YC_AUTH_IN), at, 15)) break;
+                in = ACC_IS(za, YC_AUTH_IN) && (!za->email || !strcmp(za->email, "two@example.com"));
+                yb_snprintf(folder, sizeof folder, "%s/acc3", dir);
+                ui_agent_account_add(base, "Acc Three", folder, false);
+                at = yb_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                ui_auth *ya = y[0] ? model_auth(y, false) : NULL;
+                if (STILL_WAITING(!ACC_IS(ya, YC_AUTH_OUT), at, 15) || yb_now() - at < 0.5) break;
+                shot("accounts-text-in");
+                phase = 7; break;
+            }
+            if (phase == 14) {
+                if (STILL_WAITING(!ACC_IS(za, YC_AUTH_OUT), at, 25)) break;
+                in = ACC_IS(za, YC_AUTH_OUT) ? 0 : -1;
+                phase = 7; break;
+            }
+            if (phase == 15) {
+                if (STILL_WAITING(!(w && !ui_thread_busy(w) && last_err[0]), at, 25)) break;
+                out = strstr(last_err, "core-acp-login-first") != NULL;
+                if (!out) fprintf(stderr, "selftest: accounts said %.200s\n", last_err);
+                phase = 30; break;
+            }
+            if (phase == 7) {
+                if (S.shot_pending) break;
+                ui_settings_test_close();
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, z, "who are you", 0, 0);
+                th = -t->id;
+                at = yb_now(); phase = 8; break;
+            }
+            if (phase == 8 || phase == 21) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t ? t->id : 0;
+                at = yb_now(); phase = phase == 21 ? 22 : real ? 15 : 9; break;
+            }
+            if (phase == 9) {
+                if (STILL_WAITING(!(w && !ui_thread_busy(w) && strstr(last_text, "two@example.com")), at, 20)) break;
+                mine = strstr(last_text, "two@example.com") != NULL;
+                ui_cmd(CMD_SET_AGENT, 0, w->id, base, NULL, 0, 0);
+                at = yb_now(); phase = 10; break;
+            }
+            if (phase == 10) {
+                if (STILL_WAITING(!agent_will_be(w, base), at, 10)) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "and now", NULL, 0, 0);
+                at = yb_now(); phase = 11; break;
+            }
+            if (phase == 11) {
+                if (STILL_WAITING(!(w && !ui_thread_busy(w) && strstr(last_text, "owner@example.com")), at, 20)) break;
+                own = strstr(last_text, "owner@example.com") != NULL;
+                ui_cmd(CMD_SET_AGENT, 0, w->id, y, NULL, 0, 0);
+                at = yb_now(); phase = 12; break;
+            }
+            if (phase == 12) {
+                if (STILL_WAITING(!agent_will_be(w, y), at, 10)) break;
+                ui_cmd(CMD_PROMPT, 0, w->id, "and here", NULL, 0, 0);
+                at = yb_now(); phase = 13; break;
+            }
+            if (phase == 13) {
+                if (STILL_WAITING(!(w && !ui_thread_busy(w) && last_err[0]), at, 20)) break;
+                out = strstr(last_err, "core-acp-login-first") != NULL;
+                shot("accounts-text-threads");
+                phase = 30; break;
+            }
+            if (phase == 20) {   /* "leaks": what the page shows of the account, an account not added, a message not sent */
+                if (STILL_WAITING(!ACC_IS(za, YC_AUTH_ERROR), at, 25)) break;
+                state = ACC_IS(za, YC_AUTH_ERROR) && za->error && strstr(za->error, "core-account-not-apart");
+                yb_snprintf(folder, sizeof folder, "%s/acc4", dir);
+                yb_replace(&M.toast_text, NULL);
+                ui_agent_account_add(base, "Acc Four", folder, false);
+                at = yb_now(); phase = 23; break;
+            }
+            if (phase == 23) {
+                if (STILL_WAITING(!(M.toast_text && strstr(M.toast_text, "core-account-not-apart")), at, 25)) break;
+                refused = M.toast_text && strstr(M.toast_text, "core-account-not-apart");
+                for (int i = 0; i < M.nagents; i++) if (M.agents[i].name && !strcmp(M.agents[i].name, "Acc Four")) refused = 0;
+                shot("accounts-text-leaks");
+                phase = 24; break;
+            }
+            if (phase == 24) {
+                if (S.shot_pending) break;
+                ui_settings_test_close();
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, z, "who are you", 0, 0);
+                th = -t->id;
+                at = yb_now(); phase = 21; break;
+            }
+            if (phase == 22) {
+                if (STILL_WAITING(!(w && !ui_thread_busy(w) && last_err[0]), at, 25)) break;
+                stopped = strstr(last_err, "core-account-not-apart") && !last_text[0];
+                phase = 30; break;
+            }
+            if (S.shot_pending) break;
+            #undef ACC_IS
+            if (leaks) fprintf(stderr, "selftest: accounts leaks state=%d refused=%d stopped=%d\n", state, refused, stopped);
+            else fprintf(stderr, "selftest: accounts waiting=%d in=%d mine=%d own=%d out=%d\n", waiting, in, mine, own, out);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_ACCOUNTS");
             S.step_t = yb_now() - 1.0;
             break;
         }

@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[更多 CLI 的多账号](../design/agent/accounts.md)（AC1–AC9） · 调研（只在本地）：`research/ycode-agent多账号调研.html`
 
-**状态**：2026-12-25 立项，同日按建议开工（分支 `ycode/accounts-28-461`）；第 1、2 步做完。
+**状态**：2026-12-25 立项，同日按建议开工（分支 `ycode/accounts-28-461`）；第 1–3 步做完。
 
 ## 用户定的（2026-12-25）
 
