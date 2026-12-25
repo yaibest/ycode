@@ -1062,6 +1062,10 @@ static void check_limits(void) {
     int64_t now = (int64_t)time(NULL);
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (!t->limit_until || now < t->limit_until + margin || turn_runs(t)) continue;
+        if (!t->loaded) {   /* nobody looked at it since the app started: the next time round, its items here; unreadable (the toast said so), it does not go on */
+            if (t->load_failed) limit_done(t); else yc_thread_load(t);
+            continue;
+        }
         const yc_item *e = yc_item_get(t, t->limit_item);
         int last_user = -1;
         bool output = false;

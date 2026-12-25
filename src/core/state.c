@@ -832,7 +832,7 @@ void yc_flush_all(void) {
     /* the items of threads nobody looks at go from memory a while after (all written now) */
     double now = yb_now();
     for (yc_thread *t = CORE.threads; t; t = t->next)
-        if (t->loaded && t->id > 0 && t->nitems && !t->items_watched && !t->drv && !t->deferred && t->unwatched_since > 0 && t->dirty_from < 0 &&
+        if (t->loaded && t->id > 0 && t->nitems && !t->items_watched && !t->drv && !t->deferred && !t->limit_until && t->unwatched_since > 0 && t->dirty_from < 0 &&
             now - t->unwatched_since > YC_UNLOAD_SECONDS && (t->status == TH_IDLE || t->status == TH_ERROR)) {
             for (int i = 0; i < t->nitems; i++) item_free(&t->items[i]);
             free(t->items);

@@ -228,6 +228,49 @@ bool still_waiting_(double since, double secs, int line, const char *what) {
 /* a thread's folder (its root), for the calls that name a folder by its root */
 static int64_t troot(int64_t thread) { ui_thread *x = model_thread(thread); return x ? x->root : 0; }
 
+/* LIMITS=left, then =after in another run: the app gone while a conversation nobody looks at waits for its limit's reset. The next core goes
+ * on with it by itself, though its items are not in memory then. True when it is over */
+static bool limits_over_a_restart(ui_thread *t, bool after) {
+    static int phase;
+    static int64_t first, th;
+    static double at;
+    ui_thread *w = th ? model_thread(th) : NULL;
+    const ui_item *err = NULL;
+    int users = 0;
+    for (int i = 0; w && i < w->nitems; i++) {
+        users += w->items[i].kind == IT_USER;
+        if (w->items[i].kind == IT_ERROR) err = &w->items[i];
+    }
+    const bool said = err && err->input && strstr(err->input, "\"continue_at\":"), over = said && strstr(err->input, "\"continue_at\":0");
+    switch (phase) {
+    case 0:
+        if (!t) return false;
+        first = t->id;
+        for (int i = 0; after && !th && i < M.nthreads; i++) if (M.threads[i]->agent && !strcmp(M.threads[i]->agent, "mock-claude")) th = M.threads[i]->id;
+        if (!after) { M.select_next_new = t->project; ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "limit please", 0, 0); }
+        at = yb_now(); phase = after ? 3 : 1; return false;
+    case 1:
+        if (t && t->id != first) th = t->id;
+        if (STILL_WAITING(!said || over || ui_thread_busy(w), at, 15)) return false;
+        ui_select_thread(first);   /* (what is on the screen has its items read at the next start) */
+        at = yb_now(); phase = 2; return false;
+    case 2:
+        if (yb_now() - at < 1) return false;
+        fprintf(stderr, "selftest: limits left=%d\n", said && !over && M.selected == first);
+        return true;
+    case 3:   /* seen from the list only: to look at it would read its items. (It may be over with before this scenario's turn comes) */
+        if ((!w || !ui_thread_busy(w)) && yb_now() - at < 4) return false;
+        if (w) ui_select_thread(th);
+        at = yb_now(); phase = 4; return false;
+    default:
+        if (STILL_WAITING(users < 2 || !over || ui_thread_busy(w), at, 10)) return false;
+        fprintf(stderr, "selftest: limits after a restart went_on=%d\n", users == 2 && over && w->items[w->nitems - 1].kind == IT_TEXT);
+        ui_select_thread(first);   /* (the one the run looks at, at its end, has no error in it) */
+        if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+        return true;
+    }
+}
+
 static struct { char id[64], title[160]; bool ask; } notes[16];   /* NOTIFY: what was posted */
 static int nnotes;
 static void note_sink(const char *id, const char *title, const char *body, bool ask) {
@@ -16247,6 +16290,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_LIMITS") && yb_now() - S.step_t > 1.5) {   /* usage limits shown; a turn that hit one goes on at the reset */
+            if (strcmp(getenv("YCODE_SELFTEST_LIMITS"), "1")) {
+                if (limits_over_a_restart(t, !strcmp(getenv("YCODE_SELFTEST_LIMITS"), "after"))) { clear_env("YCODE_SELFTEST_LIMITS"); S.step_t = yb_now() - 1.0; }
+                break;
+            }
             static int phase, k, shown[2], marked[2], went_on, called_off;
             static int64_t th[2];
             static double at;

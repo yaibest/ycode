@@ -96,5 +96,6 @@
   - agent 自己开的一轮：`yc_ev_turn_unasked` 把会话置为运行中，不加用户条目，`t->turn_unasked` 让结束时不改上一条消息的用时；其余照常（结束时拍 checkpoint 的“之后”，排队的消息接着发，通知照发）。Claude：空闲时收到主 agent 的 `assistant` 或 `stream_event`（不带 `parent_tool_use_id`）；Codex：主线程的 `turn/started` 在没有轮次时到达。没有轮次时到的 `result` / `turn/completed` 只更新用量，不结束任何轮。这一轮进行中再发的消息照常排队或插话，`drv_steer` 认它。ACP 的轮次只由 `session/prompt` 的答复结束，协议里没有 agent 自己开的一轮，所以不做。
   - mock：`mock_claude.py`、`mock_codex.py` 的 “bgagent”（后台子 agent，2.5 秒后结束，然后 agent 自己说一句）；自测 BGAGENT 两个驱动各跑一遍：主轮结束时行是运行中、列表算运行中，之后看到会话运行中、行完成、用时是它自己的。
 - **回退动哪些文件夹**（2026-12-24）：自己的文件夹整个还原；项目组的成员和附带的工作树只还原这个会话改过的（`docs/core.md` 的“一轮改了几个文件夹”），可以撤销。没有别的文件夹的会话和以前一样，没有撤销。
+- **限额到点自己接着，重启以后也一样**（12-26）：没人看过的会话，条目不在内存里，到点先读进来，下一轮（1 秒）再接着；读不出来就不接了（已经提示过）。等着到点的会话不从内存释放。自测 LIMITS=left / after。
 - **回退的状态落盘**（G8）：Claude 的 `resume_at`、限额的 `limit_until` 和 `limit_item` 进 threads 行。Codex 的回退等 `thread/revert` 的答复：驱动返回 `YC_ROLLBACK_ASKED`，成功后 `yc_rollback_answered` 才截断条目、恢复文件，失败什么都不动。
 - **回退问出去之后**（SC1，12-23）：`thread/revert`（Codex）和 `fork`（pi）30 秒没答就结束 agent；agent 在答之前退出（`yc_agent_gone`）按拒绝处理，换新会话回退（`yc_rollback_lost`）；ycode 自己结束它（停止、换 agent）时只清掉、提示回退失败。等答复时不休眠。

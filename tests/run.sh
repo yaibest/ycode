@@ -1552,6 +1552,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: limits shown=1,1 marked=1,1 went_on=1 called_off=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    usage limits shown; going on after a limit resets"
 else echo "FAIL  usage limits shown; going on after a limit resets"; grep "selftest: limits\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# the app gone before the reset (the margin keeps this run's core from going on): the next core goes on, its items not in memory then
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_CORE_LINGER=0 \
+      YCODE_SELFTEST_FILE=README.md YCODE_LIMIT_MARGIN=100000 YCODE_SELFTEST_LIMITS=left "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_CORE_LINGER=0 \
+      YCODE_SELFTEST_FILE=README.md YCODE_LIMIT_MARGIN=0 YCODE_SELFTEST_LIMITS=after "$BIN" 2>&1)
+if grep -q "selftest: limits left=1" <<<"$out" && grep -q "selftest: limits after a restart went_on=1" <<<"$out2" && [ "$(grep -c "selftest: passed" <<<"$out$out2")" = 2 ] && ! grep -q Sanitizer <<<"$out$out2"
+then echo "ok    going on after a limit resets, over a restart"
+else echo "FAIL  going on after a limit resets, over a restart"; grep "selftest: limits\|Sanitizer\|ERROR\|gave up" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
 # F11: the settings' Usage page: the limits the mock Claude and Codex just reported (kept by the core), a row a window
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_USAGE=1 "$BIN" 2>&1)

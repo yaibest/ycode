@@ -632,7 +632,7 @@ def turn(text):
             ACTIVE.set()
             threading.Thread(target=play, args=(script,), daemon=True).start()
             return False
-    if "limit" in text and not LIMITED:   # the usage limit hit, reset in 2 s (rate_limit_event "rejected", the result an error)
+    if "limit" in text and not LIMITED and not any(a.startswith("--resume") for a in sys.argv):   # the usage limit hit, reset in 2 s (rate_limit_event "rejected", the result an error)
         LIMITED.append(1)
         send({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": int(time.time()) + 2, "rateLimitType": "five_hour",
               "utilization": 1.0, "unifiedWindows": {"five_hour": {"utilization": 1.0, "resetsAt": int(time.time()) + 2, "status": "rejected"}}}})
