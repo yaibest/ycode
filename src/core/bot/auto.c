@@ -804,6 +804,62 @@ void yc_auto_set(int64_t id, const char *json) {
     yyjson_doc_free(d);
 }
 
+/* ---- moved to another computer (botmove.c) ---- */
+/* its automations as CMD_AUTOMATION_SET takes them, a JSON array (malloc'd), NULL none; those that are over stay behind */
+char *yc_autos_json(int64_t bot) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *arr = yyjson_mut_arr(d);
+    yyjson_mut_doc_set_root(d, arr);
+    for (const yc_auto *a = autos; a; a = a->next) {
+        if (a->bot != bot || ended(a)) continue;
+        yyjson_mut_val *o = yyjson_mut_obj(d);
+        yyjson_mut_arr_prepend(arr, o);   /* (the list has the newest first) */
+        yyjson_mut_obj_add_str(d, o, "name", a->name);
+        yyjson_mut_obj_add_str(d, o, "prompt", a->prompt);
+        if (a->hook) yyjson_mut_obj_add_bool(d, o, "hook", true);
+        else if (a->watch) { yyjson_mut_obj_add_str(d, o, "watch", a->watch); if (a->match) yyjson_mut_obj_add_str(d, o, "match", a->match); }
+        else if (a->at) yyjson_mut_obj_add_sint(d, o, "at", a->at);
+        else yyjson_mut_obj_add_str(d, o, "schedule", a->schedule ? a->schedule : "");
+        if (a->until) yyjson_mut_obj_add_sint(d, o, "until", a->until);
+        yyjson_mut_obj_add_bool(d, o, "once", a->once);
+        if (a->precheck) { yyjson_mut_obj_add_str(d, o, "precheck", a->precheck); yyjson_mut_obj_add_int(d, o, "check_when", a->check_when); }
+        yyjson_mut_obj_add_int(d, o, "grace", a->grace_min);
+        yyjson_mut_obj_add_int(d, o, "runs_in", a->runs_in);
+        yyjson_mut_obj_add_int(d, o, "auto", a->auto_mode);
+        yyjson_mut_obj_add_str(d, o, "permission", a->low ? "low" : "");
+        if (a->agent) yyjson_mut_obj_add_str(d, o, "agent", a->agent);
+        if (a->model) yyjson_mut_obj_add_str(d, o, "model", a->model);
+        if (a->effort) yyjson_mut_obj_add_str(d, o, "effort", a->effort);
+    }
+    char *s = yyjson_mut_arr_size(arr) ? yyjson_mut_write(d, 0, NULL) : NULL;
+    yyjson_mut_doc_free(d);
+    return s;
+}
+
+/* those of a bot that came: each made, off (its owner turns on what is to run here); how many. *left: not taken (their time past) */
+int yc_autos_take(int64_t bot, const char *json, int *left) {
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    size_t i, max;
+    yyjson_val *x;
+    int n = 0;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, max, x) {
+        yyjson_mut_doc *m = yyjson_mut_doc_new(NULL);
+        yyjson_mut_val *o = yyjson_mut_obj(m);
+        yyjson_mut_doc_set_root(m, o);
+        static const char *const KEYS[] = { "name", "prompt", "hook", "watch", "match", "at", "schedule", "until", "once", "precheck", "check_when", "grace", "runs_in", "auto", "permission", "agent", "model", "effort" };
+        for (size_t k = 0; k < sizeof KEYS / sizeof *KEYS; k++) { yyjson_val *v = yyjson_obj_get(x, KEYS[k]); if (v) yyjson_mut_obj_add_val(m, o, KEYS[k], yyjson_val_mut_copy(m, v)); }
+        yyjson_mut_obj_add_bool(m, o, "enabled", false);
+        yyjson_doc *im = yyjson_mut_doc_imut_copy(m, NULL);
+        int64_t made = 0;
+        if (im && !yc_auto_put(0, bot, yyjson_doc_get_root(im), false, &made)) n++;
+        else ++*left;
+        yyjson_doc_free(im);
+        yyjson_mut_doc_free(m);
+    }
+    yyjson_doc_free(d);
+    return n;
+}
+
 void yc_auto_delete(int64_t id) {
     for (yc_auto **pp = &autos; *pp; pp = &(*pp)->next)
         if ((*pp)->id == id) {

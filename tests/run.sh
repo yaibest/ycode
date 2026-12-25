@@ -3443,6 +3443,21 @@ else
         then echo "ok    remote: the kept host build sent as .xz and unpacked by the host's xz (not downloaded again)"
         else echo "FAIL  remote: the kept host build sent packed"; grep "envswitch\|host build" <<<"$LAST" | head -4; fail=1; fi
     else echo "skip  remote: the host's build downloaded (ycoded not built, no minisign, or no xz 5.4)"; fi
+    # plan 29 BR6: a bot moved to that machine and back, and a new one made there from the dialog here: its memory, notes and
+    # skills arrived, what stays behind did not, its automations off, the first one paused; its agent not known there: another,
+    # an installed one (that machine has the mock only). Shots botmove-settings, -ask, -done, -there, -lives
+    fresh
+    MV="$WORK/botmove" && rm -rf "$MV" && mkdir -p "$MV/rdata" "$MV/rhome"
+    { printf '['; for b in claude-code codex-cli antigravity omp pi opencode cursor copilot qwen goose; do printf '{"id":"%s","enabled":false},' $b; done
+      printf '{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOTW"; } > "$MV/rdata/agents.json"
+    printf '#!/bin/sh\nexec env HOME="%s" YCODE_DATA_DIR="%s" YCODE_BOT_TICK=1 YCODE_CORE_LINGER=5 "%s" --bridge\n' "$MV/rhome" "$MV/rdata" "$BIN" > "$MV/ssh"
+    chmod +x "$MV/ssh"
+    printf 'hello t\nsendf CMD_SETTINGS_SET s1=bots.enabled s2=false\nsend CMD_PING\nexpect EV_PONG 5000\n' | "$WC" --spawn "$MV/ssh" >/dev/null 2>&1   # (bots off there: turned on by what arrives)
+    run "remote: a bot moved to another computer and back" YCODE_SSH="$MV/ssh" YCODE_TEST_REMOTE_DATA="$MV/rdata" YCODE_BOT_TICK=1 YCODE_TRASH_DIR="$WORK/trash" YCODE_WINDOW=1100x700 \
+        YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTMOVE=1
+    if grep -q "selftest: botmove went=1 off=1 paused=1 agent=1 opened=1 there_paused=1 back=1 home_paused=1 kept=1 lives=1" <<<"$LAST"
+    then echo "ok    remote: the moved bot whole there, its automations off, the one it was paused; a new one made there from here"
+    else echo "FAIL  remote: a bot moved"; grep "selftest: botmove" <<<"$LAST" | head -4; keep_out $LINENO; fail=1; fi
     # libnpf, the direct route (plan 09 step 2; the offline direct of remote.md): `ycode remote enable` on a host data folder
     # starts its core and the core its helper (`--remote-host`, libnpf on 127.0.0.1); the window switches to a "direct:"
     # environment with the host's key: the same tabs and settings checks over libnpf. Then the helper is killed (-9): the

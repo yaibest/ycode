@@ -12,6 +12,7 @@
 #include "core/core_internal.h"
 #include "core/agent/skills.h"
 #include "core/bot/skillrule.h"
+#include "core/bot/botpack.h"
 #include "core/lanes.h"
 #include "core/res.h"
 #include "base/util.h"
@@ -604,6 +605,61 @@ void yc_botskill_load(int64_t bot, bool cut) {   /* at start; cut: a turn was cu
     job *j = job_new(cut ? OP_LOOK : OP_VIEW, bot);
     j->from = cut ? yb_strdup(YC_T("core-memory-cut-off")) : NULL;
     run(j);
+}
+
+void yc_botskill_taken(int64_t bot) {   /* a bot that came from another computer: its folder has its skills, its owner's doing */
+    job *j = job_new(OP_LOOK, bot);
+    j->owner = j->again = true;
+    run(j);
+}
+
+static bool runs(const char *path) {   /* its owner may run it (Windows: says nothing) */
+    uv_fs_t s;
+    bool x = uv_fs_stat(NULL, &s, path, NULL) == 0 && (s.statbuf.st_mode & 0100);
+    uv_fs_req_cleanup(&s);
+    return x;
+}
+
+/* on the pool, under the bot's key: the live ones, each file of them, into p; how many could not be taken (a link in one) */
+int yc_botskill_pack(int64_t bot, yc_botpack *p) {
+    char *base = base_of(bot);
+    recs *R = malloc(sizeof *R);
+    if (!R || !(p->skills = calloc(YC_PACK_SKILLS, sizeof *p->skills))) abort();
+    recs_read(base, R);
+    int left = 0;
+    for (int off = 0; off < 2; off++) {
+        char *dir = yb_printf("%s/%s", base, off ? "skills-off" : "skills");
+        uv_fs_t req;
+        uv_dirent_t e;
+        if (uv_fs_scandir(NULL, &req, dir, 0, NULL) >= 0)
+            while (uv_fs_scandir_next(&req, &e) != UV_EOF) {
+                if (e.name[0] == '.') continue;
+                char *d = yb_printf("%s/%s", dir, e.name);
+                tree t;
+                look(d, e.name, &t);
+                const rec *r = rec_of(R, e.name, false);
+                if (t.there && (t.why || !name_ok(e.name) || p->nskills == YC_PACK_SKILLS)) left++;
+                else if (t.there) {
+                    yc_pack_skill *s = &p->skills[p->nskills++];
+                    s->name = yb_strdup(e.name);
+                    s->own = r && r->own;
+                    s->off = off;
+                    for (int i = 0; i < t.n; i++) {
+                        char *f = yb_printf("%s/%s", d, t.f[i].rel);
+                        size_t n = 0;
+                        char *text = yb_fs_read(f, YC_BSK_BYTES, &n);
+                        if (text) yc_pack_add(&s->f, &s->nf, t.f[i].rel, text, n, runs(f));
+                        free(text); free(f);
+                    }
+                }
+                tree_free(&t);
+                free(d);
+            }
+        uv_fs_req_cleanup(&req);
+        free(dir);
+    }
+    free(R); free(base);
+    return left;
 }
 
 void yc_botskill_command(int64_t bot, int op, const char *name, int64_t at) {   /* CMD_BOT_SKILL */

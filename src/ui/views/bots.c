@@ -26,6 +26,8 @@ void ui_new_bot(void) {
     B.open = B.focus = true;
 }
 
+void ui_new_bot_again(void) { B.open = B.focus = true; B.agent[0] = 0; }   /* (botmove.c: on another computer now, what was written kept) */
+
 const ui_bot *model_bot(int64_t id) {
     for (int i = 0; i < M.nbots; i++) if (M.bots[i].id == id) return &M.bots[i];
     return NULL;
@@ -54,6 +56,7 @@ void ui_bot_arrived(const ui_bot *b) {
 
 /* BT9: only what it is for, and a name; neither has to be given. Its agent, a small line at the foot */
 static void create(const char *name, const char *agent, const char *soul, bool meet, bool number) {
+    if (!ui_bots_on()) ui_pref_set(PREF_BOTS, 1);   /* (another computer's, where they were off: it is asked for there) */
     yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
     m->s1 = yb_strdup(name);
     m->s2 = yb_strdup(agent);
@@ -96,6 +99,7 @@ void ui_bot_dialog(cui_ctx *ui) {
             }
         }
         else kit_text(ui, TR(bot_no_agents), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        if (ui_bot_lives_row(ui)) B.open = false;
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) B.open = false;
             bool go = kit_button(ui, "Create", TR(bot_create), KIT_BUTTON_PRIMARY, a != NULL) || (f & CUI_SUBMITTED) || B.test_go;
@@ -111,6 +115,7 @@ void ui_bot_dialog(cui_ctx *ui) {
 
 void ui_bot_test_go(void) { B.test_go = true; }   /* self test: as its Create pressed */
 void ui_bot_test_close(void) { B.open = false; }
+bool ui_bot_test_open(const char *name, const char *soul) { return B.open && !strcmp(B.name, name) && !strcmp(B.soul, soul); }   /* ... it is there, with that in it */
 
 /* self test: the dialog's fields filled */
 void ui_bot_test_fill(const char *name, const char *agent, const char *soul) {

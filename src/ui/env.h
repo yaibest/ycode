@@ -7,6 +7,8 @@
 
 struct ui_env;
 const struct ui_env *ui_env_find(const char *id);   /* one this computer knows (M.envs), NULL none */
+const char *ui_env_name(const char *id);              /* views/botmove.c: its name, "This computer" for "" */
+bool ui_env_ready(void);                            /* ... the current one has greeted the window: what is asked goes to its core */
 const struct ui_env *ui_env_now(void);              /* the current remote one, NULL: this computer */
 /* this computer (NULL, "") or a known one current; false: not one known, or its route not one this build reaches */
 bool ui_env_switch(const char *id);

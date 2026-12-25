@@ -267,6 +267,38 @@ bot-memory = Memory
 bot-reveal = Show its folder
 bot-delete = Delete this bot…
 bot-delete-desc = Its folder goes to the trash; its conversations, automations and their runs are deleted.
+bot-lives = Lives on
+bot-move = Move to another computer…
+bot-move-title = Move { $name } to another computer
+bot-move-here = this computer
+bot-move-to = To
+bot-move-nowhere = This computer knows no other one yet. Connect to it first; then move the bot there.
+bot-move-goes = Goes along: who it is, its settings, memory, skills and automations.
+bot-move-stays = Stays here: its conversations, its channels and their keys, the files it was sent, and anything else in its folder.
+bot-move-after = Once it is there, the one here is paused, not deleted. Its automations are off there until you turn them on.
+bot-move-go = Move
+bot-move-packing = Moving…
+bot-move-going = A bot is being moved already.
+bot-move-failed = { $name } was not moved: { $why }
+bot-move-left = the other computer was not reached.
+bot-move-silent = no answer. Is YCode there as new as this one?
+bot-move-unsure = the other computer did not answer in time. Look there whether it arrived; the one here goes on as before.
+bot-move-done = { $name } lives on { $where } now
+bot-move-paused = { $name } on { $where } is paused. Delete it when you no longer need its conversations.
+bot-move-not-paused = { $name } on { $where } could not be paused: do it there, or both of them work.
+bot-move-agent = Its agent is not set up there: it runs on { $agent } now. Look at its model and permission in its settings.
+bot-move-login = It uses the agent installed there: sign in to it on that computer.
+bot-move-autos = { $n ->
+    [one] Its automation is off. Turn it on there.
+   *[other] Its { $n } automations are off. Turn on there the ones it should go on with.
+}
+bot-move-channels = Its channels are to be connected again there.
+bot-move-left-out = { $n ->
+    [one] One thing could not go along (a link, an unreadable file, or an automation whose time is past).
+   *[other] { $n } things could not go along (links, unreadable files, or automations whose time is past).
+}
+bot-move-service = To have it there after a restart too, run “ycoded service install” on that computer.
+bot-move-open = Go to it
 bot-permission = Permission
 bot-full-access = Full access
 bot-permission-full = It does not stop to ask, so it can work when you are away. It is told to ask you first before it merges or pushes to the main branch, publishes, writes to others in your name, or deletes anything outside its worktree; those are instructions, not a lock. The caps under Advanced and Stop always hold.

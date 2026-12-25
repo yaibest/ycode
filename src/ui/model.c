@@ -1720,6 +1720,7 @@ void model_apply(yc_msg *m) {
     case EV_SPACE_DONE: ui_space_done(m); break;
     case EV_GROUP: ui_group_take(m); break;
     case EV_GROUP_DONE: ui_group_done(m); break;
+    case EV_BOT_PACK: ui_bot_move_answer(m); break;
     case EV_PROJECT_SUMMARY: {
         ui_project *p = model_project(m->project);
         if (!p) break;

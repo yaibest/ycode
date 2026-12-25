@@ -12,6 +12,7 @@
 #include "core/agent/roles.h"
 #include "core/bot/memlines.h"
 #include "core/bot/toolargs.h"
+#include "core/bot/botpack.h"
 #include "proto/evhead.h"
 #include "core/lanes.h"
 #include "core/store.h"
@@ -593,7 +594,7 @@ void yc_bots_load(void) {
 }
 
 /* ---- made: the folder and its files, git init and a first commit (the pool), then its project (the loop) ---- */
-typedef struct { int64_t id; char *path, *name; bool ok; char err[256]; int why; } make_job;   /* why: a folder's error (os/fs.h) */
+typedef struct { int64_t id; char *path, *name; bool ok; char err[256]; int why; yc_botpack *carry; int seq; } make_job;   /* why: a folder's error (os/fs.h); carry: it came from another computer (botmove.c) */
 
 static bool put(const char *dir, const char *name, const char *text, bool keep) {   /* keep: one there already stays */
     char *path = yb_printf("%s/%s", dir, name);
@@ -627,6 +628,7 @@ static void make_work(void *u) {
             put(j->path, "CLAUDE.md", "@AGENTS.md\n", false) && put(j->path, ".gitignore", "AGENTS.md\ninbox/\noutbox/\n", false) &&
             put(j->path, "AGENTS.md", agents, false);
     free(agents);
+    j->ok = j->ok && (!j->carry || yc_botmove_put(j->id, j->path, j->carry));
     if (!j->ok) { yb_snprintf(j->err, sizeof j->err, "%s", j->path); return; }
     char *init[] = { "git", "init", "-q", NULL };
     char *add[] = { "git", "add", "-A", NULL };
@@ -659,11 +661,13 @@ static void make_after(void *u, bool ran) {
                 free(say); free(lang);
             }
             yc_emit_bot(b);   /* (its first conversation there already: a window opening its page shows it) */
+            if (j->carry) yc_botmove_made(b->id, j->carry, j->seq);
         } else { j->ok = false; yb_snprintf(j->err, sizeof j->err, "%s", j->path); }
     }
     if (b && !(ran && j->ok)) {   /* not made: the record goes, the reason said */
         char *why = j->why ? yc_t("core-bot-not-made-why", j->err, yb_fs_err_text(j->why)) : yc_t("core-bot-not-made", j->err[0] ? j->err : "?", NULL);
-        yc_toast(why, 2);
+        if (j->carry) yc_botmove_failed(j->seq, why);
+        else yc_toast(why, 2);
         free(why);
         for (yc_bot **pp = &bots; *pp; pp = &(*pp)->next)
             if (*pp == b) { *pp = b->next; break; }
@@ -673,6 +677,7 @@ static void make_after(void *u, bool ran) {
         yc_emit(g);
         bot_free(b);
     }
+    if (j->carry) { yc_botpack_free(j->carry); free(j->carry); }
     free(j->path); free(j->name);
     free(j);
 }
@@ -686,23 +691,35 @@ static char *name_free(const char *name) {
 
 /* CMD_BOT_CREATE: a new bot and its folder: its name (YC_BOTNEW_NUMBER: it named nobody, so another number after it when it is taken),
  * its agent, who it is; YC_BOTNEW_MEET: it speaks first, in that language */
-static void create(const char *name, const char *agent, const char *persona, bool meet, const char *lang) {
-    if (!yc_bots_on()) { yc_toast(YC_T("core-bots-off"), 2); return; }   /* (12-10: off, none made; the window offers none) */
+static const char *refused(const char *name, const char *agent) {   /* why none can be made so, NULL it can */
+    if (!yc_bots_on()) return YC_T("core-bots-off");   /* (12-10: off, none made; the window offers none) */
     int n = 0;
     for (yc_bot *b = bots; b; b = b->next) n++;
-    if (n >= YC_BOTS_MAX) { yc_toast(YC_T("core-bot-too-many"), 2); return; }
-    if (!yc_bot_name_ok(name)) { yc_toast(YC_T("core-bot-bad-name"), 2); return; }
-    if (yc_role_named(name)) { yc_toast(YC_T("core-bot-name-taken"), 2); return; }   /* (a bot's name is @'s word) */
-    if (!agent || !yc_agent_find(agent)) { yc_toast(YC_T("core-bot-no-agent"), 2); return; }
-    if (persona && strlen(persona) > YC_ROLE_BG_MAX) { char *s = yc_t("core-role-background-long", name, NULL); yc_toast(s, 2); free(s); return; }
+    if (n >= YC_BOTS_MAX) return YC_T("core-bot-too-many");
+    if (!yc_bot_name_ok(name)) return YC_T("core-bot-bad-name");
+    if (yc_role_named(name)) return YC_T("core-bot-name-taken");   /* (a bot's name is @'s word) */
+    return agent && yc_agent_find(agent) ? NULL : YC_T("core-bot-no-agent");
+}
+
+/* its record, then its folder on the pool. carry: it came so (taken over: freed once it is there), def its record as it came
+ * (moved into it) */
+static yc_bot *create(const char *name, const char *agent, const char *persona, bool meet, const char *lang, yc_botpack *carry, yc_role *def, int seq) {
     yc_bot *b = calloc(1, sizeof *b);
     if (!b) abort();
     b->id = yc_store_add_bot(name, agent);
     yb_snprintf(b->ref, sizeof b->ref, "bot:%lld", (long long)b->id);
     b->name = yb_strdup(name);
     b->agent = yb_strdup(agent);
-    b->def = def_new(b, persona);
-    b->purpose = b->def->background ? yb_strdup(b->def->background) : NULL;   /* (a start: it may put it better once they have met) */
+    if (def) {
+        if (!(b->def = malloc(sizeof *b->def))) abort();
+        *b->def = *def;
+        yb_snprintf(b->def->id, sizeof b->def->id, "%s", b->ref);
+        b->purpose = yb_strdup(carry->purpose);
+        if (!carry->every_project) b->projects = yb_strdup("{\"all\":false,\"ids\":[]}");   /* (the ones named were that computer's) */
+    } else {
+        b->def = def_new(b, persona);
+        b->purpose = b->def->background ? yb_strdup(b->def->background) : NULL;   /* (a start: it may put it better once they have met) */
+    }
     b->meet = meet;
     if (lang && strlen(lang) < sizeof b->meet_lang && strspn(lang, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") == strlen(lang)) yb_snprintf(b->meet_lang, sizeof b->meet_lang, "%s", lang);
     b->folder = yb_printf("bot-%lld", (long long)b->id);
@@ -725,15 +742,74 @@ static void create(const char *name, const char *agent, const char *persona, boo
     j->id = b->id;
     j->path = bot_path(b);
     j->name = yb_strdup(name);
+    j->carry = carry;
+    j->seq = seq;
     char *key = yb_printf("bot:%lld", (long long)b->id);
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = key }, make_work, make_after, j);
     free(key);
+    return b;
 }
 
 void yc_bot_create(const char *name, const char *agent, const char *persona, int how, const char *lang) {
     char *own = name && (how & YC_BOTNEW_NUMBER) ? name_free(name) : yb_strdup(name);
-    create(own, agent, persona, (how & YC_BOTNEW_MEET) != 0, lang);
+    const char *why = refused(own, agent);
+    if (why) yc_toast(why, 2);
+    else if (persona && strlen(persona) > YC_ROLE_BG_MAX) { char *s = yc_t("core-role-background-long", own, NULL); yc_toast(s, 2); free(s); }
+    else create(own, agent, persona, (how & YC_BOTNEW_MEET) != 0, lang, NULL, NULL, 0);
     free(own);
+}
+
+/* ---- moved to another computer (botmove.c) ---- */
+bool yc_bot_pack(int64_t id, yc_botpack *p) {   /* the record's part, copied; false: none, or being made */
+    yc_bot *b = bot_get(id);
+    if (!b || b->project <= 0 || b->def_temp) return false;
+    const yc_agent *a = yc_agent_find(agent_of(b));
+    p->name = yb_strdup(b->name);
+    p->def = yc_role_write(b->def, NULL);
+    p->base = yb_strdup(a ? a->base : NULL);
+    p->purpose = yb_strdup(b->purpose);
+    p->limits = yb_strdup(b->limits);
+    yyjson_doc *d = b->projects ? yyjson_read(b->projects, strlen(b->projects), 0) : NULL;
+    p->every_project = !d || yyjson_is_true(yyjson_obj_get(yyjson_doc_get_root(d), "all"));
+    yyjson_doc_free(d);
+    p->autos = yc_autos_json(id);
+    return true;
+}
+
+/* one that came: made here, under another name when its own is taken, on another agent when its own is not
+ * here: the one its own is an account of, else `there` (one that is installed; NULL none is). p is taken over; what comes of it goes by yc_botmove_made / _failed */
+void yc_bot_unpack(yc_botpack *p, const char *there, int seq) {
+    yc_role def;
+    const char *why = NULL;
+    if (!yc_role_parse_as(p->def, strlen(p->def), "bot:0", &def, &why)) { yc_botmove_failed(seq, why); goto gone; }
+    const char *agent = there && yc_agent_find(there) ? there : def.agent;
+    char *name = name_free(p->name), *on = yb_strdup(agent);
+    if ((why = refused(name, on))) { yc_botmove_failed(seq, why); yc_role_free(&def); free(name); free(on); goto gone; }
+    char *limits = p->limits && strlen(p->limits) < BOT_LIMITS_MAX ? yb_strdup(p->limits) : NULL;
+    if (!def.agent || strcmp(def.agent, on)) {   /* its model and effort were the other's; what it may do without asking, as wide */
+        if (def.icon && def.agent && !strcmp(def.icon, def.agent)) yb_replace(&def.icon, on);
+        yb_replace(&def.agent, on);
+        free(def.model); free(def.effort); free(def.speed);
+        def.model = def.effort = def.speed = NULL;
+        yyjson_doc *d = limits ? yyjson_read(limits, strlen(limits), 0) : NULL;
+        const char *mode = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "mode"));
+        if (mode && *mode && strcmp(mode, YC_BOT_MODE_FULL)) {
+            char *to = yc_mode_within(on, yc_mode_rank(mode) >= 0 ? yc_mode_rank(mode) : 1, yc_mode_full(mode)), *with = yc_json_with(limits, "mode", to ? to : mode);
+            if (with) { free(limits); limits = with; }
+            free(to);
+        }
+        yyjson_doc_free(d);
+    }
+    yb_replace(&def.name, name);
+    free(def.mode); def.mode = NULL;
+    def.callable = def.worktree = false;
+    const yc_bot *b = create(name, on, NULL, false, NULL, p, &def, seq);
+    if (limits) yc_bot_limits_set(b->id, limits);   /* (within their bounds, as said by its owner) */
+    free(limits); free(name); free(on);
+    return;
+gone:
+    yc_botpack_free(p);
+    free(p);
 }
 
 /* ---- deleted: its record and project (its threads with it) at once, its folder to the trash on the pool ---- */

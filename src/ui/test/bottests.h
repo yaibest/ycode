@@ -12,4 +12,6 @@ void data_file(const char *name, const char *text);     /* written in the data f
 
 /* bottests_chan.c: the one asked for goes a step (true), false none */
 bool selftest_bot_channels(void);
+/* bottests_move.c: BOTMOVE */
+bool selftest_bot_move(void);
 #endif

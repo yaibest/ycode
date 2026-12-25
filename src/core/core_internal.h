@@ -110,6 +110,8 @@
  *     botskill.c      ... kept: the live copy its sessions load, what waits for its owner, the undo, RK_BOT_SKILLS
  *     auto.c          its automations: schedules looked at, caught up or missed, runs recorded
  *     watch.c         the commands kept running for them (plan 29 BR3): started again when they end, given up, stopped whole
+ *     botpack.c       plan 29 BR6: a bot as one piece of JSON, written and read (botpack.h; pure: fuzz_botpack)
+ *     botmove.c       ... taken out of one computer, made on another: its files read and written on the pool
  *     hook.c          their addresses on this computer: a POST to one wakes its bot
  *     wakebuf.c       what such a command prints: lines kept within bounds, gathered, given at a time (pure)
  *     bothome.c       its page: RK_BOT_HOME, which of its threads wait and work, what waits for its owner counted
@@ -189,6 +191,7 @@ struct yb_pty;
 
 #define YC_UNLOAD_SECONDS 30.0   /* a thread's items stay in memory this long after the UI let go of them (and no agent runs) */
 
+struct yc_botpack;   /* bot/botpack.h */
 typedef struct ya_item {
     int seq, kind, status, resolved;
     yb_buf text;
@@ -551,6 +554,8 @@ void yc_botskill_turn_ended(yc_thread *t, int64_t bot, bool owner);
 void yc_botskill_command(int64_t bot, int op, const char *name, int64_t at);   /* CMD_BOT_SKILL */
 void yc_botskill_forget_bot(int64_t bot);
 void yc_botskill_free(void);
+int yc_botskill_pack(int64_t bot, struct yc_botpack *p);   /* botmove.c, on the pool: its live ones into p; how many could not be taken */
+void yc_botskill_taken(int64_t bot);             /* it came from another computer: what is in its folder goes live */
 int yc_botskill_waiting(int64_t bot);            /* waiting for the owner */
 void yc_botskill_seen(yc_thread *t);             /* t's session starts with what is live now */
 char *yc_botskill_list(yc_thread *t);            /* a line a skill of its own, for its system prompt; NULL none */
@@ -558,6 +563,15 @@ char *yc_botskill_delta(yc_thread *t);           /* before a message: what chang
 struct yyjson_mut_doc; struct yyjson_mut_val;
 void yc_botskill_waiting_json(struct yyjson_mut_doc *d, struct yyjson_mut_val *arr, int64_t bot);   /* the pool: RK_BOT_HOME's "skills" */
 void yc_mcp_memory_done(int64_t thread, const char *text, bool error, bool asked);   /* mcp.c: a memory tool's answer; asked: kept for its owner to confirm */
+/* a bot moved to another computer (bot/botmove.c, plan 29 BR6) */
+void yc_botmove_command(int op, int64_t bot, const char *blob, size_t n, int seq);   /* CMD_BOT_PACK */
+bool yc_botmove_put(int64_t bot, const char *folder, const struct yc_botpack *p);   /* the pool: its files, into the folder being made */
+void yc_botmove_made(int64_t bot, const struct yc_botpack *p, int seq);             /* bot.c: it is there: its automations, its skills; told */
+void yc_botmove_failed(int seq, const char *why);
+bool yc_bot_pack(int64_t id, struct yc_botpack *p);   /* bot.c: the record's part; false: none, or being made */
+void yc_bot_unpack(struct yc_botpack *p, const char *there, int seq);   /* bot.c: made here, on the agent `there`; p taken over */
+char *yc_autos_json(int64_t bot);                     /* auto.c: as CMD_AUTOMATION_SET takes them, malloc'd, NULL none */
+int yc_autos_take(int64_t bot, const char *json, int *left);   /* auto.c: made, off; how many */
 /* automations (bot/auto.c), the loop's */
 void yc_autos_load(void);                       /* at start, after the bots: runs left going marked unknown */
 void yc_autos_free(void);

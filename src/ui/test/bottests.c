@@ -1507,6 +1507,7 @@ static bool hook_test(void) {
 
 bool selftest_bots(void) {
     if (selftest_bot_channels()) return true;
+    if (getenv("YCODE_SELFTEST_BOTMOVE")) return selftest_bot_move();
 #ifndef _WIN32
     if (getenv("YCODE_SELFTEST_BOTHOOK")) return hook_test();
 #endif

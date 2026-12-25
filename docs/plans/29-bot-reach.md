@@ -91,3 +91,4 @@
 | 5b | 代码和测试做完（12-25）：答复成卡片、问题的按钮、文件两个方向；单元测试、`fuzz_feishu` 60 秒、BOTFSCARD、BOTFS、BOTTG、BOTCHAN、BOTFILES、交叉检查过。渠道的自测拆到 `bottests_chan.c`。**没用真的飞书试**，和 5a 一起等用户扫码 |
 | 6a | 做完（12-25）：渠道留住 core、`ycoded service`、换构建时让位、登录失效告诉主人；单元测试、`fuzz_logintext` 60 秒、交叉检查、`tools/orb-bot.sh`（真的 systemd，含整机重启）过。没试过：安装时没开 linger 的用户、macOS 上的 `service` |
 | 6b、7、8 | 没开工 |
+| 6b | 做完（12-25）：BOTMOVE（假的 ssh，搬过去再搬回来，也在 900×600 看过）、`test_botpack`、`fuzz_botpack` 60 秒过。顺带修了两处：切到另一台电脑后，编号相同的 bot 会显示这台电脑的旧数据；bot 页打开面板时输入框会被切掉。没在真的服务器上搬过 |

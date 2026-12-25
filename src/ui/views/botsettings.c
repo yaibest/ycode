@@ -257,6 +257,7 @@ static void more(cui_ctx *ui, const ui_bot *b) {
             m->s1 = yb_strdup(b->folder ? b->folder : "");
             yc_core_send(m);
         }
+        if (kit_link(ui, "bs-move", TR(bot_move))) ui_bot_move_ask(b->id);
         if (kit_link(ui, "bs-delete", TR(bot_delete))) BS.del_ask = true;
     }
 }

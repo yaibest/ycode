@@ -467,6 +467,7 @@ void view_frame(cui_ctx *ui) {
     ui_dialogs(ui);
     ui_seltr_frame(ui);   /* a selection's translation (translation-select.md) */
     ui_bot_dialog(ui);
+    ui_bot_move_dialogs(ui);
     ui_role_dialog(ui);   /* batch 8 */
     ui_bot_settings_dialogs(ui);
     ui_bot_skill_dialogs(ui);

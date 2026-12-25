@@ -191,6 +191,10 @@ enum {
                           their order, empty with none; one not among the projects was taken off the list. After its EV_PROJECT */
     EV_GROUP_DONE,     /* CMD_GROUP's answer, to the client that asked: seq its, project the group (NEW: the one made), i1 YC_GROUP_OK or why not,
                           s1 what the system said (FAILED) */
+    EV_BOT_PACK,       /* plan 29 BR6 (core/bot/botmove.c): CMD_BOT_PACK's answer, to the client that asked: seq its, i1 YC_BOTPACK_*: OUT blob the bot
+                          (core/bot/botpack.h's JSON), i3 how many things could not be taken along; IN ver the bot made, s1 its name, s2 the
+                          agent it runs on when that is not the one it ran on (NULL the same), i2 its automations (all off), i3 those not
+                          taken; FAILED s1 why (a YC_T id) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -430,8 +434,13 @@ enum {
                               gone, its members untouched */
     CMD_BOT_SKILL,         /* plan 29 BR2 (core/bot/botskill.c): ver the bot, i1 YC_BSKCMD_*, s1 the skill's name, thread what was looked at: its waiting
                               version's "at" (ACCEPT, REFUSE; 0 whatever waits), its change's (UNDO). DELETE: one its owner installed to the trash */
+    CMD_BOT_PACK,          /* plan 29 BR6 (core/bot/botmove.c): a bot moved to another computer, the window between the two cores: seq the client's
+                              (EV_BOT_PACK), i1 YC_BOTPACK_OUT ver the bot; YC_BOTPACK_IN blob what the other core gave: made here (bots turned
+                              on when they are off: it is the person's doing) */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
+
+enum { YC_BOTPACK_FAILED, YC_BOTPACK_OUT, YC_BOTPACK_IN };   /* CMD_BOT_PACK, EV_BOT_PACK */
 
 /* an automation's run (RK_BOT's status, bot_runs.status): going; done; its turn failed or was stopped; missed (past its
  * grace); skipped (its check said not 0); unknown (going when the core went: not run again); limited (its bot's hour) */

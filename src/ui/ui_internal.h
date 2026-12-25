@@ -73,6 +73,7 @@
  *     roles.c     roles: RK_ROLES (the bots' records too), avatars, the settings' Roles page, a role's card
  *     roleform.c  the fields a role's card and a bot's settings share (roleform.h)
  *     botsettings.c a bot's settings, in its page's panel
+ *     botmove.c     plan 29 BR6: a bot moved to another computer; where a new one lives
  *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
  *     activity.c    the activity at the thread list's foot, with spaces made: what every space's threads are at (threadlist_internal.h)
  *     files.c     the files panel: the folder tree and a preview
@@ -1280,6 +1281,16 @@ void ui_files_test_csv(int *rows, int *cols);           /* files.c (F14), self t
 void ui_export_thread(ui_thread *t);                    /* actions.c (F9): its conversation as Markdown, to a file chosen */
 void ui_new_bot(void);                                  /* bots.c: the dialog that makes one */
 void ui_bot_dialog(cui_ctx *ui);
+void ui_new_bot_again(void);                            /* it comes again, what was written in it kept */
+/* botmove.c */
+void ui_bot_move_ask(int64_t bot);                      /* the dialog that moves it to another computer */
+void ui_bot_move_dialogs(cui_ctx *ui);
+void ui_bot_move_answer(yc_msg *m);                     /* model.c: EV_BOT_PACK (its blob may be taken) */
+bool ui_bot_lives_row(cui_ctx *ui);                     /* the new bot's dialog: which computer; true: the window goes to another, the dialog comes again there */
+void ui_bot_lives_go(const char *env);
+void ui_bot_move_test(int64_t bot, const char *to);     /* self tests */
+void ui_bot_move_test_state(int *at, int64_t *made, int *autos, int *left, bool *paused);
+void ui_bot_move_test_close(bool open_it);
 const ui_bot *model_bot(int64_t id);
 bool ui_bots_on(void);                           /* bots.c (12-10): the setting bots.enabled (off: only roles) */
 bool ui_bot_shown(const ui_bot *b);              /* ...on, and there */
@@ -1290,6 +1301,7 @@ void ui_bot_test_go(void);   /* self test: the dialog's Create */
 void ui_bot_test_fill(const char *name, const char *agent, const char *soul);   /* self test: the dialog's fields */
 void ui_bot_test_create(const char *name, const char *agent, const char *soul);   /* self test */
 void ui_bot_test_close(void);
+bool ui_bot_test_open(const char *name, const char *soul);
 void ui_bot_when_words(const char *schedule, int64_t at, char *out, size_t cap);   /* "Every day 09:00", "Once, Wed 18:00"; a cron of its own as it is */
 void ui_bot_when_text(int64_t t, char *out, size_t cap);   /* "Wed 18:00" near, else the date */
 bool ui_bot_card(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char *text);   /* botcards.c: a note with a card, drawn */

@@ -2354,6 +2354,7 @@ static void handle(yc_msg *m) {
         else if (!yc_group_delete(m->project)) yc_remove_project(m->project, true);   /* (its threads kept: back when its folder is added again) */
         break;
     case CMD_BOT_CREATE: yc_bot_create(m->s1, m->s2, m->s3, m->i1, m->s4); break;
+    case CMD_BOT_PACK: yc_botmove_command((int)m->i1, (int64_t)m->ver, m->blob, m->nblob, m->seq); break;
     case CMD_BOT_DELETE: yc_bot_delete((int64_t)m->ver); break;
     case CMD_BOT_PAUSE: yc_bot_pause((int64_t)m->ver, m->i1 != 0); break;
     case CMD_BOT_LIMITS: yc_bot_limits_set((int64_t)m->ver, m->s1); break;   /* J51 */

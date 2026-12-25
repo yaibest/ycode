@@ -79,6 +79,7 @@ R1_EXCEPTIONS=(
     src/ui/test/selftest.c   # self tests
     src/ui/test/bottests.c   # self tests
     src/ui/test/bottests_chan.c # self tests
+    src/ui/test/bottests_move.c # self tests
     src/ui/test/introtests.c # self tests
     src/ui/test/grouptests.c # self tests
     src/ui/test/bench.c      # benchmarks
