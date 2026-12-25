@@ -20,7 +20,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 48
+#define STORE_VERSION 49
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -544,8 +544,25 @@ static void migrate(void) {
          " AND project_id IN (SELECT id FROM projects) ORDER BY at DESC"),
         "PRAGMA user_version = 48",
     };
-    if (user_version() < 48) migrate_to(48, to48, sizeof to48 / sizeof to48[0]);
-    assert(STORE_VERSION == 48 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 48 && !migrate_to(48, to48, sizeof to48 / sizeof to48[0])) return;
+    /* 49 (plan 30 WL1; storelead.c): a project's list of work, at most one; its items; what happened to them, and the numbers (n: tokens, seconds) */
+    static const char *const to49[] = {
+        ("CREATE TABLE IF NOT EXISTS leads(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,"
+         " thread_id INTEGER NOT NULL DEFAULT 0, mode INTEGER NOT NULL DEFAULT 0, opts TEXT)"),
+        ("CREATE TABLE IF NOT EXISTS works(id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,"
+         " place INTEGER NOT NULL, state INTEGER NOT NULL, source INTEGER NOT NULL, project_id INTEGER NOT NULL, title TEXT NOT NULL,"
+         " said TEXT, done TEXT, brief TEXT, waits TEXT, touches TEXT, who TEXT, flags INTEGER NOT NULL DEFAULT 0, thread_id INTEGER NOT NULL DEFAULT 0,"
+         " fails INTEGER NOT NULL DEFAULT 0, backs INTEGER NOT NULL DEFAULT 0, result TEXT, git TEXT, tokens INTEGER NOT NULL DEFAULT 0,"
+         " created INTEGER NOT NULL, started INTEGER NOT NULL DEFAULT 0, ended INTEGER NOT NULL DEFAULT 0, asked INTEGER NOT NULL DEFAULT 0)"),
+        "CREATE INDEX IF NOT EXISTS works_lead ON works(lead_id, state)",
+        ("CREATE TABLE IF NOT EXISTS work_log(id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,"
+         " work_id INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, kind INTEGER NOT NULL, whose INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, text TEXT)"),
+        "CREATE INDEX IF NOT EXISTS work_log_lead ON work_log(lead_id, id)",
+        "CREATE INDEX IF NOT EXISTS work_log_work ON work_log(work_id)",
+        "PRAGMA user_version = 49",
+    };
+    if (user_version() < 49) migrate_to(49, to49, sizeof to49 / sizeof to49[0]);
+    assert(STORE_VERSION == 49 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its

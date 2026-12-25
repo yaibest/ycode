@@ -10,8 +10,8 @@
  *   projsum.c         EV_PROJECT_SUMMARY: what each project's threads are at, counted again at a loop turn's end (batch 14)
  *   spaces.c          batch 23: the spaces (groups of projects), CMD_SPACE, CMD_PROJECT_SPACE, EV_SPACES
  *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared); storewt.c its worktrees; storesearch.c what was
- *                     said, looked for; storelook.c a bot's looks and suggestions; storeturns.c what turns
- *                     changed in other folders
+ *                     said, looked for; storelook.c a bot's looks and suggestions; storelead.c the lists of work (plan 30);
+ *                     storeturns.c what turns changed in other folders
  *                     (store_internal.h: what the two share)
  *   lanes.c           the core's lanes on the thread pool (os/sched.h): every job goes through them, never uv_queue_work
  *   res.c             resources (res.h): who subscribes to which key, computing them, versions, EV_RES

@@ -1,7 +1,7 @@
 /* The list of work (core/lead/, plan 30): any bytes as set_work's arguments, on a list that has an item in every state (the
  * first byte: which of the four; what is set beside); as the person's words and the message they are looked for in; as a
- * column of an item's row. A call is refused with a reason or done whole, and after it every item says whom it waits for;
- * what agents are told is text in its bounds. */
+ * column of an item's row, and of a list's. A call is refused with a reason or done whole, and after it every item says whom
+ * it waits for; what agents are told is text in its bounds; what the clients get is JSON. */
 #include "core/lead/lead.h"
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +36,18 @@ static const char *name(void *u, int64_t id) { (void)u; return id == 2 ? "web" :
 static void text(char *s, size_t most) {   /* what an agent reads (taken) */
     if (!s || !yb_utf8_valid(s, strlen(s)) || strlen(s) > most) abort();
     free(s);
+}
+
+static void shown(const yc_work *w) {   /* to the clients */
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    yc_work_show(d, o, w, false);
+    yc_work_show(d, yyjson_mut_obj_add_obj(d, o, "whole"), w, true);
+    char *json = yyjson_mut_write(d, 0, NULL);
+    if (!json) abort();
+    free(json);
+    yyjson_mut_doc_free(d);
 }
 
 static void call(uint8_t how, const char *json, size_t n) {
@@ -81,6 +93,7 @@ static void call(uint8_t how, const char *json, size_t n) {
         size_t at, len;
         text(yc_work_back(w, &(yc_back){ .said = w->brief }, &at, &len), YC_LEAD_BACK + YC_LEAD_ACCOUNT);
         text(yc_work_order(w, &(yc_order){ .git = true }), 128u << 10);
+        shown(w);
     }
     yb_buf_free(&no);
     yyjson_doc_free(d);
@@ -113,6 +126,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     yc_work_from_json(b, part, once);
     char *twice = yc_work_json(b, part);
     if (!once != !twice || (once && strcmp(once, twice))) abort();   /* what was read stays as it is */
+    free(once); free(twice);
+    yb_replace(&a->who, json);
+    shown(a);
+    yc_lead_from_json(l, json);
+    if (l->together < 1 || l->together > YC_LEAD_TOGETHER) abort();
+    once = yc_lead_json(l);
+    yc_lead_from_json(l, once);
+    twice = yc_lead_json(l);
+    if (!once != !twice || (once && strcmp(once, twice))) abort();
     free(once); free(twice); free(json);
     yc_lead_free(l);
     return 0;

@@ -47,10 +47,13 @@ typedef struct yc_work {
     char *files;                       /* back: what it changed, "path +12 -3" a line */
     char *branch, *tree, *base;        /* its worktree's: branch, folder, the commit it started from */
     int64_t created, started, ended;
+    int64_t tokens;                    /* what its conversations spent on it */
+    int64_t asked;                     /* since when it goes no further without the person (yc_work_asks), 0 it does */
     /* as it is now, not kept */
     bool changed;                      /* to be written */
     bool permit;                       /* its conversation stopped at something only the person can answer */
     bool making;                       /* its worktree is being made */
+    bool settling;                     /* its turn ended, what it changed is being looked at (push.c) */
     bool plain;                        /* its project is no git repository: done in the folder itself, one at a time */
     int64_t until;                     /* its account's limit reached: its conversation goes on by itself then (Unix seconds), 0 not */
     char *command;                     /* its repository's setup, which the person has not agreed to: not started before */
@@ -65,6 +68,7 @@ typedef struct yc_lead {
     yc_work *works[YC_WORKS_MAX];      /* the unfinished, in their order (each its own: a pointer to one stands until it is swept) */
     int nworks;
     bool crowded;                      /* as it is now: as many agents work, in all projects, as may at once */
+    struct yc_lead_now *now;           /* the core's of it (leads.h); the rules know nothing of it */
     struct yc_lead *next;
 } yc_lead;
 
@@ -81,7 +85,8 @@ typedef struct { int whom, why; int64_t item; } yc_wait;   /* YC_FOR_*, YC_WAIT_
 yc_wait yc_work_waits(const yc_lead *l, const yc_work *w);
 yc_work *yc_lead_next(const yc_lead *l);               /* the one to start now, NULL none: the first that says YC_WAIT_NOW */
 int yc_lead_running(const yc_lead *l);                 /* those being done; one that waits for the person is not */
-int yc_lead_for_person(const yc_lead *l);              /* those that go no further without the person */
+bool yc_work_asks(const yc_lead *l, const yc_work *w); /* it goes no further without the person */
+int yc_lead_for_person(const yc_lead *l);              /* how many do */
 
 /* ---- workargs.c, pure ---- */
 enum { YC_WC_ADD = 0, YC_WC_CHANGE, YC_WC_JUDGE, YC_WC_START, YC_WC_DROP, YC_WC_DECIDED };
@@ -147,6 +152,7 @@ yc_work *yc_lead_add(yc_lead *l, int64_t id);          /* a new idea at the end;
 void yc_lead_places(yc_lead *l);                       /* the places grow along the list: those that did not are given anew */
 void yc_lead_sweep(yc_lead *l);                        /* those that are over, freed (once written) */
 void yc_lead_free(yc_lead *l);
+void yc_work_free(yc_work *w);                         /* (one that is in no list) */
 /* what was read, done: ids are given to the added from *last on, and stand in the changes after it. What it asks for besides
  * (a conversation told, one stopped, one started) is the caller's, and so is to sweep */
 void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now);
@@ -155,6 +161,10 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now);
 enum { YC_WJ_SAID = 0, YC_WJ_WAITS /* after, gone */, YC_WJ_RESULT /* report, watch, files */, YC_WJ_GIT /* branch, tree, base, was */, YC_WJS };
 char *yc_work_json(const yc_work *w, int part);        /* malloc'd; NULL nothing there */
 void yc_work_from_json(yc_work *w, int part, const char *json);   /* what the part has in w, replaced (NULL, not JSON: nothing there) */
+char *yc_lead_json(const yc_lead *l);                  /* leads.opts: together, who. malloc'd; NULL nothing there */
+void yc_lead_from_json(yc_lead *l, const char *json);
+/* as the clients get it (RK_LEAD, RK_WORK, RK_LEADDONE: proto/msg.h), into o; w is to outlive the document's writing. whole: its texts too */
+void yc_work_show(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_work *w, bool whole);
 
 /* ---- leadtext.c, pure: what agents are told, in English, all malloc'd ---- */
 #define YC_LEAD_TEXT (8u << 10)        /* the list as text: past it the titles are cut, then the last ones left out, said so */

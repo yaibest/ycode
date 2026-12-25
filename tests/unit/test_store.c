@@ -2,6 +2,7 @@
  * (docs/design/worktree/model-create.md); the worktree rows' calls. */
 #include "unit.h"
 #include "core/store.h"
+#include "core/lead/lead.h"
 #include "proto/msg.h"
 #include "base/util.h"
 #include <sqlite3.h>
@@ -157,6 +158,136 @@ static void consents(const char *path) {
     yc_store_close();
 }
 
+/* ---- 49 (plan 30): the lists of work ---- */
+
+static bool has(char *json, const char *what) {   /* (json freed) */
+    bool yes = json && strstr(json, what);
+    if (!yes) fprintf(stderr, "not there: %s\n  in: %.600s\n", what, json ? json : "(null)");
+    free(json);
+    return yes;
+}
+
+static void lists(const char *path) {
+    CHECK(yc_store_open(path));
+    int64_t p = yc_store_add_project("listed", "/listed"), other = yc_store_add_project("another", "/another");
+    int64_t id = yc_store_lead_add(p), id2 = yc_store_lead_add(other);
+    CHECK(id > 0 && id2 > id && yc_store_lead_add(p) == 0 && yc_store_lead_add(999999) == 0);   /* one a project; none of no project */
+    CHECK(yc_store_work_last() == 0);
+    yc_lead *l = yb_calloc(1, sizeof *l);
+    l->id = id;
+    l->project = p;
+    l->thread = 7;
+    l->mode = YC_LEAD_AUTO;
+    l->together = 2;
+    l->who = yb_strdup("{\"agent\":\"codex\",\"model\":\"m\"}");
+    yc_store_begin();
+    yc_store_lead_put(l);
+    yc_work *a = yc_lead_add(l, 11), *b = yc_lead_add(l, 12), *c = yc_lead_add(l, 13);
+    a->title = yb_strdup("第一件");
+    a->project = p;
+    a->state = YC_WORK_BACK;
+    a->source = YC_WORK_SAID;
+    a->said[a->nsaid++] = (yc_said){ yb_strdup("加个标签筛选"), 7, 41 };
+    a->said[a->nsaid++] = (yc_said){ yb_strdup("typed into the list"), 0, 0 };
+    a->done = yb_strdup("done when");
+    a->brief = yb_strdup("start at x.c");
+    a->touches = yb_strdup("src/a\nsrc/b");
+    a->who = yb_strdup("{\"role\":\"reviewer\"}");
+    a->flags = YC_WORKF_LOOK;
+    a->thread = 21; a->was = 20; a->fails = 2; a->backs = 1;
+    a->report = yb_strdup("did it"); a->files = yb_strdup("x.c +1 -2");
+    a->branch = yb_strdup("ycode/x-11"); a->tree = yb_strdup("/w/x"); a->base = yb_strdup("abc");
+    a->tokens = 1234567; a->created = 100; a->started = 200; a->asked = 300;
+    b->title = yb_strdup("the second"); b->project = p; b->state = YC_WORK_QUEUED; b->after[b->nafter++] = 11; b->created = 101;
+    b->gone = 5; b->gone_title = yb_strdup("gone one");
+    c->title = yb_strdup("over"); c->project = p; c->state = YC_WORK_MERGED; c->created = 102; c->ended = 500;
+    b->place = 1; a->place = 2; c->place = 3;
+    for (int i = 0; i < 3; i++) yc_store_work_put(id, l->works[i]);
+    CHECK(yc_store_commit());
+    CHECK(yc_store_work_last() == 13);
+    /* read back: the unfinished in their order, each as it was; the other project's list empty */
+    yc_lead *r = yc_store_leads(0);
+    CHECK(r && r->id == id && r->project == p && r->thread == 7 && r->mode == YC_LEAD_AUTO && r->together == 2 && r->who && strstr(r->who, "codex") && r->nworks == 2);
+    CHECK(r && r->next && r->next->id == id2 && !r->next->nworks && r->next->together == 1 && !r->next->who && !r->next->next);
+    if (r && r->nworks == 2) {
+        const yc_work *x = r->works[1], *y = r->works[0];
+        CHECK(x->id == 11 && y->id == 12 && x->project == p && x->state == YC_WORK_BACK && x->source == YC_WORK_SAID && !strcmp(x->title, "第一件") && x->place == 2);
+        CHECK(x->nsaid == 2 && !strcmp(x->said[0].text, "加个标签筛选") && x->said[0].thread == 7 && x->said[0].seq == 41 && x->said[1].thread == 0);
+        CHECK(!strcmp(x->done, "done when") && !strcmp(x->brief, "start at x.c") && !strcmp(x->touches, "src/a\nsrc/b") && strstr(x->who, "reviewer"));
+        CHECK(x->flags == YC_WORKF_LOOK && x->thread == 21 && x->was == 20 && x->fails == 2 && x->backs == 1 && !strcmp(x->report, "did it") && !strcmp(x->files, "x.c +1 -2"));
+        CHECK(!strcmp(x->branch, "ycode/x-11") && !strcmp(x->tree, "/w/x") && !strcmp(x->base, "abc") && x->tokens == 1234567);
+        CHECK(x->created == 100 && x->started == 200 && x->ended == 0 && x->asked == 300 && !x->watch && !x->changed);
+        CHECK(y->nafter == 1 && y->after[0] == 11 && y->gone == 5 && !strcmp(y->gone_title, "gone one") && !y->done && !y->who && !y->nsaid);
+    }
+    while (r) { yc_lead *n = r->next; yc_lead_free(r); r = n; }
+    CHECK(yc_store_work_state(id, 13) == YC_WORK_MERGED && yc_store_work_state(id, 12) == YC_WORK_QUEUED && yc_store_work_state(id2, 13) == -1 && yc_store_work_state(id, 14) == -1);
+    r = yc_store_leads(other);   /* (one project's: taken back on the list) */
+    CHECK(r && r->id == id2 && !r->next);
+    yc_lead_free(r);
+    yc_work *over[4] = { 0 };
+    CHECK(yc_store_works_over(id, 0, over, 4) == 1 && over[0]->id == 13);
+    yc_work_free(over[0]);
+    CHECK(yc_store_works_over(id, 12, over, 4) == 0 && yc_store_works_over(id2, 13, over, 4) == 0);   /* (not finished; another list's) */
+    /* what the clients are given of them */
+    size_t n = 0;
+    CHECK(has(yc_store_work_json(13, NULL, &n), "\"title\":\"over\""));
+    CHECK(has(yc_store_work_json(99, NULL, &n), "{}"));
+    CHECK(has(yc_store_work_json(12, "{\"id\":12,\"title\":\"as the loop has it\"}", &n), "as the loop has it\",\"log\":[]"));
+    /* the record: shown without the rows that are for the numbers, the numbers with them */
+    const int64_t now = (int64_t)time(NULL);
+    yc_store_begin();
+    yc_store_lead_note(id, &(yc_lead_note){ 11, now, YC_WORK_SAID, YC_WL_ADDED, YC_BY_LEAD, NULL });
+    yc_store_lead_note(id, &(yc_lead_note){ 11, now, 1000, YC_WL_BACK, YC_BY_WORKER, NULL });
+    yc_store_lead_note(id, &(yc_lead_note){ 11, now, 0, YC_WL_RETURNED, YC_BY_PERSON, "not that" });
+    yc_store_lead_note(id, &(yc_lead_note){ 0, now, 500, YC_WL_TURN, YC_BY_PERSON, NULL });
+    yc_store_lead_note(id, &(yc_lead_note){ 11, now, 90, YC_WL_WAITED, YC_BY_PERSON, NULL });
+    yc_store_lead_note(id, &(yc_lead_note){ 11, now, 30, YC_WL_WAITED, YC_BY_PERSON, NULL });
+    yc_store_lead_note(id, &(yc_lead_note){ 11, now, 40, YC_WL_WAITED, YC_BY_PERSON, NULL });
+    yc_store_lead_note(id, &(yc_lead_note){ 13, now, 0, YC_WL_MERGED, YC_BY_APP, NULL });
+    CHECK(yc_store_commit());
+    char *log = yc_store_lead_log_json(p, 0, &n);
+    CHECK(log && strstr(log, "\"total\":4") && strstr(log, "\"text\":\"not that\"") && strstr(log, "\"title\":\"第一件\""));
+    CHECK(log && strstr(log, "\"done\":1,\"said\":2,\"returned\":1,\"tokens\":1500,\"lead_tokens\":500,\"waited\":40"));   /* said: the one returned, the turn */
+    if (log && !strstr(log, "\"waited\":40")) fprintf(stderr, "%s\n", log);
+    free(log);
+    CHECK(has(yc_store_lead_log_json(p, 1, &n), "\"rows\":[]}"));
+    CHECK(has(yc_store_lead_log_json(other, 0, &n), "{\"total\":0,\"rows\":[],\"weeks\":[]}"));
+    CHECK(has(yc_store_work_json(11, "{\"id\":11}", &n), "\"text\":\"not that\""));
+    int done = 0;
+    int64_t tokens = 0;
+    yc_store_lead_since(id, now - 10, &done, &tokens);
+    CHECK(done == 1 && tokens == 1500);
+    yc_store_lead_since(id, now + 10, &done, &tokens);
+    CHECK(done == 0 && tokens == 0);
+    /* a page of the finished, the last first; past 500 the oldest go; 5000 rows of the record */
+    yc_store_begin();
+    for (int i = 0; i < 520; i++) {
+        yc_work w = { .id = 100 + i, .project = p, .state = i % 3 ? YC_WORK_MERGED : YC_WORK_DROPPED, .title = "w", .created = i, .ended = 1000 + i };
+        yc_store_work_put(id, &w);
+    }
+    for (int i = 0; i < 5200; i++) yc_store_lead_note(id, &(yc_lead_note){ 11, now, i, YC_WL_CHANGED, YC_BY_LEAD, NULL });
+    yc_store_works_trim(id);
+    CHECK(yc_store_commit());
+    char *page = yc_store_lead_done_json(p, 0, &n);
+    CHECK(page && strstr(page, "\"total\":500") && strstr(page, "\"id\":619") && strstr(page, "\"id\":570") && !strstr(page, "\"id\":569"));
+    free(page);
+    page = yc_store_lead_done_json(p, 9, &n);
+    CHECK(page && strstr(page, "\"id\":120,") && !strstr(page, "\"id\":119,"));
+    free(page);
+    CHECK(yc_store_work_state(id, 13) == -1 && yc_store_work_state(id, 11) == YC_WORK_BACK && yc_store_work_last() == 619);   /* (the unfinished stay) */
+    log = yc_store_lead_log_json(p, 0, &n);
+    CHECK(log && (strstr(log, "\"total\":50") && !strstr(log, "\"total\":50,")) && !strstr(log, "not that"));   /* 5000, and those since it was looked at last */
+    free(log);
+    /* gone with its project; the numbers are not given again */
+    yc_store_delete_project(p);
+    while (yc_store_purge_step()) {}
+    r = yc_store_leads(0);
+    CHECK(r && r->id == id2 && !r->next && yc_store_work_state(id, 11) == -1 && yc_store_work_last() == 619);
+    while (r) { yc_lead *x = r->next; yc_lead_free(r); r = x; }
+    yc_lead_free(l);
+    yc_store_close();
+}
+
 void test_store(void) {
     char path[1100], dir[1024];
     if (!unit_tmpdir(dir, sizeof dir, "ycode-unit-store")) { CHECK(false); return; }
@@ -181,6 +312,7 @@ void test_store(void) {
               "DROP TABLE project_intros; DROP TABLE group_members; ALTER TABLE projects DROP COLUMN kind;"   /* 41, 42 */
               "ALTER TABLE threads DROP COLUMN account_ok;"   /* 44 */
               "DROP TABLE command_consents;"   /* 48 */
+              "DROP TABLE work_log; DROP TABLE works; DROP TABLE leads;"   /* 49 */
               "PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"
@@ -456,6 +588,7 @@ void test_store(void) {
     channels();
     yc_store_close();
     consents(path);
+    lists(path);
     /* a newer build's database: not opened, not written, its schema told */
     {
         char sql[64];

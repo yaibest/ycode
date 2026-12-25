@@ -5,7 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static void work_free(yc_work *w) {
+void yc_work_free(yc_work *w) {
+    if (!w) return;
     char *const text[] = { w->title, w->done, w->brief, w->touches, w->who, w->gone_title, w->report, w->watch, w->files, w->branch, w->tree, w->base, w->command };
     for (size_t i = 0; i < sizeof text / sizeof text[0]; i++) free(text[i]);
     for (int i = 0; i < w->nsaid; i++) free(w->said[i].text);
@@ -34,7 +35,7 @@ void yc_lead_places(yc_lead *l) {
 void yc_lead_sweep(yc_lead *l) {
     int n = 0;
     for (int i = 0; i < l->nworks; i++) {
-        if (yc_work_over(l->works[i]->state)) work_free(l->works[i]);
+        if (yc_work_over(l->works[i]->state)) yc_work_free(l->works[i]);
         else l->works[n++] = l->works[i];
     }
     l->nworks = n;
@@ -42,7 +43,7 @@ void yc_lead_sweep(yc_lead *l) {
 
 void yc_lead_free(yc_lead *l) {
     if (!l) return;
-    for (int i = 0; i < l->nworks; i++) work_free(l->works[i]);
+    for (int i = 0; i < l->nworks; i++) yc_work_free(l->works[i]);
     free(l->who);
     free(l);
 }

@@ -583,6 +583,19 @@ enum { YC_WORKF_LOOK = 1 /* only the person can say that it is right */, YC_WORK
        YC_WORKF_TAKEN = 8 /* its conversation is theirs now */, YC_WORKF_GO = 16 /* by hand: told to start */, YC_WORKF_HALT = 32 /* they stopped it */,
        YC_WORKF_EMPTY = 64 /* back with nothing changed: nothing to merge */ };
 enum { YC_LEAD_HAND = 0, YC_LEAD_AUTO, YC_LEAD_FULL };
+#define YC_LEAD_TOGETHER 3          /* items of a list done at once, at most */
+#define YC_LEAD_PAGE 50             /* rows of a page of RK_LEADDONE, RK_LEADLOG */
+/* What happened to an item, kept (work_log: when, whose doing, `n` and a text besides; "" none): RK_LEADLOG, RK_WORK. A number is added
+ * at the end only. TURN and WAITED are for the numbers alone, not shown */
+enum { YC_WL_ADDED = 1 /* n: YC_WORK_SAID ... */, YC_WL_YES /* an agent's idea agreed to */, YC_WL_LATER, YC_WL_READY /* put off; not any more */, YC_WL_GO /* told
+       to start */, YC_WL_STARTED /* n: the conversation that does it */, YC_WL_BACK /* n: tokens it took */, YC_WL_STUCK /* n the same, text why */, YC_WL_STOPPED /* n
+       the same */, YC_WL_AGAIN /* from the start, with another conversation */, YC_WL_PASSED /* text what to keep in mind */, YC_WL_RETURNED /* text what is wrong */,
+       YC_WL_LOOKED, YC_WL_MERGED, YC_WL_DROPPED /* text why */, YC_WL_UNDONE, YC_WL_DECIDED /* for the person: text JSON {what, why, undo} */, YC_WL_CHANGED,
+       YC_WL_TAKEN, YC_WL_GIVEN /* its conversation the person's; the program's again */, YC_WL_SPOKE /* the person, to its conversation itself */, YC_WL_AGREED /* text
+       the command they agreed to */, YC_WL_KEEPER /* n: the main conversation now, 0 none */, YC_WL_MODE /* n: YC_LEAD_* */, YC_WL_TURN /* a turn of the main
+       conversation, n its tokens; the person's doing when they spoke */, YC_WL_WAITED /* it went no further without the person: n seconds */, YC_WLS };
+#define yc_wl_shown(kind) ((kind) != YC_WL_TURN && (kind) != YC_WL_WAITED)
+enum { YC_BY_APP = 0, YC_BY_LEAD /* the main conversation */, YC_BY_PERSON, YC_BY_WORKER /* the one that does it */, YC_BY_AGENT /* another conversation, a bot */ };
 /* Whom an unfinished item waits for, and why (core/lead/pushrule.c yc_work_waits: always one thing; what the person reads and what the
  * program goes by are the same answer). ITEM: another item, named beside it */
 enum { YC_FOR_NOBODY = 0, YC_FOR_PERSON, YC_FOR_LEAD /* the main conversation */, YC_FOR_WORKER /* the one that does it */, YC_FOR_APP, YC_FOR_ITEM };

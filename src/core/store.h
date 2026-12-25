@@ -297,6 +297,24 @@ void yc_store_wt_set_path(int64_t id, const char *path);
 enum { YC_CONSENT_SETUP = 0 };   /* a new worktree's (run.json) */
 void yc_store_consent(int64_t project, int kind, const char *cmd);
 bool yc_store_consented(int64_t project, int kind, const char *cmd);   /* any thread: a connection of its own */
+/* schema 49 (plan 30, storelead.c): the lists of work. The loop's, but those that say the pool; written between yc_store_begin and
+ * _commit. A project's rows go with it */
+struct yc_lead;   /* lead/lead.h */
+struct yc_work;
+typedef struct { int64_t work, at, n; int kind, whose; char *text; } yc_lead_note;   /* work_log: work 0 the list itself; YC_WL_*, YC_BY_* */
+int64_t yc_store_lead_add(int64_t project);                          /* its id; 0: it has one, or no such project */
+void yc_store_lead_put(const struct yc_lead *l);
+struct yc_lead *yc_store_leads(int64_t project);                     /* that one's (0: all), with their unfinished items, one after another (next) */
+int64_t yc_store_work_last(void);                                    /* the highest number an item was ever given */
+void yc_store_work_put(int64_t lead, const struct yc_work *w);
+int yc_store_work_state(int64_t lead, int64_t id);                   /* -1: none such in that list */
+int yc_store_works_over(int64_t lead, int64_t id, struct yc_work **out, int max);   /* the finished, the last first (id: that one alone); yc_work_free each */
+void yc_store_works_trim(int64_t lead);                              /* the finished past what is kept (500) */
+void yc_store_lead_note(int64_t lead, const yc_lead_note *r);        /* 5000 a list are kept */
+void yc_store_lead_since(int64_t lead, int64_t at, int *done, int64_t *tokens);   /* finished, and spent, from then on */
+char *yc_store_lead_done_json(int64_t project, int page, size_t *n); /* RK_LEADDONE, RK_LEADLOG, RK_WORK (now: an unfinished one, as the loop has it; NULL: from its row), the pool */
+char *yc_store_lead_log_json(int64_t project, int page, size_t *n);
+char *yc_store_work_json(int64_t id, const char *now, size_t *n);
 void yc_wt_row_free(yc_wt_row *r);
 void yc_store_wt_trash(int64_t id, const char *ref);
 char *yc_store_storage_json(size_t *n);           /* RK_STORAGE's rows (any thread), JSON; NULL on error */

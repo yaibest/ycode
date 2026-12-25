@@ -70,15 +70,17 @@ yc_work *yc_lead_next(const yc_lead *l) {
 
 /* not the ideas, not what only waits to be started, looked at or merged: those have their places in the list, and hold nothing up.
  * Nor one that waits for the others to be judged: they are counted */
+bool yc_work_asks(const yc_lead *l, const yc_work *w) {
+    const yc_wait q = yc_work_waits(l, w);
+    if (q.whom != YC_FOR_PERSON) return false;
+    switch (q.why) {
+    case YC_WAIT_YES: case YC_WAIT_LATER: case YC_WAIT_START: case YC_WAIT_PILE: case YC_WAIT_LOOK: case YC_WAIT_MERGE: return false;
+    default: return true;
+    }
+}
+
 int yc_lead_for_person(const yc_lead *l) {
     int n = 0;
-    for (int i = 0; i < l->nworks; i++) {
-        const yc_wait q = yc_work_waits(l, l->works[i]);
-        if (q.whom != YC_FOR_PERSON) continue;
-        switch (q.why) {
-        case YC_WAIT_YES: case YC_WAIT_LATER: case YC_WAIT_START: case YC_WAIT_PILE: case YC_WAIT_LOOK: case YC_WAIT_MERGE: break;
-        default: n++;
-        }
-    }
+    for (int i = 0; i < l->nworks; i++) n += yc_work_asks(l, l->works[i]);
     return n;
 }

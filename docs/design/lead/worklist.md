@@ -30,38 +30,39 @@
 | 来源 | 你说的，agent 加的，agent 加的但你点过头 | 程序 |
 | 状态、经过、花费、改动、检查结果 | | 程序 |
 
-数据库从 48 起（第 29 批用到 47）。
+数据库从 48 起（第 29 批用到 47）。前三张在 schema 49（12-25，`storelead.c`）；以后几步要的栏到那一步再加。
 
 ```sql
 CREATE TABLE leads(                          -- 一个项目最多一行
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,
   thread_id INTEGER NOT NULL DEFAULT 0,      -- 主会话，0 还没有
-  mode INTEGER NOT NULL DEFAULT 1,           -- 0 手动，1 自动，2 全自动
-  held TEXT,                                 -- JSON：为什么停着，是你停的还是到了上限；NULL 没停
-  opts TEXT,                                 -- JSON：合并开关、同时几件、上限、默认给谁做、每个仓库的主分支
-  run TEXT,                                  -- JSON：这一段从什么时候起、做了几件、花了多少、到什么时候、目标
-  rev INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE works(                          -- 一件事一行
+  mode INTEGER NOT NULL DEFAULT 0,           -- 0 手动，1 自动，2 全自动；第 3 步做好自动以后，新的清单默认自动
+  opts TEXT);                                -- JSON：同时几件、默认给谁做；以后加合并开关、上限、每个仓库的主分支
+CREATE TABLE works(                          -- 一件事一行；编号是所有清单共用的，用过的不再给别的
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
   place INTEGER NOT NULL,                    -- 先后
-  state INTEGER NOT NULL,
-  step INTEGER NOT NULL DEFAULT 0,           -- 这个状态里走到哪一步，重启后从这里接
-  source INTEGER NOT NULL,
-  projects TEXT NOT NULL, title TEXT NOT NULL,
+  state INTEGER NOT NULL, source INTEGER NOT NULL,
+  project_id INTEGER NOT NULL,               -- 在哪个项目里做；动几个仓库的（MG6）以后另加
+  title TEXT NOT NULL,
   said TEXT, done TEXT, brief TEXT, waits TEXT, touches TEXT, who TEXT,
-  flags INTEGER NOT NULL DEFAULT 0,          -- 要你看、你看过了、先不做、你接管了、动了检查
+  flags INTEGER NOT NULL DEFAULT 0,          -- 要你看、你看过了、先不做、你接管了、你点了开始、你停了它、什么都没改
   thread_id INTEGER NOT NULL DEFAULT 0,      -- 干活的会话
-  fails INTEGER NOT NULL DEFAULT 0,          -- 检查连着没过几次
+  fails INTEGER NOT NULL DEFAULT 0,          -- 停住过几次，通过以后清零
   backs INTEGER NOT NULL DEFAULT 0,          -- 主会话退回过几次
-  result TEXT,                               -- JSON：交活时写的、检查的结果
-  git TEXT,                                  -- JSON：每个仓库的起点、分支头、合并提交
-  created INTEGER NOT NULL, started INTEGER, ended INTEGER);
+  result TEXT,                               -- JSON：它自己写的、要留意的、改了哪些文件；以后加检查的结果
+  git TEXT,                                  -- JSON：分支、工作树、起点、前一个做它的会话；以后加合并提交
+  tokens INTEGER NOT NULL DEFAULT 0,         -- 做它花了多少
+  created INTEGER NOT NULL, started INTEGER, ended INTEGER,
+  asked INTEGER);                            -- 从什么时候起等着你，0 没在等
 CREATE TABLE work_log(                       -- 经过，和“替你定了什么”
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
-  work_id INTEGER, at INTEGER NOT NULL, kind INTEGER NOT NULL, by INTEGER NOT NULL, text TEXT);
+  work_id INTEGER, at INTEGER NOT NULL, kind INTEGER NOT NULL,
+  whose INTEGER NOT NULL,                    -- 谁：程序、主会话、你、干活的、别的会话
+  n INTEGER, text TEXT);                     -- 一个数（花了多少、哪个会话、等了几秒），一段话
+-- 第 3 步加：leads 的 held（为什么停着：你停的，还是到了上限）、run（这一段从什么时候起、做了几件、花了多少、到什么时候、目标）
 CREATE TABLE code_checks(                    -- 同样的代码、同样的命令，过了的不再跑
   repo TEXT NOT NULL, tree TEXT NOT NULL, cmd TEXT NOT NULL,
   ok INTEGER NOT NULL, at INTEGER NOT NULL, secs REAL, tail TEXT, PRIMARY KEY(repo, tree, cmd));

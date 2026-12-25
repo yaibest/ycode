@@ -1,5 +1,6 @@
 /* What of an item is kept as JSON, in the columns of its row (lead.h, core/storelead.c): the person's words, what it waits
- * for, what came back, its worktree. Read back whatever is there: a row of another version, one cut short. Pure. */
+ * for, what came back, its worktree; and an item as the clients get it. Read back whatever is there: a row of another
+ * version, one cut short. Pure. */
 #include "core/lead/lead.h"
 #include <stdlib.h>
 #include <string.h>
@@ -68,4 +69,90 @@ void yc_work_from_json(yc_work *w, int part, const char *json) {
         break;
     }
     yyjson_doc_free(d);
+}
+
+/* ---- a list's own ---- */
+
+/* who does an item (yc_work.who): only an object says so */
+static char *who_of(yyjson_val *v) { return yyjson_is_obj(v) && yyjson_obj_size(v) ? yyjson_val_write(v, 0, NULL) : NULL; }
+
+/* s, JSON, as a value of the document; false: it is none */
+static bool put_json(yyjson_mut_doc *d, yyjson_mut_val *o, const char *key, const char *s) {
+    yyjson_doc *x = s ? yyjson_read(s, strlen(s), 0) : NULL;
+    if (x) yyjson_mut_obj_add_val(d, o, key, yyjson_val_mut_copy(d, yyjson_doc_get_root(x)));
+    yyjson_doc_free(x);
+    return x != NULL;
+}
+
+char *yc_lead_json(const yc_lead *l) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    if (l->together > 1) yyjson_mut_obj_add_int(d, o, "together", l->together);
+    put_json(d, o, "who", l->who);
+    char *json = yyjson_mut_obj_size(o) ? yyjson_mut_write(d, 0, NULL) : NULL;
+    yyjson_mut_doc_free(d);
+    return json;
+}
+
+void yc_lead_from_json(yc_lead *l, const char *json) {
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    const int n = yyjson_get_int(yyjson_obj_get(o, "together"));
+    l->together = n < 1 ? 1 : n > YC_LEAD_TOGETHER ? YC_LEAD_TOGETHER : n;
+    free(l->who);
+    l->who = who_of(yyjson_obj_get(o, "who"));
+    yyjson_doc_free(d);
+}
+
+/* ---- as the clients get it ---- */
+
+#define SHORT_REPORT 400   /* bytes of one's own account beside it in the list; the item itself has it whole */
+
+static void num(yyjson_mut_doc *d, yyjson_mut_val *o, const char *key, int64_t n) { if (n) yyjson_mut_obj_add_int(d, o, key, n); }
+
+void yc_work_show(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_work *w, bool whole) {
+    yyjson_mut_obj_add_int(d, o, "id", w->id);
+    yyjson_mut_obj_add_int(d, o, "state", w->state);
+    yyjson_mut_obj_add_str(d, o, "title", w->title ? w->title : "");
+    num(d, o, "project", w->project);
+    num(d, o, "source", w->source);
+    num(d, o, "flags", w->flags);
+    num(d, o, "thread", w->thread);
+    num(d, o, "was", w->was);
+    num(d, o, "fails", w->fails);
+    num(d, o, "backs", w->backs);
+    num(d, o, "tokens", w->tokens);
+    num(d, o, "created", w->created);
+    num(d, o, "started", w->started);
+    num(d, o, "ended", w->ended);
+    num(d, o, "asked", w->asked);
+    if (w->nafter) {
+        yyjson_mut_val *a = yyjson_mut_obj_add_arr(d, o, "after");
+        for (int i = 0; i < w->nafter; i++) yyjson_mut_arr_add_int(d, a, w->after[i]);
+    }
+    if (w->gone) { yyjson_mut_obj_add_int(d, o, "gone", w->gone); add(d, o, "gone_title", w->gone_title); }
+    add(d, o, "command", w->command);
+    if (w->who) put_json(d, o, "who", w->who);
+    if (w->report) {
+        const size_t n = strlen(w->report);
+        yyjson_mut_obj_add_strn(d, o, "report", w->report, whole ? n : yb_utf8_cut(w->report, n, SHORT_REPORT));
+    }
+    if (!whole) return;
+    add(d, o, "done", w->done);
+    add(d, o, "brief", w->brief);
+    add(d, o, "touches", w->touches);
+    add(d, o, "watch", w->watch);
+    add(d, o, "files", w->files);
+    add(d, o, "branch", w->branch);
+    add(d, o, "tree", w->tree);
+    add(d, o, "base", w->base);
+    if (!w->nsaid) return;
+    yyjson_mut_val *said = yyjson_mut_obj_add_arr(d, o, "said");
+    for (int i = 0; i < w->nsaid; i++) {
+        yyjson_mut_val *s = yyjson_mut_arr_add_obj(d, said);
+        yyjson_mut_obj_add_str(d, s, "text", w->said[i].text ? w->said[i].text : "");
+        num(d, s, "thread", w->said[i].thread);
+        num(d, s, "seq", w->said[i].seq);
+    }
 }
