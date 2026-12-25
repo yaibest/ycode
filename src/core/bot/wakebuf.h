@@ -29,6 +29,8 @@ void yc_wake_free(yc_wake *w);
 /* bytes as they came: cut into lines ("\n", "\r\n"), those without match in them (NULL: none asked) left out, empty ones too.
  * A byte that is no text becomes "?" */
 void yc_wake_feed(yc_wake *w, double now, const char *s, size_t n, const char *match);
+/* one whole piece (a hook's request): a line saying what it is, then its text's lines as they are; past YC_WAKE_GIVEN cut, said */
+void yc_wake_add(yc_wake *w, double now, const char *head, const char *s, size_t n);
 void yc_wake_end(yc_wake *w, double now, const char *match);   /* no more comes: a last line without its newline is one */
 bool yc_wake_due(const yc_wake *w, double now);                /* something waits, and it is time to give it */
 /* what waits, at most YC_WAKE_GIVEN of it (whole lines), malloc'd, "" nothing; how many went before it said at its start */

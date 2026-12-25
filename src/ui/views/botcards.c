@@ -35,12 +35,14 @@ static int64_t num(yyjson_val *o, const char *key) { return yyjson_get_sint(yyjs
 void ui_bot_auto_when(yyjson_val *a, bool next, char *out, size_t cap) {
     char when[96], line[160] = "";
     bool watch = *str(a, "watch") != 0;   /* (plan 29: a command kept running) */
-    if (watch) yb_snprintf(when, sizeof when, "%s", yyjson_get_bool(yyjson_obj_get(a, "once")) ? TR(bot_when_watch_once) : TR(bot_when_watch));
+    bool hook = yyjson_get_bool(yyjson_obj_get(a, "hook"));
+    if (hook) yb_snprintf(when, sizeof when, "%s", TR(bot_when_hook));
+    else if (watch) yb_snprintf(when, sizeof when, "%s", yyjson_get_bool(yyjson_obj_get(a, "once")) ? TR(bot_when_watch_once) : TR(bot_when_watch));
     else ui_bot_when_words(str(a, "schedule"), num(a, "at"), when, sizeof when);
     const char *match = str(a, "match");
     if (watch && *match) TRF(line, sizeof line, bot_card_match, TS("match", match));
     const char *how = watch ? yyjson_get_bool(yyjson_obj_get(a, "once")) ? TR(bot_card_watch_once) : TR(bot_card_watch) : *str(a, "precheck") ? num(a, "check_when") == 1 ? TR(bot_card_changed) : TR(bot_card_success) : NULL;
-    if (next && !watch && num(a, "next") > 0 && !num(a, "at") && yyjson_get_bool(yyjson_obj_get(a, "enabled"))) {
+    if (next && !watch && !hook && num(a, "next") > 0 && !num(a, "at") && yyjson_get_bool(yyjson_obj_get(a, "enabled"))) {
         char w[40];
         ui_bot_when_text(num(a, "next"), w, sizeof w);
         TRF(line, sizeof line, bot_card_next, TS("when", w));
@@ -76,7 +78,7 @@ static void auto_facts(cui_ctx *ui, yyjson_val *a, bool next, bool prompt) {
     char line[320];
     ui_bot_auto_when(a, next, line, sizeof line);
     kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
-    const char *cmd = *str(a, "watch") ? str(a, "watch") : str(a, "precheck");
+    const char *cmd = *str(a, "watch") ? str(a, "watch") : *str(a, "hook_cmd") ? str(a, "hook_cmd") : str(a, "precheck");
     if (*cmd) cui_selectable(ui, "check") { kit_text(ui, cmd, .small = true, .mono = true, .fill = true); }
     if (prompt && *str(a, "prompt")) cui_selectable(ui, "prompt") { kit_text(ui, str(a, "prompt"), .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
 }
@@ -160,7 +162,7 @@ static void proposal_body(cui_ctx *ui, yyjson_val *root, yyjson_val *q) {   /* a
     kit_text(ui, title, .medium = true, .fill = true);
     if (*str(q, "detail")) cui_selectable(ui, "detail") { kit_text(ui, str(q, "detail"), .small = true, .tone = KIT_TONE_MUTED, .fill = true); }   /* (who it is, in its words) */
     if (f) {
-        if (*str(f, "schedule") || num(f, "at") || *str(f, "watch") || !was) auto_facts(ui, f, false, true);
+        if (*str(f, "schedule") || num(f, "at") || *str(f, "watch") || yyjson_get_bool(yyjson_obj_get(f, "hook")) || !was) auto_facts(ui, f, false, true);
         else {   /* (a change of something else: its new words) */
             if (*str(f, "precheck")) cui_selectable(ui, "check") { kit_text(ui, str(f, "precheck"), .small = true, .mono = true, .fill = true); }
             if (*str(f, "prompt")) cui_selectable(ui, "prompt") { kit_text(ui, str(f, "prompt"), .small = true, .tone = KIT_TONE_MUTED, .fill = true); }

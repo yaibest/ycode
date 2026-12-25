@@ -159,6 +159,7 @@ private fun Two(on: Boolean, yes: String, no: String, act: (Boolean) -> Unit) = 
 fun botWhen(w: J): String? {
     if (w.isNull) return null
     if (w["watch"].bool) return L("bot-when-watch")
+    if (w["hook"].bool) return L("bot-when-hook")
     if (w["at"].i64 > 0) return L("bot-when-once", "when" to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(w["at"].i64 * 1000)))
     w["cron"].str?.let { return it }
     val days = listOf("bot-sun", "bot-mon", "bot-tue", "bot-wed", "bot-thu", "bot-fri", "bot-sat", "bot-day-work")

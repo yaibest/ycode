@@ -77,10 +77,12 @@ int yc_http_feed(yc_http_conn *c, const char *data, size_t n, yc_http_req *req) 
             return -1;   /* chunked: not taken (the MCP clients send a length) */
         } else if (name_is(line, nl, "authorization")) {
             copy_trim(req->auth, sizeof req->auth, v, vn);
+        } else if (name_is(line, nl, "origin")) {
+            req->origin = true;
         }
         line = le + 2;
     }
-    if (clen > YC_HTTP_BODY_MAX) return -1;
+    if (clen > (c->body_max ? c->body_max : YC_HTTP_BODY_MAX)) return -2;
     if (len < head + clen) return 0;
     req->body = p + head;
     req->nbody = clen;
@@ -96,8 +98,11 @@ static const char *reason(int status) {
     case 202: return "Accepted";
     case 400: return "Bad Request";
     case 401: return "Unauthorized";
+    case 403: return "Forbidden";
     case 404: return "Not Found";
     case 405: return "Method Not Allowed";
+    case 413: return "Content Too Large";
+    case 429: return "Too Many Requests";
     default: return "Error";
     }
 }

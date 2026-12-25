@@ -1,5 +1,6 @@
 #include "core/store.h"
 #include "core/store_internal.h"
+#include "core/bot/toolargs.h"
 #include "base/util.h"
 #include "os/fs.h"
 #include "proto/items.h"
@@ -970,7 +971,14 @@ char *yc_store_bot_home_json(int64_t bot, int64_t project, size_t *n) {
             if (col(st, 21)) yyjson_mut_obj_add_strcpy(d, o, "last_note", col(st, 21));
             if (col(st, 22)) yyjson_mut_obj_add_strcpy(d, o, "watch", col(st, 22));   /* BR3 */
             if (col(st, 23)) yyjson_mut_obj_add_strcpy(d, o, "match", col(st, 23));
-            if (sqlite3_column_int(st, 24)) yyjson_mut_obj_add_bool(d, o, "hook", true);
+            if (sqlite3_column_int(st, 24)) {   /* (its command, not its address: hook.h) */
+                const char *end = db_path;
+                for (const char *p = db_path; *p; p++) if (*p == '/' || *p == '\\') end = p;
+                char *cmd = yc_hook_command_in(db_path, (size_t)(end - db_path), sqlite3_column_int64(st, 0));
+                yyjson_mut_obj_add_bool(d, o, "hook", true);
+                yyjson_mut_obj_add_strcpy(d, o, "hook_cmd", cmd);
+                free(cmd);
+            }
         }
         sqlite3_finalize(st);
     }

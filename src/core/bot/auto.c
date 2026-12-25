@@ -17,13 +17,15 @@
  * says something else than last time (autocheck.c).
  *
  * Plan 29 (docs/design/bot/reach.md BR3): in place of a schedule, a command kept running (watch.c): what it prints wakes its
- * bot, gathered (wakebuf.c), at most every YC_WAKE_APART seconds and not while its last run goes on; past the hour's limit it waits. */
+ * bot, gathered (wakebuf.c), at most every YC_WAKE_APART seconds and not while its last run goes on; past the hour's limit it waits.
+ * Or a hook (hook.c): what is posted to its address does, the same way; a tier under its bot's permission unless told. */
 #include "core/core_internal.h"
 #include "core/res.h"
 #include "core/lanes.h"
 #include "core/store.h"
 #include "core/bot/wakebuf.h"
 #include "core/bot/watch.h"
+#include "core/bot/hook.h"
 #include "base/util.h"
 #include "os/env.h"
 #include "os/proc.h"
@@ -58,7 +60,7 @@ typedef struct yc_auto {
     int fails;              /* BT4: in a row */
     bool low;               /* its permission a tier under the bot's (BT3): a conversation of its own each time */
     char *watch, *match;    /* BR3: a command kept running in place of a schedule, what its lines are to have in them; NULL none */
-    bool hook;
+    bool hook;              /* or a request to its address (hook.c) */
     bool held;              /* what it said waits for the hour's limit (told once), not saved */
     int64_t hold_until;     /* a one-time run put off (YC_AUTO_LATER), not saved */
     bool enabled, checking;
@@ -242,6 +244,7 @@ static char *own_choices(const yc_auto *a) {
     return s;
 }
 
+static bool woken(const yc_auto *a) { return a->watch || a->hook; }   /* by something, not at a time: next_at says nothing */
 static void auto_free(yc_auto *a) { free(a->name); free(a->prompt); free(a->schedule); free(a->precheck); free(a->agent); free(a->model); free(a->effort); free(a->watch); free(a->match); free(a); }
 
 static void save(yc_auto *a) {
@@ -261,7 +264,7 @@ static void on_row(void *u, const yc_auto_row *r) {
     a->at = r->at; a->until = r->until; a->once = r->once; a->check_when = r->check_when; a->fails = r->fails;
     a->low = r->permission && !strcmp(r->permission, "low");
     a->watch = r->watch && *r->watch ? yb_strdup(r->watch) : NULL; a->match = r->match && *r->match ? yb_strdup(r->match) : NULL; a->hook = r->hook;
-    if (!a->at && !a->watch && !a->hook && (!a->schedule || !yb_cron_parse(a->schedule, strlen(a->schedule), &a->cron))) a->enabled = false;
+    if (!a->at && !woken(a) && (!a->schedule || !yb_cron_parse(a->schedule, strlen(a->schedule), &a->cron))) a->enabled = false;
     a->next = autos;
     autos = a;
 }
@@ -348,7 +351,7 @@ bool yc_autos_resident(void) {
 int64_t yc_autos_next(int64_t bot) {   /* its soonest time, 0 none */
     int64_t best = 0;
     for (yc_auto *a = autos; a; a = a->next)
-        if (a->bot == bot && can_fire(a) && !a->watch && a->next_at && (!best || a->next_at < best)) best = a->next_at;
+        if (a->bot == bot && can_fire(a) && !woken(a) && a->next_at && (!best || a->next_at < best)) best = a->next_at;
     return best;
 }
 
@@ -365,7 +368,7 @@ bool yc_autos_running(int64_t bot) {
 void yc_autos_forget_bot(int64_t bot) {
     for (yc_auto **pp = &autos; *pp;) {
         yc_auto *a = *pp;
-        if (a->bot == bot) { *pp = a->next; auto_free(a); } else pp = &a->next;
+        if (a->bot == bot) { *pp = a->next; if (a->hook) yc_hook_forget(a->id); auto_free(a); } else pp = &a->next;
     }
     for (int i = 0; i < nactive;) if (active[i].bot == bot) active[i] = active[--nactive]; else i++;
     yc_store_bot_forget(bot);
@@ -406,7 +409,7 @@ static bool start(yc_auto *a, int64_t due, const char *what) {
     strftime(when, sizeof when, "%Y-%m-%dT%H:%M%z", &tm);
     char late[64] = "";
     if (now - due >= 120) yb_snprintf(late, sizeof late, " · caught up, %lld min late", (long long)((now - due) / 60));
-    char *text = yb_printf("[ycode event: %s · %s · %s%s]\n\n%s%s%s", a->watch ? "watch" : "schedule", a->name, when, late, a->prompt, what ? "\n\n" : "", what ? what : "");
+    char *text = yb_printf("[ycode event: %s · %s · %s%s]\n\n%s%s%s", a->watch ? "watch" : a->hook ? "hook" : "schedule", a->name, when, late, a->prompt, what ? "\n\n" : "", what ? what : "");
     yc_thread *t = a->runs_in == 1 && !a->low ? yc_bot_home_thread(a->bot) : NULL;
     int turn_before = t ? t->turn : 0;   /* J51: the run's message begins a turn now (or later, queued: counted when it does) */
     if (t) yc_bot_send(t, text, YC_FROM_AUTO);   /* its main conversation: in it, queued while it works */
@@ -516,7 +519,20 @@ static char *watch_said(const char *out, bool came, int status) {
     return s;
 }
 
+static char *hook_said(const char *out) {
+    if (!*out) return yb_strdup("Nothing has been sent to its address since the last time.");
+    char *all = yc_fence("hook-requests", out), *s = yb_printf("What was sent to its address. %s\n%s", OTHERS, all);
+    free(all);
+    return s;
+}
+
 static void fire(yc_auto *a, int64_t due) {
+    if (a->hook) {
+        char *out = yc_hook_take(a->id, true), *said = hook_said(out);
+        start(a, due, said);
+        free(said); free(out);
+        return;
+    }
     if (a->watch) {   /* (by hand: with whatever waits) */
         char *out = yc_watch_take(a->id, true), *said = watch_said(out, false, 0);
         start(a, due, said);
@@ -570,18 +586,20 @@ static bool hour_full(int64_t bot, int64_t now) {
     return false;
 }
 
-/* each second: the commands that are to run do, the others are stopped; what one said is given to its bot when it is time */
-static void watches_tick(void) {
+/* each second: the commands that are to run do, the others are stopped, and so the hooks; what came is given to its bot when it is time */
+static void woken_tick(void) {
     if (!yb_env_ready()) return;   /* (their environment) */
     int64_t now = yc_bot_now();
     yc_watch_begin();
+    yc_hook_begin();
     for (yc_auto *a = autos; a; a = a->next)
-        if (a->watch && can_fire(a) && !(a->until && now >= a->until)) yc_watch_want(a->id, a->bot, a->watch, a->match, a->once);
+        if (woken(a) && can_fire(a) && !(a->until && now >= a->until)) { if (a->watch) yc_watch_want(a->id, a->bot, a->watch, a->match, a->once); else yc_hook_want(a->id); }
     yc_watch_end();
+    yc_hook_end();
     for (yc_auto *a = autos; a; a = a->next) {
-        if (!a->watch || !can_fire(a)) continue;
+        if (!woken(a) || !can_fire(a)) continue;
         char *why = NULL, *out = NULL;
-        if (yc_watch_gave_up(a->id, &why)) {   /* it would not stay: off, its owner told */
+        if (a->watch && yc_watch_gave_up(a->id, &why)) {   /* it would not stay: off, its owner told */
             yc_store_run_add(a->id, a->bot, 0, now, YC_BOTRUN_FAILED, why);
             a->fails = YC_AUTO_FAILS - 1;
             counted(a, RUN_BAD, why);
@@ -601,10 +619,11 @@ static void watches_tick(void) {
             continue;
         }
         int status = 0;
-        bool came = yc_watch_came(a->id, &status, &out);
-        if (!came && ((a->once && !a->match) || !(out = yc_watch_take(a->id, false)))) continue;   /* (once without match: its end is what is waited for) */
+        bool came = a->watch && yc_watch_came(a->id, &status, &out);
+        if (a->hook) { if (!(out = yc_hook_take(a->id, false))) continue; }
+        else if (!came && ((a->once && !a->match) || !(out = yc_watch_take(a->id, false)))) continue;   /* (once without match: its end is what is waited for) */
         a->held = false;
-        char *said = watch_said(out, came, status);
+        char *said = a->hook ? hook_said(out) : watch_said(out, came, status);
         start(a, now, said);
         free(said); free(out);
     }
@@ -615,7 +634,7 @@ void yc_autos_tick(void) {
     static int64_t last, wait_until;
     static int tick = 0;
     chains_tick();   /* J51 */
-    watches_tick();   /* BR3 */
+    woken_tick();   /* BR3 */
     if (!tick) { const char *s = getenv("YCODE_BOT_TICK"); tick = s && atoi(s) > 0 ? atoi(s) : YC_AUTO_TICK; }
     int64_t now = yc_bot_now();
     if (last && now - last < tick) return;
@@ -630,7 +649,7 @@ void yc_autos_tick(void) {
         else i++;
     }
     for (yc_auto *a = autos; a; a = a->next) {
-        if (!a->enabled || a->watch) continue;
+        if (!a->enabled || woken(a)) continue;
         if (!can_fire(a)) continue;   /* paused: its next_at stays, caught up (or missed) when it is not */
         int64_t due = 0, next = 0;
         if (a->checking || now < a->hold_until) continue;
@@ -671,12 +690,16 @@ const char *yc_auto_put(int64_t id, int64_t bot, yyjson_val *o, bool by_bot, int
     yyjson_val *g = yyjson_obj_get(o, "grace"), *en = yyjson_obj_get(o, "enabled"), *tn = yyjson_obj_get(o, "test_next_in"), *ri = yyjson_obj_get(o, "runs_in"),
                *at = yyjson_obj_get(o, "at"), *un = yyjson_obj_get(o, "until"), *on = yyjson_obj_get(o, "once"), *cw = yyjson_obj_get(o, "check_when");
     const char *perm = ya_jstr(o, "permission"), *watch = ya_jstr(o, "watch"), *match = ya_jstr(o, "match");
+    yyjson_val *hk = yyjson_obj_get(o, "hook");
+    bool timed = (schedule && *schedule) || (yyjson_is_int(at) && yyjson_get_sint(at) > 0) || (watch && *watch),
+         hook = yyjson_is_bool(hk) ? yyjson_get_bool(hk) : a && a->hook && !timed;
+    if (hook) { watch = ""; at = NULL; }
     if (!watch && a && !(schedule && *schedule) && !(yyjson_is_int(at) && yyjson_get_sint(at) > 0)) watch = a->watch;   /* (a time given: it is that from now on) */
     if (watch && !*watch) watch = NULL;
     if (!match && a) match = a->match;
     if (!watch || (match && !*match)) match = NULL;
-    if (watch) schedule = "";
-    int64_t now = yc_bot_now(), at_v = watch ? 0 : yyjson_is_int(at) ? yyjson_get_sint(at) : schedule && *schedule ? 0 : a ? a->at : 0,
+    if (watch || hook) schedule = "";
+    int64_t now = yc_bot_now(), at_v = watch || hook ? 0 : yyjson_is_int(at) ? yyjson_get_sint(at) : schedule && *schedule ? 0 : a ? a->at : 0,
             until = yyjson_is_int(un) ? yyjson_get_sint(un) : a ? a->until : 0;
     if (at_v > 0) schedule = "";
     if (!name && a) name = a->name;
@@ -684,7 +707,7 @@ const char *yc_auto_put(int64_t id, int64_t bot, yyjson_val *o, bool by_bot, int
     if (!schedule && a) schedule = a->schedule;
     bool check_given = precheck != NULL;
     if (!precheck && a) precheck = a->precheck;
-    if (watch || (precheck && !*precheck)) precheck = NULL;
+    if (watch || hook || (precheck && !*precheck)) precheck = NULL;
     yb_cron c = { 0 };
     if (!name || !*name || strlen(name) > 80 || strchr(name, '\n')) return "core-auto-bad-name";
     if (!prompt || !*prompt || strlen(prompt) > YC_AUTO_PROMPT_MAX) return "core-auto-bad-prompt";
@@ -695,13 +718,13 @@ const char *yc_auto_put(int64_t id, int64_t bot, yyjson_val *o, bool by_bot, int
         for (yc_auto *x = autos; x; x = x->next) if (x->watch && x->enabled && x != a) { all++; its += x->bot == (a ? a->bot : bot); }
         if (its >= YC_WATCH_PER_BOT || all >= YC_WATCH_MAX) return "core-auto-too-many-watch";
     }
-    if (!at_v && !watch && (!schedule || !*schedule || !yb_cron_parse(schedule, strlen(schedule), &c))) return "core-auto-bad-schedule";
+    if (!at_v && !watch && !hook && (!schedule || !*schedule || !yb_cron_parse(schedule, strlen(schedule), &c))) return "core-auto-bad-schedule";
     if (at_v && (!a || a->at != at_v) && at_v < now - 60) return "core-auto-past";
     if (until && (!a || a->until != until) && until < now) return "core-auto-past";
     if (precheck && strlen(precheck) > 1024) return "core-auto-bad-check";
     int when = yyjson_is_int(cw) ? (yyjson_get_sint(cw) == YC_CHECK_CHANGED ? YC_CHECK_CHANGED : YC_CHECK_SUCCESS) : a ? a->check_when : YC_CHECK_SUCCESS;
     if (when == YC_CHECK_CHANGED && !precheck) { if (yyjson_is_int(cw) && by_bot) return "core-auto-no-check"; when = YC_CHECK_SUCCESS; }
-    if (by_bot && !at_v && !precheck && !watch) {
+    if (by_bot && !at_v && !precheck && !watch && !hook) {
         int64_t t = now;
         for (int k = 0; k < 24; k++) {   /* (its next times: two of them too near) */
             int64_t n = yb_cron_next(&c, t, &CLOCK);
@@ -721,12 +744,16 @@ const char *yc_auto_put(int64_t id, int64_t bot, yyjson_val *o, bool by_bot, int
         a->next = autos;
         autos = a;
     }
-    bool when_changed = fresh || a->at != at_v || !a->watch != !watch || (watch && strcmp(a->watch, watch)) || !a->schedule || strcmp(a->schedule, schedule ? schedule : ""),
+    bool when_changed = fresh || a->at != at_v || a->hook != hook || !a->watch != !watch || (watch && strcmp(a->watch, watch)) || !a->schedule || strcmp(a->schedule, schedule ? schedule : ""),
          check_changed = check_given && (!a->precheck != !precheck || (precheck && strcmp(a->precheck, precheck)));
     /* (each a copy first: it may be the record's own) */
     char *own_name = yb_strdup(name), *own_prompt = yb_strdup(prompt), *own_schedule = yb_strdup(schedule ? schedule : ""), *own_check = yb_strdup(precheck), *own_watch = yb_strdup(watch), *own_match = yb_strdup(match);
     free(a->watch); free(a->match);
     a->watch = own_watch; a->match = own_match;
+    if (a->hook && !hook) yc_hook_forget(a->id);
+    else if (a->hook && !by_bot && yyjson_equals_str(hk, "new")) yc_hook_renew(a->id);   /* (its owner's: the old address is nobody's) */
+    if (hook && !a->hook && !perm) a->low = true;   /* what is sent there may be anyone's words */
+    a->hook = hook;
     free(a->name); free(a->prompt); free(a->schedule); free(a->precheck);
     a->name = own_name; a->prompt = own_prompt; a->schedule = own_schedule; a->precheck = own_check;
     a->cron = c;
@@ -751,7 +778,7 @@ const char *yc_auto_put(int64_t id, int64_t bot, yyjson_val *o, bool by_bot, int
         yb_replace(own[k].to, ok ? s : NULL);
     }
     if (!a->agent) { yb_replace(&a->model, NULL); yb_replace(&a->effort, NULL); }   /* (a model is an agent's: with none, the bot's) */
-    if (when_changed) a->next_at = a->watch ? now : a->at ? a->at : yb_cron_next(&a->cron, now, &CLOCK);   /* from now: what was due before is not caught up */
+    if (when_changed) a->next_at = woken(a) ? now : a->at ? a->at : yb_cron_next(&a->cron, now, &CLOCK);   /* from now: what was due before is not caught up */
     if (when_changed) a->held = false;
     if (tn && yyjson_is_int(tn) && getenv("YCODE_SELFTEST")) a->next_at = now + yyjson_get_sint(tn);   /* self tests: due when they say */
     save(a);
@@ -783,6 +810,7 @@ void yc_auto_delete(int64_t id) {
             *pp = a->next;
             int64_t bot = a->bot;
             yc_store_auto_delete(a->id);
+            if (a->hook) yc_hook_forget(a->id);
             auto_free(a);
             changed(bot);
             return;
@@ -799,6 +827,7 @@ int64_t yc_auto_bot(int64_t id) { yc_auto *a = auto_get(id); return a ? a->bot :
 const char *yc_auto_name(int64_t id) { yc_auto *a = auto_get(id); return a ? a->name : NULL; }
 bool yc_auto_once(int64_t id) { yc_auto *a = auto_get(id); return a && a->once; }
 bool yc_auto_watches(int64_t id) { yc_auto *a = auto_get(id); return a && a->watch; }
+bool yc_auto_hooked(int64_t id) { yc_auto *a = auto_get(id); return a && a->hook; }
 bool yc_auto_watch_now(int64_t id) {   /* its command started, and looked at in a moment (yc_auto_watch_looked); false: it does not run now */
     yc_auto *a = auto_get(id);
     if (!a || !a->watch || !can_fire(a) || !yb_env_ready()) return false;
@@ -827,17 +856,18 @@ char *yc_auto_describe(int64_t id) {
     char next[40] = "", until[60] = "", last[80] = "", w[40];
     int status = -1;
     int64_t at = yc_store_auto_last(id, &status);
-    if (a->enabled && a->next_at && !a->watch) yc_auto_when_text(a->next_at, next, sizeof next);
+    if (a->enabled && a->next_at && !woken(a)) yc_auto_when_text(a->next_at, next, sizeof next);
     if (a->until) yb_snprintf(until, sizeof until, " | until %s", yc_auto_when_text(a->until, w, sizeof w));
     if (at && status >= 0 && status < (int)(sizeof RUNS / sizeof RUNS[0])) yb_snprintf(last, sizeof last, " | last: %s, %s", RUNS[status], yc_auto_when_text(at, w, sizeof w));
-    char *when = a->watch ? yb_printf("watches, always running: %s%s%s%s", a->watch, a->match ? " (lines with \"" : "", a->match ? a->match : "", a->match ? "\")" : "")
+    char *cmd = a->hook ? yc_hook_command(a->id) : NULL;
+    char *when = a->hook ? yb_printf("woken by a POST to its address, from this computer only: %s", cmd) : a->watch ? yb_printf("watches, always running: %s%s%s%s", a->watch, a->match ? " (lines with \"" : "", a->match ? a->match : "", a->match ? "\")" : "")
                : a->at ? yb_printf("once, at %s", yc_auto_when_text(a->at, w, sizeof w)) : yb_printf("schedule \"%s\"", a->schedule ? a->schedule : "");
     char *check = a->precheck ? yb_printf(" | check (%s): %s", a->check_when == YC_CHECK_CHANGED ? "wakes you when it says something else" : "wakes you when it exits 0", a->precheck) : yb_strdup("");
     char *out = yb_printf("%lld | %s | %s | %s%s%s%s%s | runs in %s%s", (long long)a->id, a->name, a->enabled ? "on" : ended(a) ? "over" : a->fails >= YC_AUTO_FAILS ? "stopped after 3 failures" : "off",
                           when, a->once && !a->at ? ", over after its first run" : "", *next && !a->at ? ", next " : "", *next && !a->at ? next : "", until,
                           a->runs_in == 1 && !a->low ? "your main conversation" : "a new conversation each time", a->low ? " | permission: low" : "");
     char *all = yb_printf("%s%s%s", out, check, last);
-    free(when); free(check); free(out);
+    free(when); free(check); free(out); free(cmd);
     return all;
 }
 

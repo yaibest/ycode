@@ -85,4 +85,5 @@
 | 1 | 做完（12-25）：`search_threads`、短词；单元测试、BOTSEARCH 过；真实 Claude、Codex 都用它找到了旧对话 |
 | 2 | 做完（12-25）：BOTSKILL、`fuzz_skillmd` 过；BOTLEARN 用真实 Claude（haiku）、Codex（gpt-6-luna）过。顺带修了两处：Claude 的 bot 会话一直没拿到 `AGENTS.md`；技能多时 Codex 不知道学会的技能什么时候用。手机应用没编译 |
 | 3a | 做完（12-25）：`watch`；单元测试、`fuzz_wakebuf`、BOTTAIL 过；手机应用没编译 |
-| 3b–8 | 没开工 |
+| 3b | 做完（12-25）：`hook`；和设计不同：地址存在单独的文件里，命令读文件；单元测试、`fuzz_http`、BOTHOOK 过。真实 Claude（haiku）：盯日志选了 `watch`，提交后通知选了 `hook` 并写好了 post-commit；“在后台跑完告诉我”用的是它自己的后台任务。手机应用没编译 |
+| 4–8 | 没开工 |

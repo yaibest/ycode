@@ -184,6 +184,21 @@ void test_bot_wakebuf(void) {   /* plan 29 BR3: a command's lines, gathered and 
     g = yc_wake_take_last(&w, 4050);
     CHECK(strlen(g) <= YC_WAKE_GIVEN + 64 && strstr(g, "earlier lines left out") && !strcmp(g + strlen(g) - 10, "line 19999") && !w.n && !w.p);
     free(g);
+    yc_wake_free(&w);
+    memset(&w, 0, sizeof w);
+    yc_wake_add(&w, 1, "[request]", "{\n\n  \"a\\\": 1}\r\nx\0y\xff", 19);
+    yc_wake_add(&w, 1, "[none]", NULL, 0);
+    TAKE(4, "[request]\n{\n\n  \"a\\\": 1}\nx?y?\n[none]");
+    char *whole = malloc(65536);
+    memset(whole, 'z', 65536);
+    yc_wake_add(&w, 50, "[big]", whole, 65536);
+    yc_wake_add(&w, 50, "[next]", "n", 1);
+    g = yc_wake_take(&w, 60);
+    CHECK(strlen(g) > YC_WAKE_GIVEN - 400 && strlen(g) <= YC_WAKE_GIVEN + 64 && strstr(g, "z\n[cut here: it is longer]"));
+    free(g);
+    for (int i = 0; i < 40; i++) { yc_wake_add(&w, 70, "[big]", whole, 65536); CHECK(w.n <= YC_WAKE_KEPT); }
+    while (w.n) { size_t was = w.n; g = yc_wake_take(&w, 80); CHECK(w.n < was && strlen(g) <= YC_WAKE_GIVEN + 64); free(g); }
+    free(whole);
     char *big = malloc(3 * YC_WAKE_LINE + 1);
     for (size_t i = 0; i < YC_WAKE_LINE; i++) memcpy(big + 3 * i, "\xe4\xbd\xa0", 3);
     yc_wake_feed(&w, 5000, big, 3 * YC_WAKE_LINE, NULL);
@@ -223,6 +238,8 @@ void test_bot_toolargs(void) {   /* BT5, BT7: what a bot says to its tools: its 
     CHECK(auto_is("{\"id\":3,\"match\":\"\"}", true, "{\"match\":\"\"}") && auto_no("{\"name\":\"l\",\"prompt\":\"p\",\"schedule\":\"* * * * *\",\"match\":\"x\"}", false, "goes with watch"));
     CHECK(auto_no("{\"name\":\"l\",\"prompt\":\"p\",\"watch\":\"x\",\"at\":\"+1h\"}", false, "no schedule or at") && auto_no("{\"name\":\"l\",\"prompt\":\"p\",\"watch\":\"x\",\"check\":\"y\"}", false, "not both") &&
           auto_no("{\"id\":3,\"watch\":\" \"}", true, "empty") && auto_no("{\"name\":\"l\",\"prompt\":\"p\",\"watch\":\"x\",\"match\":\"a\\nb\"}", false, "one line"));
+    CHECK(auto_is("{\"name\":\"h\",\"prompt\":\"p\",\"hook\":true}", false, "{\"name\":\"h\",\"prompt\":\"p\",\"hook\":true}") && auto_no("{\"name\":\"h\",\"prompt\":\"p\",\"hook\":true,\"schedule\":\"* * * * *\"}", false, "nothing else") &&
+          auto_no("{\"name\":\"h\",\"prompt\":\"p\",\"hook\":false}", false, "When?") && auto_no("{\"id\":1,\"hook\":\"new\"}", true, "true or false"));
     char *err = NULL;
     const char *q = "{\"question\":\"Merge it?\",\"options\":[\"Yes\",\"No\"],\"detail\":\"\"}";
     yyjson_doc *d = yyjson_read(q, strlen(q), 0);

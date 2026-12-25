@@ -30,6 +30,9 @@ char *yc_ask_args(yyjson_val *args, char **err);
 /* set_purpose's: who it is, malloc'd, its ends' blanks off; NULL: *err, malloc'd */
 char *yc_purpose_arg(yyjson_val *args, char **err);
 
+/* the command that wakes a hook (hook.h) whose files are under dir; its address is in one, and only there. malloc'd */
+char *yc_hook_command_in(const char *dir, size_t ndir, int64_t id);
+
 int64_t yc_arg_id(yyjson_val *args, const char *key);   /* a whole number, or one in quotes; 0 none */
 
 #endif

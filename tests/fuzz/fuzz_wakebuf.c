@@ -18,11 +18,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     double now = 1;
     for (size_t at = 0; at < size; at += piece, now += 0.7) {
         yc_wake_feed(&w, now, (const char *)data + at, size - at < piece ? size - at : piece, match);
+        if (at % 7 == 6) yc_wake_add(&w, now, match, (const char *)data, size);   /* a hook's request between */
         if (w.n > YC_WAKE_KEPT || w.cap > YC_WAKE_KEPT || (w.n && w.p[w.n - 1] != '\n')) abort();
         if (!yc_wake_due(&w, now)) continue;
         char *s = yc_wake_take(&w, now);
         if (!*s || strlen(s) > YC_WAKE_GIVEN + 64 || !yb_utf8_valid(s, strlen(s))) abort();
-        if (*match && !strstr(s, match)) abort();
         free(s);
     }
     yc_wake_end(&w, now, match);

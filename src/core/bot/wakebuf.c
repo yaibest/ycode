@@ -20,25 +20,19 @@ static void keep_last(yc_wake *w, size_t keep) {   /* at most so many bytes, who
     w->n -= at;
 }
 
-static void line_in(yc_wake *w, double now, const char *match) {   /* w->part is one whole */
-    static const char CUT[] = " [cut]";
-    size_t n = w->npart;
-    if (n && w->part[n - 1] == '\r') n--;
-    if (w->part_cut) n = yb_utf8_cut(w->part, n, YC_WAKE_LINE);
-    char *s = w->part;
-    bool blank = true;
+static size_t clean(char *s, size_t n) {   /* a byte that is no text: "?" (in place). How many bytes are more than blanks */
+    size_t some = 0;
     for (size_t i = 0; i < n;) {
         unsigned char c = (unsigned char)s[i];
         size_t l = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
-        if (!c || (l > 1 && (i + l > n || !yb_utf8_valid(s + i, l)))) { s[i++] = '?'; blank = false; continue; }
-        if (c != ' ' && c != '\t') blank = false;
+        if (!c || (l > 1 && (i + l > n || !yb_utf8_valid(s + i, l)))) { s[i++] = '?'; some++; continue; }
+        if (c != ' ' && c != '\t') some++;
         i += l;
     }
-    if (w->part_cut) { memcpy(s + n, CUT, sizeof CUT - 1); n += sizeof CUT - 1; }
-    s[n] = 0;
-    w->npart = 0;
-    w->part_cut = false;
-    if (blank || (match && *match && !strstr(s, match))) return;
+    return some;
+}
+
+static void put(yc_wake *w, double now, const char *s, size_t n) {   /* a line, without its end; at most YC_WAKE_GIVEN - 1 */
     if (w->n + n + 1 > YC_WAKE_KEPT) keep_last(w, YC_WAKE_KEPT / 4 * 3 - n - 1);   /* a quarter at once: not a move of everything at each line */
     if (w->n + n + 1 > w->cap) {
         size_t cap = w->cap ? w->cap * 2 : 1024;
@@ -53,6 +47,36 @@ static void line_in(yc_wake *w, double now, const char *match) {   /* w->part is
     w->n += n;
     w->p[w->n++] = '\n';
     w->last = now;
+}
+
+static void line_in(yc_wake *w, double now, const char *match) {   /* w->part is one whole */
+    static const char CUT[] = " [cut]";
+    size_t n = w->npart;
+    if (n && w->part[n - 1] == '\r') n--;
+    if (w->part_cut) n = yb_utf8_cut(w->part, n, YC_WAKE_LINE);
+    char *s = w->part;
+    bool blank = !clean(s, n);
+    if (w->part_cut) { memcpy(s + n, CUT, sizeof CUT - 1); n += sizeof CUT - 1; }
+    s[n] = 0;
+    w->npart = 0;
+    w->part_cut = false;
+    if (!blank && (!match || !*match || strstr(s, match))) put(w, now, s, n);
+}
+
+void yc_wake_add(yc_wake *w, double now, const char *head, const char *s, size_t n) {
+    size_t nh = yb_utf8_cut(head, strlen(head), 200), most = YC_WAKE_GIVEN - 256, k = n > most ? yb_utf8_cut(s, n, most) : n;
+    char *copy = yb_strndup(s ? s : "", s ? k : 0);
+    clean(copy, k);
+    put(w, now, head, nh);
+    for (size_t i = 0; i < k;) {
+        char *e = memchr(copy + i, '\n', k - i);
+        size_t l = e ? (size_t)(e - copy) - i : k - i, t = l;
+        if (t && copy[i + t - 1] == '\r') t--;
+        put(w, now, copy + i, t);
+        i += l + 1;
+    }
+    free(copy);
+    if (k < n) put(w, now, "[cut here: it is longer]", 24);
 }
 
 void yc_wake_feed(yc_wake *w, double now, const char *s, size_t n, const char *match) {

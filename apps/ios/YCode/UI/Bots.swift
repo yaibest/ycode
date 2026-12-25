@@ -151,6 +151,7 @@ private struct BotCard: View {
 func botWhen(_ w: J) -> String? {
     if w.isNull { return nil }
     if w["watch"].bool { return L("bot-when-watch") }
+    if w["hook"].bool { return L("bot-when-hook") }
     if w["at"].i64 > 0 {
         let d = Date(timeIntervalSince1970: TimeInterval(w["at"].i64))
         return L("bot-when-once", ["when": d.formatted(date: .abbreviated, time: .shortened)])

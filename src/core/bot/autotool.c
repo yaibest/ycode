@@ -143,7 +143,7 @@ bool yc_auto_tool(yc_thread *t, const char *name, yyjson_val *args, char **now, 
     yyjson_val *o = yyjson_doc_get_root(d);
     /* made in the main conversation: it comes back there, unless told; anywhere else a conversation of its own */
     yc_thread *home = yc_bot_home_thread(bot);
-    if (create && !yyjson_obj_get(o, "runs_in") && home == t && !yyjson_obj_get(o, "permission")) {
+    if (create && !yyjson_obj_get(o, "runs_in") && home == t && !yyjson_obj_get(o, "permission") && !yyjson_is_true(yyjson_obj_get(o, "hook"))) {
         char *with = yb_printf("%.*s,\"runs_in\":1}", (int)(strlen(json) - 1), json);
         yyjson_doc_free(d);
         free(json);
@@ -153,8 +153,8 @@ bool yc_auto_tool(yc_thread *t, const char *name, yyjson_val *args, char **now, 
     }
     const char *check = yyjson_get_str(yyjson_obj_get(o, "precheck")), *watch = yyjson_get_str(yyjson_obj_get(o, "watch")), *no = yc_auto_put(aid, bot, o, true, NULL);
     bool to_confirm = ((check && *check) || (watch && *watch)) && !yc_bot_full_access(bot), on = yyjson_is_true(yyjson_obj_get(o, "enabled"));
-    if (!no && !create && yc_auto_watches(aid) && ((check && *check) || yyjson_obj_get(o, "check_when")) && !yyjson_obj_get(o, "schedule") && !yyjson_obj_get(o, "at"))
-        *now = yb_strdup("That one is a command kept running (watch): a check goes with a schedule. Give schedule with it, or change watch.");
+    if (!no && !create && (yc_auto_watches(aid) || yc_auto_hooked(aid)) && ((check && *check) || yyjson_obj_get(o, "check_when")) && !yyjson_obj_get(o, "schedule") && !yyjson_obj_get(o, "at"))
+        *now = yb_strdup("That one is woken by a command kept running (watch) or by its address (hook): a check goes with a schedule. Give schedule with it to make it that.");
     else if (no) *now = yb_strdup(why_of(no));
     else if ((!direct && !(own && only_turns_off(o))) || to_confirm) *now = yc_ask_auto(t, bot, create ? "create" : "update", aid, json, direct, error);
     else {

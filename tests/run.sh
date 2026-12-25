@@ -2609,6 +2609,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BT/proj" YCODE_DATA_DIR="$WORK_
 if grep -q "selftest: bottail built=1 matched=1 flood_runs=1 grown_kb=[-0-9]* small=1 gone=1 gave_up=1 told=1 itself=1 crash=1 again=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot's watched commands: gathered, bounded, ended whole, given up when they will not stay"
 else echo "FAIL  bot's watched commands"; grep "selftest: bottail\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# plan 29 BR3: a hook: a POST to an address of this computer wakes a bot, a tier lower; its key in one file only; two starts (shot bot-auto-hook)
+WORK_BH="$WORK/bothook"; rm -rf "$WORK_BH"; mkdir -p "$WORK_BH/data" "$WORK_BH/trash"; cp -R "$WORK/proj" "$WORK_BH/proj"; cp "$WORK/data/agents.json" "$WORK_BH/data/"
+bothook() { env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BH/proj" YCODE_DATA_DIR="$WORK_BH/data" YCODE_TRASH_DIR="$WORK_BH/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_BOT_TICK=1 YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTHOOK="$1" "$BIN" 2>&1; }
+out=$(bothook 1; bothook 2)
+if grep -q "selftest: bothook made=1 refused=1 own=1 woke=1 low=1 many=1 secret=1 renewed=1" <<<"$out" && grep -q "selftest: bothook kept=1 silent=1 gone=1" <<<"$out" && [ "$(grep -c "selftest: passed" <<<"$out")" = 2 ] && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot's hooks: a post wakes it, what is no post to it refused, its address kept in one file"
+else echo "FAIL  bot's hooks"; grep "selftest: bothook\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # batch 21 BT5-BT7: a bot makes its own automations (in its owner's turn at once, else kept for them to agree to), is woken only when a
 # check says something new, asks its owner; a question outlives a restart, and expires (three starts; shots bot-card-*, a small window)
 WORK_BK="$WORK/botask"; rm -rf "$WORK_BK"; mkdir -p "$WORK_BK/data" "$WORK_BK/trash"; cp -R "$WORK/proj" "$WORK_BK/proj"; cp "$WORK/data/agents.json" "$WORK_BK/data/"

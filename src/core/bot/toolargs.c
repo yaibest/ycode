@@ -18,6 +18,10 @@ int64_t yc_arg_id(yyjson_val *args, const char *key) {
     return n;
 }
 
+char *yc_hook_command_in(const char *dir, size_t ndir, int64_t id) {   /* (no proxy: a set one would be asked for this computer's own address) */
+    return yb_printf("curl -sS --noproxy '*' -d 'what happened' \"$(cat '%.*s/hooks/%lld')\"", (int)ndir, dir, (long long)id);
+}
+
 static bool digits(const char **p, int n, int *out) {   /* exactly n */
     int v = 0;
     for (int i = 0; i < n; i++) { if ((*p)[i] < '0' || (*p)[i] > '9') return false; v = v * 10 + ((*p)[i] - '0'); }
@@ -115,15 +119,16 @@ char *yc_auto_args(yyjson_val *args, bool update, int64_t now, const yb_cron_clo
     if (args && !yyjson_is_null(args) && !yyjson_is_obj(args)) NO("The arguments are to be a JSON object.");
     yyjson_val *k, *v;
     size_t i, n;
-    int once = -2, enabled = -2;
+    int once = -2, enabled = -2, hook = -2;
     if (yyjson_is_obj(args)) yyjson_obj_foreach(args, i, n, k, v) {   /* (none given at all: no object to walk) */
         const char *key = yyjson_get_str(k);
         if (yyjson_is_null(v) || (update && !strcmp(key, "id"))) continue;
         if (!strcmp(key, "once")) { if ((once = flag_of(v)) < 0) NO("once is true or false."); continue; }
         if (!strcmp(key, "enabled")) { if ((enabled = flag_of(v)) < 0) NO("enabled is true or false."); continue; }
+        if (!strcmp(key, "hook")) { if ((hook = flag_of(v)) < 0) NO("hook is true or false."); continue; }
         size_t w = 0;
         while (w < T_N && strcmp(key, TEXTS[w])) w++;
-        if (w == T_N) NO("There is no argument \"%.*s\". Those there are: %sname, prompt, schedule, at, check, check_when, once, until, runs_in, permission, watch, match%s.",
+        if (w == T_N) NO("There is no argument \"%.*s\". Those there are: %sname, prompt, schedule, at, check, check_when, once, until, runs_in, permission, watch, match, hook%s.",
                          (int)yb_utf8_cut(key, strlen(key), 60), key, update ? "id, " : "", update ? ", enabled" : "");
         if (!yyjson_is_str(v)) NO("%s is to be text, in quotes.", key);
         if (strlen(yyjson_get_str(v)) != yyjson_get_len(v)) NO("%s has a NUL character in it.", key);
@@ -136,6 +141,8 @@ char *yc_auto_args(yyjson_val *args, bool update, int64_t now, const yb_cron_clo
     if (!update && !given[T_PROMPT]) NO("A prompt is needed: what you will be told to do each time, complete on its own (you may not remember this conversation then).");
     if (given[T_PROMPT] && strlen(t[T_PROMPT]) > (16u << 10)) NO("prompt is longer than 16 KB: put the long part in a file of your folder and name it.");
     if (given[T_SCHEDULE] && given[T_AT]) NO("Give schedule (it repeats) or at (once), not both.");
+    if (hook == 1 && (given[T_SCHEDULE] || given[T_AT] || given[T_WATCH] || given[T_MATCH] || given[T_WHEN] || (given[T_CHECK] && !blank(t[T_CHECK]))))
+        NO("hook is woken by requests to its address, nothing else: leave out schedule, at, watch, match and check.");
     if (given[T_WATCH]) {   /* (plan 29 BR3) */
         if (given[T_SCHEDULE] || given[T_AT]) NO("watch is always running: it has no schedule or at. For something looked at now and then, use check with a schedule.");
         if ((given[T_CHECK] && !blank(t[T_CHECK])) || given[T_WHEN]) NO("Give watch (a command kept running, each line it prints wakes you) or check (looked at by a schedule), not both.");
@@ -144,8 +151,8 @@ char *yc_auto_args(yyjson_val *args, bool update, int64_t now, const yb_cron_clo
     }
     if (given[T_MATCH] && (strlen(t[T_MATCH]) > 200 || strchr(t[T_MATCH], '\n'))) NO("match is words a line is to have in it, 200 bytes at most, on one line; for a pattern put grep --line-buffered in the command.");
     if (given[T_MATCH] && !update && !given[T_WATCH]) NO("match goes with watch, the command whose lines it chooses from.");
-    if (!update && !given[T_SCHEDULE] && !given[T_AT] && !given[T_WATCH])
-        NO("When? Give schedule, 5 fields of cron in local time (\"0 9 * * 1-5\": 9:00 on weekdays; \"* * * * *\" with a check: looked at each minute), or at, one time (" WHEN_HOW "), or watch, a command kept running whose lines wake you.");
+    if (!update && !given[T_SCHEDULE] && !given[T_AT] && !given[T_WATCH] && hook != 1)
+        NO("When? Give schedule, 5 fields of cron in local time (\"0 9 * * 1-5\": 9:00 on weekdays; \"* * * * *\" with a check: looked at each minute), or at, one time (" WHEN_HOW "), watch, a command kept running whose lines wake you, or hook, an address of this computer.");
     yb_cron c;
     if (given[T_SCHEDULE] && !yb_cron_parse(t[T_SCHEDULE], strlen(t[T_SCHEDULE]), &c))
         NO("schedule \"%.*s\" is not 5 fields of cron (minute hour day-of-month month day-of-week), e.g. \"0 9 * * 1-5\" for 9:00 on weekdays. For one time use at.",
@@ -188,6 +195,7 @@ char *yc_auto_args(yyjson_val *args, bool update, int64_t now, const yb_cron_clo
     if (given[T_UNTIL]) yyjson_mut_obj_add_sint(d, o, "until", times[1]);   /* ("": none any more) */
     if (once >= 0) yyjson_mut_obj_add_bool(d, o, "once", once == 1);
     if (given[T_CHECK]) yyjson_mut_obj_add_str(d, o, "precheck", has_check ? t[T_CHECK] : "");
+    if (hook >= 0) yyjson_mut_obj_add_bool(d, o, "hook", hook == 1);
     if (given[T_WATCH]) yyjson_mut_obj_add_str(d, o, "watch", t[T_WATCH]);
     if (given[T_MATCH]) yyjson_mut_obj_add_str(d, o, "match", blank(t[T_MATCH]) ? "" : t[T_MATCH]);
     if (when >= 0) yyjson_mut_obj_add_sint(d, o, "check_when", when);

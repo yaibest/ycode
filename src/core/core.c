@@ -7,6 +7,7 @@
 #include "core/core_internal.h"
 #include "core/agent/errand.h"
 #include "core/bot/watch.h"
+#include "core/bot/hook.h"
 #include "core/agent/intro.h"
 #include "core/agent/isocheck.h"
 #include "core/group/group.h"
@@ -2160,6 +2161,7 @@ static void cmd_quit(void) {
 #ifdef YC_HAVE_DESK
     yc_desk_stop();          /* plan 19: and the desk agent */
 #endif
+    yc_hooks_stop();
     yc_watch_stop_all();     /* plan 29: the bots' commands kept running */
     yc_srv_shutdown();       /* plan 22: the servers' connections, their questions */
     yc_mcp_stop();

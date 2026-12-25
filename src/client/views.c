@@ -686,9 +686,10 @@ static void copy_str(doc *d, val *x, const char *as, yyjson_val *from, const cha
     if (yyjson_is_str(v) && yyjson_get_len(v)) add_strn(d, x, as, yyjson_get_str(v), yyjson_get_len(v));
 }
 
-static void add_when(doc *d, val *x, yyjson_val *a) {   /* its time: {watch: true} a command kept running, {at} once, {day, h, m}, {day, every, h, h2}, or its cron as it is */
+static void add_when(doc *d, val *x, yyjson_val *a) {   /* its time: {watch: true} a command kept running, {hook: true} a request to its address, {at} once, {day, h, m}, {day, every, h, h2}, or its cron as it is */
     int64_t at = yyjson_get_sint(yyjson_obj_get(a, "at"));
     if (yyjson_get_len(yyjson_obj_get(a, "watch"))) { yyjson_mut_obj_add_bool(d, yyjson_mut_obj_add_obj(d, x, "when"), "watch", true); return; }
+    if (yyjson_get_bool(yyjson_obj_get(a, "hook"))) { yyjson_mut_obj_add_bool(d, yyjson_mut_obj_add_obj(d, x, "when"), "hook", true); return; }
     const char *cron = yyjson_get_str(yyjson_obj_get(a, "schedule"));
     if (!at && !(cron && *cron)) return;
     val *w = yyjson_mut_obj_add_obj(d, x, "when");
