@@ -89,3 +89,15 @@ char *yc_login_why(const char *text, size_t n) {
     free(t);
     return why;
 }
+
+bool yc_login_lost(const char *text, size_t n) {
+    static const char *const WORDS[] = { "not logged in", "please run /login", "not signed in", "not authenticated", "authentication required", "authentication_error", "authentication_failed",
+                                         "failed to authenticate", "token has expired", "refresh token", "401 unauthorized", "error: 401", "please log in", "log in again", "sign in again", "please sign in", "login required" };
+    size_t len;
+    char *t = plain(text, n < YC_LOGIN_LOST_MAX ? n : YC_LOGIN_LOST_MAX, &len);
+    for (size_t i = 0; i < len; i++) if (t[i] >= 'A' && t[i] <= 'Z') t[i] |= 32;
+    bool lost = false;
+    for (size_t i = 0; i < sizeof WORDS / sizeof WORDS[0] && !lost; i++) lost = has(t, WORDS[i]);
+    free(t);
+    return lost;
+}

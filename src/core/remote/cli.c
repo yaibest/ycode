@@ -20,6 +20,7 @@
  * client: a hello with its token, the command, a goodbye. Platform pairing comes with plan 09 step 3. */
 #include "base/util.h"
 #include "core/remote/hostcfg.h"
+#include "core/remote/service.h"
 #include "os/daemon.h"
 #include "proto/wire.h"
 #include "proto/platform.h"
@@ -198,10 +199,10 @@ static char *fetch_by_address(const char *dir, const char *addr, bool yes, size_
     yb_fs_remove(path, NULL);
     int told = tell_core_s(dir, YC_REMOTE_FETCH, addr);
     if (told == 2) {   /* no core: one started (as enable does), then told */
-        char *exe = yb_self_exe(), *log = yb_printf("%s/core.log", dir), *err = NULL;
-        if (exe && yb_spawn_core(exe, dir, log, &err))
+        char *err = NULL;
+        if (yc_core_launch(dir, 0, &err))
             for (int i = 0; i < 50 && (told = tell_core_s(dir, YC_REMOTE_FETCH, addr)) == 2; i++) uv_sleep(200);
-        free(exe); free(log); free(err);
+        free(err);
     }
     if (told) { fprintf(stderr, "ycode remote: no core runs here and none could be started\n"); free(path); return NULL; }
     printf("looking up %s ...\n", url);
@@ -311,9 +312,9 @@ int yc_remote_cli(int argc, char **argv) {
         c.enabled = true;
         if (!yc_host_cfg_save(dir, &c)) { fprintf(stderr, "ycode remote: %s/remote/host.json not written\n", dir); rc = 1; }
         else if (tell_core(dir) == 2) {   /* no core: one started, which starts its helper */
-            char *exe = yb_self_exe(), *log = yb_printf("%s/core.log", dir), *err = NULL;
-            if (!exe || !yb_spawn_core(exe, dir, log, &err)) { fprintf(stderr, "ycode remote: the core could not be started: %s\n", err ? err : "?"); rc = 1; }
-            free(exe); free(log); free(err);
+            char *err = NULL;
+            if (!yc_core_launch(dir, 0, &err)) { fprintf(stderr, "ycode remote: the core could not be started: %s\n", err ? err : "?"); rc = 1; }
+            free(err);
         }
         if (!rc) printf("remote: on (direct %s:%d)\n", c.direct_host[0] ? c.direct_host : "*", c.direct_port);
     } else if (!strcmp(what, "disable")) {

@@ -1813,6 +1813,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     yc_autos_turn_ended(t, stop, error);   /* an automation's run: done or failed */
     yc_memory_turn_ended(t);   /* a bot's home: its MEMORY.md against its record */
     yc_botchan_turn_ended(t, error);   /* a channel's message began it: its answer goes back */
+    yc_botchan_login_lost(t, error);   /* a bot's, its agent signed out: its owner told */
     if (t->handoff_sent) {   /* the turn that carried a handoff: done with it once it went through (else the next one carries it) */
         t->handoff_sent = false;
         if (!error && t->id > 0) { t->handoff_from = -1; yc_store_set_parked(t->id, -1, t->parked); }

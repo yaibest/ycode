@@ -504,8 +504,18 @@ static void feed(chan *c, const yc_ch_input *in) {
     if (bad && c->st) { fprintf(stderr, "ycode bot: channel %lld: its adapter asked for too much: stopped\n", (long long)c->id); stop_instance(c); set_state(c, YC_CH_ERROR, NULL); }
 }
 
+static bool may_run(const chan *c) {
+    return c->enabled && !(c->k->ws && !yb_ws_available()) && yc_bot_project(c->bot) > 0 && yc_bots_on() && !yc_bot_paused(c->bot);
+}
+
+/* (one whose credentials are refused is not waited for: nothing comes there till the person sets it again) */
+bool yc_chans_resident(void) {
+    for (chan *c = chans; c; c = c->next) if (may_run(c) && (!secrets_read || (c->st && c->state != YC_CH_BAD_CREDENTIALS))) return true;
+    return false;
+}
+
 static void start_instance(chan *c) {
-    if (CORE.quitting || c->st || !c->enabled || !secrets_read || (c->k->ws && !yb_ws_available()) || !yc_ch_complete(c->k, c->val) || yc_bot_project(c->bot) <= 0 || !yc_bots_on() || yc_bot_paused(c->bot)) return;
+    if (CORE.quitting || c->st || !secrets_read || !may_run(c) || !yc_ch_complete(c->k, c->val)) return;
     static int64_t starts;
     c->inst = ++starts;
     c->st = c->k->open();

@@ -89,4 +89,5 @@
 | 4 | 做完（12-25）：Telegram 收发文件、ybase 0.7.0 的 `from_file`；单元测试、`fuzz_telegram`、`fuzz_channel`、BOTFILES、BOTTG、BOTCHAN 过；102windev 上 `net`、`telegram`、`channels`、`store` 354 项过。没用真的 Telegram 机器人试；手机应用没编译 |
 | 5a | 代码和测试做完（12-25）：ybase 0.8.1（写 protobuf、WebSocket 结束就停定时器）；单元测试、`fuzz_feishu` 60 秒、BOTFS（也用独立的 core 进程）、BOTTG、BOTCHAN、BOTFILES、交叉检查过。顺带修了：渠道的定时器让 core 退不出去；没连上时的答复要等下一轮才发。**没用真的飞书试**：等用户扫一次码；102windev 上 `feishu`、`net`、`telegram`、`channels`、`store` 450 项过，窗口没在 Windows 上看；手机应用没编译 |
 | 5b | 代码和测试做完（12-25）：答复成卡片、问题的按钮、文件两个方向；单元测试、`fuzz_feishu` 60 秒、BOTFSCARD、BOTFS、BOTTG、BOTCHAN、BOTFILES、交叉检查过。渠道的自测拆到 `bottests_chan.c`。**没用真的飞书试**，和 5a 一起等用户扫码 |
-| 6–8 | 没开工 |
+| 6a | 做完（12-25）：渠道留住 core、`ycoded service`、换构建时让位、登录失效告诉主人；单元测试、`fuzz_logintext` 60 秒、交叉检查、`tools/orb-bot.sh`（真的 systemd，含整机重启）过。没试过：安装时没开 linger 的用户、macOS 上的 `service` |
+| 6b、7、8 | 没开工 |

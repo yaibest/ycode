@@ -3,7 +3,7 @@ second), sendMessage and answerCallbackQuery, for the token 123:TEST only (any o
 <dir>/tg-inbox.jsonl (a JSON update a line, update_id included); what ycode sends goes to <dir>/tg-sent.jsonl. It
 listens on 127.0.0.1, a free port written to <dir>/tg-port. Files (BOTFILES): a file_id is "<any>-<size>", its bytes made
 up; the ones downloaded are named in <dir>/tg-fetched.txt; sendPhoto and sendDocument say in tg-sent.jsonl what came (its
-name, size, SHA-256); a photo named narrow* is refused as one, and the file named in <dir>/tg-remove goes with it. Usage: python3 -I tests/mock_telegram.py <dir>"""
+name, size, SHA-256); a photo named narrow* is refused as one, and the file named in <dir>/tg-remove goes with it. Usage: python3 -I tests/mock_telegram.py <dir> [port]"""
 import hashlib, json, os, re, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -85,6 +85,6 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self): self.route("GET")
     def do_POST(self): self.route("POST")
 
-srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+srv = ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2]) if len(sys.argv) > 2 else 0), H)
 with open(os.path.join(D, "tg-port"), "w") as f: f.write(str(srv.server_address[1]))
 srv.serve_forever()

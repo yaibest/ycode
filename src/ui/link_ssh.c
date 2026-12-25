@@ -627,7 +627,7 @@ static void default_command(char *out, size_t cap) {
         "if [ \"$z\" = xz ]; then xz -dc \"$f.part\" > \"$f.raw\" && mv \"$f.raw\" \"$f.part\" || "
         "{ rm -f \"$f.part\" \"$f.raw\"; echo \"ycode: xz could not unpack the build sent\" >&2; exit 3; }; fi; "
         "chmod 755 \"$f.part\" && mv \"$f.part\" \"$f\" || exit 3; "
-        "ls -1t \"$HOME/.ycode/bin\" | tail -n +3 | while read -r o; do rm -rf \"$HOME/.ycode/bin/$o\"; done; fi; fi; "
+        "r=$(readlink \"$HOME/.ycode/current\" 2>/dev/null); ls -1t \"$HOME/.ycode/bin\" | tail -n +3 | while read -r o; do [ \"bin/$o\" = \"$r\" ] || rm -rf \"$HOME/.ycode/bin/$o\"; done; fi; fi; "
         "exec \"$f\" --bridge'", b, b);
 }
 

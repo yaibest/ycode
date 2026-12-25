@@ -75,6 +75,8 @@ def run_prompt(rid, sid, text):
     if re.search(r"\bhang\b", text):   # (a word: "change" is not it) a stop it never takes: only killing it ends the turn (ycode's force stop)
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "h", "content": {"type": "text", "text": "Working on it"}})
         while True: time.sleep(1)
+    if "signed out" in text:   # plan 29 BR6: as a CLI whose login ended says it
+        send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": "Not logged in \u00b7 Please run /login"}}); return
     if "many tool calls" in text:   # C7: 1200 tool calls at once (written a step at a time, the rest at shutdown)
         for k in range(1200):
             rc = "many_%d" % k

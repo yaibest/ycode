@@ -4,6 +4,7 @@
 #include "base/util.h"
 #include "proto/evhead.h"
 #include "proto/link.h"
+#include "core/remote/service.h"
 #include "core/core_internal.h"
 #include "core/agent/errand.h"
 #include "core/bot/watch.h"
@@ -2615,8 +2616,18 @@ static void on_env_ready(uv_async_t *a) {
 /* ---- a core of its own process (research/ycode-core拆分设计.html 8): it stays while it has work, and for
  * YC_CORE_LINGER after its last client went with nothing to do; then it ends ---- */
 #define YC_CORE_LINGER 600   /* seconds; YCODE_CORE_LINGER in tests */
+#define SUCCESSOR_WAIT 30    /* seconds the core this one starts at its end waits for the data folder */
 
-static struct { bool serving, retiring; double idle_since; double linger; } SERVE;
+static struct {
+    bool serving, retiring;
+    bool service;      /* a system's service keeps it (`ycoded service`): it never lingers out, and comes back by itself */
+    bool successor;    /* it retires with something that must go on (resident): it starts the next one itself */
+    char build[128];   /* the build of ~/.ycode/bin it is, "" another program */
+    double idle_since, linger;
+#ifndef _WIN32
+    uv_signal_t term;
+#endif
+} SERVE;
 
 /* a client of another build came: this core ends as soon as it has nothing to do, whoever is connected (they reconnect
  * to a new core of their build) */
@@ -2624,6 +2635,13 @@ void yc_core_retire(void) {
     if (SERVE.retiring) return;
     SERVE.retiring = true;
     fprintf(stderr, "ycode core: a client of another build: retiring once idle\n");
+}
+
+/* plan 29 BR6: an SSH window's bridge says which build this machine is to run now (NULL not one of those), or a service waits
+ * for the data folder. This core ends once idle when it is another of the builds installed so */
+void yc_core_superseded(const char *current, bool take_over) {
+    if (take_over && !SERVE.service) { yc_core_retire(); return; }
+    if (current && SERVE.build[0] && strcmp(current, SERVE.build)) yc_core_retire();
 }
 
 /* work that must not stop when the windows go: a turn, a message waiting its turn, a limit to go on after, a
@@ -2638,18 +2656,24 @@ int yc_core_work(void) {
     return n + (yc_term_busy() ? 1 : 0);
 }
 
-static bool busy(void) {
-    /* a bot's schedule that can fire keeps a core with no tray too (headless; docs/design/product/tray-resident.md);
-     * remote on: remote clients come through its helper (batch 9) */
-    return yc_core_work() > 0 || yc_sshjob_running() > 0 || yc_autos_resident() || yc_remote_host_running();
-}
+static bool working(void) { return yc_core_work() > 0 || yc_sshjob_running() > 0; }
+
+/* a bot's schedule that can fire keeps a core with no tray too (headless; docs/design/product/tray-resident.md), and a channel
+ * somebody may write on (plan 29 BR6); remote on: remote clients come through its helper (batch 9) */
+static bool resident(void) { return yc_autos_resident() || yc_chans_resident() || yc_remote_host_running(); }
 
 static void check_linger(void) {
     if (!SERVE.serving || CORE.quitting) return;
-    if (SERVE.retiring && !busy()) { fprintf(stderr, "ycode core: retired (another build's windows came)\n"); cmd_quit(); return; }
+    if (SERVE.retiring && !working()) {   /* (what is resident goes on in the next one: its times, its channels are in the database) */
+        SERVE.successor = resident() && !SERVE.service;
+        fprintf(stderr, "ycode core: retired (another build's windows came)\n");
+        cmd_quit();
+        return;
+    }
+    if (SERVE.service) return;
     double now = yb_now();
     /* the tray in process is a client for as long as the core runs: a resident core never lingers out (batch 11) */
-    if (yc_clients_count() > 0 || yc_clients_inproc() || busy()) { SERVE.idle_since = 0; return; }
+    if (yc_clients_count() > 0 || yc_clients_inproc() || working() || resident()) { SERVE.idle_since = 0; return; }
     if (!SERVE.idle_since) SERVE.idle_since = now;
     if (now - SERVE.idle_since >= SERVE.linger) {
         fprintf(stderr, "ycode core: no client and nothing to do for %.0f s: ending\n", SERVE.linger);
@@ -3046,6 +3070,11 @@ static void core_main(void *arg) {
     yc_bots_free();
     yc_groups_free();
     yc_turns_free();
+    if (SERVE.successor) {   /* (it waits for the lock this process has till its end) */
+        char *dir = yb_data_dir(), *err = NULL;
+        if (!yc_core_launch(dir, SUCCESSOR_WAIT, &err)) fprintf(stderr, "ycode core: the next core could not be started: %s\n", err ? err : "?");
+        free(dir); free(err);
+    }
 }
 
 /* a thread as a client first sees it (its first view, or its project taken back) */
@@ -3162,11 +3191,25 @@ const yc_link_impl YC_LINK_INPROC = { inproc_start, NULL, inproc_stop, inproc_se
 /* `ycode --core`: the core as a process of its own (research/ycode-core拆分设计.html 9). The data folder's lock first
  * (another core has it: exit 3, the window connects to that one); then the token and pid files, the endpoint, and the
  * core as in process. 0 ready; else the exit status. with_inproc: the tray is a client in process too (batch 11). */
+#ifndef _WIN32
+static void on_term(uv_signal_t *s, int sig) { (void)s; (void)sig; fprintf(stderr, "ycode core: told to end\n"); cmd_quit(); }
+#endif
+
 static int serve_prepare(bool with_inproc) {
     char *dir = yb_data_dir(), *run = yb_printf("%s/run", dir);
     yb_fs_mkdirs(run, YB_FS_SHARED, NULL);
     char *lock = yb_printf("%s/core.lock", run);
-    if (!yb_lock_take(lock)) { fprintf(stderr, "ycode core: another core has %s\n", dir); return 3; }
+    /* a service waits as long as another core has the folder; one started by a core that was ending, some seconds */
+    const char *sv = getenv("YCODE_SERVICE"), *af = getenv("YCODE_CORE_AFTER");
+    SERVE.service = sv && !strcmp(sv, "1");
+    double until = yb_now() + (af ? atof(af) : 0);
+    uv_os_unsetenv("YCODE_SERVICE");   /* (not its agents', nor a core one of them starts) */
+    uv_os_unsetenv("YCODE_CORE_AFTER");
+    for (bool said = false; !yb_lock_take(lock); said = true) {
+        if (!SERVE.service && yb_now() >= until) { fprintf(stderr, "ycode core: another core has %s\n", dir); return 3; }
+        if (!said) fprintf(stderr, "ycode core: another core has %s: waiting for it to end\n", dir);
+        uv_sleep(SERVE.service ? 500 : 100);
+    }
     unsigned char r[32];
     char tok[65];
     if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) { fprintf(stderr, "ycode core: no randomness for its token\n"); return 1; }
@@ -3175,6 +3218,7 @@ static int serve_prepare(bool with_inproc) {
     char pid[32];
     yb_snprintf(pid, sizeof pid, "%lld\n", (long long)yb_self_pid());
     if (!write_private(tpath, tok) || !write_private(ppath, pid)) { fprintf(stderr, "ycode core: %s not writable\n", run); return 1; }
+    yc_bin_self(SERVE.build, sizeof SERVE.build);
     const char *lg = getenv("YCODE_CORE_LINGER");
     SERVE.linger = lg && *lg ? atof(lg) : YC_CORE_LINGER;
     SERVE.serving = true;
@@ -3183,6 +3227,13 @@ static int serve_prepare(bool with_inproc) {
     signal(SIGHUP, SIG_IGN);
 #endif
     core_setup();   /* (yc_core_out: the tray's events in the resident process; else unused, kept for the code that counts it) */
+#ifndef _WIN32
+    if (SERVE.service) {   /* the machine goes down, or the service is stopped: as a complete quit */
+        uv_signal_init(&CORE.loop, &SERVE.term);
+        uv_signal_start(&SERVE.term, on_term, SIGTERM);
+        uv_unref((uv_handle_t *)&SERVE.term);
+    }
+#endif
     char *endpoint = yb_core_endpoint(dir);
     if (!yc_clients_listen(&CORE.loop, endpoint, tok, client_gone, with_inproc)) { fprintf(stderr, "ycode core: cannot listen on %s\n", endpoint); return 1; }
     fprintf(stderr, "ycode core: pid %s on %s%s\n", pid, endpoint, with_inproc ? " (with the tray)" : "");

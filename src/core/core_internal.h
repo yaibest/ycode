@@ -61,6 +61,7 @@
  *     bridge.c        `ycode --bridge`: what an SSH client runs here; the line (proto/bridgeline.h), then bytes both ways
  *     browse.c        RK_BROWSE: a folder's folders, for a remote window adding a project
  *     host.c          `ycode --remote-host`: the helper process, libnpf's; a device's service, a connection to the core
+ *     service.c, servicetext.c  `ycoded service`: the core kept running by the system; which installed build is current; a core started apart
  *     hostcfg.c       remote/host.json: on or off, the direct listener, its key
  *     hostrun.c       the helper started, watched, started again (3 a minute at most); RK_REMOTE, CMD_REMOTE
  *     platfetch.c     a platform by its address: /.well-known/ycode-platform.json fetched, compared with the ones kept
@@ -466,6 +467,7 @@ struct yc_ch_event;
 void yc_chans_load(void);                        /* chanhost.c: at start (after the bots): the channels, their tokens read, started */
 void yc_chans_stop(void);                        /* quitting: every one stopped, while the loop still runs */
 void yc_chans_shutdown(void);
+bool yc_chans_resident(void);                    /* one is on: somebody may write there: the core stays */
 void yc_chans_bot_changed(int64_t bot);          /* its home, its pause, bots on or off: its channels started or stopped (0: all) */
 void yc_chans_bot_gone(int64_t bot);             /* its channels deleted */
 void yc_chan_command(int64_t bot, int op, const char *json);   /* CMD_BOT_CHANNEL */
@@ -501,6 +503,7 @@ void yc_botchan_event(int64_t chan, int64_t bot, const char *kind, const char *o
 void yc_botchan_answer(int64_t chan, int64_t id, int choice, const char *from_id, const char *reply_to, const char *owner);
 void yc_botchan_sent(int64_t chan, int64_t id, int result, const char *why, const char *msg);
 void yc_botchan_turn_ended(yc_thread *t, const char *error);   /* a turn a channel's message began: its answer sent */
+void yc_botchan_login_lost(yc_thread *t, const char *error);   /* a turn of a bot's failed: when its agent is signed out, its owner told on its channels */
 void yc_botchan_tick(void);                      /* auto.c's tick: the outbox's answers due */
 void yc_botchan_second(void);                    /* each second: the same, when one is due by now */
 void yc_botchan_connected(int64_t chan);         /* it is again: what waited for that goes (with the next second) */
@@ -1254,6 +1257,7 @@ void yc_clients_raise(uint32_t from, const char *args);   /* CMD_RAISE */
 void yc_clients_bye(void);                 /* CMD_QUIT from a client: EV_BYE to every client */
 int yc_core_work(void);                    /* core.c: threads working and terminals running a program (0 none) */
 void yc_core_retire(void);                 /* core.c: a client of another build: end once idle */
+void yc_core_superseded(const char *current, bool take_over);   /* core.c: the build this machine is to run now, or a service waits: retire */
 /* batch 9 (docs/design/remote/remote.md): remote clients (by CMD_BRIDGE), their grade, the hello's facts */
 bool yc_client_remote(uint32_t id);        /* came by a bridge (SSH, the remote host's helper) */
 const char *yc_client_name(uint32_t id);   /* its hello's name, "" none */

@@ -14,6 +14,7 @@
  * read until it is under half (the core's own budget for a remote client, core/clients.c, is what shapes the flow; this
  * only keeps the bridge's memory bounded). Ends when either side ends. */
 #include "base/util.h"
+#include "core/remote/service.h"
 #include "os/daemon.h"
 #include "os/fs.h"
 #include "proto/bridgeline.h"
@@ -107,6 +108,7 @@ static void start_pumping(void) {
     m->s1 = yb_strdup(B.token);
     m->s2 = yb_strdup("ssh");
     m->i1 = YC_SCOPE_FULL;
+    m->s4 = yc_bin_adopt();   /* the build this machine is to run: an older core ends once idle, this one or a later one follows */
     char *f = yc_wire_encode(m, &n);
     yc_msg_free(m);
     put(&B.up, f, n);
@@ -117,25 +119,6 @@ static void start_pumping(void) {
 
 static void try_connect(void);
 
-#if !defined(_WIN32) && !defined(__APPLE__)
-/* Linux (remote.md "衔接"): some distributions' logind ends a user's processes when the SSH session goes
- * (KillUserProcesses=yes), the core and its agents with it. Started by `systemd-run --user` the core is a unit of the
- * user's manager, outside the session's scope. False: no systemd-run, no user manager, or it failed: started as before */
-static bool systemd_spawn(const char *exe) {
-    if (!getenv("XDG_RUNTIME_DIR") || getenv("YCODE_NO_SYSTEMD_RUN")) return false;
-    char *setenv_arg = yb_printf("--setenv=YCODE_DATA_DIR=%s", B.dir);
-    char *args[] = { "systemd-run", "--user", "--quiet", "--collect", setenv_arg, (char *)exe, "--core", NULL };
-    uv_process_t p;
-    uv_process_options_t o = { .file = "systemd-run", .args = args, .flags = UV_PROCESS_DETACHED };
-    int rc = uv_spawn(B.loop, &p, &o);
-    free(setenv_arg);
-    if (rc != 0) return false;
-    uv_unref((uv_handle_t *)&p);   /* (it returns once the unit started: not waited for, the connect retries are) */
-    uv_close((uv_handle_t *)&p, NULL);
-    return true;
-}
-#endif
-
 static void on_connected(uv_connect_t *c, int status) {
     (void)c;
     if (status == 0) {
@@ -145,18 +128,14 @@ static void on_connected(uv_connect_t *c, int status) {
     }
     uv_close((uv_handle_t *)&B.core, NULL);
     if (!B.spawned) {   /* no core: one started (it keeps running after this bridge, as a window's does) */
-        char *exe = yb_self_exe(), *log = yb_printf("%s/core.log", B.dir), *err = NULL;
+        char *err = NULL;
         B.spawned = true;
-#if !defined(_WIN32) && !defined(__APPLE__)
-        if (exe && systemd_spawn(exe)) { free(exe); free(log); uv_timer_start(&B.retry, (uv_timer_cb)try_connect, 100, 0); return; }
-#endif
-        if (!exe || !yb_spawn_core(exe, B.dir, log, &err)) {
+        if (!yc_core_launch(B.dir, 0, &err)) {
             fprintf(stderr, "ycode bridge: cannot start the core: %s\n", err ? err : "?");
-            free(exe); free(log); free(err);
+            free(err);
             stop_all(2);
             return;
         }
-        free(exe); free(log);
     }
     if ((double)uv_hrtime() / 1e9 - B.began > BRIDGE_CONNECT_WAIT) {
         fprintf(stderr, "ycode bridge: the core did not answer on %s\n", B.endpoint);

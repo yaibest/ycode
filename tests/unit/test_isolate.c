@@ -132,6 +132,12 @@ static void texts(void) {
 }
 
 void test_isolate(void) {
+    static const char *const LOST[] = { "Not logged in \xc2\xb7 Please run /login", "Failed to authenticate. API Error: 401 {\"type\":\"error\"}", "unexpected status 401 Unauthorized: Missing bearer",
+                                        "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.", "Authentication required", "OAuth token has expired" };
+    for (size_t i = 0; i < sizeof LOST / sizeof LOST[0]; i++) CHECK(yc_login_lost(LOST[i], strlen(LOST[i])));
+    static const char *const KEPT[] = { "", "API Error: 529 Overloaded", "You've hit your limit \xc2\xb7 resets 3pm", "process exited with status 1", "connection refused", "4010 files changed" };
+    for (size_t i = 0; i < sizeof KEPT / sizeof KEPT[0]; i++) CHECK(!yc_login_lost(KEPT[i], strlen(KEPT[i])));
+
     table();
     texts();
     char buf[256], *work = unit_tmpdir(buf, sizeof buf, "ycode-isolate");

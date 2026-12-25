@@ -25,6 +25,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (in < -1 || in > 1 || (email && (in != 1 || strlen(email) > 200 || !yb_utf8_valid(email, strlen(email))))) abort();
         free(email);
     }
+    yc_login_lost(text, size);
     char *why = yc_login_why(text, size);
     if (why && (!*why || strlen(why) > YC_LOGIN_WHY_MAX || !yb_utf8_valid(why, strlen(why)))) abort();
     free(why);

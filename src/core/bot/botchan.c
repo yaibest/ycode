@@ -11,6 +11,7 @@
  * The words sent to a person on a channel are in English and Chinese both: the core has no language of its own. */
 #include "core/core_internal.h"
 #include "proto/sshtext.h"
+#include "core/agent/logintext.h"
 #include "core/bot/channel.h"
 #include "core/bot/chanfiles.h"
 #include "core/store.h"
@@ -381,6 +382,37 @@ void yc_botchan_turn_ended(yc_thread *t, const char *error) {
     else if (text && !says_no_reply(text)) { char *c = cleaned(text); reply(chan, ref, c); free(c); }
     free(text);
     free(ref);
+}
+
+/* ---- plan 29 BR6: a run of the bot's, or an answer, failed because its agent is not signed in on this computer: to its owner's
+ * private chat on each of its channels, once a day an agent (in memory: a restart may say it again) ---- */
+#define LOST_KEPT 32   /* bots and agents said so lately; past it the oldest is forgotten */
+#define LOST_AGAIN (24 * 3600)
+static struct { int64_t bot, at; char agent[80]; } said_lost[LOST_KEPT];
+
+static void lost_row(void *u, int64_t chan) { reply(chan, yc_chan_owner_addr(chan), u); }
+
+void yc_botchan_login_lost(yc_thread *t, const char *error) {
+    int64_t bot = error ? yc_bot_of_thread(t) : 0;
+    if (!bot || !t->agent || !yc_login_lost(error, strlen(error))) return;
+    int64_t now = yc_bot_now();
+    int at = 0;
+    for (int i = 0; i < LOST_KEPT; i++) {
+        if (said_lost[i].bot == bot && !strcmp(said_lost[i].agent, t->agent)) { if (now - said_lost[i].at < LOST_AGAIN) return; at = i; break; }
+        if (said_lost[i].at < said_lost[at].at) at = i;
+    }
+    said_lost[at].bot = bot;
+    said_lost[at].at = now;
+    yb_snprintf(said_lost[at].agent, sizeof said_lost[at].agent, "%s", t->agent);
+    char host[UV_MAXHOSTNAMESIZE] = "?";
+    size_t cap = sizeof host;
+    uv_os_gethostname(host, &cap);
+    const yc_agent *a = yc_agent_find(t->agent);
+    const char *name = a && a->name ? a->name : t->agent;
+    char *text = yb_printf("%s is not signed in on %s any more: what I run there fails until you sign in again on that computer.\n"
+                           "%s \xe5\x9c\xa8 %s \xe4\xb8\x8a\xe7\x9a\x84\xe7\x99\xbb\xe5\xbd\x95\xe5\xb7\xb2\xe7\xbb\x8f\xe5\xa4\xb1\xe6\x95\x88\xef\xbc\x9a\xe5\x9c\xa8\xe9\x82\xa3\xe5\x8f\xb0\xe7\x94\xb5\xe8\x84\x91\xe4\xb8\x8a\xe9\x87\x8d\xe6\x96\xb0\xe7\x99\xbb\xe5\xbd\x95\xe4\xb9\x8b\xe5\x89\x8d\xef\xbc\x8c\xe6\x88\x91\xe5\x9c\xa8\xe9\x82\xa3\xe9\x87\x8c\xe5\x81\x9a\xe4\xb8\x8d\xe4\xba\x86\xe4\xba\x8b\xe3\x80\x82", name, host, name, host);
+    yc_chans_each(bot, lost_row, text);
+    free(text);
 }
 
 /* ---- a channel's turn asks for permission: to the owner's own chat, one button a choice; the owner's press answers it ---- */

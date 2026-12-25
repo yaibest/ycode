@@ -9,6 +9,7 @@
 
 #define YC_LOGIN_URL_MAX 4096    /* a longer address is not taken */
 #define YC_LOGIN_WHY_MAX 380
+#define YC_LOGIN_LOST_MAX 4096   /* bytes of an error looked at */
 
 /* a login under way: the page to open, a code to compare or enter there, whether the code the page gives is waited for on
  * stdin. Only what is there whole (its line's end seen): called again as more comes. Free the two */
@@ -20,5 +21,9 @@ void yc_login_read(const char *text, size_t n, yc_login_said *out);
 int yc_login_state(const char *cli, int64_t status, const char *text, size_t n, char **email);
 
 char *yc_login_why(const char *text, size_t n);   /* why a command failed: its last line, without colours; NULL none */
+
+/* a turn's error says its agent is not signed in (any more): the CLIs' own words, and a 401. Only for telling its owner: words of
+ * another kind may be taken for it, a new wording not */
+bool yc_login_lost(const char *text, size_t n);
 
 #endif

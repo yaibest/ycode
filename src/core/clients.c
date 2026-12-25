@@ -11,6 +11,7 @@
  * the core worked, one that does not answer (no frame for CLIENT_SILENT, or its window not taking what waits for it for
  * CLIENT_STUCK, as its pings say). */
 #include "core/core_internal.h"
+#include "core/remote/service.h"
 #include "core/lanes.h"
 #include "proto/route.h"
 #include "proto/wire.h"
@@ -716,6 +717,7 @@ static void on_frame(void *u, yc_msg *m) {
         if (m->i2 & 1) { c->mux = true; c->rd.stop = true; }   /* records follow (proto/chan.h): on_read takes the rest */
         yb_snprintf(c->route, sizeof c->route, "%s", m->s2 ? m->s2 : "ssh");
         yb_snprintf(c->device, sizeof c->device, "%s", m->s3 ? m->s3 : "");
+        yc_core_superseded(m->s4, m->i3 == YC_BRIDGE_TAKE_OVER);
         yc_msg_free(m);
         return;
     }

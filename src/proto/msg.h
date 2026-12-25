@@ -372,7 +372,9 @@ enum {
     CMD_BRIDGE,            /* batch 9 (docs/design/remote/remote.md): the first frame of a connection that carries a remote client (the
                               SSH bridge, `ycode --bridge`; the remote host's helper, `ycode --remote-host`), before that client's own
                               CMD_HELLO: s1 the core's token, s2 the route ("ssh", "npf"), s3 the device's key fingerprint (npf; NULL
-                              by SSH), i1 the YC_SCOPE_* it is let in with (VIEW or FULL). Not valid later, nor from a client */
+                              by SSH), i1 the YC_SCOPE_* it is let in with (VIEW or FULL). s4 the build this machine is to run now (the
+                              bridge's; NULL: it is not one an SSH window installed): a core of another one installed so ends once idle;
+                              i3 1: a service waits for the data folder: this core ends once idle. Not valid later, nor from a client */
     /* new kinds go at the end (both enums; before CMD_KINDS): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
     CMD_ENV,               /* batch 9 (remote.md "环境目录"), to the window's own core: i1 YC_ENV_*: SET s1 an environment's JSON
                               ({id ("" a new one), name, route ("ssh:<target>"), platform}); DELETE s1 its id (its window's state,

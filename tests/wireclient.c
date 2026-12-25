@@ -7,7 +7,7 @@
  *   hello [name] [build] [lowest] [newest]   CMD_HELLO; waits for EV_HELLO, prints "hello <its s1>"
  *   send <KIND> [s1] [i1]                    a command (by its name, below)
  *   sendf <KIND> field=value ...             a command with its fields: project, thread, seq, i1..i3, s1..s4 (a value's
- *                                            "%20" a space; project=@ the last EV_PROJECT's id, thread=@ the last EV_THREAD's,
+ *                                            "%20" a space; ver=@ the last bot's; project=@ the last EV_PROJECT's id, thread=@ the last EV_THREAD's,
  *                                            seq=@ the request the last EV_SUMMARY said waits)
  *   expect <KIND> [ms] [text]                waits for an event of that kind (s1 containing text); prints "got ..."
  *   expecti <KIND> <i1> [ms]                 waits for an event of that kind whose i1 is that
@@ -43,7 +43,7 @@ static const struct { const char *name; int kind; } KINDS[] = {
     { "EV_ITEM", EV_ITEM }, { "EV_NOTIFIER", EV_NOTIFIER }, { "CMD_THREAD_SEEN", CMD_THREAD_SEEN }, { "CMD_PERMISSION", CMD_PERMISSION }, { "CMD_ENV", CMD_ENV }, { "CMD_DEVICE", CMD_DEVICE }, { "CMD_REMOTE", CMD_REMOTE }, { "EV_REMOTE_KEY", EV_REMOTE_KEY }, { "EV_ENVS", EV_ENVS }, { "CMD_UI_STATE_GET", CMD_UI_STATE_GET }, { "CMD_UI_STATE_SAVE", CMD_UI_STATE_SAVE }, { "EV_UI_STATE", EV_UI_STATE }, { "EV_APPEND", EV_APPEND }, { "EV_STATUS", EV_STATUS }, { "EV_SUMMARY", EV_SUMMARY },
     { "CMD_PING", CMD_PING }, { "CMD_QUIT", CMD_QUIT }, { "CMD_PROMPT", CMD_PROMPT }, { "CMD_ADD_PROJECT", CMD_ADD_PROJECT },
     { "CMD_RAISE", CMD_RAISE }, { "CMD_BYE", CMD_BYE }, { "CMD_UPDATE", CMD_UPDATE }, { "CMD_NEW_THREAD", CMD_NEW_THREAD },
-    { "CMD_SETTINGS_SET", CMD_SETTINGS_SET }, { "CMD_BOT_CREATE", CMD_BOT_CREATE }, { "EV_BOT", EV_BOT }, { "CMD_DESK_OPEN", CMD_DESK_OPEN },
+    { "CMD_SETTINGS_SET", CMD_SETTINGS_SET }, { "CMD_BOT_CREATE", CMD_BOT_CREATE }, { "CMD_BOT_CHANNEL", CMD_BOT_CHANNEL }, { "EV_BOT", EV_BOT }, { "CMD_DESK_OPEN", CMD_DESK_OPEN },
     { "CMD_DESK", CMD_DESK }, { "EV_DESK", EV_DESK }, { "CMD_CANCEL", CMD_CANCEL }, { "CMD_DELETE_THREAD", CMD_DELETE_THREAD },
     { "CMD_SET_CONFIG", CMD_SET_CONFIG }, { "EV_THREAD_GONE", EV_THREAD_GONE }, { "CMD_SRV", CMD_SRV }, { "CMD_SRV_ANSWER", CMD_SRV_ANSWER },
     { "CMD_SRV_FILE", CMD_SRV_FILE }, { "EV_SRV_ASK", EV_SRV_ASK },
@@ -96,6 +96,7 @@ static bool fill(int ms) {
     return true;
 }
 
+static uint64_t last_bot;                     /* the last EV_BOT's with its folder there (ver=@) */
 static int64_t last_project, last_thread;   /* the ids the last EV_PROJECT and EV_THREAD named (sendf's "@") */
 static int last_srv_ask;                      /* EV_SRV_ASK's number (seq=ask) */
 static const struct { const char *name; int kind; } RKS[] = {   /* `sub`'s */
@@ -129,6 +130,7 @@ static yc_msg *next_event(double until) {
             rlen -= used;
             if (m->kind == EV_PROJECT) last_project = m->project;
             if (m->kind == EV_THREAD) last_thread = m->thread;
+            if (m->kind == EV_BOT && m->project > 0) last_bot = m->ver;
             if (m->kind == EV_SUMMARY && m->i1 > 0) last_ask = m->seq;
             if (m->kind == EV_SRV_ASK && m->i2) { last_srv_ask = m->seq; printf("asked %d\n", m->i1); }
             return m;
@@ -242,6 +244,7 @@ int main(int argc, char **argv) {
                 const char *f = w[k];
                 if (!strcmp(f, "project")) m->project = !strcmp(v, "@") ? last_project : atoll(v);
                 else if (!strcmp(f, "thread")) m->thread = !strcmp(v, "@") ? last_thread : atoll(v);
+                else if (!strcmp(f, "ver")) m->ver = !strcmp(v, "@") ? last_bot : (uint64_t)atoll(v);
                 else if (!strcmp(f, "seq")) m->seq = !strcmp(v, "@") ? last_ask : !strcmp(v, "ask") ? last_srv_ask : atoi(v);
                 else if (!strcmp(f, "i1")) m->i1 = atoi(v);
                 else if (!strcmp(f, "i2")) m->i2 = atoi(v);
