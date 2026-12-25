@@ -55,6 +55,7 @@
 - **争用基准**（V3，2026-12-04，`tests/bench.sh contention`，只记录）：5 万个文件的仓库加一个 3000 条的线程，把这些键的副本丢掉再要（core 从头算，和“缓存没了再回来”一样）：git 状态、工作区改动、根文件夹、一个子文件夹、文件索引、分支、长线程的一页；先在什么都不做时各要 4 轮，再在选中线程的 agent 一轮接一轮地跑（mock 的 “tools”，审批自动允许；每轮两次 checkpoint 和 turn 统计）、每 250 ms 写一个文件时各要 12 轮。每项输出 p95、p50、最长，再输出 UI 侧的直方图和 core 的车道（`contention-core lane …`，即 `RK_STATS`）。数字见下面“争用”。
 - **住在不关机的机器上的 bot**：`tools/orb-bot.sh`（要 OrbStack，约 3 分钟，不在 `run.sh` 里）。它建一台虚拟机 `ycode-e2e-bot`，编一份 Linux 的 `ycoded`，用假的 Telegram 和 mock agent 走一遍：只有渠道也留得住 core、`service install` 接管、core 被杀后回来、新构建接替而旧构建不接替、整机重启且没人登录时照样回答、登录失效告诉主人一次、卸载干净。跑完删掉虚拟机；`YCODE_ORB_KEEP=1` 留着，`YCODE_ORB_REUSE=1` 接着用。改到 `core/remote/service.c`、`check_linger` 或 bridge 起 core 的部分后跑它。
 - **`make check`**（T4，2026-11-30）：`tools/check.sh`：构建、单元测试、层的检查、生成的表、fuzz 种子回放、Windows 和 Linux 的交叉语法检查（`check-cross.sh` 8 个文件同时）。先构建，其余互不相干，一起跑（2026-12-25；之前一项接一项，约三分钟），总时间就是最长的那一项：约 65 秒（单元测试），新工作树第一次 143 秒（要编译 45 个 fuzz 目标，多占 1.2 GB）。没过的一次全报出来，不停在第一个。`make hooks` 把 `tools/hooks/pre-push` 装进 `.git/hooks`，推送前先跑它（`YCODE_NO_CHECK=1 git push` 跳过）。自测不在里面，全量照旧用 `tests/run.sh`。
+- **新工作树**（2026-12-25）：`tools/worktree-setup.sh` 写在 `.ycode/run.json` 的 `worktree.setup` 里，YCode 开的工作树经你同意后自己跑（手动就在工作树里跑一次）：子模块从本机主目录的那一份拿（`.git/modules`，不联网，指针指向还没推送的提交也行），链上不进版本管理的 zig（`check-cross.sh` 要用），再编译一遍，共约 42 秒。
 
 ## 大仓库和大文档的基准（T6、K11，2026-11-30）
 
