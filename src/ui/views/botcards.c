@@ -34,9 +34,13 @@ static int64_t num(yyjson_val *o, const char *key) { return yyjson_get_sint(yyjs
 /* what and when, for a person: "Each minute, woken when it says something new · next Wed 18:00" */
 void ui_bot_auto_when(yyjson_val *a, bool next, char *out, size_t cap) {
     char when[96], line[160] = "";
-    ui_bot_when_words(str(a, "schedule"), num(a, "at"), when, sizeof when);
-    const char *how = *str(a, "precheck") ? num(a, "check_when") == 1 ? TR(bot_card_changed) : TR(bot_card_success) : NULL;
-    if (next && num(a, "next") > 0 && !num(a, "at") && yyjson_get_bool(yyjson_obj_get(a, "enabled"))) {
+    bool watch = *str(a, "watch") != 0;   /* (plan 29: a command kept running) */
+    if (watch) yb_snprintf(when, sizeof when, "%s", yyjson_get_bool(yyjson_obj_get(a, "once")) ? TR(bot_when_watch_once) : TR(bot_when_watch));
+    else ui_bot_when_words(str(a, "schedule"), num(a, "at"), when, sizeof when);
+    const char *match = str(a, "match");
+    if (watch && *match) TRF(line, sizeof line, bot_card_match, TS("match", match));
+    const char *how = watch ? yyjson_get_bool(yyjson_obj_get(a, "once")) ? TR(bot_card_watch_once) : TR(bot_card_watch) : *str(a, "precheck") ? num(a, "check_when") == 1 ? TR(bot_card_changed) : TR(bot_card_success) : NULL;
+    if (next && !watch && num(a, "next") > 0 && !num(a, "at") && yyjson_get_bool(yyjson_obj_get(a, "enabled"))) {
         char w[40];
         ui_bot_when_text(num(a, "next"), w, sizeof w);
         TRF(line, sizeof line, bot_card_next, TS("when", w));
@@ -72,7 +76,8 @@ static void auto_facts(cui_ctx *ui, yyjson_val *a, bool next, bool prompt) {
     char line[320];
     ui_bot_auto_when(a, next, line, sizeof line);
     kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
-    if (*str(a, "precheck")) cui_selectable(ui, "check") { kit_text(ui, str(a, "precheck"), .small = true, .mono = true, .fill = true); }
+    const char *cmd = *str(a, "watch") ? str(a, "watch") : str(a, "precheck");
+    if (*cmd) cui_selectable(ui, "check") { kit_text(ui, cmd, .small = true, .mono = true, .fill = true); }
     if (prompt && *str(a, "prompt")) cui_selectable(ui, "prompt") { kit_text(ui, str(a, "prompt"), .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
 }
 
@@ -81,7 +86,7 @@ static void auto_body(cui_ctx *ui, const ui_bot *b, yyjson_val *a) {
     bool on = yyjson_get_bool(yyjson_obj_get(a, "enabled")), over = !on && !num(a, "next") && (num(a, "at") || num(a, "until") || yyjson_get_bool(yyjson_obj_get(a, "once"))) && num(a, "fails") < YC_AUTO_FAILS;
     cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
         kit_text(ui, str(a, "name"), .medium = true, .fill = true, .nowrap = true);
-        const char *is = on ? b->paused ? TR(bot_card_bot_paused) : NULL : over ? TR(bot_card_over) : num(a, "fails") >= YC_AUTO_FAILS ? TR(bot_card_stopped) : TR(bot_off);
+        const char *is = on ? b->paused ? TR(bot_card_bot_paused) : NULL : over ? TR(bot_card_over) : num(a, "fails") >= YC_AUTO_FAILS ? *str(a, "watch") ? TR(bot_card_stopped_watch) : TR(bot_card_stopped) : TR(bot_off);
         if (is) kit_text(ui, is, .small = true, .tone = num(a, "fails") >= YC_AUTO_FAILS && !on ? KIT_TONE_WARNING : KIT_TONE_DIM, .nowrap = true);
     }
     auto_facts(ui, a, true, false);
@@ -155,7 +160,7 @@ static void proposal_body(cui_ctx *ui, yyjson_val *root, yyjson_val *q) {   /* a
     kit_text(ui, title, .medium = true, .fill = true);
     if (*str(q, "detail")) cui_selectable(ui, "detail") { kit_text(ui, str(q, "detail"), .small = true, .tone = KIT_TONE_MUTED, .fill = true); }   /* (who it is, in its words) */
     if (f) {
-        if (*str(f, "schedule") || num(f, "at") || !was) auto_facts(ui, f, false, true);
+        if (*str(f, "schedule") || num(f, "at") || *str(f, "watch") || !was) auto_facts(ui, f, false, true);
         else {   /* (a change of something else: its new words) */
             if (*str(f, "precheck")) cui_selectable(ui, "check") { kit_text(ui, str(f, "precheck"), .small = true, .mono = true, .fill = true); }
             if (*str(f, "prompt")) cui_selectable(ui, "prompt") { kit_text(ui, str(f, "prompt"), .small = true, .tone = KIT_TONE_MUTED, .fill = true); }

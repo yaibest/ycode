@@ -127,7 +127,7 @@ void ui_bot_test_create(const char *name, const char *agent, const char *soul) {
 /* ---- an automation's form (the bot page's view of one; the list is the overview's: bothome.c) ---- */
 static struct {
     int64_t bot, edit_id;     /* whose; the one edited, 0 a new one */
-    char name[96], prompt[4096], cron[64], time[8], check[256];
+    char name[96], prompt[4096], cron[64], time[8], check[1025], watch[1025], match[201];
     char at[24], until[24];   /* batch 21: one time instead of a schedule, its end ("2026-12-24 18:00") */
     bool changed_only, low, once, more;   /* its check says something new, not only exits 0; a tier under its bot's permission; "Advanced" open */
     bool wanted;              /* asked for: filled in once it is here (a new one: at once) */
@@ -139,7 +139,7 @@ static struct {
     bool focus;
 } A;
 
-enum { PRESET_ONCE, PRESET_HOURLY, PRESET_DAILY, PRESET_WEEKDAYS, PRESET_WEEKLY, PRESET_CUSTOM, PRESETS };
+enum { PRESET_ONCE, PRESET_HOURLY, PRESET_DAILY, PRESET_WEEKDAYS, PRESET_WEEKLY, PRESET_CUSTOM, PRESET_WATCH, PRESETS };
 
 void ui_bot_automation_edit(int64_t bot, int64_t id) {   /* id 0: a new one */
     memset(&A, 0, sizeof A);
@@ -173,6 +173,7 @@ static void time_field(int64_t t, char *out, size_t cap) {
 static bool form_cron(char *out, size_t cap) {
     if (A.until[0] && !local_time_of(A.until)) return false;
     if (A.preset == PRESET_ONCE) { out[0] = 0; return local_time_of(A.at) > 0; }
+    if (A.preset == PRESET_WATCH) { out[0] = 0; return A.watch[0] != 0; }   /* (plan 29 BR3: always running) */
     if (A.preset == PRESET_CUSTOM) { yb_snprintf(out, cap, "%s", A.cron); return A.cron[0] != 0; }
     if (A.preset == PRESET_HOURLY) { yb_snprintf(out, cap, "0 * * * *"); return true; }
     int h = -1, m = -1;
@@ -220,6 +221,9 @@ static void fill(yyjson_val *a) {   /* a (RK_BOT_HOME's), NULL a new one */
     time_field(at ? at : (int64_t)time(NULL) + 3600, A.at, sizeof A.at);
     time_field(num_of(a, "until"), A.until, sizeof A.until);
     if (at) A.preset = PRESET_ONCE;
+    yb_snprintf(A.watch, sizeof A.watch, "%s", text_of(a, "watch"));
+    yb_snprintf(A.match, sizeof A.match, "%s", text_of(a, "match"));
+    if (A.watch[0]) A.preset = PRESET_WATCH;
     A.once = yyjson_get_bool(yyjson_obj_get(a, "once"));
     A.changed_only = num_of(a, "check_when") == 1;
     A.low = yyjson_equals_str(yyjson_obj_get(a, "permission"), "low");
@@ -235,14 +239,15 @@ static void save_form(void) {
     yyjson_mut_obj_add_int(d, o, "bot", A.bot);
     yyjson_mut_obj_add_strcpy(d, o, "name", A.name);
     yyjson_mut_obj_add_strcpy(d, o, "prompt", A.prompt);
-    if (A.preset == PRESET_ONCE) yyjson_mut_obj_add_int(d, o, "at", local_time_of(A.at));
+    if (A.preset == PRESET_WATCH) { yyjson_mut_obj_add_strcpy(d, o, "watch", A.watch); yyjson_mut_obj_add_strcpy(d, o, "match", A.match); }
+    else if (A.preset == PRESET_ONCE) yyjson_mut_obj_add_int(d, o, "at", local_time_of(A.at));
     else yyjson_mut_obj_add_strcpy(d, o, "schedule", cron);
     yyjson_mut_obj_add_int(d, o, "until", A.preset == PRESET_ONCE || !A.until[0] ? 0 : local_time_of(A.until));
     yyjson_mut_obj_add_bool(d, o, "once", A.preset != PRESET_ONCE && A.once);
     yyjson_mut_obj_add_int(d, o, "check_when", A.check[0] && A.changed_only);
     yyjson_mut_obj_add_strcpy(d, o, "permission", A.low ? "low" : "");
     yyjson_mut_obj_add_int(d, o, "grace", A.grace_h * 60);
-    yyjson_mut_obj_add_strcpy(d, o, "precheck", A.check);
+    yyjson_mut_obj_add_strcpy(d, o, "precheck", A.preset == PRESET_WATCH ? "" : A.check);
     yyjson_mut_obj_add_int(d, o, "runs_in", A.runs_in);
     yyjson_mut_obj_add_int(d, o, "auto", A.auto_seg == 0 ? -1 : A.auto_seg == 1 ? 1 : 0);   /* J51 */
     yyjson_mut_obj_add_strcpy(d, o, "agent", A.runs_in == 0 ? A.agent : "");   /* P5b ("": the bot's; the main conversation keeps its own) */
@@ -310,7 +315,7 @@ int ui_bot_run_tone(int s) {
 }
 
 static void form(cui_ctx *ui) {   /* what, when, its check; the rest under "Advanced", open when some of it is said */
-    const char *presets[PRESETS] = { TR(bot_one_time), TR(bot_every_hour), TR(bot_every_day), TR(bot_weekdays), TR(bot_every_week), TR(bot_custom) };
+    const char *presets[PRESETS] = { TR(bot_one_time), TR(bot_every_hour), TR(bot_every_day), TR(bot_weekdays), TR(bot_every_week), TR(bot_custom), TR(bot_when_watch) };
     const char *days[7] = { TR(bot_sun), TR(bot_mon), TR(bot_tue), TR(bot_wed), TR(bot_thu), TR(bot_fri), TR(bot_sat) };
     kit_text(ui, TR(bot_auto_name), .small = true, .tone = KIT_TONE_MUTED);
     kit_input(ui, "auto-name", A.name, sizeof A.name, .framed = true, .autofocus = A.focus, .placeholder = TR(bot_auto_name_hint));
@@ -319,7 +324,7 @@ static void form(cui_ctx *ui) {   /* what, when, its check; the rest under "Adva
     kit_textarea(ui, "auto-prompt", A.prompt, sizeof A.prompt, .framed = true, .height = 96, .placeholder = TR(bot_auto_prompt_hint));
     kit_text(ui, TR(bot_auto_when), .small = true, .tone = KIT_TONE_MUTED);
     cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-        cui_box(ui, .width = CUI_PX(150)) {
+        cui_box(ui, .width = A.preset == PRESET_WATCH ? CUI_FILL : CUI_PX(150)) {   /* (its words are longer, and nothing stands beside it) */
             kit_select_field(ui, "auto-preset", presets[A.preset]) {
                 for (int i = 0; i < PRESETS; i++) { cui_push_id_int(ui, i); if (kit_menu_item(ui, presets[i], .checked = i == A.preset)) A.preset = i; cui_pop_id(ui); }
             }
@@ -338,9 +343,16 @@ static void form(cui_ctx *ui) {   /* what, when, its check; the rest under "Adva
             cui_box(ui, .width = CUI_FILL) { kit_input(ui, "auto-cron", A.cron, sizeof A.cron, .framed = true, .placeholder = "0 9 * * 1-5"); }
     }
     if (A.preset == PRESET_CUSTOM) kit_text(ui, TR(bot_cron_help), .small = true, .tone = KIT_TONE_DIM, .fill = true);
-    kit_text(ui, TR(bot_auto_check), .small = true, .tone = KIT_TONE_MUTED);
-    kit_input(ui, "auto-check", A.check, sizeof A.check, .framed = true, .placeholder = TR(bot_auto_check_hint));
-    if (A.check[0]) kit_checkbox(ui, "auto-check-when", TR(bot_check_changed), &A.changed_only);   /* BT6 */
+    if (A.preset == PRESET_WATCH) {
+        kit_input(ui, "auto-watch", A.watch, sizeof A.watch, .framed = true, .placeholder = "tail -n 0 -F app.log");
+        kit_text(ui, TR(bot_watch_help), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        kit_text(ui, TR(bot_watch_match), .small = true, .tone = KIT_TONE_MUTED);
+        kit_input(ui, "auto-match", A.match, sizeof A.match, .framed = true, .placeholder = "ERROR");
+    } else {
+        kit_text(ui, TR(bot_auto_check), .small = true, .tone = KIT_TONE_MUTED);
+        kit_input(ui, "auto-check", A.check, sizeof A.check, .framed = true, .placeholder = TR(bot_auto_check_hint));
+    }
+    if (A.preset != PRESET_WATCH && A.check[0]) kit_checkbox(ui, "auto-check-when", TR(bot_check_changed), &A.changed_only);   /* BT6 */
     if (!rf_more(ui, "auto-more", &A.more)) return;
     const char *where[2] = { TR(bot_runs_new), TR(bot_runs_home) };   /* where it runs (the bot page's main conversation) */
     kit_text(ui, TR(bot_runs_in), .small = true, .tone = KIT_TONE_MUTED);
@@ -370,13 +382,13 @@ static void form(cui_ctx *ui) {   /* what, when, its check; the rest under "Adva
         }
     }
     if (A.preset != PRESET_ONCE) {   /* BT5: waiting for something */
-        kit_checkbox(ui, "auto-once", TR(bot_auto_once), &A.once);
+        kit_checkbox(ui, "auto-once", A.preset == PRESET_WATCH ? TR(bot_watch_once) : TR(bot_auto_once), &A.once);
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
             kit_text(ui, TR(bot_auto_until), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
             cui_box(ui, .width = CUI_PX(180)) { kit_input(ui, "auto-until", A.until, sizeof A.until, .framed = true, .placeholder = "2026-12-31 18:00"); }
         }
     }
-    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+    if (A.preset != PRESET_WATCH) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
         kit_text(ui, TR(bot_auto_grace), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         kit_stepper(ui, "auto-grace", &A.grace_h, 0, 168, 1);
     }

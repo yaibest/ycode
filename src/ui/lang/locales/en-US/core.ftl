@@ -283,6 +283,7 @@ core-auto-bad-name = An automation needs a name, on one line, up to 80 character
 core-auto-bad-prompt = An automation needs what to ask, up to 16 KB.
 core-auto-bad-schedule = The schedule is not five fields of cron (minute hour day month weekday).
 core-auto-bad-check = The check command is too long.
+core-auto-too-many-watch = Too many commands are kept running already. Turn one off first.
 core-auto-past = That time has passed.
 core-auto-too-many-bot = This bot has too many automations. Delete one first.
 core-auto-no-check = It has no check command to compare.

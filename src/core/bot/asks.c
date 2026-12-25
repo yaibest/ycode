@@ -160,6 +160,7 @@ char *yc_ask_auto(yc_thread *t, int64_t bot, const char *op, int64_t id, const c
     yyjson_doc *d = fields ? yyjson_read(fields, strlen(fields), 0) : NULL;
     const char *name = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "name")), *prompt = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "prompt")),
                *cmd = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "precheck"));
+    if (!cmd || !*cmd) cmd = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "watch"));   /* (BR3; never both) */
     if (id) name = yc_auto_name(id);
     bool make = !strcmp(op, "create"), del = !strcmp(op, "delete");
     char *said = yc_t(make ? "core-ask-auto-new" : del ? "core-ask-auto-delete" : "core-ask-auto-change", name ? name : "?", NULL);
@@ -173,7 +174,7 @@ char *yc_ask_auto(yc_thread *t, int64_t bot, const char *op, int64_t id, const c
     free(text);
     yyjson_doc_free(d);
     free(payload);
-    return yb_strdup(check ? "Put to your owner: you do not have full access, so a check command of yours runs only once they agree to it. It is not on yet; go on, or end your turn."
+    return yb_strdup(check ? "Put to your owner: you do not have full access, so a command of yours (check, watch) runs only once they agree to it. It is not on yet; go on, or end your turn."
                            : "Put to your owner, as this turn is not one they began: it takes effect when they agree. Go on, or end your turn.");
 }
 

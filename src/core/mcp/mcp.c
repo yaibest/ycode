@@ -303,6 +303,10 @@ static const char REPLY_TOOL[] =
     "\"check\":{\"type\":\"string\",\"description\":\"A shell command run in your folder first, with your login environment, 60 s at most. It costs no tokens. What it prints is given to you.\"}," \
     "\"check_when\":{\"type\":\"string\",\"enum\":[\"success\",\"changed\"],\"description\":\"success (default): you are woken when it exits 0. changed: when it exits 0 and prints something else than " \
     "last time (print only what matters: no times, no counters).\"}," \
+    "\"watch\":{\"type\":\"string\",\"description\":\"Instead of a schedule: a shell command kept running in your folder; what it prints wakes you (lines gathered, every 30 s at most). " \
+    "It should not end by itself (tail -n 0 -F app.log, a script that loops with a sleep); started again if it does. With once it is run once and you are woken when it ends, with its exit status and last output (a long build, gh run watch). " \
+    "Print only what you must see; in a pipe grep needs --line-buffered. No tokens until it prints.\"}," \
+    "\"match\":{\"type\":\"string\",\"description\":\"With watch: only lines with these words in them (exact text, not a pattern); with once, the first such line.\"}," \
     "\"once\":{\"type\":\"boolean\",\"description\":\"Over after the first time it wakes you: to wait for something.\"}," \
     "\"until\":{\"type\":\"string\",\"description\":\"When it ends, written as at. With once and a check you are told then that it did not come.\"}," \
     "\"runs_in\":{\"type\":\"string\",\"enum\":[\"main\",\"new\"],\"description\":\"Your main conversation, or a new one each time. Default: main when made there, else new.\"}," \
@@ -311,7 +315,7 @@ static const char AUTO_TOOLS[] =
     ",{\"name\":\"list_automations\",\"description\":\"Your automations: id, name, state, when and the next time, check, the last run; what waits for your owner to "
     "agree; and the local time now.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
     "{\"name\":\"create_automation\",\"description\":\"Have yourself woken later: a reminder (at), something repeated (schedule), or something waited for or watched (schedule "
-    "and check: woken only when the check says so, no tokens until then). ycode keeps it when this session ends, which your CLI's own timers do not: use this, never those, and never sleep "
+    "and check: woken only when the check says so, no tokens until then; watch: a command kept running, for what must be known within seconds). ycode keeps it when this session ends, which your CLI's own timers do not: use this, never those, and never sleep "
     "or poll in a turn. Answers with the next time and what the check says now. In a turn your owner did not begin it waits for them to agree.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
     "\"name\":{\"type\":\"string\",\"description\":\"A few words your owner knows it by.\"},"
     "\"prompt\":{\"type\":\"string\",\"description\":\"What to do when woken, complete on its own: ids, links, whom to tell.\"}," WHEN_ARGS "},\"required\":[\"name\",\"prompt\"]}},"

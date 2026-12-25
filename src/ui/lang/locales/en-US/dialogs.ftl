@@ -207,6 +207,14 @@ bot-auto-badge = Auto
 
 # batch 21: an automation's one time, its waits and its cards in the conversation; what a bot asks (views/botcards.c)
 bot-one-time = One time
+bot-when-watch = A command, always running
+bot-when-watch-once = A command, run once
+bot-watch-help = Runs in the bot's folder; what it prints wakes the bot. If it ends, it is started again.
+bot-watch-match = Only lines with (optional)
+bot-watch-once = Run it once: wake the bot when it ends
+bot-card-watch = what it prints wakes it
+bot-card-watch-once = wakes it when it ends
+bot-card-match = lines with “{ $match }”
 bot-when-once = Once, { $when }
 bot-when-minute = Every minute
 bot-when-minutes = Every { $n } minutes
@@ -222,6 +230,7 @@ bot-card-resume = Turn on
 bot-card-bot-paused = The bot is paused
 bot-card-over = Over
 bot-card-stopped = Stopped after 3 failures
+bot-card-stopped-watch = Stopped: it kept failing
 bot-card-deleted = deleted since
 bot-ask-new = It wants to add an automation: { $name }
 bot-ask-change = It wants to change an automation: { $name }

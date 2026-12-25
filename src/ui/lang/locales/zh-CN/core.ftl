@@ -282,6 +282,7 @@ core-auto-bad-name = 自动化要有名字，一行，最多 80 个字符。
 core-auto-bad-prompt = 自动化要写上让它做什么，最多 16 KB。
 core-auto-bad-schedule = 定时不是 cron 的五段（分 时 日 月 星期）。
 core-auto-bad-check = 检查命令太长。
+core-auto-too-many-watch = 一直运行的命令太多了，先关掉一个。
 core-auto-past = 这个时间已经过去了。
 core-auto-too-many-bot = 这个 bot 的自动化太多了，先删掉一个。
 core-auto-no-check = 没有检查命令，无法比较。

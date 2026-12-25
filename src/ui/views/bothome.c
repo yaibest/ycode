@@ -231,7 +231,7 @@ static bool stopped(yyjson_val *a) { return !yyjson_get_bool(yyjson_obj_get(a, "
 static void stopped_card(cui_ctx *ui, const ui_bot *b, yyjson_val *a) {
     CARD(ui) {
         kit_text(ui, str(a, "name"), .medium = true, .fill = true, .nowrap = true);
-        kit_text(ui, TR(bot_card_stopped), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+        kit_text(ui, *str(a, "watch") ? TR(bot_card_stopped_watch) : TR(bot_card_stopped), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
         if (*str(a, "last_note")) kit_text(ui, yc_tr_core_rot(str(a, "last_note")), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         cui_row(ui, .width = CUI_FILL, .gap = 8) {
             if (kit_button(ui, "again", TR(bot_card_resume), KIT_BUTTON_NEUTRAL, true)) enable(num(a, "id"), true);

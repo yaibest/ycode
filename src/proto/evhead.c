@@ -24,7 +24,7 @@ int yc_evhead_read(const char *text, size_t n, yc_evhead *o) {
         if (!d1) return 0;
         const char *body = stop + 2;
         while (body < end && *body == '\n') body++;
-        if (begins(p, end, "schedule" DOT)) {   /* its name may hold a dot of its own: the time is the last that looks like one */
+        if (begins(p, end, "schedule" DOT) || begins(p, end, "watch" DOT)) {   /* its name may hold a dot of its own: the time is the last that looks like one */
             const char *name = d1 + 4, *at = NULL;
             for (const char *q = find(name, stop, DOT); q; q = find(q + 1, stop, DOT))
                 if (stop - (q + 4) >= 16 && q[4] >= '0' && q[4] <= '9' && q[4 + 4] == '-' && q[4 + 10] == 'T' && q[4 + 13] == ':') at = q;

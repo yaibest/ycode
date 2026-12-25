@@ -106,8 +106,8 @@ static bool blank(const char *s) { while (*s == ' ' || *s == '\n' || *s == '\t' 
 #define WHEN_HOW "local time: \"2026-12-24 18:00\", \"18:00\" (the next one), or from now \"+30m\", \"+2h\", \"+3d\""
 
 char *yc_auto_args(yyjson_val *args, bool update, int64_t now, const yb_cron_clock *clock, char **err) {
-    static const char *const TEXTS[] = { "name", "prompt", "schedule", "at", "check", "check_when", "until", "runs_in", "permission" };
-    enum { T_NAME, T_PROMPT, T_SCHEDULE, T_AT, T_CHECK, T_WHEN, T_UNTIL, T_RUNS, T_PERM, T_N };
+    static const char *const TEXTS[] = { "name", "prompt", "schedule", "at", "check", "check_when", "until", "runs_in", "permission", "watch", "match" };
+    enum { T_NAME, T_PROMPT, T_SCHEDULE, T_AT, T_CHECK, T_WHEN, T_UNTIL, T_RUNS, T_PERM, T_WATCH, T_MATCH, T_N };
     const char *t[T_N] = { 0 };
     bool given[T_N] = { 0 };
     *err = NULL;
@@ -123,21 +123,29 @@ char *yc_auto_args(yyjson_val *args, bool update, int64_t now, const yb_cron_clo
         if (!strcmp(key, "enabled")) { if ((enabled = flag_of(v)) < 0) NO("enabled is true or false."); continue; }
         size_t w = 0;
         while (w < T_N && strcmp(key, TEXTS[w])) w++;
-        if (w == T_N) NO("There is no argument \"%.*s\". Those there are: %sname, prompt, schedule, at, check, check_when, once, until, runs_in, permission%s.",
+        if (w == T_N) NO("There is no argument \"%.*s\". Those there are: %sname, prompt, schedule, at, check, check_when, once, until, runs_in, permission, watch, match%s.",
                          (int)yb_utf8_cut(key, strlen(key), 60), key, update ? "id, " : "", update ? ", enabled" : "");
         if (!yyjson_is_str(v)) NO("%s is to be text, in quotes.", key);
         if (strlen(yyjson_get_str(v)) != yyjson_get_len(v)) NO("%s has a NUL character in it.", key);
         t[w] = yyjson_get_str(v);
         given[w] = true;
     }
-    for (int w = 0; w < T_N; w++) if (w != T_CHECK && w != T_PERM && w != T_UNTIL && given[w] && blank(t[w])) { if (w == T_NAME || w == T_PROMPT || update) NO("%s is empty. Leave it out%s.", TEXTS[w], update ? " to keep what it is" : ""); given[w] = false; }
+    for (int w = 0; w < T_N; w++) if (w != T_CHECK && w != T_PERM && w != T_UNTIL && w != T_MATCH && given[w] && blank(t[w])) { if (w == T_NAME || w == T_PROMPT || update) NO("%s is empty. Leave it out%s.", TEXTS[w], update ? " to keep what it is" : ""); given[w] = false; }
     if (!update && !given[T_NAME]) NO("A name is needed: a few words your owner knows it by, on one line, e.g. \"Watch MR 120\".");
     if (given[T_NAME] && (strlen(t[T_NAME]) > 80 || strchr(t[T_NAME], '\n'))) NO("name is to be on one line, 80 bytes at most (about 26 Chinese characters).");
     if (!update && !given[T_PROMPT]) NO("A prompt is needed: what you will be told to do each time, complete on its own (you may not remember this conversation then).");
     if (given[T_PROMPT] && strlen(t[T_PROMPT]) > (16u << 10)) NO("prompt is longer than 16 KB: put the long part in a file of your folder and name it.");
     if (given[T_SCHEDULE] && given[T_AT]) NO("Give schedule (it repeats) or at (once), not both.");
-    if (!update && !given[T_SCHEDULE] && !given[T_AT])
-        NO("When? Give schedule, 5 fields of cron in local time (\"0 9 * * 1-5\": 9:00 on weekdays; \"* * * * *\" with a check: looked at each minute), or at, one time (" WHEN_HOW ").");
+    if (given[T_WATCH]) {   /* (plan 29 BR3) */
+        if (given[T_SCHEDULE] || given[T_AT]) NO("watch is always running: it has no schedule or at. For something looked at now and then, use check with a schedule.");
+        if ((given[T_CHECK] && !blank(t[T_CHECK])) || given[T_WHEN]) NO("Give watch (a command kept running, each line it prints wakes you) or check (looked at by a schedule), not both.");
+        if (strlen(t[T_WATCH]) > 1024) NO("watch is longer than 1 KB: put it in a script in your folder and run that, e.g. \"sh watches/deploy.sh\".");
+        given[T_CHECK] = false;
+    }
+    if (given[T_MATCH] && (strlen(t[T_MATCH]) > 200 || strchr(t[T_MATCH], '\n'))) NO("match is words a line is to have in it, 200 bytes at most, on one line; for a pattern put grep --line-buffered in the command.");
+    if (given[T_MATCH] && !update && !given[T_WATCH]) NO("match goes with watch, the command whose lines it chooses from.");
+    if (!update && !given[T_SCHEDULE] && !given[T_AT] && !given[T_WATCH])
+        NO("When? Give schedule, 5 fields of cron in local time (\"0 9 * * 1-5\": 9:00 on weekdays; \"* * * * *\" with a check: looked at each minute), or at, one time (" WHEN_HOW "), or watch, a command kept running whose lines wake you.");
     yb_cron c;
     if (given[T_SCHEDULE] && !yb_cron_parse(t[T_SCHEDULE], strlen(t[T_SCHEDULE]), &c))
         NO("schedule \"%.*s\" is not 5 fields of cron (minute hour day-of-month month day-of-week), e.g. \"0 9 * * 1-5\" for 9:00 on weekdays. For one time use at.",
@@ -180,6 +188,8 @@ char *yc_auto_args(yyjson_val *args, bool update, int64_t now, const yb_cron_clo
     if (given[T_UNTIL]) yyjson_mut_obj_add_sint(d, o, "until", times[1]);   /* ("": none any more) */
     if (once >= 0) yyjson_mut_obj_add_bool(d, o, "once", once == 1);
     if (given[T_CHECK]) yyjson_mut_obj_add_str(d, o, "precheck", has_check ? t[T_CHECK] : "");
+    if (given[T_WATCH]) yyjson_mut_obj_add_str(d, o, "watch", t[T_WATCH]);
+    if (given[T_MATCH]) yyjson_mut_obj_add_str(d, o, "match", blank(t[T_MATCH]) ? "" : t[T_MATCH]);
     if (when >= 0) yyjson_mut_obj_add_sint(d, o, "check_when", when);
     if (given[T_RUNS]) yyjson_mut_obj_add_sint(d, o, "runs_in", !strcmp(t[T_RUNS], "main"));
     if (given[T_PERM]) yyjson_mut_obj_add_str(d, o, "permission", !strcmp(t[T_PERM], "low") ? "low" : "");

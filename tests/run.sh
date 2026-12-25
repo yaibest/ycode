@@ -2601,6 +2601,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BL/proj" YCODE_DATA_DIR="$WORK_
 if grep -q "selftest: botcap own=1 child=1 said=1 off=1 told=1 others=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot's caps: a run past its time stopped with its worker; three failures in a row turn an automation off"
 else echo "FAIL  bot's caps"; grep "selftest: botcap\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# plan 29 BR3: commands kept running for a bot: what one prints wakes it, gathered; memory within bounds, whole groups ended, with the core
+# too when it crashes; one that will not stay turned off (shots bot-card-watch, bot-auto-watch, bot-home-watch, a small window)
+WORK_BT="$WORK/bottail"; rm -rf "$WORK_BT"; mkdir -p "$WORK_BT/data" "$WORK_BT/trash"; cp -R "$WORK/proj" "$WORK_BT/proj"; cp "$WORK/data/agents.json" "$WORK_BT/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BT/proj" YCODE_DATA_DIR="$WORK_BT/data" YCODE_TRASH_DIR="$WORK_BT/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_BOT_TICK=1 YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTTAIL=1 "$BIN" 2>&1)
+if grep -q "selftest: bottail built=1 matched=1 flood_runs=1 grown_kb=[-0-9]* small=1 gone=1 gave_up=1 told=1 itself=1 crash=1 again=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot's watched commands: gathered, bounded, ended whole, given up when they will not stay"
+else echo "FAIL  bot's watched commands"; grep "selftest: bottail\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # batch 21 BT5-BT7: a bot makes its own automations (in its owner's turn at once, else kept for them to agree to), is woken only when a
 # check says something new, asks its owner; a question outlives a restart, and expires (three starts; shots bot-card-*, a small window)
 WORK_BK="$WORK/botask"; rm -rf "$WORK_BK"; mkdir -p "$WORK_BK/data" "$WORK_BK/trash"; cp -R "$WORK/proj" "$WORK_BK/proj"; cp "$WORK/data/agents.json" "$WORK_BK/data/"

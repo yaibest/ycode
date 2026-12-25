@@ -686,8 +686,9 @@ static void copy_str(doc *d, val *x, const char *as, yyjson_val *from, const cha
     if (yyjson_is_str(v) && yyjson_get_len(v)) add_strn(d, x, as, yyjson_get_str(v), yyjson_get_len(v));
 }
 
-static void add_when(doc *d, val *x, yyjson_val *a) {   /* its time: {at} once, {day, h, m}, {day, every, h, h2}, or its cron as it is */
+static void add_when(doc *d, val *x, yyjson_val *a) {   /* its time: {watch: true} a command kept running, {at} once, {day, h, m}, {day, every, h, h2}, or its cron as it is */
     int64_t at = yyjson_get_sint(yyjson_obj_get(a, "at"));
+    if (yyjson_get_len(yyjson_obj_get(a, "watch"))) { yyjson_mut_obj_add_bool(d, yyjson_mut_obj_add_obj(d, x, "when"), "watch", true); return; }
     const char *cron = yyjson_get_str(yyjson_obj_get(a, "schedule"));
     if (!at && !(cron && *cron)) return;
     val *w = yyjson_mut_obj_add_obj(d, x, "when");
@@ -749,7 +750,7 @@ static void view_bots(doc *d, val *o) {
                         yyjson_mut_arr_add_val(opts, str_val(d, yyjson_is_str(one) ? yyjson_get_str(one) : "", yyjson_is_str(one) ? yyjson_get_len(one) : 0));
                 } else {
                     copy_str(d, x, "detail", f ? f : q, f ? "prompt" : "detail");
-                    copy_str(d, x, "check", f, "precheck");
+                    copy_str(d, x, "check", f, yyjson_get_len(yyjson_obj_get(f, "watch")) ? "watch" : "precheck");
                     if (yyjson_get_int(yyjson_obj_get(f, "check_when")) == 1) yyjson_mut_obj_add_bool(d, x, "changed", true);
                     if (yyjson_is_bool(yyjson_obj_get(f, "enabled"))) yyjson_mut_obj_add_bool(d, x, "on", yyjson_get_bool(yyjson_obj_get(f, "enabled")));
                     add_when(d, x, f);
@@ -759,6 +760,7 @@ static void view_bots(doc *d, val *o) {
                 val *x = bot_card(d, arr, b, "stopped", q);
                 copy_str(d, x, "title", q, "name");
                 copy_str(d, x, "detail", q, "last_note");
+                if (yyjson_get_len(yyjson_obj_get(q, "watch"))) yyjson_mut_obj_add_bool(d, x, "watch", true);
                 yyjson_mut_obj_add_sint(d, x, "at", yyjson_get_sint(yyjson_obj_get(q, "last_at")));
             } else if (pass == 2) {   /* a skill it wrote in a turn not its owner's: refused here (bot_skill_refuse); read whole, and agreed to, at the computer */
                 int64_t at = yyjson_get_sint(yyjson_obj_get(q, "at"));

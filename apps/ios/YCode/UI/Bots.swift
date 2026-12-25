@@ -53,7 +53,7 @@ private struct BotCard: View {
                 }
             }
             Text(title(kind)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
-            if kind == "stopped" { Text(L("bot-card-stopped")).font(.footnote).foregroundStyle(Theme.wait) }
+            if kind == "stopped" { Text(L(c["watch"].bool ? "bot-card-stopped-watch" : "bot-card-stopped")).font(.footnote).foregroundStyle(Theme.wait) }
             if kind == "memory", let from = c["from"].str, !from.isEmpty { Text(L("bothome-memory-from", ["from": from])).font(.footnote).foregroundStyle(Theme.dim) }
             if kind == "skill" {
                 if let from = c["from"].str, !from.isEmpty { Text(L("botskill-from", ["from": coreText(from)])).font(.footnote).foregroundStyle(Theme.dim) }
@@ -150,6 +150,7 @@ private struct BotCard: View {
 /// An automation's time in words, from the library's "when" (src/proto/cronsay.h; the window's ui_bot_when_words); nil: none
 func botWhen(_ w: J) -> String? {
     if w.isNull { return nil }
+    if w["watch"].bool { return L("bot-when-watch") }
     if w["at"].i64 > 0 {
         let d = Date(timeIntervalSince1970: TimeInterval(w["at"].i64))
         return L("bot-when-once", ["when": d.formatted(date: .abbreviated, time: .shortened)])

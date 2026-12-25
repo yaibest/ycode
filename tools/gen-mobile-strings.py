@@ -40,7 +40,7 @@ WINDOW_IDS = {
                      "usage-group-waiting", "usage-waiting", "usage-waiting-note", "usage-no-agents", "usage-about"),
     "spaces.ftl": ("group-own-folder",),
     # what a bot waits for its owner with (batch 21)
-    "dialogs.ftl": ("bot-ask-", "bot-card-resume", "bot-card-stopped", "bot-card-changed", "bot-card-success", "bot-when-", "bot-day-", "bot-every-hour",
+    "dialogs.ftl": ("bot-ask-", "bot-card-resume", "bot-card-stopped", "bot-card-stopped-watch", "bot-card-changed", "bot-card-success", "bot-when-", "bot-day-", "bot-every-hour",
                     "bot-sun", "bot-mon", "bot-tue", "bot-wed", "bot-thu", "bot-fri", "bot-sat", "botmem-take", "botmem-drop", "bothome-memory-from",
                     "botskill-from", "botskill-would-learn", "botskill-would-change", "botskill-refuse", "botskill-phone",
                     "bothome-more", "bothome-open"),

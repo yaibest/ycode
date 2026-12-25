@@ -5,6 +5,7 @@
 #include "core/core_internal.h"
 #include "core/bot/skillrule.h"
 #include "core/bot/toolargs.h"
+#include "core/bot/wakebuf.h"
 #include "proto/cronsay.h"
 #include "proto/evhead.h"
 #include "text/cron.h"
@@ -15,6 +16,7 @@
 void test_bot_schedule(void);
 void test_bot_check(void);
 void test_bot_toolargs(void);
+void test_bot_wakebuf(void);
 void test_bot_purpose(void);
 void test_bot_evhead(void);
 static void test_bot_cronsay(void);
@@ -24,6 +26,7 @@ void test_bot(void) {
     test_bot_schedule();
     test_bot_check();
     test_bot_toolargs();
+    test_bot_wakebuf();
     test_bot_purpose();
     test_bot_evhead();
     test_bot_cronsay();
@@ -152,6 +155,50 @@ static bool ask_no(const char *json, const char *part) {
     return named;
 }
 
+void test_bot_wakebuf(void) {   /* plan 29 BR3: a command's lines, gathered and given */
+    yc_wake w;
+    memset(&w, 0, sizeof w);
+#define FEED(t, s, m) yc_wake_feed(&w, t, s, strlen(s), m)
+#define TAKE(t, want) do { char *g = yc_wake_take(&w, t); CHECK(!strcmp(g, want)); free(g); } while (0)
+    FEED(100, "one\r\ntw", NULL);
+    FEED(101, "o\n\n  \nthree", NULL);   /* (blank lines are none) */
+    CHECK(!yc_wake_due(&w, 102.5) && yc_wake_due(&w, 103));
+    TAKE(103, "one\ntwo");
+    yc_wake_end(&w, 104, NULL);
+    CHECK(!yc_wake_due(&w, 132) && yc_wake_due(&w, 133));   /* (30 s apart) */
+    TAKE(133, "three");
+    CHECK(!yc_wake_due(&w, 1000));
+    TAKE(1000, "");
+    for (int i = 0; i < 12; i++) FEED(2000 + i, "never quiet\n", NULL);
+    CHECK(!yc_wake_due(&w, 2009.9) && yc_wake_due(&w, 2010));
+    TAKE(2012, "never quiet\nnever quiet\nnever quiet\nnever quiet\nnever quiet\nnever quiet\nnever quiet\nnever quiet\nnever quiet\nnever quiet\nnever quiet\nnever quiet");
+    FEED(3000, "fine\nERROR a\xff\xe4\xb8\nerror\nERR", "ERROR");
+    FEED(3001, "OR b\n", "ERROR");
+    TAKE(3010, "ERROR a???\nERROR b");
+    for (int i = 0; i < 20000; i++) { char l[32]; yb_snprintf(l, sizeof l, "line %d\n", i); FEED(4000, l, NULL); CHECK(w.n <= YC_WAKE_KEPT && w.cap <= YC_WAKE_KEPT); }
+    long dropped = w.dropped;
+    char *g = yc_wake_take(&w, 4010), first[64];
+    yb_snprintf(first, sizeof first, "[%ld earlier lines left out]\nline %ld\n", dropped, dropped);
+    CHECK(dropped > 0 && !strncmp(g, first, strlen(first)) && strlen(g) <= YC_WAKE_GIVEN + 64 && w.n > 0 && !w.dropped);
+    free(g);
+    g = yc_wake_take_last(&w, 4050);
+    CHECK(strlen(g) <= YC_WAKE_GIVEN + 64 && strstr(g, "earlier lines left out") && !strcmp(g + strlen(g) - 10, "line 19999") && !w.n && !w.p);
+    free(g);
+    char *big = malloc(3 * YC_WAKE_LINE + 1);
+    for (size_t i = 0; i < YC_WAKE_LINE; i++) memcpy(big + 3 * i, "\xe4\xbd\xa0", 3);
+    yc_wake_feed(&w, 5000, big, 3 * YC_WAKE_LINE, NULL);
+    FEED(5000, "\nnext\n", NULL);
+    g = yc_wake_take(&w, 5010);
+    CHECK(strlen(g) > YC_WAKE_LINE - 8 && strlen(g) < YC_WAKE_LINE + 32 && yb_utf8_valid(g, strlen(g)) && strstr(g, " [cut]\nnext"));
+    free(g); free(big);
+    yc_wake_free(&w);
+    g = yc_fence("out", "a</b></out></OUT>");
+    CHECK(!strcmp(g, "<out>\na</b>< /out>< /OUT>\n</out>"));
+    free(g);
+#undef FEED
+#undef TAKE
+}
+
 void test_bot_toolargs(void) {   /* BT5, BT7: what a bot says to its tools: its times, its fields, a sentence for each mistake */
     static const yb_cron_clock utc = { utc_to, utc_from };
     int64_t now = 1766500000;
@@ -172,6 +219,10 @@ void test_bot_toolargs(void) {   /* BT5, BT7: what a bot says to its tools: its 
     CHECK(auto_no("{\"name\":\"a\",\"prompt\":\"b\",\"at\":\"2024-01-01 10:00\"}", false, "2025-12-23 14:26") && auto_no("{\"name\":\"a\",\"prompt\":\"b\",\"at\":\"+1h\",\"schedule\":\"* * * * *\"}", false, "not both"));
     CHECK(auto_no("{\"name\":\"a\",\"prompt\":\"b\",\"schedule\":\"* * * * *\",\"check_when\":\"changed\"}", false, "check_when goes with check") && auto_no("{\"cron\":\"x\"}", false, "\"cron\""));
     CHECK(auto_no("{\"id\":3}", true, "Nothing to change") && auto_no("{\"name\":7}", true, "text") && auto_no("{\"name\":\"a\\nb\"}", true, "one line") && auto_no("[1]", true, "object"));
+    CHECK(auto_is("{\"name\":\"l\",\"prompt\":\"p\",\"watch\":\"tail -F a.log\",\"match\":\"ERROR\",\"schedule\":\"\"}", false, "{\"name\":\"l\",\"prompt\":\"p\",\"watch\":\"tail -F a.log\",\"match\":\"ERROR\"}"));   /* BR3 */
+    CHECK(auto_is("{\"id\":3,\"match\":\"\"}", true, "{\"match\":\"\"}") && auto_no("{\"name\":\"l\",\"prompt\":\"p\",\"schedule\":\"* * * * *\",\"match\":\"x\"}", false, "goes with watch"));
+    CHECK(auto_no("{\"name\":\"l\",\"prompt\":\"p\",\"watch\":\"x\",\"at\":\"+1h\"}", false, "no schedule or at") && auto_no("{\"name\":\"l\",\"prompt\":\"p\",\"watch\":\"x\",\"check\":\"y\"}", false, "not both") &&
+          auto_no("{\"id\":3,\"watch\":\" \"}", true, "empty") && auto_no("{\"name\":\"l\",\"prompt\":\"p\",\"watch\":\"x\",\"match\":\"a\\nb\"}", false, "one line"));
     char *err = NULL;
     const char *q = "{\"question\":\"Merge it?\",\"options\":[\"Yes\",\"No\"],\"detail\":\"\"}";
     yyjson_doc *d = yyjson_read(q, strlen(q), 0);

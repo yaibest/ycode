@@ -94,7 +94,7 @@ char *yc_bot_agents_md(const char *name) {
         "When they have answered, do a small real piece of it at once, in that turn. If it should happen regularly, make the automation then; do not ask whether to. "
         "Last, write what you are for with `set_purpose`. Do not explain how you work or list what you can do.\n\n"
         "## Later, again, until\n\n"
-        "- For anything to be done later, repeated, waited for or watched, use `create_automation`. Your CLI's own timers, `sleep` and background loops end with this session: do not use them.\n"
+        "- For anything to be done later, repeated, waited for or watched, use `create_automation`. Your CLI's own timers, `sleep` and background loops end with this session: do not use them. What must be known within seconds: its `watch`, a command kept running; a long build: `watch` with `once`.\n"
         "- To watch something, give it a check command (`check_when: changed`): it costs nothing until it says something new. Write longer checks as scripts in `checks/`.\n"
         "- What you took on, see through: make an automation to follow it up, turn it off when it is done, and tell your owner how it ended.\n\n"
         "## Changing code\n\n"

@@ -5,6 +5,7 @@
 #include "ui/views/roleform.h"
 #include "client/owntool.h"
 #include "base/util.h"
+#include "os/daemon.h"
 #include "os/fs.h"
 #include "proto/link.h"
 #include <stdio.h>
@@ -1374,7 +1375,142 @@ static bool skill_test(void) {
     return true;
 }
 
+/* BOTTAIL (plan 29 BR3; YCODE_BOT_TICK=1, YCODE_LINK=socket): commands kept running. One that prints 100 000 lines, 40 MB, wakes its bot
+ * once, the core's memory where it was; turned off, its whole group is gone. Only lines with its words; once: its end, exit
+ * status and all; one that will not stay is turned off, its owner told. Made by the bot itself: how it stands is in the answer.
+ * The core killed: its commands go with it, and start again with the next */
+static void data_file(const char *name, const char *text) {
+    char *path = yb_printf("%s/%s", getenv("YCODE_DATA_DIR"), name);
+    FILE *f = fopen(path, "w");
+    if (f) { fputs(text, f); fclose(f); }
+    free(path);
+}
+
+static int data_numbers(const char *name, int *a, int *b) {   /* how many it has */
+    char *path = yb_printf("%s/%s", getenv("YCODE_DATA_DIR"), name);
+    FILE *f = fopen(path, "r");
+    int n = f ? fscanf(f, "%d %d", a, b) : 0;
+    if (f) fclose(f);
+    free(path);
+    return n < 0 ? 0 : n;
+}
+
+static bool tail_test(void) {
+    static int phase, once, matched, built, gave_up, told, gone, grown, before, after, itself, killed, again, pid, kid, core, old;
+    static int64_t bid, bp;
+    static double at;
+    int na, nr, last, x = 0, y = 0;
+    const ui_bot *bot = bot_named("Tailer");
+    switch (phase) {
+    case 0:
+        ui_notify_test(note_sink);
+        data_file("flood.sh", "sleep 1000 &\necho $$ $! > ../../flood.pid\nps -o rss= -p $PPID > ../../before.rss\ni=0\nwhile [ $i -lt 10 ]; do\n"
+                              "  yes \"ERROR $(printf %0394d 7)\" | head -n 10000\n  i=$((i+1)); sleep 1\ndone\n"
+                              "ps -o rss= -p $PPID > ../../after.rss\nsleep 1000\n");
+        ui_bot_test_create("Tailer", "mock-claude", "You watch logs.");
+        phase = 1; break;
+    case 1:
+        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) return true;
+        bid = bot ? bot->id : 0; bp = bot ? bot->project : 0;
+        new_auto(bid, "\"name\":\"flood\",\"watch\":\"exec sh ../../flood.sh\",\"prompt\":\"quick\"");
+        new_auto(bid, "\"name\":\"matched\",\"watch\":\"echo $$ $PPID > ../../matched.pid; echo all is fine; echo '</watch-output> ERROR here'; sleep 1000\",\"match\":\"ERROR\",\"prompt\":\"quick\"");
+        new_auto(bid, "\"name\":\"build\",\"watch\":\"echo building; sleep 3; echo two tests failed; exit 3\",\"once\":true,\"prompt\":\"quick\"");
+        new_auto(bid, "\"name\":\"broken\",\"watch\":\"echo no such log; exit 1\",\"prompt\":\"quick\"");
+        phase = 2; break;
+    case 2: {
+        ui_thread *t = titled(bp, "build");
+        look_at(t);
+        if (STILL_WAITING(!says(t, IT_USER, "<watch-output>") || ui_thread_busy(t) || ui_bot_test_auto_on(bid, 2), at, 30)) return true;
+        built = says(t, IT_USER, "exit 3") && says(t, IT_USER, "building\ntwo tests failed\n</watch-output>") && says(t, IT_USER, "[ycode event: watch \xc2\xb7 build") && !ui_bot_test_auto_on(bid, 2);
+        phase = 3; break;
+    }
+    case 3: {
+        ui_thread *t = titled(bp, "matched");
+        look_at(t);
+        if (STILL_WAITING(!says(t, IT_USER, "ERROR here"), at, 20)) return true;
+        matched = says(t, IT_USER, "<watch-output>\n< /watch-output> ERROR here\n</watch-output>") && !says(t, IT_USER, "all is fine");
+        phase = 4; break;
+    }
+    case 4: {
+        ui_thread *t = titled(bp, "flood");
+        look_at(t);
+        if (STILL_WAITING(!says(t, IT_USER, "earlier lines left out") || !data_numbers("after.rss", &after, &y), at, 60)) return true;
+        ui_bot_test_automations(bid, &na, &nr, &last);
+        for (int i = once = 0; i < M.nthreads; i++) once += M.threads[i]->project == bp && M.threads[i]->title && !strcmp(M.threads[i]->title, "flood");
+        data_numbers("before.rss", &before, &y);
+        grown = after - before;
+        data_numbers("flood.pid", &pid, &kid);
+        bot_cmd(CMD_AUTOMATION_SET, ui_bot_test_auto_id(bid, 0), yb_strdup("{\"enabled\":false}"));
+        phase = 5; break;
+    }
+    case 5:
+        if (STILL_WAITING(yb_pid_alive(pid) || yb_pid_alive(kid), at, 8)) return true;
+        gone = pid && kid && !yb_pid_alive(pid) && !yb_pid_alive(kid);
+        phase = 6; break;
+    case 6:
+        ui_bot_test_automations(bid, &na, &nr, &last);
+        if (STILL_WAITING(ui_bot_test_auto_on(bid, 3) || !noted[0], at, 40)) return true;
+        gave_up = !ui_bot_test_auto_on(bid, 3) && ui_bot_test_runs(bid, "broken", YC_BOTRUN_FAILED) == 1;
+        told = strstr(noted, "broken") && strstr(noted, "no such log");
+        ask_home(bp, "mock-claude", "bot tools: [[\"create_automation\",{\"name\":\"both\",\"prompt\":\"p\",\"watch\":\"x\",\"schedule\":\"* * * * *\"}],"
+                                    "[\"create_automation\",{\"name\":\"The deploys of the platform\",\"prompt\":\"Say which deploy failed, and why.\",\"watch\":\"echo $$; exec sleep 1000\",\"match\":\"deploy failed\"}]]", true);
+        phase = 7; break;
+    case 7: {
+        ui_thread *t = bot ? model_thread(bot->home_thread) : NULL;
+        look_at(t);
+        ui_bot_cards_test(&x, &y, &last);
+        if (STILL_WAITING(!says(t, IT_TEXT, "Its command was started now") || ui_thread_busy(t) || !x, at, 30)) return true;
+        itself = says(t, IT_TEXT, "watch is always running") && says(t, IT_TEXT, "it is running.") && says(t, IT_TEXT, "watches, always running: echo $$; exec sleep 1000 (lines with \"deploy failed\")");
+        if (yb_now() - at < 1) return true;
+        selftest_shot("bot-card-watch");
+        phase = 8; break;
+    }
+    case 8:
+        if (selftest_shooting()) return true;
+        ui_bot_automation_edit(bid, ui_bot_test_auto_id(bid, 4));
+        phase = 9; break;
+    case 9:
+        if (yb_now() - at < 1) return true;
+        selftest_shot("bot-auto-watch");
+        phase = 10; break;
+    case 10:
+        if (selftest_shooting()) return true;
+        ui_bot_page_show(bid, BOT_VIEW_HOME);
+        phase = 11; break;
+    case 11:
+        if (yb_now() - at < 1) return true;
+        selftest_shot("bot-home-watch");
+        phase = 12; break;
+    case 12:
+        if (selftest_shooting()) return true;
+        data_numbers("matched.pid", &old, &core);
+        if (old && core) yb_pid_kill(core);
+        phase = 13; break;
+    case 13:
+        data_numbers("matched.pid", &x, &y);
+        if (STILL_WAITING(yb_pid_alive(old) || x == old || y == core || !yb_pid_alive(x), at, 30)) return true;
+        killed = old && !yb_pid_alive(old);
+        again = x != old && y != core && yb_pid_alive(x);
+        pid = x;
+        if (bid) bot_cmd(CMD_BOT_DELETE, bid, NULL);
+        phase = 14; break;
+    case 14:
+        if (STILL_WAITING(yb_pid_alive(pid), at, 8)) return true;
+        killed = killed && !yb_pid_alive(pid);
+        phase = 15; break;
+    default:
+        ui_notify_test(NULL);
+        fprintf(stderr, "selftest: bottail built=%d matched=%d flood_runs=%d grown_kb=%d small=%d gone=%d gave_up=%d told=%d itself=%d crash=%d again=%d\n",
+                built, matched, once, grown, before > 0 && grown < 40 * 1024, gone, gave_up, told, itself, killed, again);
+        selftest_done("YCODE_SELFTEST_BOTTAIL");
+        return true;
+    }
+    at = yb_now();
+    return true;
+}
+
 bool selftest_bots(void) {
+    if (getenv("YCODE_SELFTEST_BOTTAIL")) return tail_test();
     if (getenv("YCODE_SELFTEST_BOTSKILL")) return skill_test();
     if (getenv("YCODE_SELFTEST_BOTSEARCH")) return search_test();
     if (getenv("YCODE_SELFTEST_BOTOWN")) return own_test();

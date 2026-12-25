@@ -106,7 +106,7 @@ private fun BotCard(c: J) {
             "skill" -> L(if (c["changed"].bool) "botskill-would-change" else "botskill-would-learn", "name" to c["title"].s)
             else -> c["title"].s
         }, style = MaterialTheme.typography.titleSmall, color = y.ink)
-        if (kind == "stopped") Text(L("bot-card-stopped"), style = small, color = y.wait)
+        if (kind == "stopped") Text(L(if (c["watch"].bool) "bot-card-stopped-watch" else "bot-card-stopped"), style = small, color = y.wait)
         if (kind == "memory") c["from"].str?.takeIf { it.isNotEmpty() }?.let { Text(L("bothome-memory-from", "from" to it), style = small, color = y.dim) }
         if (kind == "skill") c["from"].str?.takeIf { it.isNotEmpty() }?.let { Text(L("botskill-from", "from" to coreText(it)), style = small, color = y.dim) }
         val check = c["check"].str ?: ""
@@ -158,6 +158,7 @@ private fun Two(on: Boolean, yes: String, no: String, act: (Boolean) -> Unit) = 
 /** An automation's time in words, from the library's "when" (src/proto/cronsay.h; the window's ui_bot_when_words); null: none */
 fun botWhen(w: J): String? {
     if (w.isNull) return null
+    if (w["watch"].bool) return L("bot-when-watch")
     if (w["at"].i64 > 0) return L("bot-when-once", "when" to DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(w["at"].i64 * 1000)))
     w["cron"].str?.let { return it }
     val days = listOf("bot-sun", "bot-mon", "bot-tue", "bot-wed", "bot-thu", "bot-fri", "bot-sat", "bot-day-work")

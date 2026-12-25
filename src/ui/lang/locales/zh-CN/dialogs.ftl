@@ -196,6 +196,14 @@ bot-auto-badge = 自动
 
 # 第 21 批：只跑一次、等一件事的自动化，对话里的卡片；bot 问主人（views/botcards.c）
 bot-one-time = 只一次
+bot-when-watch = 一直运行的命令
+bot-when-watch-once = 只运行一次的命令
+bot-watch-help = 在 bot 的文件夹里运行，打印了内容就叫醒 bot；退出了会重新启动。
+bot-watch-match = 只看包含这些字的行（可选）
+bot-watch-once = 只运行一次，结束时叫醒 bot
+bot-card-watch = 有输出就叫醒它
+bot-card-watch-once = 结束时叫醒它
+bot-card-match = 包含“{ $match }”的行
 bot-when-once = 一次，{ $when }
 bot-when-minute = 每分钟
 bot-when-minutes = 每 { $n } 分钟
@@ -211,6 +219,7 @@ bot-card-resume = 打开
 bot-card-bot-paused = bot 暂停着
 bot-card-over = 已结束
 bot-card-stopped = 连着失败 3 次，停了
+bot-card-stopped-watch = 一直失败，停了
 bot-card-deleted = 后来删掉了
 bot-ask-new = 它想建一个自动化：{ $name }
 bot-ask-change = 它想改一个自动化：{ $name }

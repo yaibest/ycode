@@ -166,6 +166,9 @@ typedef struct {
     int check_when;                                    /* YC_CHECK_*; its last output: yc_store_auto_seen */
     int fails;                                         /* failures in a row; YC_AUTO_FAILS: it stopped itself */
     const char *permission;                            /* NULL the bot's, "low" a tier lower (BT3) */
+    /* schema 45 (plan 29 BR3) */
+    const char *watch, *match;                         /* a command kept running, what a line of it is to have in it; NULL none (then a schedule or at) */
+    bool hook;                                         /* woken by a request to its own address (hook.c) */
 } yc_auto_row;
 /* what a bot asks its owner (schema 38, core/bot/asks.c) */
 typedef struct {

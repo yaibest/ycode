@@ -108,6 +108,8 @@
  *     skillrule.c     its own skills: what becomes of one after a turn, what a session is told of them (pure)
  *     botskill.c      ... kept: the live copy its sessions load, what waits for its owner, the undo, RK_BOT_SKILLS
  *     auto.c          its automations: schedules looked at, caught up or missed, runs recorded
+ *     watch.c         the commands kept running for them (plan 29 BR3): started again when they end, given up, stopped whole
+ *     wakebuf.c       what such a command prints: lines kept within bounds, gathered, given at a time (pure)
  *     bothome.c       its page: RK_BOT_HOME, which of its threads wait and work, what waits for its owner counted
  *     toolargs.c      what a bot says to its own tools: times, fields, a sentence for each mistake (pure: fuzz_toolargs)
  *     autotool.c      its tools over its automations: done in its owner's turn, else kept for them to agree to (BT5)
@@ -553,6 +555,10 @@ void yc_auto_looked(int64_t id, bool ran, int rc, const char *out);   /* autotoo
 int64_t yc_auto_bot(int64_t id);                 /* 0: no such automation */
 const char *yc_auto_name(int64_t id);            /* NULL: none */
 bool yc_auto_checks(int64_t id, bool *changed_only);   /* it has a check */
+bool yc_auto_once(int64_t id);
+bool yc_auto_watches(int64_t id);                /* BR3: it is a command kept running */
+bool yc_auto_watch_now(int64_t id);              /* that command started now; true: yc_auto_watch_looked says in a moment how it stands */
+void yc_auto_watch_looked(int64_t id, bool running, int status, const char *said);   /* autotool.c */
 int64_t yc_auto_of_run(const yc_thread *t);      /* the automation whose run t's turn is, 0 none */
 char *yc_auto_when_text(int64_t at, char *out, size_t cap);   /* local, for a bot to read; out */
 char *yc_auto_describe(int64_t id);              /* a line of it for its bot, malloc'd */
