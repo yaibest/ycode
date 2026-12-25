@@ -1,12 +1,34 @@
 # 飞书渠道：长连接
 
-> **12-23 改**：暂停，不取消（[第 21 批](../../plans/21-bot-assistant.md)）。
+> **12-25 改**：恢复，在[第 29 批](../../plans/29-bot-reach.md)第 5 步做（12-23 曾暂停）。扫码建应用见 [bot 补全](reach.md) BR5。
 
 [设计总览](../README.md) · 计划：[第 6 批](../../plans/06-bot.md)第 4 步 · 同组：[渠道接口](channel-interface.md)、[渠道一览和安全](channels-security.md)
 
 **决定（2026-11-30）**：飞书用开放平台的 WebSocket 长连接接，不用“收件箱加中转”。用户零部署、不需要公网地址。
 
-> **这份文档里飞书一侧的细节（地址、字段名、帧格式、时限）是凭对官方文档和官方 SDK 的记忆写的，没有联网核对。** 开工的第一件事是把官方 SDK（`larksuite/oapi-sdk-go` 的 `ws` 目录，或 Node SDK 的 `WSClient`）取到 `sources/` 下，对着它逐项核这份文档，不一致的直接改这里。只参考协议，不复用代码。
+> 这份最初（11-30）凭记忆写成。12-25 对照官方 Go SDK（`larksuite/oapi-sdk-go` 的 `ws/`，MIT，只参考协议）和开放平台文档逐项核对，结果如下；**和下文不一致时以这张表为准**。
+
+## 核对过的（2026-12-25）
+
+| 项 | 结果 |
+|---|---|
+| 取连接地址 | 成立：`POST <域>/callback/ws/endpoint`，`AppID`、`AppSecret`；回 `code`、`msg`、`data.URL`、`data.ClientConfig`。`code` 1 和 1000040343 是服务端的错，可以重试 |
+| 帧的字段 | 成立：九个字段的编号和类型都对。前四个和 headers 的 key、value 是必填，值为 0 也要写 |
+| ping | 要带 `service`（地址里的 `service_id`）；连上立刻发一次，之后按 `PingInterval`，默认 120 秒 |
+| 断线的判断 | **改**：超过 2 × `PingInterval` + 5 秒没有任何消息就算断 |
+| 握手失败 | 看响应头 `Handshake-Status`：403 不许连；514 是鉴权失败，其中 `Handshake-Autherrcode` 1000040350 是连接数满了 |
+| 分包 | `seq` 从 0 起，不分包时 `sum` 是 1、`seq` 是 0。SDK 等 5 秒，**我们的 10 秒改成 5 秒** |
+| 回执 | 3 秒内。原帧的头照抄，加一个 `biz_rt`（毫秒）；`payload` 是 `{"code":200,"headers":null,"data":…}`，`data` 是 base64。出错回 500 |
+| 卡片回调 | **改**：现在是普通的 `event` 帧，事件名 `card.action.trigger`；`card` 类型的帧是旧版，SDK 已经不处理。提示（toast）放在回执的 `data` 里 |
+| 去重 | **改**：文档写明消息按 `message_id` 去重，“不要依赖 event_id”。所以消息的 `key` 用 `message_id`，别的事件用 `event_id` |
+| 连接 | 每个应用最多 50 条，每个事件随机发给其中一条；只支持企业自建应用 |
+| 幂等 | `uuid` 最长 50 个字符，1 小时内有效。超过 1 小时的重试可能重复发 |
+| 长度 | 文本 150 KB，卡片和富文本 30 KB。所以一张卡片最多放 28 KB，超了拆成几张；一次答复总共 32 KB 的上限不变 |
+| 限频 | 同一个人、同一个群各每秒 5 条 |
+| 文件 | 上传：文件 30 MB。下载：小于 100 MB，`GET /im/v1/messages/<message_id>/resources/<file_key>?type=image\|file` |
+| 需要的权限 | 单聊 `im:message.p2p_msg:readonly`，群里 @ `im:message.group_at_msg:readonly`，发消息 `im:message:send_as_bot` |
+
+Network.framework 和 WinHTTP 的 WebSocket 12-11 已经做完并测过（[`docs/network.md`](../../network.md)）。还没核对的只剩卡片 Markdown 支持的语法范围，和扫码建的应用（[BR5](reach.md)）。
 
 ## 用户要做的
 
@@ -36,7 +58,7 @@ START
 - 连接地址是一次性的：每次重连都重新取。
 - 服务端在 pong 里可能带新的 `ClientConfig`，心跳间隔跟着改。
 - 退避用宿主的规则（1、2、4…60 秒加随机偏移）；服务端给的 `ReconnectInterval` 更长时用它的。
-- 没有心跳回应、或超过两个心跳间隔没有任何消息：宿主的看门狗断开重来。
+- 超过两个心跳间隔加 5 秒没有任何消息（含心跳回应）：宿主的看门狗断开重来。
 - `WAKE`（系统唤醒、网络变化）：直接断开重连。
 
 ## 帧
@@ -75,7 +97,7 @@ START
 | 一帧 | 1 MB（宿主的 WebSocket 消息上限） | 连接以错误关闭 |
 | 同时在拼的分包事件 | 8 个 | 丢最旧的那一组（飞书会重推） |
 | 一个事件拼起来 | 1 MB | 丢弃，仍然回执（否则会一直重推） |
-| 分包等齐的时间 | 10 秒 | 丢弃这一组 |
+| 分包等齐的时间 | 5 秒 | 丢弃这一组 |
 | headers 的个数 | 32 | 多的忽略 |
 
 ## 回执和处理的顺序
@@ -88,7 +110,7 @@ START
 
 回执的意思只是“收到了、记下了”。之后运行出错、过期、被拒，都由 bot 核心经发消息接口告诉对方，和飞书的重推无关。写库失败时不回执，让飞书重推。
 
-**去重的 key**：事件 JSON 的 `header.event_id`。飞书重推的事件 `event_id` 不变，所以重推不会重跑。
+**去重的 key**：消息用 `event.message.message_id`，别的事件用 `header.event_id`（12-25 按官方文档改）。
 
 ## 事件 → 标准事件
 
@@ -96,7 +118,7 @@ START
 
 | 标准事件 | 取自 |
 |---|---|
-| `key` | `header.event_id` |
+| `key` | `event.message.message_id` |
 | `at` | `event.message.create_time` |
 | `from_id` | `event.sender.sender_id.open_id` |
 | `from_bot` | `event.sender.sender_type` 不是 `user` |
@@ -135,7 +157,7 @@ START
 能力位 `BUTTONS`。
 
 1. `SEND_PROMPT` → 发一张卡片：标题、详情（截到 1 KB）、每个选项一个按钮。按钮的值里带提问号和选项号。
-2. 用户点按钮 → 长连接上来一个 `card` 类型的数据帧 → 适配器发出 `ANSWER`（提问号、选项、点的人的 `open_id`），并在回执里带上要显示的提示。
+2. 用户点按钮 → 长连接上来一个 `event` 数据帧，事件名 `card.action.trigger` → 适配器发出 `ANSWER`（提问号、选项、点的人的 `open_id`），并在回执里带上要显示的提示。
 3. bot 核心检查点的人是不是**主人**（成员不能替主人批准），是才变成 `CMD_PERMISSION`。
 4. 结果出来后把卡片更新成“已批准 / 已拒绝 / 已过期”（能力位 `EDIT`），按钮去掉，避免再点。
 
@@ -158,14 +180,3 @@ START
 5. 卡片按钮做批准。
 6. 用真实的飞书应用手动跑一遍（收发、断网重连、合盖再开、点按钮）。
 7. `os/wss_win.c`，在 102windev 上验证。Linux 的实现（libwebsockets 加 Mbed TLS）等做 Linux 实机时再做，在那之前 Linux 上飞书置灰。
-
-## 没验证的（开工前逐项核对）
-
-- 取连接地址的接口路径、请求和响应的字段名。
-- 帧的 protobuf 字段号和类型；控制帧和数据帧的 `method` 取值；ping 帧要不要带 `service`。
-- 回执的时限和回执体的确切格式；卡片回调的回执里怎么带提示。
-- 分包的 `sum` / `seq` 是从 0 还是从 1 起。
-- 卡片回调现在是不是和事件走同一条长连接、事件名是什么。
-- 每个应用的连接数上限；“只发给其中一条”的确切规则。
-- 发消息接口的 `uuid` 幂等的有效期；卡片 Markdown 支持的语法范围；单条消息的长度上限。
-- Network.framework 和 WinHTTP 的 WebSocket 对二进制消息、自动 pong、消息大小上限、系统代理的行为（[接口](channel-interface.md)的传输一节）。

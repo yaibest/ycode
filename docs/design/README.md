@@ -54,6 +54,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 技能的总目录是 `~/.agents/skills`；bot = 角色 + 文件夹、记忆、触发、渠道，人设走系统提示 | 11-30 | [`roles/skills.md`](roles/skills.md)、[`roles/roles.md`](roles/roles.md) J7 |
 | ~~只有 bot 一种东西（角色并进来）~~（12-23 取代，见下一行） | 12-02 | [`roles/roles.md`](roles/roles.md) J7 |
 | 角色和 bot 重新拆开（取代上一行）；bot 默认完全访问，按“话是谁说的”分档；bot 自己建自动化；飞书、GitHub 暂停 | 12-23 | [`bot/assistant.md`](bot/assistant.md) |
+| 飞书恢复；bot 自己写的技能和记忆同一条规则（主人的轮次直接生效，其余等确认）；先补 bot 的功能再发版 | 12-25 | [`bot/reach.md`](bot/reach.md)、[第 29 批](../plans/29-bot-reach.md) |
 | bot 的记忆做成受保护的记录；“主人的话”按这一轮是谁发起的判断；外人写的规则进“等你确认” | 12-02 | [`bot/memory.md`](bot/memory.md) |
 | bot 有自己的页面：一个主对话（可换新，旧的保留）加旁支对话；侧栏头像行，旁边面板分标签；~~@ bot 仍不带家~~（12-23 改：@ bot 在它自己的文件夹里开对话，带记忆） | 12-03 | [`bot/page.md`](bot/page.md) |
 | 派活链：中断记下来，人自己的会话给“继续”、子会话交主会话决定、自动化按 bot 开关；bot 可开“自动模式”由 ycode 代为同意（默认关），没开又没人答的到时拒绝；人可以对被调度的会话说话；bot 可去登记的项目派活（以后的管家）；子会话的模型、强度、token 给人和主 agent 看（先不实现） | 12-04 | [`roles/chain.md`](roles/chain.md) |
@@ -125,6 +126,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`editor/markdown-insert.md`](editor/markdown-insert.md) | MI1–MI4 Markdown 预览里的“/”插入、选区工具条、粘贴和图片的存放（第 24 批第 4 步） |
 | bot | [`bot/bot.md`](bot/bot.md) | 身份、事件、一次运行 |
 | | [`bot/assistant.md`](bot/assistant.md) | **bot 重做**（12-23，BT1–BT14）：角色和 bot 的分工、权限、自动化工具、问主人、概况；和同组旧文档不一致时以它为准 |
+| | [`bot/reach.md`](bot/reach.md) | **bot 补全**（12-25，BR1–BR10，没实现）：搜对话、技能、`watch` 和本机 webhook、文件、飞书扫码、住在服务器上、只读巡查 |
 | | [`bot/channel-interface.md`](bot/channel-interface.md) | 渠道的通用接口、适配器、宿主、传输（含 WebSocket 客户端的选型）、插件化 |
 | | [`bot/memory.md`](bot/memory.md) | 记忆：受保护的记录、历史和撤销、等你确认、整理 |
 | | [`bot/page.md`](bot/page.md) | bot 页：主对话、旁支对话、动态、记忆、自动化、设置；侧栏的 bot 行 |
