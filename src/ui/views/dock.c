@@ -825,11 +825,11 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
     else if (!B.blur_since) B.blur_since = now;
     if (!focused && B.open && !B.dialog && now - B.blur_since > BLUR_GRACE) dock_shut();
     else if (!focused && B.open) cui_request_wakeup(ui, (float)(BLUR_GRACE - (now - B.blur_since)) + 0.01f);
-    /* running projects' dots breathe, while the window is in front and animations are on */
+    /* running projects' dots breathe, while the window can be seen and animations are on */
     if (panel) ui_counts_wake(ui, &every);   /* (its arc turns) */
     bool breathing = h.group_run;
     for (int i = 0; i < h.n; i++) breathing |= h.run[i];
-    if (breathing && kit_motion_on()) {   /* (away: where it was) */
+    if (breathing && kit_motion_on()) {   /* (not seen: where it was) */
         h.breath = 0.5f - 0.5f * cosf((float)(2 * 3.14159265 * fmod(kit_anim_time(ui), HANDLE_BREATH_S) / HANDLE_BREATH_S));
         kit_wake_anim(ui, HANDLE_BREATH_FPS);
     } else h.breath = 1;

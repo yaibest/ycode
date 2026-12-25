@@ -4,6 +4,7 @@
 
 ## 已加入 CUI
 
+- `cui_window_visible(ui)` / `cui_input_visible(ui, 看得见)`（2026-12-25）：窗口有没有一部分看得见，默认看得见，得到焦点时也算看得见。后端报告：macOS 用 `windowDidChangeOcclusionState`（完全盖住、最小化、隐藏、别的桌面、锁屏；通知可能不带事件，所以顺手发一个空事件叫醒睡着的循环）；Windows 最小化和隐藏；X11 `VisibilityNotify`、取消映射和 `_NET_WM_STATE_HIDDEN`；SDL2、GLFW 最小化。YKit 的循环动画和 `ui/waker.c` 用它。CUI 测试 `test_visible`。
 - 修复（2026-12-23，SC18）：窗口没有焦点时光标停住、一直显示，也不为闪烁要帧（`cui__caret_phase`、`cui__caret_wake`；输入框、代码编辑器、验证码输入都走这里）；重新得到焦点时从头开始闪。以前窗口放在后面、什么都没跑，也每秒画两帧。CUI 测试 `test_caret_rests`。
 - 修复（2026-12-22）：两个月的日期范围（`cui_range_calendar`，`kit_date_range` 用它），按“上一月”的那一帧两个月显示成同一个月：第一个月的箭头在构建时当场改了 `st->view_m`，第二个月按改过的值算；每天出现两次、同一个 id，画面闪一下。现在构建前读一次显示的月份。YKit 的 gallery fuzz（种子 99）找到的。
 - `cui_paint_rtl(ui)`（2026-12-22）：canvas 的绘制回调里问这个 canvas 是不是从右往左排的（它或外面的盒子设了 `CUI_DIRECTION_RTL`）；回调外是 false。实现是 `cui__paint_canvas` 在调回调前后设、恢复 `ui->paint_rtl`（嵌套的 LTR 盒子里的 canvas 拿到的是 false）。YKit 的面包屑和分段控件用它镜像（YKit 0.16.0）。CUI 测试 `tests/paint_rtl.c`。

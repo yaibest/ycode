@@ -33,7 +33,8 @@
  *              the files view's src folder opened and closed every 12 frames: each frame's build, the time between
  *              frames (what is seen), the events a frame applied
  *   unfocused  (SC18) YCODE_BENCH_AGENTS agents streaming, nothing done to the window: its frames a second and this
- *              process's CPU over UNF_SECONDS. YCODE_BENCH_FOCUS=1: as if it had the focus;
+ *              process's CPU over UNF_SECONDS, seen beside the window with the focus. YCODE_BENCH_FOCUS=1: as if it had the focus;
+ *              YCODE_BENCH_UNSEEN=1: as if covered or minimized;
  *              YCODE_BENCH_SHOW=1: one of them in view
  *   contention (V3) data asked for afresh (its copy dropped, and RES_FRESH: the core computes it, not its kept one): git status, the working tree's
  *              changes, two folders, the file index, the branches, pages of the longest thread; first with nothing else
@@ -293,6 +294,7 @@ static bool unfocused_step(cui_ctx *ui, double now) {
     ui_thread *t = model_thread(M.selected);
     if (!t) return false;
     if (cui_window_focused(ui) != (getenv("YCODE_BENCH_FOCUS") && atoi(getenv("YCODE_BENCH_FOCUS")))) cui_input_focus(ui, !cui_window_focused(ui));   /* (a hidden window starts as if it had it) */
+    cui_input_visible(ui, !getenv("YCODE_BENCH_UNSEEN"));
     if (phase == 0) {
         want = getenv("YCODE_BENCH_AGENTS") ? atoi(getenv("YCODE_BENCH_AGENTS")) : 4;
         for (int i = 0; i < want; i++) ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "bench unfocused: stream long", 0, 0);

@@ -65,7 +65,7 @@ static void drain(cui_ctx *ui) {
 #if !defined(__APPLE__) && !defined(_WIN32) && !defined(YCODE_X11_WAKE)
     /* no cross-thread wake on this backend: poll while an agent works */
     for (int i = 0; i < M.nthreads; i++)
-        if (M.threads[i]->status == TH_RUNNING || M.threads[i]->status == TH_STARTING) { cui_request_wakeup(ui, cui_window_focused(ui) ? 0.05f : 0.2f); break; }
+        if (M.threads[i]->status == TH_RUNNING || M.threads[i]->status == TH_STARTING) { cui_request_wakeup(ui, cui_window_focused(ui) ? 0.05f : cui_window_visible(ui) ? 0.1f : 0.2f); break; }
     cui_request_wakeup(ui, 0.5f);
 #endif
 }
@@ -264,7 +264,7 @@ int main(int argc, char **argv) {
         else if (open_thread && yb_now() - started > 10) open_thread = 0;   /* (not there: deleted meanwhile) */
         ui_env_frame_begin();   /* an environment switch asked last frame: here, the frame before it painted (env.h) */
         ui_env_focus(cui_window_focused(ui));
-        ui_waker_frame(cui_window_focused(ui));
+        ui_waker_frame(cui_window_focused(ui), cui_window_visible(ui));
         ui_desk_frame_begin();   /* (the environment changed: its desk sessions end; RK_DESK read) */
         view_frame(ui);
         ui_desk_frame_end(ui);   /* (desk sessions closed after the frame that drew them, the clipboard, the keys' grab) */

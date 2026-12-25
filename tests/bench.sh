@@ -161,11 +161,15 @@ for d in range(40):
             out=$(run YCODE_DATA_DIR="$WORK/data-busy" YCODE_SELFTEST_TIMEOUT=120 YCODE_BENCH=busy YCODE_BENCH_AGENTS=$n YCODE_SELFTEST_FILE=src/tab1.c)
             record "busy-$n" "$(sed "s/^bench: busy/bench: busy$n/" <<<"$out")"
         done ;;
-    unfocused)   # SC18: a window left alone while 4 agents stream: frames a second, CPU; then as if it had the focus, and at rest
+    unfocused)   # SC18: a window left alone while 4 agents stream: frames a second, CPU: nobody seeing it; seen beside the one in use; as if it had the focus; at rest
+        rm -rf "$WORK/data-unf" && cp -R "$WORK/data" "$WORK/data-unf"
+        out=$(run YCODE_DATA_DIR="$WORK/data-unf" YCODE_SELFTEST_TIMEOUT=60 YCODE_BENCH=unfocused YCODE_BENCH_AGENTS=4 YCODE_BENCH_UNSEEN=1 YCODE_SELFTEST_FILE=src/tab1.c)
+        check unseen "$(value_of unfocused "$out")" 2 "frames/s"
+        record unseen "$(sed "s/^bench: unfocused/bench: unfocused agents 4, unseen:/" <<<"$out")"
         for v in "4 0" "4 1" "0 0"; do
             rm -rf "$WORK/data-unf" && cp -R "$WORK/data" "$WORK/data-unf"
             out=$(run YCODE_DATA_DIR="$WORK/data-unf" YCODE_SELFTEST_TIMEOUT=60 YCODE_BENCH=unfocused YCODE_BENCH_AGENTS=${v% *} YCODE_BENCH_FOCUS=${v#* } YCODE_SELFTEST_FILE=src/tab1.c)
-            [ "$v" = "4 0" ] && check unfocused "$(value_of unfocused "$out")" 2 "frames/s"
+            [ "$v" = "4 0" ] && check unfocused "$(value_of unfocused "$out")" 20 "frames/s"
             record "unfocused-${v/ /-}" "$(sed "s/^bench: unfocused/bench: unfocused agents ${v% *} focus ${v#* }:/" <<<"$out")"
         done
         rm -rf "$WORK/data-unf" && cp -R "$WORK/data" "$WORK/data-unf"   # one of them in view: its text goes on showing as it comes

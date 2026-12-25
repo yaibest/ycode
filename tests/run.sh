@@ -2786,13 +2786,20 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: imgshrink shrunk=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a picture too large is shrunk before it is sent"
 else echo "FAIL  picture shrinking"; grep "selftest: imgshrink\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
-# SC18: a window behind another while 4 agents stream: at most 2 frames a second (tests/bench.sh unfocused has the numbers)
+# SC18: a window nobody sees while 4 agents stream: at most 2 frames a second (tests/bench.sh unfocused has the numbers)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_BENCH=unfocused YCODE_BENCH_AGENTS=4 YCODE_BENCH_UNSEEN=1 "$BIN" 2>&1)
+fps=$(sed -n 's/^bench: unfocused \([0-9.]*\) frames.*4 agents streaming.*/\1/p' <<<"$out")
+if [ -n "$fps" ] && awk "BEGIN { exit !($fps <= 2) }" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a window nobody sees draws $fps frames/s while 4 agents stream"
+else echo "FAIL  a window nobody sees: ${fps:-no measure} frames/s"; grep "bench: \|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+# 12-25: seen, another window having the focus: what runs goes on moving (it stood still), at most 20 frames a second
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_BENCH=unfocused YCODE_BENCH_AGENTS=4 "$BIN" 2>&1)
 fps=$(sed -n 's/^bench: unfocused \([0-9.]*\) frames.*4 agents streaming.*/\1/p' <<<"$out")
-if [ -n "$fps" ] && awk "BEGIN { exit !($fps <= 2) }" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    a window behind another draws $fps frames/s while 4 agents stream"
-else echo "FAIL  a window behind another: ${fps:-no measure} frames/s"; grep "bench: \|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+if [ -n "$fps" ] && awk "BEGIN { exit !($fps >= 8 && $fps <= 20) }" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a window beside the one in use goes on moving ($fps frames/s)"
+else echo "FAIL  a window beside the one in use: ${fps:-no measure} frames/s"; grep "bench: \|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
 # F14: a CSV file as a table, from its source, then beside it (SC13; shots csv, csv-split)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CSVTABLE=1 "$BIN" 2>&1)

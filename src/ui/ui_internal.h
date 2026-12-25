@@ -17,7 +17,7 @@
  *   keys.c        the shortcut table: the keys menus, the palette and tooltips show
  *   settings.c    the settings (settings.h): values, defaults, the core's copy, what a change does
  *   lang/         the interface's text in the language chosen (tr.h); tr_table.c, tr_ids.h generated from locales/
- *   waker.c       how often the core's events wake the window: at once in front, five times a second behind another
+ *   waker.c       how often the core's events wake the window: at once in front, ten times a second beside it, five unseen
  *   view.c        the frame: shortcuts, toasts, what goes in the cards
  *   (the kit)     ykit (third_party/ykit, a submodule: yaibest/ykit): the components the views share
  *                 (ykit/kit.h), the palette, the line icons, the motion clock, text fitting, the sizes (ykit/look.h,
@@ -805,7 +805,7 @@ void ui_bench_frame_done(double seconds);
 bool ui_bench_step(cui_ctx *ui);
 void ui_waker_start(void);        /* waker.c: before yc_core_start(ui_waker) */
 void ui_waker(void);               /* any thread: the core has events */
-void ui_waker_frame(bool in_front);
+void ui_waker_frame(bool in_front, bool seen);   /* the window has the focus; can be seen */
 void ui_waker_stop(void);
 int ui_waker_test_held(void);      /* self test: wakes put off so far */
 bool ui_bench_quiet(void);   /* bench unfocused: the self test asks for no frames of its own now */
