@@ -39,7 +39,7 @@
   4. `WinHttpCloseHandle` 可能在调用里面就回调 `HANDLE_CLOSING`，所以关句柄都放到系统线程池上做，保证 start、cancel、release 里面不会有回调。
 - **代理认证**：WinHTTP 收到 407 时，用当前登录的 Windows 身份（Negotiate 优先，其次 NTLM）重发一次；macOS 由 NSURLSession 按系统处理；curl 不做。
 - **局域网 http**（N5）：IP 直接写的按地址判断；主机名先用 `uv_getaddrinfo` 解析，所有地址都是私有的才放行。设计里的 `*.local` 规则不单独写，`.local` 名字解析出来的地址照样判断。`Info.plist` 加了 `NSAllowsLocalNetworking`。
-- **测试用的映射**：`YCODE_NET_TEST_MAP="https://example.test=http://[::1]:5000"` 把以前半段开头的 URL 换成后半段，只在 `YCODE_SELFTEST` 设了时认。取代了原来的 `YCODE_CURL_CMD` 和 `tests/fake_curl.sh`。
+- **测试用的映射**：`YCODE_NET_TEST_MAP="https://example.test=http://[::1]:5000"` 把以前半段开头的 URL 换成后半段，几条之间用逗号（`wss://…=ws://…` 也行），只在 `YCODE_SELFTEST` 设了时认。取代了原来的 `YCODE_CURL_CMD` 和 `tests/fake_curl.sh`。
 - **测试用的证书**：`YCODE_HTTP_CACERT` 只有 curl 实现认（`cacert`）；`tools/test-update.sh` 用 `YCODE_HTTP=curl` 加它，取代 `YCODE_UPDATE_CACERT`。
 
 ## 迁过来的七处（N10）

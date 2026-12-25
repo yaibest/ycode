@@ -2567,6 +2567,23 @@ if grep -q "selftest: botchan form=1 kept=1 paired=1 addressed=1 pressed=1 stran
    && [ "$(grep -c "selftest: passed" <<<"$out")" = 2 ] && ! grep -q "Sanitizer\|word{}" <<<"$out"
 then echo "ok    a channel from its description: its form, two secrets, an address of its own, questions answered from it, kept"
 else echo "FAIL  a channel from its description"; grep "selftest: botchan\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# plan 29 (docs/design/bot/reach.md BR5): Feishu, against a pretend one (tests/mock_feishu.py): set up by scanning a code, who scanned
+# is its owner, a stranger told no, groups only when named, an event in pieces, one sent twice, what could not go at first sent
+# later, the connection cut and made again, a wrong secret tried once; its secret in bots.json alone; quitting not kept by its timers
+WORK_FS="$WORK/botfs"; rm -rf "$WORK_FS"; mkdir -p "$WORK_FS/data" "$WORK_FS/trash"; cp -R "$WORK/proj" "$WORK_FS/proj"; cp "$WORK/data/agents.json" "$WORK_FS/data/"
+"$PY" -I "$ROOT/tests/mock_feishu.py" "$WORK_FS/data" & FS_PID=$!
+for _ in $(seq 50); do [ -s "$WORK_FS/data/fs-port" ] && break; sleep 0.1; done
+FS_AT="127.0.0.1:$(cat "$WORK_FS/data/fs-port" 2>/dev/null)"
+if [ "$(uname)" = Linux ]; then echo "skip  bot on Feishu: no WebSocket here yet"; else
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_FS/proj" YCODE_DATA_DIR="$WORK_FS/data" YCODE_TRASH_DIR="$WORK_FS/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_NET_TEST_MAP="https://open.feishu.cn=http://$FS_AT,https://accounts.feishu.cn=http://$FS_AT,wss://ws.feishu.test=ws://$FS_AT" YCODE_BOT_TICK=1 \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_WINDOW=900x700 YCODE_SELFTEST_BOTFS=1 "$BIN" 2>&1)
+if grep -q "selftest: botfs shown=1 let_go=1 kept=1 greeted=1 owner=1 refused=1 group=1 once=1 later=1 acked=1 again=1 bad=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
+   && ! grep -q 'Sanitizer\|secret\\1' <<<"$out"
+then echo "ok    bot on Feishu: connected by a code, its owner answered, others told no, late and repeated events, again after a cut"
+else echo "FAIL  bot on Feishu"; grep "selftest: botfs\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+fi
+kill $FS_PID 2>/dev/null; wait $FS_PID 2>/dev/null
 # bot step 2: automations on time, caught up once within the grace, missed past it, skipped by their check; one left
 # running at quit is "unknown" at the next start and nothing runs again (shot bot-automations)
 WORK_BC="$WORK/botcron"; rm -rf "$WORK_BC"; mkdir -p "$WORK_BC/data" "$WORK_BC/trash"; cp -R "$WORK/proj" "$WORK_BC/proj"; cp "$WORK/data/agents.json" "$WORK_BC/data/"

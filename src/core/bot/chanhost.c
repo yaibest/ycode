@@ -1,6 +1,6 @@
 /* A bot's channels' host (docs/design/bot/channel-interface.md): an instance a channel that is on, its adapter
- * (channel.h, pure) fed inputs and its actions done: HTTP through core/net (the secret put into the URL or body here,
- * the path kept out of the logs), its state, what it keeps (SAVE: bot_channels.saved), its events and the sends'
+ * (channel.h, pure) fed inputs and its actions done: HTTP and a WebSocket through os/net and os/ws (the secret put into the
+ * URL or body here, the path kept out of the logs), its timers, its state, what it keeps (SAVE: bot_channels.saved), its events and the sends'
  * outcomes to the bot's side (botchan.c). Backing off is here, once for every channel: an ERROR starts it again after
  * 1, 2, 4 ... 60 s (and some), BAD_CREDENTIALS waits for new ones. Everything on the loop.
  *
@@ -15,6 +15,7 @@
 #include "core/bot/channel.h"
 #include "core/bot/chanfiles.h"
 #include "os/net.h"
+#include "os/ws.h"
 #include "core/res.h"
 #include "core/lanes.h"
 #include "core/store.h"
@@ -40,6 +41,8 @@
 #define CH_BACKOFF_MAX 60           /* seconds */
 #define CH_REQUESTS_MAX 20          /* access asked for, kept a channel; past it the oldest goes */
 
+typedef struct { uv_timer_t h; int64_t chan; int id; } ch_timer;   /* (h first) */
+
 typedef struct chan {
     int64_t id, bot;
     const yc_channel_kind *k;
@@ -51,6 +54,9 @@ typedef struct chan {
     char *val[YC_CH_FIELDS_MAX];    /* its settings, as k->fields; NULL not set (a secret: or not read yet) */
     char *saved;                    /* "key=value" lines */
     int state;                      /* YC_CH_* */
+    char *why;                      /* an ERROR's or a BAD_CREDENTIALS', the outside words; NULL none */
+    uint64_t ws;                    /* its WebSocket, 0 none */
+    ch_timer *timer[YC_CH_TIMERS_MAX];   /* each made when first asked for; closed with the channel */
     int64_t inst;                   /* which start of it this is: what an earlier one's work brings is let go */
     struct { int64_t aid; uint64_t net; bool busy; bool file; char *form; } http[CH_HTTP_MAX];   /* busy: its form being put together; form: that file */
     yc_ch_action wait[CH_WAIT_MAX]; /* (an answer's burst: replies, button answers and the next poll at once) */
@@ -60,6 +66,7 @@ typedef struct chan {
     int backoff_s;
     int64_t connected_at;
     unsigned long events, sent, restarts, refused;   /* counted (self tests) */
+    char *scan_id;                  /* who set it up by scanning (memory only): theirs to own, once they write */
     char *pend_id, *pend_name, *pend_addr;      /* with no owner yet: the first to write privately, for the owner to confirm (memory only) */
     struct { char *id, *name; int64_t at; } req[CH_REQUESTS_MAX];   /* people who asked for access (memory only) */
     int nreq;
@@ -106,6 +113,18 @@ static void save_row(chan *c) {
     c->id = yc_store_chan_save(&(yc_chan_row){ .id = c->id, .bot = c->bot, .kind = c->k->id, .enabled = c->enabled, .owner = c->owner, .owner_addr = c->owner_addr,
                                                .members = c->members, .owner_low = c->owner_low, .config = config });
     free(config);
+}
+
+/* botchan.c: with no owner yet, whoever scanned the code that made it needs no confirming on the desktop: that was it. True: theirs now */
+bool yc_chan_claim(int64_t chan_id, const char *id, const char *addr) {
+    chan *c = chan_get(chan_id);
+    if (!c || c->owner || !c->scan_id || !id || strcmp(c->scan_id, id)) return false;
+    yb_replace(&c->owner, id);
+    yb_replace(&c->owner_addr, addr);
+    yb_replace(&c->pend_id, NULL); yb_replace(&c->pend_name, NULL); yb_replace(&c->pend_addr, NULL);
+    save_row(c);
+    changed(c);
+    return true;
 }
 
 /* botchan.c: its owner wrote, or pressed a button: where to write to them from now on */
@@ -326,6 +345,64 @@ static void do_http(chan *c, yc_ch_action *a) {   /* a: taken when it waits, or 
     memset(a, 0, sizeof *a);
 }
 
+/* ---- its WebSocket, its timers ---- */
+static void ws_open(void *u, uint64_t id) {
+    chan *c = chan_get((int64_t)(intptr_t)u);
+    if (c && c->st && c->ws == id) feed(c, &(yc_ch_input){ .kind = YC_CHI_WS_OPEN, .now = yc_bot_now() });
+}
+
+static void ws_message(void *u, uint64_t id, const char *p, size_t n, bool binary) {
+    (void)binary;
+    chan *c = chan_get((int64_t)(intptr_t)u);
+    if (c && c->st && c->ws == id) feed(c, &(yc_ch_input){ .kind = YC_CHI_WS_MESSAGE, .now = yc_bot_now(), .body = p, .nbody = n });
+}
+
+static void ws_closed(void *u, uint64_t id, const yb_ws_end *e) {
+    chan *c = chan_get((int64_t)(intptr_t)u);
+    if (!c || !c->st || c->ws != id) return;
+    c->ws = 0;
+    char *why = e->reason && *e->reason ? yb_printf("the connection ended (%d: %.*s)", e->code, (int)yb_utf8_cut(e->reason, strlen(e->reason), 200), e->reason)
+                                        : yb_printf("the connection ended (%s)", yb_net_err_name(e->err));
+    feed(c, &(yc_ch_input){ .kind = YC_CHI_WS_CLOSED, .now = yc_bot_now(), .status = e->code, .why = why });
+    free(why);
+}
+
+static void ws_drop(chan *c) {   /* (nothing more is heard of it) */
+    uint64_t id = c->ws;
+    c->ws = 0;
+    if (id) yb_ws_cancel(id);
+}
+
+static void ws_start(chan *c, const yc_ch_action *a) {
+    ws_drop(c);
+    c->ws = yb_ws_open(&(yb_ws_req){ .url = a->url, .idle_ms = a->idle_ms }, &(yb_ws_cb){ ws_open, ws_message, ws_closed }, (void *)(intptr_t)c->id);
+}
+
+static void timer_fire(uv_timer_t *h) {
+    ch_timer *t = (ch_timer *)h;
+    chan *c = chan_get(t->chan);
+    if (c && c->st) feed(c, &(yc_ch_input){ .kind = YC_CHI_TIMER, .now = yc_bot_now(), .id = t->id });
+}
+
+static void timer_set(chan *c, int64_t id, int64_t ms) {
+    if (id < 0 || id >= YC_CH_TIMERS_MAX) { c->refused++; return; }
+    ch_timer *t = c->timer[id];
+    if (!t) {
+        t = c->timer[id] = calloc(1, sizeof *t);
+        if (!t) abort();
+        t->chan = c->id;
+        t->id = (int)id;
+        uv_timer_init(&CORE.loop, &t->h);
+    }
+    if (ms > 0) uv_timer_start(&t->h, timer_fire, (uint64_t)ms, 0);
+    else uv_timer_stop(&t->h);
+}
+
+static void live_drop(chan *c) {
+    ws_drop(c);
+    for (int i = 0; i < YC_CH_TIMERS_MAX; i++) if (c->timer[i]) uv_timer_stop(&c->timer[i]->h);
+}
+
 /* ---- the state, backing off ---- */
 static void start_input(chan *c) {
     char *config = yc_ch_config(c->k, c->val);
@@ -343,6 +420,10 @@ static void backoff_fire(uv_timer_t *h) {
 
 static void set_state(chan *c, int st, const char *why) {
     if (st == YC_CH_CONNECTED) { if (c->state != YC_CH_CONNECTED) c->connected_at = yc_bot_now(); }
+    if (st == YC_CH_CONNECTED && c->state != st) yc_botchan_connected(c->id);
+    bool bad = st == YC_CH_ERROR || st == YC_CH_BAD_CREDENTIALS, news = st != c->state || (bad && strcmp(why ? why : "", c->why ? c->why : ""));
+    if (bad) live_drop(c);
+    yb_replace(&c->why, bad ? why : NULL);
     if (st == YC_CH_ERROR && c->st) {   /* start again after a while (60 s connected before it: from 1 s again) */
         if (c->connected_at && yc_bot_now() - c->connected_at >= 60) c->backoff_s = 0;
         c->backoff_s = c->backoff_s ? (c->backoff_s * 2 > CH_BACKOFF_MAX ? CH_BACKOFF_MAX : c->backoff_s * 2) : 1;
@@ -357,7 +438,8 @@ static void set_state(chan *c, int st, const char *why) {
         if (why) fprintf(stderr, "ycode bot: channel %lld: %s (again in %d s)\n", (long long)c->id, why, c->backoff_s);
     }
     if (st == YC_CH_BAD_CREDENTIALS) fprintf(stderr, "ycode bot: channel %lld: its credentials are refused%s%s\n", (long long)c->id, why ? ": " : "", why ? why : "");
-    if (st != c->state) { c->state = st; changed(c); }
+    c->state = st;
+    if (news) changed(c);
 }
 
 static void save_kv(chan *c, const char *key, const char *value) {   /* key=value, replaced */
@@ -387,6 +469,7 @@ static void stop_instance(chan *c) {
     yc_ch_out_free(&out);
     yb_net_cancel_owner((uint64_t)c->id);
     drop_going(c);
+    live_drop(c);
     if (c->backoff) uv_timer_stop(c->backoff);
     c->k->close(c->st);
     c->st = NULL;
@@ -408,7 +491,11 @@ static void feed(chan *c, const yc_ch_input *in) {
         case YC_CHA_SENT: xfer_drop(c, a->id, true); if (a->sent == YC_CH_SENT_OK) c->sent++; yc_botchan_sent(c->id, a->id, a->sent, a->why, a->msg); break;
         case YC_CHA_STATE: set_state(c, a->state, a->why); break;
         case YC_CHA_SAVE: if (a->key && a->value) save_kv(c, a->key, a->value); break;
-        default: c->refused++; break;   /* (TIMER: not asked for by any channel yet) */
+        case YC_CHA_TIMER: timer_set(c, a->id, a->ms); break;
+        case YC_CHA_WS_OPEN: ws_start(c, a); break;
+        case YC_CHA_WS_SEND: if (c->ws && !yb_ws_send(c->ws, a->body, a->nbody, true)) yb_ws_close(c->ws, 1000, NULL); break;   /* (its end comes to ws_closed) */
+        case YC_CHA_WS_CLOSE: ws_drop(c); break;
+        default: c->refused++; break;
         }
         if (!c->st) break;   /* (stopped by what it did) */
     }
@@ -418,7 +505,7 @@ static void feed(chan *c, const yc_ch_input *in) {
 }
 
 static void start_instance(chan *c) {
-    if (c->st || !c->enabled || !secrets_read || !yc_ch_complete(c->k, c->val) || yc_bot_project(c->bot) <= 0 || !yc_bots_on() || yc_bot_paused(c->bot)) return;
+    if (CORE.quitting || c->st || !c->enabled || !secrets_read || (c->k->ws && !yb_ws_available()) || !yc_ch_complete(c->k, c->val) || yc_bot_project(c->bot) <= 0 || !yc_bots_on() || yc_bot_paused(c->bot)) return;
     static int64_t starts;
     c->inst = ++starts;
     c->st = c->k->open();
@@ -511,17 +598,30 @@ void yc_chans_load(void) {
     secrets_job_run(j);
 }
 
-static void backoff_closed(uv_handle_t *h) { free(h); }
+static void handle_closed(uv_handle_t *h) { free(h); }
 
+static void timers_close(chan *c) {
+    if (c->backoff) uv_close((uv_handle_t *)c->backoff, handle_closed);
+    c->backoff = NULL;
+    for (int i = 0; i < YC_CH_TIMERS_MAX; i++) {
+        if (c->timer[i]) uv_close((uv_handle_t *)&c->timer[i]->h, handle_closed);
+        c->timer[i] = NULL;
+    }
+}
 static void chan_free(chan *c) {
     stop_instance(c);
-    if (c->backoff) uv_close((uv_handle_t *)c->backoff, backoff_closed);
+    timers_close(c);
+    free(c->why); free(c->scan_id);
     free(c->owner); free(c->owner_addr); free(c->members); free(c->saved); free(c->pend_id); free(c->pend_name); free(c->pend_addr);
     for (int i = 0; i < YC_CH_FIELDS_MAX; i++) free(c->val[i]);
     for (int i = 0; i < c->nreq; i++) { free(c->req[i].id); free(c->req[i].name); }
     free(c);
 }
 
+void yc_chans_stop(void) {   /* (a timer of theirs would keep the loop: a token is renewed in two hours) */
+    yc_chansign_shutdown();
+    for (chan *c = chans; c; c = c->next) { stop_instance(c); timers_close(c); }
+}
 void yc_chans_shutdown(void) {
     yc_chanfiles_shutdown();
     while (chans) { chan *c = chans; chans = c->next; chan_free(c); }
@@ -538,6 +638,7 @@ void yc_chans_bot_changed(int64_t bot) {
 }
 
 void yc_chans_bot_gone(int64_t bot) {
+    yc_chansign_bot_gone(bot);
     for (chan **pp = &chans; *pp;) {
         chan *c = *pp;
         if (c->bot != bot) { pp = &c->next; continue; }
@@ -586,8 +687,10 @@ static bool fields_put(chan *c, yyjson_val *f, bool *secret) {
 }
 
 /* CMD_BOT_CHANNEL: ver the bot; s1 JSON {id (0 new), kind, fields {key: text or bool} (those to set; a secret is never sent
- * back), owner, members [ids], enabled, owner_low, drop_request (an id), drop_pending}; i1 1 deletes the one of id */
+ * back), owner, members [ids], enabled, owner_low, drop_request (an id), drop_pending}; i1 1 deletes the one of id; 2, 3:
+ * signing up for one (chansign.c) */
 void yc_chan_command(int64_t bot, int op, const char *json) {
+    if (op == 2 || op == 3) { yc_chansign_command(bot, op == 2, json); return; }
     yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *o = yyjson_doc_get_root(d);
     int64_t id = yyjson_get_sint(yyjson_obj_get(o, "id"));
@@ -653,6 +756,47 @@ void yc_chan_command(int64_t bot, int op, const char *json) {
     yc_chans_bot_changed(c->bot);
     changed(c);
     yyjson_doc_free(d);
+}
+
+/* chansign.c: signed up: the channel with these settings, made or changed as the form would, on. Its people stay when it is the
+ * same app as before; another's know them by other ids. who: whoever did it (NULL not told): its owner once they write, and
+ * written to at once, so the bot is found there */
+void yc_chan_signed(int64_t bot, int64_t id, const char *kind, const char *const *keys, const char *const *values, int n, const char *who) {
+    chan *c = NULL;
+    for (chan *x = chans; x; x = x->next) if (x->bot == bot && !strcmp(x->k->id, kind) && (!c || x->id == id)) c = x;
+    bool same = c != NULL;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d), *f = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    if (c) yyjson_mut_obj_add_sint(d, o, "id", c->id);
+    yyjson_mut_obj_add_strcpy(d, o, "kind", kind);
+    yyjson_mut_obj_add_bool(d, o, "enabled", true);
+    const yc_channel_kind *k = yc_ch_kind(kind);
+    for (int i = 0; k && i < n; i++) {
+        int at = yc_ch_field_at(k, keys[i]);
+        if (at < 0) continue;
+        yyjson_mut_val *key = yyjson_mut_strcpy(d, keys[i]);
+        yyjson_mut_obj_add(f, key, k->fields[at].kind == YC_CHF_SWITCH ? yyjson_mut_bool(d, !strcmp(values[i], "1")) : yyjson_mut_strcpy(d, values[i]));
+        if (c && k->fields[at].kind == YC_CHF_TEXT && (!c->val[at] || strcmp(c->val[at], values[i]))) same = false;
+    }
+    yyjson_mut_obj_add_val(d, o, "fields", f);
+    if (same) {
+        if (c->owner) yyjson_mut_obj_add_strcpy(d, o, "owner", c->owner);
+        yyjson_doc *md = c->members ? yyjson_read(c->members, strlen(c->members), 0) : NULL;
+        if (md) yyjson_mut_obj_add_val(d, o, "members", yyjson_val_mut_copy(d, yyjson_doc_get_root(md)));
+        yyjson_doc_free(md);
+    }
+    int64_t before = c ? c->id : 0;
+    char *json = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    yc_chan_command(bot, 0, json);
+    free(json);
+    for (c = chans; c && !(c->bot == bot && !strcmp(c->k->id, kind) && (!before || c->id == before)); c = c->next) { }
+    if (!c || !who || c->owner) return;
+    yb_replace(&c->scan_id, who);
+    char *ref = c->k->person_ref ? c->k->person_ref(who) : NULL;
+    if (ref) yc_botchan_greet(c->id, ref);
+    free(ref);
 }
 
 /* an answer or a question to send (botchan.c's outbox): false when its channel cannot now (not running: tried again later) */
@@ -735,7 +879,9 @@ char *yc_res_bot_channels_now(yc_rkey key, size_t *n, char **err) {
         if (!k) continue;
         yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, kinds), *f = yyjson_mut_arr(d);
         yyjson_mut_obj_add_str(d, o, "id", k->id);
-        yyjson_mut_obj_add_str(d, o, "name", k->name);
+        yyjson_mut_obj_add_str(d, o, "name", k->label ? k->label : k->name);
+        yyjson_mut_obj_add_bool(d, o, "available", !k->ws || yb_ws_available());
+        if (k->signup) { yyjson_mut_obj_add_str(d, o, "signup", k->signup->label); yyjson_mut_obj_add_str(d, o, "signup_note", k->signup->note); }
         yyjson_mut_obj_add_str(d, o, "note", k->note);
         yyjson_mut_obj_add_str(d, o, "person", k->person);
         for (int j = 0; j < k->nfields; j++) put_field(d, f, &k->fields[j]);
@@ -743,12 +889,14 @@ char *yc_res_bot_channels_now(yc_rkey key, size_t *n, char **err) {
     }
     yyjson_mut_obj_add_val(d, root, "kinds", kinds);
     yyjson_mut_obj_add_val(d, root, "channels", arr);
+    yc_chansign_put(key.id, d, root);
     for (chan *c = chans; c; c = c->next) {
         if (c->bot != key.id) continue;
         yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
         yyjson_mut_obj_add_int(d, o, "id", c->id);
         yyjson_mut_obj_add_str(d, o, "kind", c->k->id);
         yyjson_mut_obj_add_int(d, o, "state", c->st ? c->state : -1);   /* -1: not running (off, no token, paused) */
+        if (c->st && c->why) yyjson_mut_obj_add_strcpy(d, o, "why", c->why);
         yyjson_mut_obj_add_bool(d, o, "enabled", c->enabled);
         yyjson_mut_obj_add_bool(d, o, "complete", yc_ch_complete(c->k, c->val));
         yyjson_mut_val *vals = yyjson_mut_obj(d);

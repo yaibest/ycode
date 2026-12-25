@@ -3,6 +3,8 @@
 > **12-23 改**：新渠道（飞书、GitHub）暂停；登记表、`fields`、主人的地址 12-23 补上了（[bot 重做](assistant.md) BT11，实现在 [`docs/bots.md`](../../bots.md) 的“渠道”）。和下面不同的：名字和说明也在 `yc_channel_kind` 里；请求头只有 `auth` 一个；请求体里的密钥要 `body_secret` 才填；事件多了 `reply_to`、`quotes`，`SENT` 多了 `msg`。能力位、WebSocket、`ACK`、定时还没有。
 >
 > **12-25 改**（第 29 批）：有附件了。多了输入 `FETCH`（一个文件的引用）、`SEND_FILE`，动作 `FETCHED`；`HTTP` 动作能写“结果存成文件”和“体是这个文件加上这些表单字段”，路径都由宿主定，适配器看不到。大小上限写在 `yc_channel_kind` 里（`take_max`、`file_max`、`picture_max`）。见 [bot 补全](reach.md) BR4。
+>
+> 同一天（BR5）：有 WebSocket 了，输入 `WS_OPEN`、`WS_MESSAGE`、`WS_CLOSED`，动作 `WS_OPEN`、`WS_SEND`、`WS_CLOSE`；`TIMER` 也有了，每个渠道 4 个。渠道可以带一个扫码的状态机（`yc_ch_signup`），它多两个动作：`SIGN`（显示这个地址，或者怎么结束的）和 `FIELD`（一个配置项的值）。能力位、`ACK`、`WAKE` 仍然没有。
 
 [设计总览](../README.md) · 计划：[第 6 批](../../plans/06-bot.md)第 3 步 · 同组：[bot](bot.md)、[飞书](feishu.md)、[渠道一览和安全](channels-security.md)
 

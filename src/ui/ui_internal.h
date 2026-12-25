@@ -64,6 +64,7 @@
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; an automation's form; the tray started
  *     botskills.c a bot's own skills: the settings' section, one that waits, the note that learned one, one whole (RK_BOT_SKILLS)
+ *     qr.c        a text as a QR code, for a phone's camera
  *     botchannels.c a bot's channels in its settings: Telegram's token, state, owner to confirm, members, access asked for
  *     bothome.c     the bot page's overview: what waits for the owner, what works, its automations, what went on lately (RK_BOT_HOME)
  *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
@@ -261,6 +262,8 @@ const char *ui_platform_field(cui_ctx *ui, const char *id, char *buf, size_t cap
 bool ui_platform_official(const char **name);    /* the build ships one (its name) */
 void ui_platform_test_lookup(const char *id, const char *addr);   /* (self test) an address typed into that field, looked up */
 int ui_login_callback_port(const char *url);    /* batch 9: a sign-in's way back to localhost: its port (0 none) */
+int ui_qr_size(const char *text);                /* views/qr.c: the code's modules a side, its margin with them; 0: too long */
+bool ui_qr(cui_ctx *ui, const char *id, const char *text, float side);
 void ui_open_url(const char *url);               /* batch 9: a link followed; a remote machine's localhost said, not opened */
 void ui_add_project_path(const char *path);      /* actions.c: a folder chosen: its trust asked, then added */
 void ui_env_test_menu_home(void);   /* views/envview.c, self test: the menu's "This computer" as clicked, mid-frame */
@@ -1310,6 +1313,9 @@ void ui_bot_channels_test(int64_t bot, int *chans, int *pending, int *requests, 
 void ui_bot_channels_test_confirm(void);
 void ui_bot_channels_test_let_in(void);
 bool ui_bot_channels_test_new(const char *kind, const char *const *values, bool save);
+void ui_bot_channels_test_sign(const char *kind, int op);
+const char *ui_bot_channels_test_signing(int *modules);
+int ui_bot_channels_test_state(void);             /* its first channel's: YC_CH_*, -1 not running */
 /* botpage.c (docs/design/bot/page.md) */
 float ui_main_width(cui_ctx *ui);                       /* threadpage.c: the main card's width (not what grew past it) */
 bool ui_cpage_panel_front(void);                        /* threadpage.c: C's panel is where the person is (M.panel_front, or it covers the page) */

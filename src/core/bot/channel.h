@@ -1,6 +1,7 @@
 /* A bot's channels (docs/design/bot/channel-interface.md): an adapter per channel (ch_<name>.c) is a state machine
  * that does no I/O: it is given one input (the host's: a start, a timer, an HTTP request's end, an answer to send) and
- * returns actions (an HTTP request, a timer, an event for the bot, a send's outcome, its state, a small value to keep).
+ * returns actions (an HTTP request, a WebSocket's, a timer, an event for the bot, a send's outcome, its state, a small
+ * value to keep).
  * The host (chanhost.c) does the network, the timers and the storage; the bot's core decides who may ask, what is a
  * repeat, which thread an event goes to. So an adapter can be tested and fuzzed without a network, and has no way to
  * open a thread, approve a request or read a file: there is no such action.
@@ -25,13 +26,15 @@
 #define YC_CH_VALUE_MAX 512           /* one's value, bytes; a longer one, or one of several lines, is refused */
 #define YC_CH_FILES_MAX 4             /* files with one message, either way; past it said, not taken */
 #define YC_CH_FILENAME_MAX 120        /* a file's name, bytes (its ending kept) */
+#define YC_CH_TIMERS_MAX 4            /* an adapter's timers */
 #define YC_CH_SECRET(name) "{secret:" name "}"   /* in an HTTP action's URL or auth (its body: body_secret): the host puts that
                                          secret there (never seen by the adapter, never in a log). Words from outside go
                                          into a URL only percent-encoded, and never into a body_secret one: else a message
                                          that says "{secret:token}" would be answered with it */
 
 enum { YC_CHI_START, YC_CHI_STOP, YC_CHI_TIMER, YC_CHI_HTTP_DONE, YC_CHI_SEND_REPLY, YC_CHI_SEND_PROMPT, YC_CHI_WAKE,
-       YC_CHI_FETCH, YC_CHI_SEND_FILE };   /* a file: got, sent */
+       YC_CHI_FETCH, YC_CHI_SEND_FILE,    /* a file: got, sent */
+       YC_CHI_WS_OPEN, YC_CHI_WS_MESSAGE, YC_CHI_WS_CLOSED };   /* its WebSocket (one an instance): open, a message (body), ended (why) */
 
 typedef struct {
     int kind;                         /* YC_CHI_* */
@@ -42,6 +45,7 @@ typedef struct {
     bool failed;
     const char *body;                 /* at most the host's cap; not NUL-ended */
     size_t nbody;                     /* (one that went to a file: none) */
+    const char *why;                  /* WS_CLOSED: the outside words, NULL none */
     const char *unsent;               /* the host did not send it and never will (its file changed, or is gone): why. NULL else */
     /* SEND_REPLY, SEND_PROMPT, SEND_FILE, FETCH */
     const char *ref;                  /* the event's ref, as the adapter gave it; FETCH: the file's */
@@ -59,10 +63,14 @@ typedef struct {
     const char *config;               /* its settings that are no secret, "key=value" lines (a switch: 1 or 0) */
 } yc_ch_input;
 
-enum { YC_CHA_HTTP, YC_CHA_TIMER, YC_CHA_EVENT, YC_CHA_ANSWER, YC_CHA_SENT, YC_CHA_STATE, YC_CHA_SAVE, YC_CHA_FETCHED };
+enum { YC_CHA_HTTP, YC_CHA_TIMER, YC_CHA_EVENT, YC_CHA_ANSWER, YC_CHA_SENT, YC_CHA_STATE, YC_CHA_SAVE, YC_CHA_FETCHED,
+       YC_CHA_WS_OPEN, YC_CHA_WS_SEND, YC_CHA_WS_CLOSE,
+       YC_CHA_FIELD, YC_CHA_SIGN };       /* a sign-up's only (yc_ch_signup) */
 enum { YC_CH_SENT_OK, YC_CH_SENT_AGAIN, YC_CH_SENT_NEVER, YC_CH_SENT_PLAIN };       /* SENT: done, try later, give up; a picture it
                                                                                        would not take as one: again, as a file */
 enum { YC_CH_PRIVATE, YC_CH_GROUP };
+enum { YC_CH_SIGN_SHOW, YC_CH_SIGN_DONE, YC_CH_SIGN_REFUSED, YC_CH_SIGN_EXPIRED, YC_CH_SIGN_FAILED };   /* SIGN: an address to open (url),
+                                                                                       or how it ended */
 
 typedef struct {
     char *name;                       /* as the sender's, or made up; not yet fit for a path (yc_ch_file_name) */
@@ -99,10 +107,12 @@ typedef struct {
     bool body_secret;                 /* its body holds them: set only for one with no words from outside in it */
     const char *content_type;         /* static */
     int total_ms, idle_ms;
+    /* WS_OPEN: url (wss), idle_ms (no message for so long: it ends); instead of the one there is. WS_SEND: body, nbody bytes,
+     * binary; one that cannot go ends the connection */
     int64_t file;                     /* 0 none. With boundary: a SEND_FILE's id, the body is body, that file's bytes, tail; without:
                                          a FETCH's id, the answer's body goes to its file (the host knows where) */
     char *boundary, *tail;
-    /* TIMER: ms after now, 0 cancels */
+    /* TIMER: id 0 to YC_CH_TIMERS_MAX - 1; ms after now, 0 cancels. An ERROR cancels every one, and ends the WebSocket */
     int64_t ms;
     /* EVENT */
     yc_ch_event ev;
@@ -117,8 +127,10 @@ typedef struct {
     char *why;                        /* the outside words, NULL none */
     /* FETCHED */
     bool ok;                          /* false: why */
-    /* SAVE */
+    /* SAVE; FIELD: a setting of the channel (yc_ch_field), as signing up gave it */
     char *key, *value;
+    /* SIGN */
+    int sign;                         /* YC_CH_SIGN_*; SHOW: url; DONE: from_id who did it, NULL not told; else why */
 } yc_ch_action;
 
 typedef struct {
@@ -142,14 +154,28 @@ typedef struct {
     bool required;                    /* not started without it */
 } yc_ch_field;
 
+/* Getting what the settings ask for by signing up there (a QR code to scan) instead of typing it: a state machine as an
+ * adapter is, fed START (config: "name=<the bot's>"), HTTP_DONE and TIMER; it asks for HTTP and TIMER, SHOWs an address, and
+ * ends with a FIELD each setting and DONE, or why not. Its host: chansign.c. */
+typedef struct {
+    const char *label, *note;         /* YC_T(..): the button; what to do with the code shown */
+    void *(*open)(void);
+    void (*close)(void *st);
+    void (*input)(void *st, const yc_ch_input *in, yc_ch_out *out);
+} yc_ch_signup;
+
 typedef struct yc_channel_kind {
     const char *id;                   /* "telegram": in the database, kept for good */
     const char *name;                 /* "Telegram": to people and to the agent */
+    const char *label;                /* YC_T(..): in the window, when a language calls it otherwise; NULL: name */
     const char *note, *person;        /* YC_T(..): how to get what it asks for; what a person's id there is */
     const yc_ch_field *fields;
     int nfields;
     size_t take_max;                  /* a file got, bytes; a larger one is not fetched (said). 0: none are */
     size_t file_max, picture_max;     /* a file sent, and one sent as a picture (larger: as a file). 0: none are */
+    bool ws;                          /* it needs a WebSocket: not there on every platform (yb_ws_available) */
+    const yc_ch_signup *signup;       /* NULL none */
+    char *(*person_ref)(const char *id);   /* where to write to a person of whom only the id is known (a ref); NULL: nowhere */
     bool test;                        /* only in self tests (YCODE_CHAN_TEST) */
     void *(*open)(void);
     void (*close)(void *st);
@@ -157,7 +183,8 @@ typedef struct yc_channel_kind {
 } yc_channel_kind;
 
 /* ---- channels.c: every channel there is. A new one: its ch_<name>.c, a line in the table there, its section of core.ftl ---- */
-extern const yc_channel_kind yc_ch_telegram, yc_ch_test;
+extern const yc_channel_kind yc_ch_telegram, yc_ch_feishu, yc_ch_test;
+extern const yc_ch_signup yc_ch_feishu_signup;   /* ch_feishu_sign.c */
 extern const yc_channel_kind *const yc_channel_kinds[];
 extern const int yc_nchannel_kinds;
 const yc_channel_kind *yc_ch_kind(const char *id);   /* NULL unknown (or a test one, not in a self test) */

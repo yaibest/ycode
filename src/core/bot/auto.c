@@ -635,6 +635,7 @@ void yc_autos_tick(void) {
     static int tick = 0;
     chains_tick();   /* J51 */
     woken_tick();   /* BR3 */
+    yc_botchan_second();
     if (!tick) { const char *s = getenv("YCODE_BOT_TICK"); tick = s && atoi(s) > 0 ? atoi(s) : YC_AUTO_TICK; }
     int64_t now = yc_bot_now();
     if (last && now - last < tick) return;

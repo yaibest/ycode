@@ -61,6 +61,7 @@ void test_isolate(void);
 void test_bot(void);
 void test_memlines(void);
 void test_telegram(void);
+void test_feishu(void);
 void test_channels(void);
 void test_checkpoint(void);
 void test_turnback(void);

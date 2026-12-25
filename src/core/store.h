@@ -213,6 +213,8 @@ void yc_store_outbox_set(int64_t id, int state, int64_t next_try, const char *wh
 #define YC_OUTBOX_LOST_DAYS 30
 void yc_store_outbox_tidy(int64_t now);
 void yc_store_outbox_due(int64_t now, int most, void (*row)(void *u, int64_t id, int64_t chan, const char *ref, const char *text, const char *file, int64_t created), void *u);
+int64_t yc_store_outbox_next(void);                      /* when the next is due, 1 at the least; 0 none waits */
+int yc_store_outbox_now(int64_t chan, const char *why);  /* those that wait for this reason: due now; how many */
 void yc_store_load_autos(void (*row)(void *u, const yc_auto_row *a), void *u);
 int64_t yc_store_run_add(int64_t automation, int64_t bot, int64_t thread, int64_t due, int status, const char *note);
 void yc_store_run_set(int64_t id, int64_t thread, int status, const char *note);   /* note NULL: kept */

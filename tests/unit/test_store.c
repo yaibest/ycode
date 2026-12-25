@@ -260,7 +260,11 @@ void test_store(void) {
         CHECK(outbox_rows(path, 2) == YC_OUTBOX_LOST_KEPT);
         yc_store_outbox_tidy((int64_t)time(NULL) + (YC_OUTBOX_LOST_DAYS + 1) * 86400LL);
         CHECK(outbox_rows(path, 2) == 0 && outbox_rows(path, 0) == 1);
+        yc_store_outbox_set(wait, 0, 500, "not there");
+        CHECK(yc_store_outbox_next() == 500 && yc_store_outbox_now(9, "else") == 0 && yc_store_outbox_now(8, "not there") == 0 && yc_store_outbox_next() == 500);
+        CHECK(yc_store_outbox_now(9, "not there") == 1 && yc_store_outbox_next() == 1);
         yc_store_outbox_set(wait, 1, 0, NULL);
+        CHECK(yc_store_outbox_next() == 0);
     }
     int64_t one = 0, three = 0;
     int none = 0, ready = 0;

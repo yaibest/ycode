@@ -30,6 +30,18 @@
 
 Network.framework 和 WinHTTP 的 WebSocket 12-11 已经做完并测过（[`docs/network.md`](../../network.md)）。还没核对的只剩卡片 Markdown 支持的语法范围，和扫码建的应用（[BR5](reach.md)）。
 
+**做第 5a 步时又核对的**（12-25，不带账号直接请求线上接口）：
+
+| 项 | 结果 |
+|---|---|
+| 令牌接口，App ID 不对 | HTTP 200，`code` 10003 |
+| 取连接地址，App 不对 | HTTP 200，`code` 1000040346。它和“应用被停用”分不开，所以不当成凭据无效 |
+| 令牌无效 | HTTP 400，`code` 99991663：看 `code`，不看 HTTP 状态 |
+| 登记的 `begin` | 有效期在 `expires_in`（3600 秒），官方 SDK 读的是 `expire_in`：两个都认 |
+| 登记的 `poll` | 还没同意、被拒这些都是 HTTP 400，看 `error` |
+
+和下文不同的：没拼齐的分包不回执（会再推）；写库失败也回执；`WAKE` 没有，用心跳晚到判断睡眠；域是一个开关（Lark），没有代理一项；令牌不存盘。
+
 ## 用户要做的
 
 1. 在飞书开放平台建一个**企业自建应用**，开启机器人能力。
@@ -86,7 +98,7 @@ START
 
 只需要 varint、带长度前缀的字段、嵌套消息这三样，不引入 protobuf 库。
 
-- 放在 `third_party/ybase/src/base/pbwire.c`：纯函数，读是“给一段字节，逐个吐出（字段号，类型，值或切片）”，写是往缓冲里追加一个字段。不认识的字段跳过。
+- 放在 ybase 的 `base/pb.h`（读本来就有，12-25 加了写）；下面是最初的写法：`third_party/ybase/src/base/pbwire.c`：纯函数，读是“给一段字节，逐个吐出（字段号，类型，值或切片）”，写是往缓冲里追加一个字段。不认识的字段跳过。
 - 长度一律和剩余字节比对；嵌套只有一层（headers）。
 - 单元测试 `test_pbwire` 加 fuzz（并入 `fuzz_feishu`，再单独一个 `fuzz_pbwire`）。
 

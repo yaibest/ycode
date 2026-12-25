@@ -677,6 +677,9 @@ static bool start_mock(uv_process_t *proc, uv_pipe_t *in, const char *portfile) 
     return P_HTTP && P_PROXY;
 }
 
+static void count_timer(uv_handle_t *h, void *u) { if (h->type == UV_TIMER && uv_is_active(h)) ++*(int *)u; }
+static int timers_on(void) { int n = 0; uv_walk(&loop, count_timer, &n); return n; }
+
 void test_net(void) {
     test_urls();
     test_heads();
@@ -700,7 +703,21 @@ void test_net(void) {
         test_bridge();
         llm_cases();
         if (yb_http_native() != yb_http_curl()) cases(yb_http_native(), dir);
-        if (yb_ws_available()) ws_cases(yb_wss_native());
+        if (yb_ws_available()) {
+            ws_cases(yb_wss_native());
+            /* the shutdown with one open: nothing of it left running (its idle time kept a loop from ending) */
+            wsr x = { 0 };
+            char *u = yb_printf("ws://%s:%d/ws", HOST, P_HTTP);
+            int before = timers_on();
+            yb_ws_open(&(yb_ws_req){ .url = u, .idle_ms = 600000 }, &WSCB, &x);
+            ws_wait(&x, &x.opened, 5000);
+            CHECK(x.opened && timers_on() == before + 1);
+            yb_ws_shutdown();
+            CHECK(timers_on() == before);
+            ws_pump(100);
+            CHECK(!x.closed);
+            free(u);
+        }
         else {
             wsr x = { 0 };
             yb_ws_open(&(yb_ws_req){ .url = "wss://example.test/" }, &WSCB, &x);

@@ -703,6 +703,22 @@ void yc_store_outbox_due(int64_t now, int most, void (*row)(void *u, int64_t id,
     sqlite3_finalize(st);
 }
 
+int64_t yc_store_outbox_next(void) {
+    sqlite3_stmt *st = prep("SELECT MIN(next_try) FROM bot_outbox WHERE state = 0");
+    int64_t at = 0;
+    if (st && sqlite3_step(st) == SQLITE_ROW && sqlite3_column_type(st, 0) != SQLITE_NULL) { at = sqlite3_column_int64(st, 0); if (at < 1) at = 1; }
+    sqlite3_finalize(st);
+    return at;
+}
+
+int yc_store_outbox_now(int64_t chan, const char *why) {
+    sqlite3_stmt *st = prep("UPDATE bot_outbox SET next_try = 0 WHERE state = 0 AND channel_id = ? AND why = ?");
+    sqlite3_bind_int64(st, 1, chan);
+    bind_text(st, 2, why);
+    step_done(st);
+    return sqlite3_changes(db);
+}
+
 /* the next id of a table whose ids are never used again (a deleted one's included; SQLite alone gives a deleted last one's
  * again): the highest one given is kept in ui_state under key */
 static int64_t fresh_id(const char *max_sql, const char *key) {

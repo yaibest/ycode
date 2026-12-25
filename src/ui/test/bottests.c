@@ -784,15 +784,14 @@ static char *ct_read(const char *name) {
     return s;
 }
 
-static bool ct_sent(const char *to, const char *part, char *msg, size_t cap) {   /* a line sent there with part in it; msg: the message it became */
-    char *s = ct_read("ct-sent.jsonl");
+static int sent_in(const char *file, const char *to, const char *part, char *msg, size_t cap) {   /* how many lines sent there with part in them; msg: the message the first became */
+    char *s = ct_read(file);
     char *want = yb_printf("\"to\": \"%s\"", to);
-    bool got = false;
-    for (char *l = s, *e; l && *l && !got; l = e) {
+    int got = 0;
+    for (char *l = s, *e; l && *l; l = e) {
         e = strchr(l, '\n');
         if (e) *e++ = 0; else e = l + strlen(l);
-        if (!strstr(l, want) || !strstr(l, part)) continue;
-        got = true;
+        if (!strstr(l, want) || !strstr(l, part) || got++) continue;
         const char *m = strstr(l, "\"msg\": \"");
         if (msg && m) yb_snprintf(msg, cap, "%.*s", (int)strcspn(m + 8, "\""), m + 8);
     }
@@ -800,12 +799,15 @@ static bool ct_sent(const char *to, const char *part, char *msg, size_t cap) {  
     return got;
 }
 
-static void ct_in(const char *json) {
-    char *p = yb_printf("%s/ct-inbox.jsonl", getenv("YCODE_DATA_DIR"));
+static bool ct_sent(const char *to, const char *part, char *msg, size_t cap) { return sent_in("ct-sent.jsonl", to, part, msg, cap) > 0; }
+
+static void line_in(const char *file, const char *json) {
+    char *p = yb_printf("%s/%s", getenv("YCODE_DATA_DIR"), file);
     FILE *f = fopen(p, "a");
     if (f) { fprintf(f, "%s\n", json); fclose(f); }
     free(p);
 }
+static void ct_in(const char *json) { line_in("ct-inbox.jsonl", json); }
 
 static bool chan_test(void) {
     static int phase, form, kept, paired, addressed, pressed, stranger, quoted, literal, room, replied;
@@ -924,6 +926,141 @@ static bool chan_test(void) {
         phase = 200; break;
     }
     default: selftest_done("YCODE_SELFTEST_BOTCHAN"); return true;
+    }
+    at = yb_now();
+    return true;
+}
+
+/* BOTFS (plan 29 BR5), against tests/mock_feishu.py: a channel set up by scanning a code (let go of once, then agreed to), its
+ * form gone and its secret in bots.json alone; whoever scanned greeted, and the owner with their first message, nothing confirmed;
+ * a stranger told no; a group's message only when it names the bot, that one in three pieces; one sent twice answered once; what
+ * could not go at first (too many now; the token no longer one) goes later; the connection cut: made again; every event answered
+ * as got; at last a wrong secret, tried once */
+static int fs_sent(const char *to, const char *part) { return sent_in("fs-sent.jsonl", to, part, NULL, 0); }
+
+static void fs_in(const char *from, const char *msg, bool group, bool named, const char *text, const char *more) {
+    char *l = yb_printf("{\"event\":{\"schema\":\"2.0\",\"header\":{\"event_id\":\"e-%s\",\"event_type\":\"im.message.receive_v1\"},\"event\":{"
+                        "\"sender\":{\"sender_id\":{\"open_id\":\"%s\"},\"sender_type\":\"user\"},\"message\":{\"message_id\":\"%s\",\"create_time\":\"0\",\"chat_id\":\"oc_%s\","
+                        "\"chat_type\":\"%s\",\"message_type\":\"text\",\"content\":\"{\\\"text\\\":\\\"%s%s\\\"}\"%s}}}%s}",
+                        msg, from, msg, group ? "group" : from, group ? "group" : "p2p", named ? "@_user_1 " : "", text,
+                        named ? ",\"mentions\":[{\"key\":\"@_user_1\",\"id\":{\"open_id\":\"ou_the_bot\"},\"name\":\"mock\"}]" : "", more);
+    line_in("fs-inbox.jsonl", l);
+    free(l);
+}
+
+static int times_in(const char *file, const char *part) {
+    char *s = ct_read(file);
+    int n = 0;
+    for (const char *p = s; p && (p = strstr(p, part)); p += strlen(part)) n++;
+    free(s);
+    return n;
+}
+
+static bool feishu_test(void) {
+    static int phase, shown, let_go, kept, greeted, owner, refused, group, once, later, again, acked, bad, asked;
+    static int64_t bid;
+    static double at;
+    static const char *const WRONG[] = { "cli_mock", "not-it", "0" };
+    const ui_bot *bot = bot_named("Lark");
+    int nch = 0, pend = 0, reqs = 0, mems = 0, modules = 0;
+    if (bid) ui_bot_channels_test(bid, &nch, &pend, &reqs, &mems);
+    const char *sign = ui_bot_channels_test_signing(&modules);
+    switch (phase) {
+    case 0:
+        ui_bot_test_create("Lark", "mock-claude", "You answer.");
+        phase = 1; break;
+    case 1:
+        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) return true;
+        bid = bot ? bot->id : 0;
+        ui_bot_settings_open(bid);
+        phase = 2; break;
+    case 2:
+        if (yb_now() - at < 0.8) return true;
+        ui_bot_channels_test_sign("feishu", 2);
+        phase = 3; break;
+    case 3:
+        if (STILL_WAITING(strcmp(sign, "show"), at, 15)) return true;
+        ui_bot_settings_test_bottom();
+        if (yb_now() - at < 1.5) return true;
+        shown = modules > 0;
+        selftest_shot("bot-channel-sign");
+        phase = 4; break;
+    case 4:
+        if (selftest_shooting()) return true;
+        ui_bot_channels_test_sign("feishu", 3);
+        phase = 5; break;
+    case 5:
+        if (STILL_WAITING(*sign, at, 10)) return true;
+        let_go = !*sign && !nch;
+        ui_bot_channels_test_sign("feishu", 2);
+        phase = 6; break;
+    case 6:
+        if (STILL_WAITING(strcmp(sign, "show"), at, 15)) return true;
+        line_in("fs-scan", "yes");
+        phase = 7; break;
+    case 7: {
+        if (STILL_WAITING(ui_bot_channels_test_state() != YC_CH_CONNECTED || !fs_sent("u:ou_owner", "Connected"), at, 20)) return true;
+        char *b = ct_read("bots.json"), *db = ct_read("state.sqlite"), *wal = ct_read("state.sqlite-wal");
+        kept = !*sign && nch == 1 && b && strstr(b, "secret\\\\1") && db && !strstr(db, "secret\\") && (!wal || !strstr(wal, "secret\\"));
+        free(b); free(db); free(wal);
+        greeted = fs_sent("u:ou_owner", "Connected") == 1;
+        fs_in("ou_owner", "om_p1", false, false, "quick hello", "");
+        phase = 8; break;
+    }
+    case 8:   /* (each answered before the next of its place: one answer is to what was said last) */
+        if (STILL_WAITING(!fs_sent("m:om_p1", ""), at, 30)) return true;
+        fs_in("ou_other", "om_s1", false, false, "quick let me in", "");
+        fs_in("ou_owner", "om_g1", true, false, "quick not for you", "");
+        fs_in("ou_owner", "om_g2", true, true, "quick in the group", ",\"parts\":3");
+        fs_in("ou_owner", "om_p2", false, false, "quick twice", ",\"twice\":true");
+        phase = 81; break;
+    case 81:
+        if (STILL_WAITING(!fs_sent("m:om_g2", "") || !fs_sent("m:om_p2", "") || !fs_sent("m:om_s1", ""), at, 30)) return true;
+        fs_in("ou_owner", "om_p3", false, false, "reply ops: say BUSY", "");
+        phase = 82; break;
+    case 82:
+        if (STILL_WAITING(!fs_sent("m:om_p3", "replied"), at, 20)) return true;
+        fs_in("ou_owner", "om_p4", false, false, "reply ops: say STALE", "");
+        phase = 83; break;
+    case 83:
+        if (STILL_WAITING(!fs_sent("m:om_p3", "say BUSY") || !fs_sent("m:om_p4", "say STALE"), at, 60)) return true;
+        owner = fs_sent("m:om_p1", "") == 1 && !pend;
+        refused = fs_sent("m:om_s1", "only its owner") == 1 && reqs == 1;
+        group = fs_sent("m:om_g2", "") == 1 && !fs_sent("m:om_g1", "");
+        once = fs_sent("m:om_p2", "") == 1;
+        later = fs_sent("m:om_p3", "say BUSY") == 1 && fs_sent("m:om_p4", "say STALE") == 1 && times_in("fs-asked", "tenant_access_token") >= 2;
+        acked = times_in("fs-acks.jsonl", "\"code\": 200, \"same\": true") == 8 && !times_in("fs-acks.jsonl", "\"same\": false") && times_in("fs-acks.jsonl", "\"ping\": 77") >= 1;
+        asked = times_in("fs-asked", "/ws\n");
+        line_in("fs-inbox.jsonl", "{\"drop\":true}");
+        fs_in("ou_owner", "om_p5", false, false, "quick after that", "");
+        phase = 9; break;
+    case 9:
+        if (STILL_WAITING(!fs_sent("m:om_p5", ""), at, 40)) return true;
+        again = fs_sent("m:om_p5", "") == 1 && times_in("fs-asked", "/ws\n") == asked + 1 && ui_bot_channels_test_state() == YC_CH_CONNECTED;
+        ui_bot_settings_test_bottom();
+        phase = 10; break;
+    case 10:
+        if (yb_now() - at < 1.0) return true;
+        selftest_shot("bot-channel-feishu");
+        phase = 11; break;
+    case 11:   /* by hand, with a wrong secret: a second one, then the first in the list */
+        if (selftest_shooting()) return true;
+        asked = times_in("fs-asked", "tenant_access_token");
+        ui_bot_channels_test_new("feishu", WRONG, true);
+        phase = 12; break;
+    case 12:
+        if (STILL_WAITING(nch != 2 || ui_bot_channels_test_state() != YC_CH_BAD_CREDENTIALS, at, 15)) return true;
+        ui_bot_settings_test_bottom();
+        if (yb_now() - at < 4) return true;
+        bad = times_in("fs-asked", "tenant_access_token") == asked + 1;
+        selftest_shot("bot-channel-refused");
+        phase = 13; break;
+    case 13:
+        if (selftest_shooting()) return true;
+        fprintf(stderr, "selftest: botfs shown=%d let_go=%d kept=%d greeted=%d owner=%d refused=%d group=%d once=%d later=%d acked=%d again=%d bad=%d\n",
+                shown, let_go, kept, greeted, owner, refused, group, once, later, acked, again, bad);
+        phase = 200; break;
+    default: selftest_done("YCODE_SELFTEST_BOTFS"); return true;
     }
     at = yb_now();
     return true;
@@ -1842,5 +1979,6 @@ bool selftest_bots(void) {
     if (getenv("YCODE_SELFTEST_BOTASK")) return ask_test();
     if (getenv("YCODE_SELFTEST_BOTNEW")) return new_test();
     if (getenv("YCODE_SELFTEST_BOTCHAN")) return chan_test();
+    if (getenv("YCODE_SELFTEST_BOTFS")) return feishu_test();
     return false;
 }

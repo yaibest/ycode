@@ -2173,6 +2173,7 @@ static void cmd_quit(void) {
     yc_syntaxes_stop();   /* Y4: the same */
     yc_usage_stop();      /* batch 13: its batch stops at the next file */
     yc_quota_stop();
+    yc_chans_stop();       /* the bots' channels, their timers */
     yb_net_shutdown();     /* requests out: ended (their curl processes killed) */
     yb_ws_shutdown();      /* WebSocket connections dropped */
     yb_sched_shutdown();   /* what waits goes (but saves, commits, checkpoints); running commands stop */

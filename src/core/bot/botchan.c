@@ -38,6 +38,7 @@
 enum { EV_RECEIVED, EV_RUNNING, EV_DONE, EV_REFUSED, EV_EXPIRED, EV_IGNORED };
 
 static const char NOT_ALLOWED[] = "This bot answers only its owner and the people they added.\n这个 bot 只回答它的主人和主人加的人。";
+static const char HELLO[] = "Connected. Write to me here.\n已经接上了，在这里和我说话就行。";
 static const char TOO_OLD[] = "This message came too late to be answered.\n这条消息到得太晚，没有处理。";
 static const char TOO_MANY[] = "Too many messages this hour; try again later.\n这一小时的消息太多了，请稍后再试。";
 static const char WAIT_OWNER[] = "The bot has no owner yet: confirm it on the computer it runs on.\n这个 bot 还没有主人：请在运行它的电脑上确认。";
@@ -73,24 +74,31 @@ static bool too_many(int64_t chan, const char *id, int64_t now, bool *first_over
     return senders[at].n > PER_PERSON_HOUR;
 }
 
+static int64_t look_at;             /* when the next of the outbox is due; 0 none known (the tick looks anyway) */
+static const char NOT_CONNECTED[] = "not connected";   /* (in the row: gone again as soon as its channel is) */
+static void again_at(int64_t id, int64_t at, const char *why) {
+    yc_store_outbox_set(id, 0, at, why);
+    if (!look_at || at < look_at) look_at = at ? at : 1;
+}
+
 static void send_now(int64_t id, int64_t chan, const char *ref, const char *text) {   /* (its next try set first: not sent twice while it goes) */
     bool going = yc_chan_send(chan, id, ref, text, NULL, 0) ;
-    if (!going) yc_store_outbox_set(id, 0, yc_bot_now() + OUTBOX_RETRY, "not connected");
+    if (!going) again_at(id, yc_bot_now() + OUTBOX_RETRY, NOT_CONNECTED);
 }
 
 /* a row with a file (chanfiles.c): file is its {path, name, size, mtime, thread, picture, plain, fails} */
 static void send_file_now(int64_t id, int64_t chan, const char *ref, const char *file) {
-    if (yc_chan_sending(chan, id)) { yc_store_outbox_set(id, 0, yc_bot_now() + OUTBOX_RETRY, NULL); return; }   /* (a large one still going) */
+    if (yc_chan_sending(chan, id)) { again_at(id, yc_bot_now() + OUTBOX_RETRY, NULL); return; }   /* (a large one still going) */
     yyjson_doc *d = yyjson_read(file, strlen(file), 0);
     yyjson_val *o = yyjson_doc_get_root(d);
     const char *path = ya_jstr(o, "path"), *name = ya_jstr(o, "name");
     bool picture = yyjson_get_bool(yyjson_obj_get(o, "picture")) && !yyjson_get_bool(yyjson_obj_get(o, "plain"));
     if (!yc_chan_send_file(chan, id, ref, path ? path : "", name ? name : "file", yyjson_get_sint(yyjson_obj_get(o, "size")), yyjson_get_sint(yyjson_obj_get(o, "mtime")), picture))
-        yc_store_outbox_set(id, 0, yc_bot_now() + OUTBOX_RETRY, "not connected");
+        again_at(id, yc_bot_now() + OUTBOX_RETRY, NOT_CONNECTED);
     yyjson_doc_free(d);
 }
 
-static void sending(int64_t id) { yc_store_outbox_set(id, 0, yc_bot_now() + OUTBOX_RETRY, NULL); }
+static void sending(int64_t id) { again_at(id, yc_bot_now() + OUTBOX_RETRY, NULL); }
 
 /* into the outbox, and out now if it can go. ask: what it asks (asks.c), 0 nothing */
 static void reply_ask(int64_t chan, const char *ref, const char *text, int64_t ask) {
@@ -101,6 +109,7 @@ static void reply_ask(int64_t chan, const char *ref, const char *text, int64_t a
     send_now(id, chan, ref, text);
 }
 static void reply(int64_t chan, const char *ref, const char *text) { reply_ask(chan, ref, text, 0); }
+void yc_botchan_greet(int64_t chan, const char *ref) { reply(chan, ref, HELLO); }   /* (goes once it is connected) */
 
 /* what came with it, a line each: where it is, or why it is not here */
 static char *with_files(const yc_chan_msg *m) {
@@ -164,6 +173,7 @@ void yc_botchan_event(int64_t chan, int64_t bot, const char *kind, const char *o
     int64_t ev = 0, now = yc_bot_now();
     if (!yc_store_event_add(chan, e->key, e->at, e->from_id, e->from_name, e->place, EV_RECEIVED, &ev)) return;   /* a repeat */
     if (e->place_kind == YC_CH_GROUP && !e->mentions_me) { yc_store_event_set(ev, EV_IGNORED, 0); return; }
+    if (!owner && e->place_kind == YC_CH_PRIVATE && yc_chan_claim(chan, e->from_id, e->reply_to)) owner = e->from_id;
     bool is_owner = owner && !strcmp(owner, e->from_id);
     if (!owner && e->place_kind == YC_CH_PRIVATE) {   /* no owner yet: the first to write is asked about on the desktop */
         yc_store_event_set(ev, EV_REFUSED, 0);
@@ -355,7 +365,7 @@ static void file_sent(int64_t chan, int64_t id, char *file, int result, const ch
         char *now = yyjson_mut_write(md, 0, NULL);
         yc_store_outbox_file_set(id, now);
         free(now);
-        yc_store_outbox_set(id, 0, result == YC_CH_SENT_PLAIN ? 0 : yc_bot_now() + OUTBOX_RETRY, why);   /* (a picture refused: as a file on the next tick) */
+        again_at(id, result == YC_CH_SENT_PLAIN ? 0 : yc_bot_now() + OUTBOX_RETRY, why);   /* (a picture refused: as a file, at once) */
     }
     yyjson_mut_doc_free(md);
 }
@@ -473,7 +483,7 @@ void yc_botchan_sent(int64_t chan, int64_t id, int result, const char *why, cons
     if (ask) yc_store_ask_sent(ask, chan, msg);
     if (result == YC_CH_SENT_OK) yc_store_outbox_set(id, 1, 0, NULL);
     else if (result == YC_CH_SENT_NEVER) { yc_store_outbox_set(id, 2, 0, why); fprintf(stderr, "ycode bot: an answer could not be sent: %s\n", why ? why : "?"); }
-    else yc_store_outbox_set(id, 0, yc_bot_now() + OUTBOX_RETRY, why);
+    else again_at(id, yc_bot_now() + OUTBOX_RETRY, why);
 }
 
 /* a button pressed: only the owner's answers (the members' cannot approve: told so); one answered on the desktop
@@ -518,4 +528,7 @@ static void due_row(void *u, int64_t id, int64_t chan, const char *ref, const ch
 void yc_botchan_tick(void) {
     int64_t now = yc_bot_now();
     yc_store_outbox_due(now, 16, due_row, &now);
+    look_at = yc_store_outbox_next();
 }
+void yc_botchan_second(void) { if (look_at && yc_bot_now() >= look_at) yc_botchan_tick(); }
+void yc_botchan_connected(int64_t chan) { if (yc_store_outbox_now(chan, NOT_CONNECTED)) look_at = 1; }

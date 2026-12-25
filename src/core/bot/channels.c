@@ -9,6 +9,7 @@
 
 const yc_channel_kind *const yc_channel_kinds[] = {
     &yc_ch_telegram,
+    &yc_ch_feishu,
     &yc_ch_test,
 };
 const int yc_nchannel_kinds = (int)(sizeof yc_channel_kinds / sizeof yc_channel_kinds[0]);

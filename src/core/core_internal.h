@@ -119,7 +119,10 @@
  *     channels.c      every channel there is (the table), its settings, its secrets put into a request (pure: test_channels, fuzz_channel)
  *     ch_test.c       a channel only the self tests have (YCODE_CHAN_TEST): what Telegram does not need, the interface carries (pure)
  *     ch_telegram.c   the Telegram channel: getUpdates long polling, replies, buttons (pure: fuzz_telegram, test_telegram)
- *     chanhost.c      the channels' host: an instance a channel, its HTTP (core/net), backing off, what it keeps, the token file
+ *     ch_feishu.c     the Feishu and Lark channel: the long connection's frames, replies (pure: fuzz_feishu, test_feishu)
+ *     ch_feishu_sign.c  an app there by scanning a code (pure, as those)
+ *     chansign.c      the host of such a signing up: its requests, what it shows, the channel made of what it gives
+ *     chanhost.c      the channels' host: an instance a channel, its HTTP and WebSocket (os/net, os/ws), its timers, backing off, what it keeps, the token file
  *     botchan.c       what a channel brings: repeats, who may ask, the thread a place talks in, the answer and its outbox
  *     chanfiles.c     the files with those messages (chanfiles.h): fetched into the bot's inbox/ first; the ones it sends, looked at
  *   fs/               the thread's folder
@@ -460,6 +463,7 @@ bool yc_bot_auto(int64_t id);                   /* J51: its auto mode */
 /* a bot's channels (bot/chanhost.c, bot/botchan.c, docs/bots.md), the loop's */
 struct yc_ch_event;
 void yc_chans_load(void);                        /* chanhost.c: at start (after the bots): the channels, their tokens read, started */
+void yc_chans_stop(void);                        /* quitting: every one stopped, while the loop still runs */
 void yc_chans_shutdown(void);
 void yc_chans_bot_changed(int64_t bot);          /* its home, its pause, bots on or off: its channels started or stopped (0: all) */
 void yc_chans_bot_gone(int64_t bot);             /* its channels deleted */
@@ -481,6 +485,14 @@ const char *yc_chan_kind(int64_t chan);
 const char *yc_chan_owner_addr(int64_t chan);  /* where to write to its owner, NULL none yet, or not known */
 void yc_chan_owner_at(int64_t chan, const char *addr);   /* they wrote from there: kept (NULL: nothing) */
 bool yc_chan_owner_low(int64_t chan);          /* BT3: what its owner says there runs a tier lower too */
+bool yc_chan_claim(int64_t chan, const char *id, const char *addr);   /* no owner yet, and they set it up by scanning: theirs */
+void yc_chan_signed(int64_t bot, int64_t id, const char *kind, const char *const *keys, const char *const *values, int n, const char *who);
+void yc_botchan_greet(int64_t chan, const char *ref);   /* botchan.c */
+void yc_chansign_command(int64_t bot, bool start, const char *json);   /* chansign.c: a channel by scanning a code */
+void yc_chansign_bot_gone(int64_t bot);
+void yc_chansign_shutdown(void);
+struct yyjson_mut_doc; struct yyjson_mut_val;
+void yc_chansign_put(int64_t bot, struct yyjson_mut_doc *d, struct yyjson_mut_val *root);   /* into RK_BOT_CHANNELS */
 void yc_chan_pairing(int64_t chan, const char *id, const char *name, const char *addr);   /* no owner yet: the first to write, to confirm */
 void yc_chan_request(int64_t chan, const char *id, const char *name);   /* someone not let in asked */
 char *yc_chan_test_line(int64_t bot);            /* self tests: "state events sent restarts refused" of its channel */
@@ -489,6 +501,8 @@ void yc_botchan_answer(int64_t chan, int64_t id, int choice, const char *from_id
 void yc_botchan_sent(int64_t chan, int64_t id, int result, const char *why, const char *msg);
 void yc_botchan_turn_ended(yc_thread *t, const char *error);   /* a turn a channel's message began: its answer sent */
 void yc_botchan_tick(void);                      /* auto.c's tick: the outbox's answers due */
+void yc_botchan_second(void);                    /* each second: the same, when one is due by now */
+void yc_botchan_connected(int64_t chan);         /* it is again: what waited for that goes (with the next second) */
 /* mcp.c's reply: 0 sent, 1 not a channel's turn, 2 too many, 3 no text, 4 its files looked at first (yc_mcp_files_done(no)), 5 why not (malloc'd); chan: where to */
 int yc_botchan_reply_tool(yc_thread *t, const char *text, struct yyjson_val *files, int64_t no, int64_t *chan, char **why);
 void yc_mcp_files_done(int64_t no, const char *text, bool error);   /* mcp.c */

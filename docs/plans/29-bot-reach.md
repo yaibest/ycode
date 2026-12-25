@@ -87,4 +87,5 @@
 | 3a | 做完（12-25）：`watch`；单元测试、`fuzz_wakebuf`、BOTTAIL 过；手机应用没编译 |
 | 3b | 做完（12-25）：`hook`；和设计不同：地址存在单独的文件里，命令读文件；单元测试、`fuzz_http`、BOTHOOK 过。真实 Claude（haiku）：盯日志选了 `watch`，提交后通知选了 `hook` 并写好了 post-commit；“在后台跑完告诉我”用的是它自己的后台任务。手机应用没编译 |
 | 4 | 做完（12-25）：Telegram 收发文件、ybase 0.7.0 的 `from_file`；单元测试、`fuzz_telegram`、`fuzz_channel`、BOTFILES、BOTTG、BOTCHAN 过；102windev 上 `net`、`telegram`、`channels`、`store` 354 项过。没用真的 Telegram 机器人试；手机应用没编译 |
-| 5–8 | 没开工 |
+| 5a | 代码和测试做完（12-25）：ybase 0.8.1（写 protobuf、WebSocket 结束就停定时器）；单元测试、`fuzz_feishu` 60 秒、BOTFS（也用独立的 core 进程）、BOTTG、BOTCHAN、BOTFILES、交叉检查过。顺带修了：渠道的定时器让 core 退不出去；没连上时的答复要等下一轮才发。**没用真的飞书试**：等用户扫一次码；没在 Windows 上跑；手机应用没编译 |
+| 5b–8 | 没开工 |
