@@ -506,13 +506,15 @@ static int wrote(yc_thread *t, int kind, const char *text, const char *input) {
     it->status = TS_DONE;
     return it->seq;
 }
+static char *answered;   /* what the last one was, whole */
 static bool tool_says(yc_thread *t, const char *tool, const char *args, bool refused, const char *begins, const char *has) {
     yyjson_doc *d = yyjson_read(args, strlen(args), 0);
     bool error = false;
     char *s = yc_leadtool_call(t, tool, yyjson_doc_get_root(d), &error);
     const bool ok = d && error == refused && !strncmp(s, begins, strlen(begins)) && (!has || strstr(s, has));
     if (!ok) printf("  (%s: %s)\n", error ? "refused" : "done", s);
-    free(s);
+    free(answered);
+    answered = s;
     yyjson_doc_free(d);
     return ok;
 }
@@ -662,9 +664,11 @@ static void test_keeper(const char *dir) {
     CHECK(tool_says(k, "set_work", "{\"add\":[{\"title\":\"Export\",\"done\":\"a file\",\"said\":\"The blue one of the two\",\"ref\":\"a\"},{\"title\":\"Faster\",\"done\":\"1 s\",\"said\":\"make it a good deal faster\"},"
         "{\"title\":\"Tests\",\"done\":\"green\",\"said\":\"write tests for it\",\"after\":[\"a\"]},{\"title\":\"Docs\",\"done\":\"there\"}],\"start\":[\"a\"],\"decided\":[{\"what\":\"CSV\",\"why\":\"usual\",\"undo\":\"say so\"}]}", false,
         "#1 added\n#2 added\n#3 added: the words in said are not in what the person wrote, so it waits for their yes\n#4 added: nobody asked for it, so it waits for the person's yes\n#1 set to start\nnoted what you decided\n\n", "#2 Faster"));
+    static const char more[] = "\nOnly what is in this list is kept. Something else the person asked for that is not in it: add it now.\n";
+    CHECK(!strcmp(answered + strlen(answered) - (sizeof more - 1), more));   /* (to the one that adds what the person says to it, when it added) */
     CHECK(l->nworks == 4 && l->works[0]->state == YC_WORK_QUEUED && (l->works[0]->flags & YC_WORKF_GO) && l->works[2]->state == YC_WORK_IDEA && l->works[2]->source == YC_WORK_ADDED);
     CHECK(tool_says(k, "set_work", "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}],\"drop\":[{\"id\":9,\"why\":\"x\"}],\"change\":[{\"id\":2,\"who\":\"nobody\"}]}", true, "Nothing was changed:\n- ", "\n- drop #9: there is no #9 in this list\n") && l->nworks == 4);
-    CHECK(tool_says(k, "set_work", "{\"change\":[{\"id\":2,\"who\":\"claude code\"}]}", false, "#2 changed\n", NULL) && l->works[1]->who && !strcmp(l->works[1]->who, "{\"agent\":\"claude-code\"}"));
+    CHECK(tool_says(k, "set_work", "{\"change\":[{\"id\":2,\"who\":\"claude code\"}]}", false, "#2 changed\n", NULL) && !strstr(answered, more) && l->works[1]->who && !strcmp(l->works[1]->who, "{\"agent\":\"claude-code\"}"));
     CHECK(tool_says(k, "worklist", "{\"id\":\"#1\"}", false, "#1 Export", "> The blue one of the two") && tool_says(k, "worklist", "{\"id\":77}", true, "There is no #77 in this list.", NULL));
     CHECK(tool_says(k, "worklist", "{\"done\":true}", false, "Nothing is finished yet.", NULL));
     CHECK(tool_says(k, "set_work", "{\"drop\":[{\"id\":4,\"why\":\"not now\"}]}", false, "#4 dropped\n", NULL) && tool_says(k, "worklist", "{\"done\":true}", false, "Finished, the last first:\n#4 Docs | dropped", NULL));
@@ -673,7 +677,7 @@ static void test_keeper(const char *dir) {
     /* another conversation of the project: it adds, no more */
     wrote(o, IT_USER, "make the search box wider", NULL);
     CHECK(tool_says(o, "set_work", "{\"start\":[1]}", true, "Nothing was changed:\n- start: only the conversation that keeps this list may", NULL));
-    CHECK(tool_says(o, "set_work", "{\"add\":[{\"title\":\"Wider\",\"done\":\"w\",\"said\":\"the search box wider\"},{\"title\":\"Leak\",\"done\":\"none\"}]}", false, "#5 added\n#6 added: nobody asked", "#5 Wider | waits for the person to start it\n"));
+    CHECK(tool_says(o, "set_work", "{\"add\":[{\"title\":\"Wider\",\"done\":\"w\",\"said\":\"the search box wider\"},{\"title\":\"Leak\",\"done\":\"none\"}]}", false, "#5 added\n#6 added: nobody asked", "#5 Wider | waits for the person to start it\n") && !strstr(answered, more));
     CHECK(l->nworks == 5 && l->works[3]->said[0].thread == o->id && l->works[4]->state == YC_WORK_IDEA);
     CHECK(tool_says(k, "set_work", "{\"add\":[{\"title\":\"Wider still\",\"done\":\"w\",\"said\":\"the search box wider\"}]}", false, "#7 added\n", NULL));   /* (the list has those words already) */
 
@@ -1253,6 +1257,7 @@ int main(void) {
     test_reminder(dir);
     test_uncommitted(dir);
     test_search_words();
+    free(answered);
     yb_fs_rmtree(dir, 8, NULL);
     printf("core unit: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;

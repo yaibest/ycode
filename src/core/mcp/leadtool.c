@@ -157,6 +157,10 @@ static char *who(void *u, const char *name, char **no) {
     return json;
 }
 
+/* Of two things asked for in one message, Codex added one and said that the other is noted too: 4 times of 22, and 2 of 5 in ycode itself. Told this, it left one
+ * out 2 times of 43, and said so (gpt-6-luna, low, 2026-12-27) */
+#define MORE "\nOnly what is in this list is kept. Something else the person asked for that is not in it: add it now.\n"
+
 static char *set_work(yc_thread *t, yc_lead *l, part p, yyjson_val *args, bool *error) {
     asker *a = yb_calloc(1, sizeof *a);
     a->t = t;
@@ -171,6 +175,7 @@ static char *set_work(yc_thread *t, yc_lead *l, part p, yyjson_val *args, bool *
         yb_buf_puts(&out, "\n");
         yb_buf_puts(&out, list);
         free(list);
+        if (first && p == KEEPS) yb_buf_puts(&out, MORE);
     } else {
         *error = true;
         yb_buf_puts(&out, "Nothing was changed:\n");
