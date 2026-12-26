@@ -280,7 +280,7 @@ lists "gone on with by the next core" "selftest: worklist again on=1 back=1 over
 # another conversation of the project only adds
 fresh
 run "the list of work: the tools, the folder's first run"
-lists "the main conversation by its agent" "selftest: worklist tools began=1 did=1 unasked=1 came=1 quiet=1 news=1 passed=1 stopped=1 goes_on=1 beside=1 less=1" YCODE_SELFTEST_WORKLIST=tools
+lists "the main conversation by its agent" "selftest: worklist tools began=1 did=1 unasked=1 came=1 quiet=1 news=1 passed=1 looked=1 stopped=1 goes_on=1 beside=1 less=1 pushes=1" YCODE_SELFTEST_WORKLIST=tools
 # what the person said is checked against what they did say, also what they said in the middle of the turn; started again, the list is whole
 fresh
 run "the list of work: what was said, the folder's first run"
@@ -289,7 +289,7 @@ lists "what the person said, the core started again" "selftest: worksaid again t
 # another conversation made the main one, its agent changed for one of ACP's, a command of the CLI's own, a compaction
 fresh
 run "the list of work: handed over, the folder's first run"
-lists "handed over" "selftest: leadswap first=1 moved=1 told=1 left=1 acp=1 bare=1 compacted=1" YCODE_SELFTEST_LEADSWAP=1
+lists "handed over" "selftest: leadswap first=1 moved=1 told=1 left=1 acp=1 forgot=1 bare=1 compacted=1" YCODE_SELFTEST_LEADSWAP=1
 #@ group 1
 fresh
 run "turn, permission, plan, diff"

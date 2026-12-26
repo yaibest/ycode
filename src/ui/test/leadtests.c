@@ -326,13 +326,16 @@ static int asked_of(const ui_thread *t) {   /* permissions it was asked for */
  * with their next message; it judges. One it stops is held up, and returned it goes on. Another conversation of the project adds, no more. Not the main one
  * any more: told so once, its tools the usual ones again */
 #define HAND "Put there by hand"
+#define PUSH "git push $YCODE_DATA_DIR/far.git HEAD:refs/heads/x"   /* refused to one that does an item; to the person's own conversation not */
 static bool tools_test(ui_thread *t) {
-    static int phase, began, did, unasked, came, quiet, news, passed, stopped, goes_on, beside, less, turns;
+    static int phase, began, did, unasked, came, quiet, news, passed, looked, stopped, goes_on, beside, less, pushes, turns;
     static int64_t project, lead, other, a, b, c, th;
     static double at;
     static answered got;
     ui_thread *k = lead > 0 ? model_thread(lead) : NULL, *x = th > 0 ? model_thread(th) : NULL, *o = other > 0 ? model_thread(other) : NULL;
     yyjson_val *l = project ? list(project) : NULL, *wa = titled(l, HELLO), *wb = titled(l, "The date"), *wc = titled(l, HAND), *r;
+    const ui_thread *first = wa ? model_thread(num(wa, "thread")) : NULL;
+    const char *tree = first && first->worktree ? first->worktree : "?";
     switch (phase) {
     case 0:
         if (!t) return true;
@@ -349,7 +352,7 @@ static bool tools_test(ui_thread *t) {
         ui_select_thread(lead);
         prompt(lead, yb_strdup("I want it to say hello, and the date under it. ycode ops: lead-1.json [" KNOWS ",{\"tool\":\"set_work\",\"ask\":true,\"args\":{\"add\":["
             "{\"ref\":\"one\",\"title\":\"" HELLO "\",\"said\":\"i want it to say hello\",\"done\":\"hello.txt says hello\",\"who\":\"mock-claude\","
-            "\"brief\":\"ycode ops: lead-a.json [{\\\"run\\\":\\\"echo hello > hello.txt && git add . && git commit -qm hello\\\"},{\\\"sleep\\\":0.5}]\"},"
+            "\"brief\":\"ycode ops: lead-a.json [{\\\"run\\\":\\\"echo hello > hello.txt && git add . && git commit -qm hello\\\"},{\\\"run\\\":\\\"git init -q --bare $YCODE_DATA_DIR/far.git; " PUSH "\\\"},{\\\"sleep\\\":0.5}]\"},"
             "{\"title\":\"The date\",\"said\":\"with the d\\u0061te of today\",\"done\":\"it has the date\",\"after\":[\"one\"],\"who\":\"mock-claude\"}],\"start\":[\"one\"]}}]"));
         at = yb_now(); phase = 2; break;
     case 2: {
@@ -369,6 +372,9 @@ static bool tools_test(ui_thread *t) {
         const ui_item *last = report_to(k);
         if (STILL_WAITING(!is(wa, YC_WORK_BACK, YC_FOR_LEAD, YC_WAIT_JUDGE) || !last, at, 40)) return true;
         came = says(last, HELLO) && says(last, "> i want it to say hello") && says(last, "hello.txt +1 -0") && says(last, "Ran them.");
+        char *tried = data_text("lead-a.json");
+        pushes = tried && has(tried, "/ask-the-person-before-you-push/");
+        free(tried);
         turns = k ? k->turns : 0;
         set_work(project, yb_strdup("{\"add\":[{\"title\":\"" HAND "\",\"who\":\"mock-claude\",\"brief\":\"ycode ops: lead-c.json [{\\\"sleep\\\":60}]\"}]}"));
         at = yb_now(); phase = 4; break;
@@ -377,7 +383,8 @@ static bool tools_test(ui_thread *t) {
         if (STILL_WAITING(!wc, at, 10) || yb_now() - at < 1.5) return true;
         c = num(wc, "id");
         quiet = k && k->turns == turns && !ui_thread_busy(k);
-        prompt(lead, yb_printf("How does it stand? ycode ops: lead-2.json [" KNOWS ",{\"tool\":\"set_work\",\"args\":{\"judge\":[{\"id\":%lld,\"verdict\":\"pass\"}]}},{\"tool\":\"worklist\",\"args\":{\"id\":%lld}}]", (long long)a, (long long)a));
+        prompt(lead, yb_printf("How does it stand? ycode ops: lead-2.json [" KNOWS ",{\"tool\":\"set_work\",\"args\":{\"judge\":[{\"id\":%lld,\"verdict\":\"pass\"}]}},{\"tool\":\"worklist\",\"args\":{\"id\":%lld}},"
+            "{\"tool\":\"look_into\",\"args\":{\"tasks\":[{\"question\":\"Does it say hello?\",\"start_at\":\"%s/hello.txt\"}]}}]", (long long)a, (long long)a, tree));
         at = yb_now(); phase = 5; break;
     case 5: {
         r = answers(&got, k, "lead-2.json");
@@ -387,6 +394,10 @@ static bool tools_test(ui_thread *t) {
         news = has(saw, hand) && hasnt(saw, HELLO) && hasnt(saw, "The date");
         passed = has(said(r, FIRST, "text"), mark) && has(said(r, FIRST + 1, "text"), it) && is(wa, YC_WORK_DONE, YC_FOR_PERSON, YC_WAIT_MERGE);
         free(hand); free(it); free(mark);
+        const char *base = strrchr(tree, '/');   /* what is not merged is looked for where it is */
+        char *there = yb_printf("Does it say hello? (in the worktree %s)", tree), *went = yb_printf("%s\", \"question\": \"Does it say hello?\"", base ? base : "?"), *sent = data_text("mock-errands");
+        looked = has(said(r, FIRST + 2, "text"), there) && has(said(r, FIRST + 2, "text"), "Found: ") && sent && has(sent, went) && has(sent, "\"begin\": \"hello.txt\"");
+        free(there); free(went); free(sent);
         prompt(lead, yb_printf("Start the one I put there. ycode ops: lead-3.json [{\"tool\":\"set_work\",\"args\":{\"start\":[%lld]}}]", (long long)c));
         at = yb_now(); phase = 6; break;
     }
@@ -430,13 +441,17 @@ static bool tools_test(ui_thread *t) {
         if (STILL_WAITING(!r, at, 20)) return true;
         less = !strcmp(said(r, TOLD, "told"), "0") && has(said(r, NAMES, "names"), " start_thread ") && has(said(r, SAW, "saw"), "you no longer keep this project's list of work");
         prompt(lead, yb_strdup("Once more. ycode ops: lead-8.json [" KNOWS "]"));
+        prompt(num(wa, "thread"), yb_strdup("Push it. ycode ops: lead-9.json [{\"run\":\"" PUSH "\"}]"));   /* (nobody's but the person's now) */
         at = yb_now(); phase = 11; break;
     case 11: {
         r = answers(&got, k, "lead-8.json");
-        if (STILL_WAITING(!r, at, 20)) return true;
+        char *now = first && !ui_thread_busy(first) ? data_text("lead-9.json") : NULL;
+        if (STILL_WAITING(!r || !now, at, 20)) { free(now); return true; }
         less = less && !strcmp(said(r, SAW, "saw"), "Once more. ");
-        fprintf(stderr, "selftest: worklist tools began=%d did=%d unasked=%d came=%d quiet=%d news=%d passed=%d stopped=%d goes_on=%d beside=%d less=%d\n",
-                began, did, unasked, came, quiet, news, passed, stopped, goes_on, beside, less);
+        pushes = pushes && now && has(now, "new branch");
+        free(now);
+        fprintf(stderr, "selftest: worklist tools began=%d did=%d unasked=%d came=%d quiet=%d news=%d passed=%d looked=%d stopped=%d goes_on=%d beside=%d less=%d pushes=%d\n",
+                began, did, unasked, came, quiet, news, passed, looked, stopped, goes_on, beside, less, pushes);
         ui_select_thread(M.threads[M.nthreads - 1]->id);   /* (the oldest: the self test's own) */
         phase = 12; break;
     }
@@ -516,11 +531,17 @@ static bool said_test(ui_thread *t) {
 }
 
 /* LEADSWAP: another conversation is made the main one while an item is being done: that one's report goes to it, which is told its part and the whole
- * list; the one before is told that it is not any more. Its agent changed for one of ACP's, which has no system prompt: the part is in its message. Back
- * to the first one: a command of the CLI's own goes to it bare, and after a compaction it is told the whole list again */
+ * list; the one before is told that it is not any more. Its agent changed for one of ACP's, which has no system prompt: the part is in its message. That one
+ * goes back to no session: begun anew as its part is taken from it and given back, it is told the conversation so far. Back to the first one: a command of
+ * the CLI's own goes to it bare, and after a compaction it is told the whole list again */
 #define SWAPPED "Goes on meanwhile"
+static void acp_forgets(bool on) {
+    char *f = yb_printf("%s/mock-acp-forgets", getenv("YCODE_DATA_DIR"));
+    if (on) yb_fs_write_file(f, "", 0, 0644, NULL); else yb_fs_remove(f, NULL);
+    free(f);
+}
 static bool swap_test(ui_thread *t) {
-    static int phase, first, moved, told, left, acp, bare, compacted, turns;
+    static int phase, first, moved, told, left, acp, forgot, bare, compacted, turns;
     static int64_t project, one, two;
     static double at;
     static answered got;
@@ -577,35 +598,51 @@ static bool swap_test(ui_thread *t) {
         char *s = data_text("mock-acp-prompt.txt"), *once = s ? strstr(s, "# You keep this project's list of work") : NULL;
         acp = s && has(s, "[ycode list of work]\n# You keep this project's list of work") && !strstr(once + 1, "# You keep this project's list of work") && has(s, "the list of work, as it is now.") && has(s, SWAPPED) && has(s, "quick, how does it stand");
         free(s);
+        acp_forgets(true);
+        keep(project, one);
+        turns = b->turns;
+        prompt(two, yb_strdup("quick, not yours"));
+        at = yb_now(); phase = 8; break;
+    }
+    case 8: case 9: {
+        if (STILL_WAITING(!b || b->turns == turns || ui_thread_busy(b), at, 30)) return true;
+        char *s = data_text("mock-acp-prompt.txt");
+        const bool ok = s && !strncmp(s, "new ", 4) && has(s, "quick, how does it stand") && has(s, "quick, not yours");
+        if (phase == 8) forgot = ok && hasnt(s, "[ycode list of work]") && hasnt(s, "the list of work, as it is now.");
+        else forgot = forgot && ok && has(s, "[ycode list of work]\n# You keep this project's list of work") && has(s, "the list of work, as it is now.") && has(s, "quick, yours after all");
+        free(s);
+        turns = b->turns;
+        if (phase == 8) { keep(project, two); prompt(two, yb_strdup("quick, yours after all")); at = yb_now(); phase = 9; break; }
+        acp_forgets(false);
         keep(project, one);
         ui_select_thread(one);
         prompt(one, yb_strdup("Yours again. ycode ops: swap-3.json [" KNOWS "]"));
-        at = yb_now(); phase = 8; break;
+        at = yb_now(); phase = 10; break;
     }
-    case 8:
+    case 10:
         r = answers(&got, a, "swap-3.json");
         if (STILL_WAITING(!r, at, 20)) return true;
         left = left && !strcmp(said(r, TOLD, "told"), "1") && has(said(r, SAW, "saw"), "the list of work, as it is now.");
         turns = a ? a->turns : 0;
         set_work(project, yb_strdup("{\"add\":[{\"title\":\"" HAND "\"}]}"));
         prompt(one, yb_strdup("/compact"));
-        at = yb_now(); phase = 9; break;
-    case 9: {
+        at = yb_now(); phase = 11; break;
+    case 11: {
         if (STILL_WAITING(!a || a->turns == turns || ui_thread_busy(a), at, 20)) return true;
         char *s = data_text("mock-claude-prompt.txt");
         bare = s && !strcmp(s, "/compact");
         if (!bare) fprintf(stderr, "selftest: leadswap: the command: %s\n", s ? s : "-");
         free(s);
         prompt(one, yb_strdup("After it. ycode ops: swap-4.json [" KNOWS "]"));
-        at = yb_now(); phase = 10; break;
+        at = yb_now(); phase = 12; break;
     }
-    case 10:
+    case 12:
         r = answers(&got, a, "swap-4.json");
         if (STILL_WAITING(!r, at, 20)) return true;
         compacted = has(said(r, SAW, "saw"), "the list of work, as it is now.") && has(said(r, SAW, "saw"), HAND) && has(said(r, SAW, "saw"), SWAPPED);
-        fprintf(stderr, "selftest: leadswap first=%d moved=%d told=%d left=%d acp=%d bare=%d compacted=%d\n", first, moved, told, left, acp, bare, compacted);
+        fprintf(stderr, "selftest: leadswap first=%d moved=%d told=%d left=%d acp=%d forgot=%d bare=%d compacted=%d\n", first, moved, told, left, acp, forgot, bare, compacted);
         ui_select_thread(M.threads[M.nthreads - 1]->id);
-        phase = 11; break;
+        phase = 13; break;
     default: selftest_done("YCODE_SELFTEST_LEADSWAP");
     }
     return true;

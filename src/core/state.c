@@ -879,7 +879,7 @@ char *yc_session_lost(yc_thread *t, const char *note) {
     yc_add_note(t, IT_INFO, note);
     t->handoff_from = 0;
     t->handoff_sent = true;
-    char *list = yc_lead_delta(t);   /* plan 30: the message had what the old one was to be told; the new one has seen no list */
+    char *list = t->status == TH_RUNNING || t->status == TH_STARTING ? yc_lead_delta(t) : NULL;   /* plan 30: the message had what the old one was to be told; the new one has seen no list. (Stopped meanwhile: this goes nowhere) */
     if (list) { char *with = yb_printf("%s%s", list, text); free(text); free(list); text = with; }
     return text;
 }
@@ -1816,6 +1816,7 @@ void yc_ev_account_stop(yc_thread *t, const char *why) {
 
 void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     if (t->errand) { yc_errand_ended(t, stop, error); return; }
+    if (error || (stop && !strcmp(stop, "cancelled"))) yc_lead_unheard(t);   /* plan 30 */
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     if (t->nnamed) yc_named_turn_ended(t);   /* J12: a named role it did not send work to: said */
     yc_autos_turn_ended(t, stop, error);   /* an automation's run: done or failed */

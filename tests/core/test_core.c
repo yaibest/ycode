@@ -1,6 +1,7 @@
 /* Tests of the core's parts that need all of it linked (state.c, res.c, ...), with no loop running and no agent: what
  * they check is data and calls. ycode_unit has the parts that stand alone. tests/run.sh and CI run it. */
 #include "core/core_internal.h"
+#include "core/agent/errand.h"
 #include "core/store.h"
 #include "core/lanes.h"
 #include "core/lead/leads.h"
@@ -517,6 +518,31 @@ static bool tells(char *s, const char *has, const char *hasnt) {   /* (taken) */
 static yc_project *grouped(void) { for (yc_project *p = CORE.projects; p; p = p->next) if (p->group) return p; return NULL; }
 static bool group_made(void) { return grouped() != NULL; }
 
+/* what git is told in the environment of its agent about pushing: the words that stop it, after what the person has there */
+static bool push_stops(const yc_thread *t, const char *mine) {
+    char *err = NULL;
+    yc_agent *a = (yc_agent *)yc_agent_find("claude-code");
+    a->env[0] = mine ? yb_printf("GIT_CONFIG_PARAMETERS=%s", mine) : NULL;
+    char **env = YA_HOST.agent_env(a, t, NULL, &err), *want = yb_printf("GIT_CONFIG_PARAMETERS=%s%s'url./ask-the-person-before-you-push/.pushInsteadOf='", mine ? mine : "", mine ? " " : "");
+    int n = 0, there = 0;
+    for (char **e = env; e && *e; e++) if (!strncmp(*e, "GIT_CONFIG_PARAMETERS=", 22)) { n++; there += !strcmp(*e, want); }
+    if (n > 1) there = -1;
+    yb_replace(&a->env[0], NULL);
+    yb_env_free_list(env);
+    free(want);
+    free(err);
+    return there == 1;
+}
+
+/* the files to begin with are in this one's worktree: they are looked at there, as `seen` */
+static bool begins_in(const yc_thread *from, const char *start_at, const yc_thread *in, const char *seen) {
+    char *begin = NULL;
+    const bool ok = yc_errand_tree(from, from->project, start_at, &begin) == in && (in ? begin && !strcmp(begin, seen) : !begin);
+    if (!ok) fprintf(stderr, "begins in: %s: %s\n", start_at, begin ? begin : "(none)");
+    free(begin);
+    return ok;
+}
+
 static void test_keeper(const char *dir) {
     char path[1100], root[1100], text[400];
     snprintf(path, sizeof path, "%s/keeper.db", dir);
@@ -604,6 +630,22 @@ static void test_keeper(const char *dir) {
     does->status = TH_RUNNING;
     CHECK(yc_lead_stop(does) && l->works[0]->stopping);
     does->status = TH_IDLE;
+    /* sent out for an item it cannot push; the person's own can, and it too once they took it over */
+    CHECK(!push_stops(does, NULL) && !does->no_push);
+    does->driven = k->id;
+    CHECK(push_stops(does, NULL) && does->no_push && push_stops(does, "'core.pager=cat'") && !push_stops(k, NULL) && !push_stops(sent, "'core.pager=cat'"));
+    does->driven = 0;
+    CHECK(!push_stops(does, NULL) && !does->no_push);
+
+    /* what it made is looked into where it is */
+    does->worktree = yb_printf("%s/.worktrees/one", root);
+    o->worktree = yb_printf("%s/.worktrees/two", root);
+    snprintf(text, sizeof text, "%s/.worktrees/one/src/a.c, src/b.c", root);
+    CHECK(begins_in(k, text, does, "src/a.c, src/b.c") && begins_in(k, ".worktrees/two", o, "./") && begins_in(k, "src/a.c", NULL, NULL) && begins_in(k, NULL, NULL, NULL));
+    CHECK(begins_in(k, ".worktrees/one/a.c .worktrees/two/a.c", NULL, NULL));
+    does->wt_state = YC_WT_MISSING;
+    CHECK(begins_in(k, text, NULL, NULL) && begins_in(k, ".worktrees/one/a.c .worktrees/two/a.c", o, ".worktrees/one/a.c a.c"));
+    does->wt_state = YC_WT_READY;
     l->works[0]->state = YC_WORK_QUEUED;
     l->works[0]->thread = 0;
     l->works[0]->stopping = false;
@@ -661,6 +703,8 @@ static void test_keeper(const char *dir) {
         CHECK(tool_says(gk, "set_work", "{\"add\":[{\"title\":\"A\",\"done\":\"x\",\"project\":\"api\"}]}", false, "#9 added: nobody asked", "[api]"));
         CHECK(tells(yc_group_brief(gk), "## Across members", "## Working") && tells(yc_group_brief(go), "## Working", "## Across members"));
         CHECK(tells(yc_session_instructions(gk), "its member's folder, with git", NULL));
+        snprintf(text, sizeof text, "%s/.worktrees/one/src/a.c", root);
+        CHECK(begins_in(gk, text, does, "src/a.c") && !yc_group_has(lp, g->id));   /* (a member's) */
     }
     yc_leads_close();
     yc_leads_free();

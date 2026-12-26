@@ -75,7 +75,10 @@ char *yc_lead_told(struct ya_conv *t, const yc_lead *l);   /* the list as text, 
  * any more. NULL nothing; malloc'd */
 char *yc_lead_delta(struct ya_conv *t);
 void yc_lead_unseen(struct ya_conv *t);         /* its agent has lost sight of it: compacted, another session, another agent */
+void yc_lead_unheard(struct ya_conv *t);        /* its turn failed or was stopped: with nothing from its agent, that may never have got the message and what went before it */
 void yc_lead_restart(struct ya_conv *t);        /* between two turns: its agent begins anew when its part is another than it began with */
+bool yc_lead_no_push(const struct ya_conv *t);  /* the main conversation has it do an item: `git push` of its agent goes nowhere and says to ask the person (WL6) */
+char **yc_lead_no_push_env(char **env);         /* an environment (malloc'd strings, NULL last; taken) with that in it */
 /* what the person said in a conversation, the newest first, then the words the list has already: folded (said.c), a NUL after each */
 typedef struct { size_t end; int64_t thread; int seq; } yc_lead_heard_one;
 typedef struct { yb_buf all; size_t now, bytes; yc_lead_heard_one *of; int n, cap; } yc_lead_heard;   /* now: of all, what was said since the last message began (it too) */

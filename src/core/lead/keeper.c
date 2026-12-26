@@ -65,13 +65,39 @@ char *yc_lead_delta(yc_thread *t) {
 
 void yc_lead_unseen(yc_thread *t) { yb_replace(&t->list_seen, NULL); }
 
-/* the person made it the main conversation, or no longer has it be that: its agent, which was told its part and given its tools as it began, begins
- * anew on the same session, before its next message */
+void yc_lead_unheard(yc_thread *t) {
+    int i = t->nitems - 1;
+    while (i >= 0 && t->items[i].kind == IT_INFO) i--;
+    if (i >= 0 && t->items[i].kind == IT_USER) yc_lead_unseen(t);
+}
+
+/* the person made it the main conversation, or no longer has it be that; or they took over one that did an item, and it may push now: its agent, which
+ * was told its part and given its tools and variables as it began, begins anew on the same session, before its next message (one that goes back to no
+ * session: on a new one with the conversation so far, yc_session_lost) */
 void yc_lead_restart(yc_thread *t) {
-    if (!t->drv || t->keeps == yc_lead_keeps(t)) return;
+    if (!t->drv || (t->keeps == yc_lead_keeps(t) && t->no_push == yc_lead_no_push(t))) return;
     yc_config_keep(t);
     yc_agent_stop(t);
     t->idle_since = 0;
+}
+
+bool yc_lead_no_push(const yc_thread *t) { return t->driven > 0 && yc_lead_work_of(t, NULL); }
+
+/* a parameter of git's own: every address it would push to begins with these words then, is nowhere, and stands in what git says of it. Fetching, pulling
+ * and cloning are as before. (A remote with a pushurl of its own is not stopped: git leaves those alone. The brief says it in words) */
+char **yc_lead_no_push_env(char **env) {
+    static const char name[] = "GIT_CONFIG_PARAMETERS=", no[] = "'url./ask-the-person-before-you-push/.pushInsteadOf='";
+    int n = 0, at = -1;
+    for (; env[n]; n++) if (!strncmp(env[n], name, sizeof name - 1)) at = n;
+    char *with = at >= 0 && env[at][sizeof name - 1] ? yb_printf("%s %s", env[at], no) : yb_printf("%s%s", name, no);   /* (the person has some there: kept) */
+    if (at >= 0) free(env[at]);
+    else {
+        env = yb_realloc(env, (size_t)(n + 2) * sizeof *env);
+        env[n + 1] = NULL;
+        at = n;
+    }
+    env[at] = with;
+    return env;
 }
 
 /* ---- what the person said ---- */

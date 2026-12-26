@@ -345,13 +345,14 @@ typedef struct ya_conv {
     char *list_seen;                       /* plan 30: it keeps its project's list of work: the list as its session was told it last
                                             * (lead/keeper.c), NULL not at all, or lost from its context; at most YC_LEAD_TEXT */
     bool keeps;                            /* ... and its agent began knowing that it keeps one (its instructions, its tools) */
+    bool no_push;                          /* plan 30: its agent began with what it pushes going nowhere (yc_lead_no_push) */
     char *mem_seen;                        /* a bot's home: the memory view its session was given last (its instructions, a
                                               change told, its own turn's writes), NULL not known; at most a view's size */
     int turn_from;                         /* YC_FROM_*: who started its current (or last) turn (bot memory M1) */
     int64_t driven;                        /* J15: the thread that drives it (sent out by start_thread): no prompt of the person's */
     int driven_turns;                      /* J17: turns that thread sent it since the person last spoke there (in memory) */
-#define YC_MENTIONS_MAX 4                  /* J10: roles named in a message; past it plain text */
     int starts;                            /* threads it started since the person last spoke in it, or an automation began its turn (in memory; mcp.c MCP_STARTS) */
+#define YC_MENTIONS_MAX 4                  /* J10: roles named in a message; past it plain text */
     char named[YC_MENTIONS_MAX][40];       /* J10, J13: the roles (or agents) the person named in their last message */
     int nnamed;
     unsigned named_used;                   /* J11: the named ones already allowed a start this turn (a bit each) */
