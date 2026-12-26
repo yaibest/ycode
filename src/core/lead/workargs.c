@@ -215,11 +215,16 @@ static void read_judge(reader *r, yyjson_val *o, int64_t id) {
                            : "it is not back yet: ycode writes to you when it is"));
         return;
     }
-    if (c->pass) return;
+    const bool loose = w->flags & YC_WORKF_LOOSE;
+    if (c->pass) {   /* (looked at again after this: yc_lead_change) */
+        if (loose) wrong(r, yb_strdup("nothing of it is committed, so nothing could be merged: return it to be committed (where that has been done since, judge it once more)"));
+        return;
+    }
     if (!bad) wrong(r, yb_strdup("say in wrong what is wrong, all of it"));
     if (!w->thread) wrong(r, yb_strdup("its conversation is gone: what is wrong goes into its brief (change), and start gives it to another"));
     else if (r->ask->person) return;   /* (as often as they like) */
     else if (w->backs >= YC_WORK_BACKS && w->state == YC_WORK_STUCK) wrong(r, yb_printf("it was returned %d times already: start it again with someone else (change, who), or ask the person", w->backs));
+    else if (w->backs >= YC_WORK_BACKS && loose) wrong(r, yb_printf("it was returned %d times already, and still nothing of it is committed: ask the person", w->backs));
     else if (w->backs >= YC_WORK_BACKS)
         wrong(r, yb_printf("it was returned %d times already. If what the person asked for is there, pass it, and put the rest in watch; if it is not, ask the person", w->backs));
 }

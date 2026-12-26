@@ -4,6 +4,7 @@
 #include "core/agent/errand.h"
 #include "core/store.h"
 #include "core/lanes.h"
+#include "core/git/gitops.h"
 #include "core/git/wttrees.h"
 #include "core/lead/leads.h"
 #include "core/group/group.h"
@@ -1108,6 +1109,126 @@ static void test_reminder(const char *dir) {
     yc_store_close();
 }
 
+/* plan 30: what was done and is not committed could not be merged. The one who did it is told, once, before anyone is asked to judge it; and as long as it
+ * is so it does not pass, whoever says so. Seen to by somebody else: found by the next look */
+static bool w_loose(void) { return lw->state == YC_WORK_BACK && (lw->flags & YC_WORKF_LOOSE); }
+static bool w_whole(void) { return lw->state == YC_WORK_BACK && !(lw->flags & YC_WORKF_LOOSE); }
+static void ends(yc_thread *t, const char *words) {   /* the turn that runs, with these; what is given to it after that is new */
+    says(t, IT_TEXT, words);
+    yb_replace(&given, NULL);
+    yc_ev_turn_ended(t, "end_turn", NULL);
+}
+static yc_thread *does_one(yc_lead *l, yc_thread *k, ya_driver *d, const char *title, const char *root, const char *tree, const char *branch) {   /* an item of that title, being done in that worktree: lw */
+    char cmds[1500], *add = yb_printf("{\"add\":[{\"title\":\"%s\",\"said\":\"make it %s\"}]}", title, title);
+    snprintf(cmds, sizeof cmds, "git worktree add -q -b %s '%s'", branch, tree);
+    run_git(root, cmds);
+    CHECK(WORK(YC_WORKCMD_SET, 0, add) == YC_LEADNO_OK);
+    free(add);
+    yc_thread *t = a_thread(lp, title);
+    t->driver = d;
+    t->worktree = yb_strdup(tree);
+    t->driven = t->origin = k->id;
+    t->report_quiet = true;   /* (as yc_work_thread's: the list says how it ends) */
+    lw = l->works[l->nworks - 1];
+    lw->state = YC_WORK_DOING;
+    lw->thread = t->id;
+    lw->tree = yb_strdup(tree); lw->branch = yb_strdup(branch); lw->base = yc_git_head_oid(tree, NULL);
+    lw->changed = true;
+    lw->untold = 0;
+    lw->told = lw->nsaid;
+    yc_lead_save(l);
+    yb_replace(&given, NULL);
+    yc_work_say(t, "Do it.", YC_CARD_TASK);
+    CHECK(loop_until(was_given) && !strcmp(given, "Do it."));
+    return t;
+}
+static bool log_has(int kind, int whose, int times) {   /* the list's record has so many of these */
+    size_t n = 0;
+    char *log = yc_store_lead_log_json(lp, 0, &n), one[60];
+    int found = 0;
+    snprintf(one, sizeof one, whose ? "\"kind\":%d,\"whose\":%d," : "\"kind\":%d,", kind, whose);
+    for (const char *p = log; p && (p = strstr(p, one)); p += strlen(one)) found++;
+    if (found != times) printf("  (%s %d times: %s)\n", one, found, log ? log : "no log");
+    free(log);
+    return found == times;
+}
+
+static void test_uncommitted(const char *dir) {
+    char path[1100], root[1100], tree[1200], other[1200];
+    snprintf(path, sizeof path, "%s/loose.db", dir);
+    snprintf(root, sizeof root, "%s/loose", dir);
+    snprintf(tree, sizeof tree, "%s/loose-blue", dir);
+    snprintf(other, sizeof other, "%s/loose-green", dir);
+    CORE.threads = NULL;
+    CORE.projects = NULL;
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    run_git(root, "git init -q -b main && echo one > a.txt && git add -A && git commit -qm one");
+    yc_settings_set("intros.auto", "false", 0);
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    lp = p->id;
+    yc_leads_init(&CORE.loop);
+    ya_driver keeps_it = YA_DRIVER_CLAUDE;
+    keeps_it.prompt = keep_prompt;
+    yc_thread *k = a_thread(lp, "main");
+    CHECK(KEEP(k->id) == YC_LEADNO_OK);
+    yc_lead *l = yc_lead_of(lp);
+    k->turn = 1; k->status = TH_RUNNING;   /* (its reports wait in its queue) */
+    yc_leads_start();
+
+    /* it cannot commit: told to, once; then it is back, and does not pass */
+    yc_thread *t = does_one(l, k, &keeps_it, "blue", root, tree, "ycode/blue");
+    run_git(tree, "echo blue >> a.txt && echo new > b.txt");
+    ends(t, "It is blue.");
+    CHECK(loop_until(was_given) && given_as("[From ycode: nothing of item #1 is committed.", "add only what is new.") && strstr(given, "\n  a.txt +1 -0\n  b.txt +1 -0\n") && strstr(given, ", branch ycode/blue, and"));
+    CHECK(lw->state == YC_WORK_DOING && (lw->flags & YC_WORKF_URGED) && !k->nqueue && log_has(YC_WL_URGED, YC_BY_APP, 1) && log_has(YC_WL_BACK, YC_BY_WORKER, 0) && list_says("\"flags\":512"));
+    ends(t, "I may not write there.");
+    CHECK(loop_until(w_loose) && !(lw->flags & YC_WORKF_URGED) && lw->report && !strcmp(lw->report, "It is blue.\n\n---\n\nI may not write there.") && !given && log_has(YC_WL_URGED, YC_BY_APP, 1));
+    CHECK(k->nqueue == 1 && strstr(k->queue[0].text, "item #1 of the list is back") && strstr(k->queue[0].text, "Commits: 0. Files changed and not committed: 2.") && strstr(k->queue[0].text, "it cannot pass"));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_BAD && w_loose() && list_says("\"flags\":256"));
+    /* returned, and still not: the main conversation's to deal with, not told by ycode again */
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"return\",\"wrong\":\"Commit it.\"}]}") == YC_LEADNO_OK && loop_until(was_given) && given_as("Commit it.", NULL));
+    ends(t, "I still may not.");
+    CHECK(loop_until(w_loose) && !lw->job && !strcmp(lw->report, "I still may not.") && !given && log_has(YC_WL_URGED, YC_BY_APP, 1) && k->queue[0].reports == 2);
+    /* somebody else commits it: what is asked for next is looked at anew */
+    run_git(tree, "git add -A && git commit -qm blue");
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_BAD && w_loose() && loop_until(w_whole) && lw->tip && strcmp(lw->tip, lw->base) && !(lw->flags & YC_WORKF_EMPTY));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_OK && lw->state == YC_WORK_DONE);
+    /* changed once more, and not committed: there is something of it that could be merged; whoever judges it sees both numbers */
+    yb_replace(&given, NULL);
+    yc_work_say(t, "And bluer.", NULL);
+    CHECK(loop_until(was_given) && lw->state == YC_WORK_DOING);
+    run_git(tree, "echo bluer >> a.txt");
+    ends(t, "Bluer.");
+    CHECK(loop_until(w_whole) && !given && !strcmp(lw->report, "Bluer.") && strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 1."));
+
+    /* told, it does commit: back as any other, with both of its accounts */
+    t = does_one(l, k, &keeps_it, "green", root, other, "ycode/green");
+    run_git(other, "echo green >> a.txt");
+    ends(t, "It is green.");
+    CHECK(loop_until(was_given) && given_as("[From ycode: nothing of item #2 is committed.", "add only what is new.") && lw->state == YC_WORK_DOING);
+    run_git(other, "git commit -qam green");
+    ends(t, "Committed.");
+    CHECK(loop_until(w_whole) && lw->report && !strcmp(lw->report, "It is green.\n\n---\n\nCommitted.") && !strcmp(lw->files, "a.txt +1 -0") && log_has(YC_WL_URGED, YC_BY_APP, 2) && log_has(YC_WL_RETURNED, YC_BY_PERSON, 1));
+    /* it only changed what is not its own, and puts it back: nothing of it is to be merged */
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":2}]}") == YC_LEADNO_OK);
+    snprintf(other, sizeof other, "%s/loose-red", dir);
+    t = does_one(l, k, &keeps_it, "red", root, other, "ycode/red");
+    run_git(other, "echo leftover > c.txt");
+    ends(t, "It is red already.");
+    CHECK(loop_until(was_given));
+    run_git(other, "rm c.txt");
+    ends(t, "Put back.");
+    CHECK(loop_until(w_whole) && (lw->flags & YC_WORKF_EMPTY) && WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":3,\"verdict\":\"pass\"}]}") == YC_LEADNO_OK && !yc_lead_work(l, 3) && log_has(YC_WL_MERGED, YC_BY_APP, 1));
+
+    yb_replace(&given, NULL);
+    yc_leads_close();
+    yc_leads_free();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    yc_store_close();
+}
+
 int main(void) {
     char tpl[1024], dir[1024];
     size_t n = sizeof tpl - 32;
@@ -1128,6 +1249,7 @@ int main(void) {
     test_keeper(dir);
     test_handover(dir);
     test_reminder(dir);
+    test_uncommitted(dir);
     test_search_words();
     yb_fs_rmtree(dir, 8, NULL);
     printf("core unit: %d checks, %d failed\n", checks, failed);

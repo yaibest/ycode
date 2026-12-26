@@ -181,8 +181,10 @@ static bool list_test(ui_thread *t) {
     case 9: {   /* its report, to the one that keeps the list */
         second = num(wb, "thread");
         const ui_item *last = user_item(k, -1);
-        if (STILL_WAITING(!is(wb, YC_WORK_BACK, YC_FOR_LEAD, YC_WAIT_JUDGE) || !last || !last->title || strcmp(last->title, "report") || ui_thread_busy(k), at, 40)) return true;
-        told = says(last, AFTER) && says(last, "hello.txt.new +1 -0") && says(last, "Ran them.") && x && x->driven == lead && x->origin == lead;
+        const bool urged = was(project, YC_WL_URGED, YC_BY_APP, AFTER);
+        if (STILL_WAITING(!urged || !is(wb, YC_WORK_BACK, YC_FOR_LEAD, YC_WAIT_JUDGE) || !last || !last->title || strcmp(last->title, "report") || ui_thread_busy(k), at, 40)) return true;
+        told = says(last, AFTER) && says(last, "hello.txt.new +1 -0") && says(last, "Commits: 1. Files changed and not committed: 0.") && says(last, "Ran them.\n\n---\n\nCommitted.") &&   /* (it left it uncommitted: ycode had it commit first) */
+               urged && x && x->driven == lead && x->origin == lead && x->turns == 2;
         set_work(project, yb_printf("{\"drop\":[{\"id\":%lld,\"why\":\"once is enough\"}]}", (long long)b));
         at = yb_now(); phase = 10; break;
     }

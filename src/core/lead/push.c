@@ -106,9 +106,9 @@ static void gather_work(void *u) {
         for (size_t i = 0; i < n; i++) j->dirty += out[i] == '\n';
     }
     free(out);
-    j->tip = yc_git_head_oid(j->tree, NULL);
-    if (!j->base) return;
-    char *range = yb_printf("%s..HEAD", j->base), *rl[] = { "git", "rev-list", "--count", range, NULL }, *count = NULL;
+    j->tip = yc_git_head_oid(j->tree, NULL);   /* (after the status, and the commits counted up to it: one made meanwhile is either not seen at all, or whole) */
+    if (!j->base || !j->tip) return;
+    char *range = yb_printf("%s..%s", j->base, j->tip), *rl[] = { "git", "rev-list", "--count", range, NULL }, *count = NULL;
     if (yb_run(j->tree, rl, NULL, &count, 64) == 0 && count) j->ahead = atoi(count);
     free(count);
     free(range);
@@ -151,27 +151,61 @@ static void held_up(yc_lead *l, yc_work *w, yc_thread *t, const char *why, const
     if (told) report(l, w, t, j);
 }
 
-static void settle(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
+static void found(yc_work *w, gathered *j) {   /* what it is like now, kept */
     if (j->tree) {
         if (j->nfiles >= 0) { free(w->files); w->files = j->files; j->files = NULL; }
         if (j->tip) yb_replace(&w->tip, j->tip);
     }
-    yb_replace(&w->head, NULL);   /* (what it is now has not been looked for in the main branch) */
+    yb_replace(&w->head, NULL);   /* (... has not been looked for in the main branch) */
+}
+
+static bool loose(const gathered *j) { return j->tree && j->ahead == 0 && j->dirty > 0; }   /* files changed, nothing committed: nothing could be merged */
+
+/* It ended so. Codex did, 2 times of 5, where its sandbox kept git from writing (2026-12-27): passed, merged with "Already up to date", and the person was told
+ * that it is in. So the one who did it is told to commit first, once, before anyone is asked to judge it */
+static bool urged(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
+    if (!loose(j) || !yc_work_on(l, w, YC_WE_URGE)) return false;
+    free(w->report);
+    w->report = j->said;
+    j->said = NULL;
+    spent(l, w, YC_WL_URGED, YC_BY_APP, NULL);
+    char *text = yc_work_urge(w);
+    yc_work_say(t, text, YC_CARD_MORE);
+    free(text);
+    return true;
+}
+
+static void settle(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
+    found(w, j);
     const bool stopped = w->stopping && (t->last_end == YC_END_STOPPED || (w->flags & YC_WORKF_TELL));   /* (asked to stop as it ended by itself: what it did counts, if it knew what it was to do) */
     w->stopping = false;
     if (stopped || (t->ended_at > 0 ? t->last_end == YC_END_ERROR : j->failed)) {
         held_up(l, w, t, stopped ? YC_T("core-work-stopped") : j->error, j, !stopped);
         return;
     }
-    if (!yc_work_on(l, w, YC_WE_END)) return;
+    if (urged(l, w, t, j)) return;
+    char *account = w->flags & YC_WORKF_URGED ? yc_work_account(w->report, j->said) : NULL;
+    if (!yc_work_on(l, w, YC_WE_END)) { free(account); return; }
     free(w->report);
-    w->report = j->said;
-    j->said = NULL;
+    w->report = account ? account : j->said;
+    if (!account) j->said = NULL;
     if (w->plain || (j->ahead == 0 && j->dirty == 0)) w->flags |= YC_WORKF_EMPTY;   /* nothing of it is to be merged */
+    if (loose(j)) w->flags |= YC_WORKF_LOOSE;
+    else l->now->find = true;
     spent(l, w, YC_WL_BACK, YC_BY_WORKER, NULL);
     yc_leads_count.back++;
-    l->now->find = true;
     report(l, w, t, j);
+}
+
+/* one that is back with nothing committed: somebody has seen to it since */
+static bool no_more_loose(yc_lead *l, yc_work *w, gathered *j) {
+    if (w->state != YC_WORK_BACK || !(w->flags & YC_WORKF_LOOSE) || j->ahead < 0 || j->dirty < 0 || loose(j)) return false;
+    found(w, j);
+    l->now->find = true;
+    w->flags &= ~(unsigned)YC_WORKF_LOOSE;
+    if (!j->ahead) w->flags |= YC_WORKF_EMPTY;
+    w->changed = true;
+    return true;
 }
 
 static void gather_after(void *u, bool ran) {   /* (not run: the app ends, or it was in the way: the next look does it again) */
@@ -185,6 +219,9 @@ static void gather_after(void *u, bool ran) {   /* (not run: the app ends, or it
             settle(l, w, t, j);   /* (the main conversation has it in its queue before the item is written: killed between them, it is told twice, not never) */
             yc_lead_save(l);
             yc_lead_due(l);       /* there is room for the next one */
+        } else if (ran && no_more_loose(l, w, j)) {
+            yc_lead_save(l);
+            yc_lead_due(l);
         }
     }
     free(j->tree); free(j->base); free(j->said); free(j->error); free(j->files); free(j->tip);
@@ -474,13 +511,14 @@ static bool made(yc_lead *l, yc_work *w, yc_thread *t) {   /* its worktree: bein
     return false;
 }
 
-static void look_at(yc_lead *l, yc_work *w, double now) {
+static void look_at(yc_lead *l, yc_work *w, double now, bool anew) {   /* anew: what is in its repository may have changed */
     yc_thread *t = w->thread ? yc_thread_get(w->thread) : NULL;
     if (w->thread && !t) { lost(l, w); return; }
     if (w->making && !made(l, w, t)) return;
     if (!t) return;
     if (w->state != YC_WORK_DOING) {   /* (a turn of it that nobody told of) */
         if (runs(t) && (w->state == YC_WORK_BACK || w->state == YC_WORK_DONE || w->state == YC_WORK_STUCK)) yc_work_on(l, w, YC_WE_TURN);
+        else if (anew && !w->job && w->state == YC_WORK_BACK && (w->flags & YC_WORKF_LOOSE)) gather(l, w, t);
         return;
     }
     w->permit = t->pending > 0;
@@ -505,9 +543,10 @@ static void look_at(yc_lead *l, yc_work *w, double now) {
 static void pass(yc_lead *l) {
     const double now = yb_now();
     yc_leads_count.passes++;
+    const bool anew = l->now->find;
     l->now->due = false;
     l->crowded = !yc_agents_room();
-    for (int i = 0; i < l->nworks; i++) look_at(l, l->works[i], now);   /* (none is freed before the save) */
+    for (int i = 0; i < l->nworks; i++) look_at(l, l->works[i], now, anew);   /* (none is freed before the save) */
     find_merged(l);
     for (yc_work *w; !CORE.quitting && (w = yc_lead_next(l)) && yc_work_on(l, w, YC_WE_OPEN);) {
         yc_lead_save(l);   /* written first: killed now, the next start finds that it was being started */

@@ -122,10 +122,16 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     case YC_WE_END:
         if (s != YC_WORK_DOING || w->making || taken || halted || untold) return false;
         now_is(w, YC_WORK_BACK);
+        w->flags &= ~(unsigned)(YC_WORKF_LOOSE | YC_WORKF_URGED);   /* (LOOSE: whoever looked at it says so anew) */
+        break;
+    case YC_WE_URGE:
+        if (s != YC_WORK_DOING || w->making || taken || halted || untold || (w->flags & (YC_WORKF_LOOSE | YC_WORKF_URGED))) return false;
+        w->flags |= YC_WORKF_URGED;
         break;
     case YC_WE_FAIL:
         if (s != YC_WORK_DOING || taken || halted) return false;
         now_is(w, YC_WORK_STUCK);
+        w->flags &= ~(unsigned)YC_WORKF_URGED;
         w->fails++;
         break;
     case YC_WE_HALT:
@@ -140,14 +146,14 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     case YC_WE_GIVE:   /* (nobody works on it and no turn is to end: it is back. Not told what it is to do: it is now) */
         if (!taken) return false;
         if (s == YC_WORK_DOING && !untold) now_is(w, YC_WORK_BACK);
-        w->flags &= ~(unsigned)YC_WORKF_TAKEN;
+        w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_URGED);
         break;
     case YC_WE_GIVE_BUSY:
         if (!taken || s != YC_WORK_DOING) return false;
         w->flags &= ~(unsigned)YC_WORKF_TAKEN;
         break;
     case YC_WE_PASS:   /* (nothing changed and nothing to look at: there is nothing left to do) */
-        if (s != YC_WORK_BACK || taken) return false;
+        if (s != YC_WORK_BACK || taken || (w->flags & YC_WORKF_LOOSE)) return false;
         now_is(w, (w->flags & YC_WORKF_EMPTY) && !(w->flags & YC_WORKF_LOOK) ? YC_WORK_MERGED : YC_WORK_DONE);
         w->fails = 0;
         break;
@@ -161,7 +167,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         now_is(w, YC_WORK_QUEUED);
         if (w->thread && !(untold && w->was)) w->was = w->thread;   /* (it was never told: what there is of it is in the one before) */
         w->thread = 0;
-        w->flags = (w->flags | YC_WORKF_GO) & ~(unsigned)YC_WORKF_HALT;
+        w->flags = (w->flags | YC_WORKF_GO) & ~(unsigned)(YC_WORKF_HALT | YC_WORKF_LOOSE | YC_WORKF_URGED);
         break;
     case YC_WE_LOOKED:
         if (s != YC_WORK_DONE || taken) return false;
@@ -181,7 +187,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         if (untold && !w->was) w->was = w->thread;   /* (handed over and gone: whoever does it now begins from what is known of it) */
         w->thread = 0;
         if (s == YC_WORK_DOING || s == YC_WORK_CHECK) now_is(w, YC_WORK_STUCK);
-        w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT);
+        w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_URGED);
         break;
     case YC_WE_REDO:
         if (s != YC_WORK_DOING || (w->thread && !w->making)) return false;
@@ -200,7 +206,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     default: return false;
     }
     if (yc_work_over(w->state)) {
-        w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_GO | YC_WORKF_LATER | YC_WORKF_TELL);
+        w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_GO | YC_WORKF_LATER | YC_WORKF_TELL | YC_WORKF_LOOSE | YC_WORKF_URGED);
         let_go(l, w, w->state == YC_WORK_DROPPED);
     }
     w->changed = true;

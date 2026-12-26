@@ -66,6 +66,7 @@ static void call(uint8_t how, const char *json, size_t n) {
         const bool untold = w->source == YC_WORK_HANDED && (w->state == YC_WORK_QUEUED || w->state == YC_WORK_DOING);   /* handed over, and nobody knows of it yet */
         if (untold && (w->state == YC_WORK_QUEUED || (how & 8))) w->was = 50 + i;
         if (untold) w->flags = YC_WORKF_TELL;
+        if (w->state == YC_WORK_BACK && (how & 16)) w->flags |= YC_WORKF_LOOSE;
         if (i < YC_WORK_MERGED) continue;
         if (w->state <= YC_WORK_QUEUED) w->after[w->nafter++] = 2;
         w->flags |= w->state == YC_WORK_DOING ? YC_WORKF_HALT : w->state == YC_WORK_BACK ? YC_WORKF_TAKEN : 0;
@@ -92,6 +93,7 @@ static void call(uint8_t how, const char *json, size_t n) {
         const yc_wait q = yc_work_waits(l, w);
         if (q.whom == YC_FOR_NOBODY || q.why == YC_WAIT_NOTHING || q.why >= YC_WAITS || (i && w->place <= l->works[i - 1]->place)) abort();
         for (int k = 0; k < w->nafter; k++) if (!yc_lead_work(l, w->after[k])) abort();
+        if (w->state == YC_WORK_DONE && (w->flags & YC_WORKF_LOOSE)) abort();   /* (nothing of it is committed) */
         text(yc_work_text(l, w, &v), 256u << 10);
         size_t at, len;
         text(yc_work_back(w, &(yc_back){ .said = w->brief }, &at, &len), YC_LEAD_BACK + YC_LEAD_ACCOUNT);
@@ -130,6 +132,12 @@ static void of_git(const char *in, size_t n) {   /* its first byte: how much of 
     }
     s = yc_lead_clean(in, n, 100);
     if (s) text(s, 100);
+    char *before = yc_lead_clean(in + 1, first, 2 * YC_WORK_REPORT), *after = yc_lead_clean(in + 1 + first, all - first, 2 * YC_WORK_REPORT);
+    s = yc_work_account(before, after);
+    if (!s != (!before && !after)) abort();
+    if (s) text(s, before && after ? YC_WORK_REPORT : 2 * YC_WORK_REPORT);
+    free(before);
+    free(after);
 }
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
@@ -162,6 +170,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     free(once); free(twice);
     yb_replace(&a->who, json);
     shown(a);
+    text(yc_work_urge(a), (size_t)512 << 10);
     yc_lead_from_json(l, json);
     if (l->together < 1 || l->together > YC_LEAD_TOGETHER) abort();
     once = yc_lead_json(l);

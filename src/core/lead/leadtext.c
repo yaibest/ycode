@@ -44,8 +44,9 @@ static void words(yb_buf *b, const yc_work *w, size_t max) {   /* the person's, 
 /* the last word on one handed over: with "tell me first how you would do it" among their words there, Claude and Codex both held to that, and the item
  * ended with a plan (2026-12-27) */
 #define GO_AHEAD "Handing it over is their go-ahead: where they said before to wait, or to show a plan first, it is to be done now."
-/* Codex, as it is without being told more, may not write in .git: what it is then to do, or the change stays there uncommitted */
-#define SANDBOX "Where a sandbox keeps git from writing, ask for the command to be run outside it"
+/* Codex, as it is without being told more, may not write in .git: what it is then to do, in its own word for it. "Ask for the command to be run outside it"
+ * had it ask in words, at the end of its turn, and nothing was committed: 4 times of 5; so 0 of 14 (gpt-6-luna, low, 2026-12-27) */
+#define SANDBOX "Where a sandbox keeps git from writing, rerun the command escalated"
 
 /* one handed over in the middle of it: whose it was, before the words in it */
 static void began(yb_buf *b, const yc_work *w) {
@@ -144,7 +145,10 @@ static void waits(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_v
     case YC_WAIT_TREE: yb_buf_puts(b, "its worktree is being made"); break;
     case YC_WAIT_LIMIT: yb_buf_puts(b, "its agent's account is at its limit: it goes on by itself"); break;
     case YC_WAIT_WORK: yb_buf_puts(b, "being done"); break;
-    case YC_WAIT_JUDGE: yb_buf_puts(b, reader_or(v, "back: waits for your verdict", "back, to be judged")); break;
+    case YC_WAIT_JUDGE:
+        yb_buf_puts(b, w->flags & YC_WORKF_LOOSE ? "back, nothing of it committed" : "back");
+        yb_buf_puts(b, reader_or(v, ": waits for your verdict", ", to be judged"));
+        break;
     case YC_WAIT_STUCK: {
         char *why = v->words && w->report ? v->words(w->report) : NULL;
         yb_buf_puts(b, "held up: ");
@@ -362,6 +366,44 @@ char *yc_work_word(const yc_work *w, const char *wrong, bool person) {
     return yb_buf_take(&b);
 }
 
+/* its files, a line each, as many as there is room for; all: how many in all, where w->files has not all of them */
+static void changed(yb_buf *b, const yc_work *w, int all) {
+    int n = 0;
+    const size_t from = b->len;
+    for (const char *p = w->files; p && *p; n++) {
+        const size_t e = strcspn(p, "\n");
+        if (n == YC_LEAD_FILES || b->len - from + e + 3 > BACK_FILES) {
+            int more = 0;
+            for (const char *q = p; *q; q += strcspn(q, "\n"), q += *q == '\n') more++;
+            put(b, yb_printf("  (and %d more)\n", all > n + more ? all - n : more));
+            return;
+        }
+        yb_buf_puts(b, "  ");
+        yb_buf_append(b, p, e);
+        yb_buf_puts(b, "\n");
+        p += e + (p[e] == '\n');
+    }
+}
+
+/* gpt-6-luna, low, told so after a turn that ended with nothing committed: committed it 7 times of 7 (2026-12-27) */
+char *yc_work_urge(const yc_work *w) {
+    yb_buf b = { 0 };
+    put(&b, yb_printf("[From ycode: nothing of item #%lld is committed. This is not a message of the person.]\n\n", (long long)w->id));
+    if (w->tree) put(&b, yb_printf("Changed in %s%s%s, and not committed:\n", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
+    changed(&b, w, 0);
+    yb_buf_puts(&b, "\nWhat is not committed cannot be merged: commit what belongs to the item there now. " SANDBOX ": that is what asks the person, words at the end of a turn do "
+                    "not. Leave what does not belong to it, and name it in your account. What you wrote before is passed on with it: add only what is new.");
+    return yb_buf_take(&b);
+}
+
+char *yc_work_account(const char *first, const char *then) {
+    static const char between[] = "\n\n---\n\n";
+    const size_t a = first ? strlen(first) : 0, b = then ? strlen(then) : 0;
+    if (!a || !b) return a || b ? yb_strdup(a ? first : then) : NULL;
+    const size_t second = yb_utf8_cut(then, b, YC_WORK_REPORT / 4), room = YC_WORK_REPORT - second - (sizeof between - 1);
+    return yb_printf("%.*s%s%.*s", (int)yb_utf8_cut(first, a, room), first, between, (int)second, then);
+}
+
 /* the first words to the conversation that takes one over from the person's own */
 static void from_theirs(yb_buf *b, const yc_order *o) {
     if (o->was) put(b, yb_printf("The person began it in another conversation (thread %lld: read_thread) and handed it over, to be finished here.", (long long)o->was));
@@ -428,7 +470,7 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
     if (o->git && o->same && w->tree) put(&b, yb_printf("- Its code is in %s%s%s: when it is done, commit it there. Merging and pushing are the person's to say.\n", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
     else yb_buf_puts(&b, o->git ? "- When it is done, commit it to this worktree's branch. Merging and pushing are the person's to say.\n"
                                 : "- You work in the project's own folder, with no copy to go back to: change only what the item needs.\n");
-    if (o->git) yb_buf_puts(&b, "- " SANDBOX ": what is not committed cannot be merged.\n");
+    if (o->git) yb_buf_puts(&b, "- What is not committed cannot be merged. " SANDBOX ".\n");
     yb_buf_puts(&b, "- What is left open and can be changed back later, decide yourself and say so in your account. ");
     yb_buf_puts(&b, o->driver ? "What cannot be changed back (data deleted, something published, a shared database changed), ask with tell_driver, wait true, before you do it.\n"
                               : "What cannot be changed back (data deleted, something published, a shared database changed), end your turn with the question before you do it.\n");
@@ -460,23 +502,11 @@ char *yc_work_back(const yc_work *w, const yc_back *k, size_t *at, size_t *len) 
         if (k->ahead >= 0) put(&b, yb_printf("Commits: %d. ", k->ahead));
         put(&b, yb_printf("Files changed and not committed: %d.\n", k->dirty > 0 ? k->dirty : 0));
     } else if (k->ahead == 0) yb_buf_puts(&b, "Nothing was changed in its files.\n");
-    if (w->files) {
-        int n = 0;
-        const size_t from = b.len;
-        for (const char *p = w->files; *p; n++) {
-            size_t e = strcspn(p, "\n");
-            if (n < YC_LEAD_FILES && b.len - from + e + 3 <= BACK_FILES) { yb_buf_puts(&b, "  "); yb_buf_append(&b, p, e); yb_buf_puts(&b, "\n"); }
-            else {
-                int more = 0;
-                for (const char *q = p; *q; q += strcspn(q, "\n"), q += *q == '\n') more++;
-                put(&b, yb_printf("  (and %d more)\n", k->files > n + more ? k->files - n : more));
-                break;
-            }
-            p += e + (p[e] == '\n');
-        }
-    }
+    changed(&b, w, k->files);
     if (k->said) { yb_buf_puts(&b, "The person said to it directly:\n"); quote(&b, k->said, "> ", BACK_WORDS); }
-    const char *tail = !stuck ? "\n\nJudge it with set_work: pass, or return with everything that is wrong."
+    const char *tail = !stuck && (w->flags & YC_WORKF_LOOSE) ? "\n\nNothing of it is committed, though it was told to: nothing could be merged, so it cannot pass. Its account may say why. Return it with "
+                                                                "set_work, with how to go on: to be committed, or, where those files are not its work, to be put back. When it cannot commit, ask the person."
+                     : !stuck ? "\n\nJudge it with set_work: pass, or return with everything that is wrong."
                      : w->thread ? "\n\nIt goes on only when you do something with set_work: judge it with return and what to do (its conversation goes on), start it again "
                                    "(another one takes it over, in the same worktree; change with who says which), or drop it. When none of these helps, ask the person."
                                  : "\n\nIt goes on only when you do something with set_work: start it again (change with who gives it to someone else), or drop it. When neither "

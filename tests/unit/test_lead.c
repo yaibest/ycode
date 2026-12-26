@@ -203,6 +203,24 @@ static void steps(void) {
     yc_work *g = yc_lead_hand(l, 8, 64, true);
     CHECK(yc_work_on(l, g, YC_WE_LOST) && g->state == YC_WORK_STUCK && g->was == 64 && !g->thread && yc_work_on(l, g, YC_WE_AGAIN) && g->was == 64 && (g->flags & YC_WORKF_TELL) && yc_work_on(l, g, YC_WE_DROP) && !(g->flags & YC_WORKF_TELL));
     CHECK(!yc_work_on(l, c, YC_WE_HANDED) && !yc_work_on(l, h, YC_WE_HANDED));
+    yc_lead_sweep(l);
+    /* its turn ended with files changed and nothing committed: told to commit, once; and as long as nothing is, it cannot pass */
+    yc_work *u = put(l, 9, YC_WORK_DOING, "not committed");
+    u->thread = 67;
+    CHECK(yc_work_on(l, u, YC_WE_URGE) && u->state == YC_WORK_DOING && (u->flags & YC_WORKF_URGED) && !yc_work_on(l, u, YC_WE_URGE) && yc_work_on(l, u, YC_WE_TURN) && (u->flags & YC_WORKF_URGED));
+    CHECK(yc_work_on(l, u, YC_WE_HALT) && !yc_work_on(l, u, YC_WE_URGE) && yc_work_on(l, u, YC_WE_TURN) && yc_work_on(l, u, YC_WE_END) && u->state == YC_WORK_BACK && !(u->flags & YC_WORKF_URGED) && !yc_work_on(l, u, YC_WE_URGE));
+    u->flags |= YC_WORKF_LOOSE;   /* (push.c, which knows) */
+    CHECK(!yc_work_on(l, u, YC_WE_PASS) && u->state == YC_WORK_BACK && yc_work_on(l, u, YC_WE_RETURN) && yc_work_on(l, u, YC_WE_TURN) && !yc_work_on(l, u, YC_WE_URGE));   /* (it was told: now it is the main conversation's) */
+    CHECK(yc_work_on(l, u, YC_WE_END) && !(u->flags & YC_WORKF_LOOSE) && yc_work_on(l, u, YC_WE_RETURN) && yc_work_on(l, u, YC_WE_URGE) && yc_work_on(l, u, YC_WE_FAIL) && !(u->flags & YC_WORKF_URGED));
+    u->flags |= YC_WORKF_LOOSE;
+    CHECK(yc_work_on(l, u, YC_WE_AGAIN) && !(u->flags & YC_WORKF_LOOSE) && yc_work_on(l, u, YC_WE_OPEN));           /* another one: not told so yet */
+    u->thread = 68;
+    CHECK(!yc_work_on(l, u, YC_WE_URGE) && yc_work_on(l, u, YC_WE_OPENED) && yc_work_on(l, u, YC_WE_URGE) && yc_work_on(l, u, YC_WE_LOST) && u->state == YC_WORK_STUCK && !(u->flags & YC_WORKF_URGED));
+    CHECK(yc_work_on(l, u, YC_WE_AGAIN) && yc_work_on(l, u, YC_WE_OPEN));
+    u->thread = 69;
+    CHECK(yc_work_on(l, u, YC_WE_OPENED) && yc_work_on(l, u, YC_WE_END));
+    u->flags |= YC_WORKF_LOOSE;
+    CHECK(yc_work_on(l, u, YC_WE_MERGED) && !(u->flags & YC_WORKF_LOOSE));                                          /* the person knows better */
     yc_lead_free(l);
     l = list_new(YC_LEAD_HAND, 7);
     while (l->nworks < YC_WORKS_MAX) put(l, 100 + l->nworks, YC_WORK_QUEUED, "one more");
@@ -326,6 +344,11 @@ static void asking(void) {
     c->flags |= YC_WORKF_TAKEN;
     CHECK(refused(l, "{\"judge\":[{\"id\":3,\"verdict\":\"pass\"}]}", NULL, false, "took its conversation over"));
     c->flags &= ~(unsigned)YC_WORKF_TAKEN;
+    c->flags |= YC_WORKF_LOOSE;   /* nothing of it is committed: neither passed nor, a third time, returned */
+    CHECK(refused(l, "{\"judge\":[{\"id\":3,\"verdict\":\"pass\"}]}", NULL, false, "nothing of it is committed") && refused(l, "{\"judge\":[{\"id\":3,\"verdict\":\"return\",\"wrong\":\"commit it\"}]}", NULL, false, "ask the person") &&
+          !strstr(no = call(l, "{\"judge\":[{\"id\":3,\"verdict\":\"return\",\"wrong\":\"commit it\"}]}", NULL, false, false, NULL), "pass it"));
+    free(no);
+    c->flags &= ~(unsigned)YC_WORKF_LOOSE;
     CHECK(taken(l, "{\"judge\":[{\"id\":3,\"verdict\":\"pass\",\"watch\":\"空的一页没试\"}]}", NULL, false, &last) && c->state == YC_WORK_DONE && c->watch);
     CHECK(refused(l, "{\"change\":[{\"id\":3,\"title\":\"t\"}]}", NULL, true, "it is finished") && refused(l, "{\"drop\":[{\"id\":3,\"why\":\"no\"}]}", NULL, true, "the person's to decide"));
     /* held up: someone else, or again; after YC_WORK_FAILS only when the person says so */
@@ -617,6 +640,40 @@ static void texts(void) {
     s = yc_work_back(w, &(yc_back){ .dirty = 0, .ahead = 0 }, &at, &n);
     CHECK(strstr(s, "Nothing was changed") && strstr(s, "without a word") && !n);
     free(s);
+    /* files changed, nothing committed: the one who does it is told, what it wrote until then is kept; still nothing: whoever judges it is told what that means */
+    w->tree = yb_strdup("/p/.worktrees/tags");
+    s = yc_work_urge(w);
+    CHECK(strstr(s, "nothing of item #12 is committed") && strstr(s, "not a message of the person") && strstr(s, "  src/a b.c +12 -3\n  src/two.c +1 -0\n  img.png\n") && strstr(s, "/p/.worktrees/tags, branch ycode/filter-44") && strstr(s, "a sandbox keeps git from writing"));
+    free(s);
+    s = yc_work_account("Did it.", "Committed.");
+    CHECK(!strcmp(s, "Did it.\n\n---\n\nCommitted."));
+    free(s);
+    s = yc_work_account(NULL, "Committed.");
+    CHECK(!strcmp(s, "Committed."));
+    free(s);
+    s = yc_work_account("Did it.", NULL);
+    CHECK(!strcmp(s, "Did it.") && !yc_work_account(NULL, NULL) && !yc_work_account("", ""));
+    free(s);
+    char *longer = yb_malloc(YC_WORK_REPORT + 1);
+    for (unsigned i = 0; i <= YC_WORK_REPORT; i += 3) memcpy(longer + i, "\xe5\xad\x97", i + 3 <= YC_WORK_REPORT ? 4 : 0);
+    longer[YC_WORK_REPORT / 3 * 3] = 0;
+    s = yc_work_account(longer, longer);
+    CHECK(strlen(s) <= YC_WORK_REPORT && strlen(s) > YC_WORK_REPORT - 8 && yb_utf8_valid(s, strlen(s)) && strstr(s, "\n\n---\n\n"));
+    free(s);
+    s = yc_work_account(longer, "Committed.");
+    CHECK(strlen(s) <= YC_WORK_REPORT && !strcmp(s + strlen(s) - 17, "\n\n---\n\nCommitted."));
+    free(s);
+    free(longer);
+    w->state = YC_WORK_BACK;
+    w->flags |= YC_WORKF_LOOSE;
+    s = yc_work_back(w, &(yc_back){ .dirty = 3, .ahead = 0 }, &at, &n);
+    CHECK(strstr(s, "Commits: 0. Files changed and not committed: 3.") && strstr(s, "it cannot pass") && !strstr(s, "pass, or return"));
+    free(s);
+    const yc_lead_view v12 = { .keeper = true };
+    s = yc_work_text(l, w, &v12);
+    CHECK(strstr(s, " | back, nothing of it committed: waits for your verdict"));
+    free(s);
+    w->flags &= ~(unsigned)YC_WORKF_LOOSE;
     /* a conversation of the person's, handed over: it goes on with it itself, and is told what it is now, not what it knows */
     w = yc_lead_hand(l, 13, 70, true);
     yc_work_name(w, "登录页\n改版");
@@ -741,7 +798,7 @@ typedef struct {
     talk *t;                                 /* by thread */
     int64_t nt, ct;
     bool agreed;                             /* to the repository's setup */
-    int over[YC_WORK_STATES], started, calls, refusals, handed, told;
+    int over[YC_WORK_STATES], started, calls, refusals, handed, told, urged;
 } world;
 
 static talk *of(world *x, const yc_work *w) { return w->thread ? &x->t[w->thread] : NULL; }
@@ -914,8 +971,10 @@ static void happens(world *x, yc_work *w) {
         if (w->permit) break;   /* (it waits for the answer) */
         t->busy = false;
         yb_replace(&w->report, "did it");
-        if (odds(20)) w->flags |= YC_WORKF_EMPTY;
-        yc_work_on(x->l, w, YC_WE_END);
+        const bool loose = odds(25);   /* files changed, nothing committed */
+        if (loose && yc_work_on(x->l, w, YC_WE_URGE)) { x->urged++; speak(x, w); break; }
+        if (odds(20) && !loose) w->flags |= YC_WORKF_EMPTY;
+        if (yc_work_on(x->l, w, YC_WE_END) && loose) w->flags |= YC_WORKF_LOOSE;
     }
 }
 
@@ -953,6 +1012,8 @@ static void truth(world *x, long step) {
         HOLDS(q.why != YC_WAIT_STUCK || w->report);
         HOLDS(!(t && t->busy) || w->state == YC_WORK_DOING);                 /* nobody works on one that is not being done */
         HOLDS(!w->thread || t->there);
+        HOLDS(!(w->flags & YC_WORKF_LOOSE) || (w->state != YC_WORK_DONE && w->state != YC_WORK_QUEUED));   /* what could not be merged is not said to be ready for it */
+        HOLDS(!(w->flags & YC_WORKF_URGED) || w->state == YC_WORK_DOING);
         if (q.why == YC_WAIT_ROOM) HOLDS(yc_lead_running(l) >= l->together);
         if (q.why == YC_WAIT_PILE) { int back = 0; for (int k = 0; k < l->nworks; k++) back += l->works[k]->state == YC_WORK_BACK; HOLDS(back >= YC_WORK_PILE); }
         /* what it waits for is there, and following it comes to somebody */
@@ -998,7 +1059,11 @@ static void to_the_end(world *x) {
             case YC_WAIT_STOPPED: case YC_WAIT_LIMIT: speak(x, w); break;
             case YC_WAIT_GONE: { char one[64]; snprintf(one, sizeof one, "{\"change\":[{\"id\":%lld,\"after\":[]}]}", (long long)w->id); HOLDS(taken(x->l, one, NULL, false, &x->last)); break; }
             case YC_WAIT_COMMAND: x->agreed = true; for (int k = 0; k < x->l->nworks; k++) yb_replace(&x->l->works[k]->command, NULL); break;
-            case YC_WAIT_JUDGE: HOLDS(yc_work_on(x->l, w, YC_WE_PASS)); break;
+            case YC_WAIT_JUDGE:
+                if (!(w->flags & YC_WORKF_LOOSE)) HOLDS(yc_work_on(x->l, w, YC_WE_PASS));
+                else if (t) { HOLDS(yc_work_on(x->l, w, YC_WE_RETURN)); speak(x, w); }
+                else HOLDS(yc_work_on(x->l, w, YC_WE_AGAIN));
+                break;
             case YC_WAIT_STUCK: HOLDS(yc_work_on(x->l, w, YC_WE_AGAIN)); break;
             case YC_WAIT_LOOK: HOLDS(yc_work_on(x->l, w, YC_WE_LOOKED)); break;
             case YC_WAIT_MERGE: HOLDS(yc_work_on(x->l, w, YC_WE_MERGED)); break;
@@ -1033,8 +1098,8 @@ static void at_random(long steps_, int mode, int together, int64_t keeper) {
         if (i % 5000 == 4999) to_the_end(&x);
     }
     to_the_end(&x);
-    CHECK(x.started > 0 && x.over[YC_WORK_MERGED] > 0 && x.over[YC_WORK_DROPPED] > 0 && x.refusals < x.calls && x.refusals > 0 && x.handed > 0 && x.told > 0);
-    if (getenv("YCODE_LEAD_STEPS")) printf("  %ld steps, mode %d, %d at once: %d started, %d merged, %d dropped, %d of %d calls refused, %d handed over, %d told\n", steps_, mode, together, x.started, x.over[YC_WORK_MERGED], x.over[YC_WORK_DROPPED], x.refusals, x.calls, x.handed, x.told);
+    CHECK(x.started > 0 && x.over[YC_WORK_MERGED] > 0 && x.over[YC_WORK_DROPPED] > 0 && x.refusals < x.calls && x.refusals > 0 && x.handed > 0 && x.told > 0 && x.urged > 0);
+    if (getenv("YCODE_LEAD_STEPS")) printf("  %ld steps, mode %d, %d at once: %d started, %d merged, %d dropped, %d of %d calls refused, %d handed over, %d told, %d urged\n", steps_, mode, together, x.started, x.over[YC_WORK_MERGED], x.over[YC_WORK_DROPPED], x.refusals, x.calls, x.handed, x.told, x.urged);
     yc_lead_free(x.l);
     free(x.t);
 }

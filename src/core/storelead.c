@@ -261,7 +261,7 @@ static void weeks(sqlite3 *rd, yyjson_mut_doc *d, yyjson_mut_val *arr, int64_t l
             said += sqlite3_column_int(st, 1) == YC_BY_PERSON && kind != YC_WL_WAITED;
             returned += kind == YC_WL_RETURNED;
             if (kind == YC_WL_TURN) lead_tokens += n;
-            if (kind == YC_WL_TURN || kind == YC_WL_BACK || kind == YC_WL_STUCK || kind == YC_WL_STOPPED) tokens += n;
+            if (kind == YC_WL_TURN || kind == YC_WL_BACK || kind == YC_WL_STUCK || kind == YC_WL_STOPPED || kind == YC_WL_URGED) tokens += n;
             if (kind == YC_WL_WAITED && nwaits < WAITS_MAX) waits[nwaits++] = n;
         }
         sqlite3_finalize(st);

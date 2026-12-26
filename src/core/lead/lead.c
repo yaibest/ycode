@@ -115,7 +115,11 @@ static void said_done(yb_buf *did, const yc_change *x, const yc_work *w, int was
 bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int whose, int64_t *first, yb_buf *no, yb_buf *did) {
     yc_changes c;
     *first = 0;
-    if (!yc_changes_read(args, ask, &c, no)) { yc_changes_free(&c); return false; }
+    if (!yc_changes_read(args, ask, &c, no)) {
+        yc_changes_free(&c);
+        for (int i = 0; i < l->nworks; i++) if (l->works[i]->flags & YC_WORKF_LOOSE) { l->now->find = true; yc_lead_due(l); break; }   /* (it may be committed by now: the next call finds it so) */
+        return false;
+    }
     struct { int state; int64_t thread; bool halted, taken, making; } was[YC_WORK_CHANGES];
     for (int i = 0; i < c.n; i++) {
         const yc_work *w = c.c[i].id > 0 ? yc_lead_work(l, c.c[i].id) : NULL;

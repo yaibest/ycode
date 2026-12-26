@@ -793,6 +793,10 @@ def turn(text):
     elif "tell driver test" in text:   # J57: the driver starts it (in a worktree: J58's commits counted)
         got = ycode_call("start_thread", {"task": "child: tell driver", "agent": "mock-claude"})
         say("tell: started=%d" % ("Started thread" in got))
+    elif text.startswith("[From ycode: nothing of item #"):   # plan 30: an item's conversation that left its changes uncommitted
+        import subprocess
+        subprocess.run(["git", "add", "-A"], capture_output=True)
+        say("Committed." if subprocess.run(["git", "commit", "-qm", "what was left"], capture_output=True).returncode == 0 else "There is nothing to commit.")
     elif text.startswith("bot tools:"):   # batch 21 (BOTNEW, BOTASK): whatever else the text says ("for more background")
         say(bot_tools(text))
     elif text.startswith("/context"):   # a local command: its answer whole, nothing streamed (as 2.1.319)

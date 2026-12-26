@@ -595,7 +595,9 @@ enum { YC_WORK_SAID = 0 /* the person's words ask for it */, YC_WORK_ADDED /* an
        YC_WORK_HANDED /* a conversation of the person's, handed over in the middle of it */ };
 enum { YC_WORKF_LOOK = 1 /* only the person can say that it is right */, YC_WORKF_SEEN = 2 /* they looked */, YC_WORKF_LATER = 4 /* put off by them */,
        YC_WORKF_TAKEN = 8 /* its conversation is theirs now */, YC_WORKF_GO = 16 /* by hand: told to start */, YC_WORKF_HALT = 32 /* they stopped it */,
-       YC_WORKF_EMPTY = 64 /* back with nothing changed: nothing to merge */, YC_WORKF_TELL = 128 /* handed over: the one that does it is not told so yet */ };
+       YC_WORKF_EMPTY = 64 /* back with nothing changed: nothing to merge */, YC_WORKF_TELL = 128 /* handed over: the one that does it is not told so yet */,
+       YC_WORKF_LOOSE = 256 /* back with files changed and nothing committed: nothing could be merged, so it cannot pass */,
+       YC_WORKF_URGED = 512 /* its turn ended so, and ycode told the one who does it to commit (once): what they wrote until then is in its report */ };
 enum { YC_LEAD_HAND = 0, YC_LEAD_AUTO, YC_LEAD_FULL };
 enum { YC_LEADCMD_KEEPER = 0, YC_LEADCMD_SET };
 enum { YC_WORKCMD_SET = 0, YC_WORKCMD_YES /* an idea: wanted */, YC_WORKCMD_LATER, YC_WORKCMD_READY /* put off; not any more */, YC_WORKCMD_LOOKED,
@@ -618,7 +620,7 @@ enum { YC_WL_ADDED = 1 /* n: YC_WORK_SAID ... */, YC_WL_YES /* an agent's idea a
        YC_WL_TAKEN, YC_WL_GIVEN /* its conversation the person's; the program's again */, YC_WL_SPOKE /* the person, to its conversation itself */, YC_WL_AGREED /* text
        the command they agreed to */, YC_WL_KEEPER /* n: the main conversation now, 0 none */, YC_WL_MODE /* n: YC_LEAD_* */, YC_WL_TURN /* a turn of the main
        conversation, n its tokens; the person's doing when they spoke */, YC_WL_WAITED /* it went no further without the person: n seconds */,
-       YC_WL_HANDED /* n: the conversation handed over */, YC_WLS };
+       YC_WL_HANDED /* n: the conversation handed over */, YC_WL_URGED /* n: tokens it took; nothing of it was committed, and it was told to */, YC_WLS };
 #define yc_wl_shown(kind) ((kind) != YC_WL_TURN && (kind) != YC_WL_WAITED)
 enum { YC_BY_APP = 0, YC_BY_LEAD /* the main conversation */, YC_BY_PERSON, YC_BY_WORKER /* the one that does it */, YC_BY_AGENT /* another conversation, a bot */ };
 /* Whom an unfinished item waits for, and why (core/lead/pushrule.c yc_work_waits: always one thing; what the person reads and what the

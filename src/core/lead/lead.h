@@ -44,7 +44,7 @@ typedef struct yc_work {
     int non;
     int64_t gone;                      /* one it waited for that is not done after all (dropped), 0 none */
     char *gone_title;
-    char *report;                      /* back: what the one who did it wrote last; stuck: why */
+    char *report;                      /* back: what the one who did it wrote last (and before it was told to commit: YC_WORKF_URGED); stuck: why */
     char *watch;                       /* passed: the small things to keep in mind */
     char *files;                       /* back: what it changed, "path +12 -3" a line */
     char *branch, *tree, *base, *tip;  /* its worktree's: branch, folder, the commit it started from, the one it was at when it was last back */
@@ -156,6 +156,8 @@ enum {                                 /* what happens to an item */
     YC_WE_REDO,                        /* the app went while it was being started: nothing came of it */
     YC_WE_HANDED,                      /* a conversation of the person's is this item (thread): it is being done by that one */
     YC_WE_TOLD,                        /* the one that does one handed over has been told so (YC_WORKF_TELL: until then the end of a turn is not its end) */
+    YC_WE_URGE,                        /* its turn ended with files changed and nothing committed: it is told to commit (YC_WORKF_URGED) before anyone is asked
+                                        * to judge it. Once: not one that was back like that, or was told so since it was last back */
     YC_WES
 };
 bool yc_work_on(yc_lead *l, yc_work *w, int event);    /* false: not to an item as this one is; nothing changed */
@@ -221,6 +223,9 @@ char *yc_work_before(const yc_work *done);                  /* one that is merge
 /* to its conversation, in the middle of it or after: what is wrong with what it did, or how to go on (wrong; NULL nothing), and what of its item is
  * other than it was told (untold, told); person: they say it themselves */
 char *yc_work_word(const yc_work *w, const char *wrong, bool person);
+char *yc_work_urge(const yc_work *w);                       /* to its conversation: nothing of it is committed (w->files: what is changed) */
+/* its account when it was told that in between: what it wrote before, and after; at most YC_WORK_REPORT bytes. malloc'd; NULL neither */
+char *yc_work_account(const char *first, const char *then);
 typedef struct {
     const char *project, *facts;       /* facts: its model, context, time (yc_thread_facts); NULL */
     const char *why;                   /* stuck: its report in an agent's words; NULL: as it is */

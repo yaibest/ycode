@@ -19,7 +19,8 @@ struct yc_lead_now {            /* yc_lead.now */
     int nnotes;
     bool put;                   /* the list's own row is to be written */
     bool due;                   /* to be looked at before the loop turns again */
-    bool find, finding;         /* which of its items are in the main branch: to be looked for; being looked for, on the pool */
+    bool find, finding;         /* which of its items are in the main branch, and whether one with nothing committed still has nothing: to be looked for; being
+                                 * looked for, on the pool (the first of the two) */
     double since;               /* when it was read from the database (yb_now) */
     int64_t day;                /* today's midnight; from then on: */
     int done;                   /* ... finished */
