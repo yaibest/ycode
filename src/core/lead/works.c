@@ -157,7 +157,7 @@ static uint64_t shown(const yc_lead *l) {
     return h;
 }
 
-static void tell(yc_lead *l, bool written) {
+static void announce(yc_lead *l, bool written) {   /* (Windows has a tell of its own, in io.h) */
     today(l);
     if (count(l)) emit(l);
     const uint64_t h = shown(l);
@@ -178,7 +178,7 @@ void yc_lead_save(yc_lead *l) {
         yc_store_works_trim(l->id);
         yc_res_invalidate_kind(RK_LEADDONE);
     }
-    tell(l, wrote > 0);
+    announce(l, wrote > 0);
 }
 
 /* ---- read ---- */
