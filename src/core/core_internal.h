@@ -1397,6 +1397,11 @@ size_t yc_handoff_budget(int window_tokens, size_t message);   /* G25: min(64 KB
 char *yc_handoff_page(const yc_item *items, int n, int before, size_t budget);   /* read_thread: the items before seq `before` (0 all) */
 char *yc_handoff_item(const yc_item *it, size_t offset);   /* read_thread: one item whole, 4000 bytes from offset */
 int yc_fence_len(const char *s, size_t n, char mark, int least);
+/* what others said, fenced for an agent: a line of '<' before it, one of '>' after it, each longer than any run of either mark in it. A run past
+ * YC_FENCE_RUN is cut to that in s itself, *n less then (such a line is a ruler, not words): so a fence has an end */
+#define YC_FENCE_RUN 60
+typedef struct { char open[YC_FENCE_RUN + 2], close[YC_FENCE_RUN + 2]; } yc_fences;
+void yc_fence_text(char *s, size_t *n, yc_fences *f);
 char *yc_thread_markdown(const char *title, const char *agent, const yc_item *items, int n);   /* handoff.c (F9): whole, as Markdown */   /* G27: one more than the longest run of mark in s, at least least */
 char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);   /* import_scan.c: RK_IMPORTS */
 char *yc_res_perms(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);     /* fs/perms.c: RK_PERMS */

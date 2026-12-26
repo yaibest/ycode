@@ -93,6 +93,26 @@ void test_handoff(void) {
     CHECK(yc_fence_len("ab", 2, '<', 4) == 4 && yc_fence_len("<<<<<<", 6, '<', 4) == 7);
     free(s);
     drop(tricky, 2);
+    static char ruler[301];   /* a line of them, far longer than a fence: still in, and nothing written past the fence */
+    memset(ruler, '<', 150);
+    memset(ruler + 150, '>', 150);
+    yc_item ruled[2] = { item(IT_USER, "hi", NULL, NULL, 0), item(IT_TEXT, ruler, NULL, NULL, 0) };
+    seqs(ruled, 2);
+    s = yc_handoff_text(ruled, 2, 0, NULL, "x");
+    CHECK(strstr(s, "[assistant]\n<<<<<<<<") && strstr(s, "The new message:\n\nx") && strlen(s) < 2000);
+    yc_fences f;
+    char cut[301];
+    memcpy(cut, ruler, sizeof cut);
+    size_t left = 300;
+    yc_fence_text(cut, &left, &f);
+    CHECK(left == 2 * YC_FENCE_RUN && strlen(cut) == left && cut[YC_FENCE_RUN - 1] == '<' && cut[YC_FENCE_RUN] == '>' && strlen(f.open) == YC_FENCE_RUN + 1 && strlen(f.close) == YC_FENCE_RUN + 1);
+    char words[] = "a <<< b\n==========================================================================\n", same[sizeof words];
+    memcpy(same, words, sizeof words);
+    left = sizeof words - 1;
+    yc_fence_text(words, &left, &f);
+    CHECK(left == sizeof words - 1 && !strcmp(words, same) && !strcmp(f.open, "<<<<") && !strcmp(f.close, ">>>>"));   /* other lines as they are */
+    free(s);
+    drop(ruled, 2);
 
     /* G23: edits and the plan in the ledger */
     yc_item done[3] = { item(IT_TOOL, "edit", "Edit src/a.c", NULL, TS_DONE), item(IT_PLAN, "[{\"content\":\"write tests\",\"status\":\"completed\"},"

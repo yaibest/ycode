@@ -83,6 +83,22 @@ int yc_fence_len(const char *s, size_t n, char mark, int least) {
     return most + 1 > least ? most + 1 : least;
 }
 
+void yc_fence_text(char *s, size_t *n, yc_fences *f) {
+    size_t k = 0;
+    for (size_t i = 0, run = 0; i < *n; i++) {
+        run = i && s[i] == s[i - 1] ? run + 1 : 1;   /* (looked at before it is written over: k <= i) */
+        if (run > YC_FENCE_RUN && (s[i] == '<' || s[i] == '>')) continue;
+        s[k++] = s[i];
+    }
+    if (k < *n) s[*n = k] = 0;
+    int len = yc_fence_len(s, k, '<', 4);
+    const int other = yc_fence_len(s, k, '>', 4);
+    if (other > len) len = other;
+    memset(f, 0, sizeof *f);
+    memset(f->open, '<', (size_t)len);
+    memset(f->close, '>', (size_t)len);
+}
+
 /* G23: what was done, from the items: at most `cap` bytes */
 static void ledger(yb_buf *b, const yc_item *items, int n, int after, size_t cap) {
     const char *files[LEDGER_FILES];
@@ -207,11 +223,9 @@ char *yc_handoff_make(const yc_item *items, int n, yc_handoff_opts *o) {
     if (!body.len) { yb_buf_free(&body); return yb_strdup(o->message ? o->message : ""); }   /* G21: nothing it has not seen: no preamble */
     yb_buf led = { 0 };
     ledger(&led, items, n, o->after, budget / 4);
-    int f = yc_fence_len(body.p, body.len, '<', 4), g = yc_fence_len(body.p, body.len, '>', 4);
-    if (g > f) f = g;
-    char open[80], close[80];
-    memset(open, '<', (size_t)f); open[f] = 0;
-    memset(close, '>', (size_t)f); close[f] = 0;
+    yc_fences f;
+    yc_fence_text(body.p, &body.len, &f);
+    const char *open = f.open, *close = f.close;
     yb_buf s = { 0 };
     char head[1024];
     const char *from = o->from ? o->from : "another agent";
