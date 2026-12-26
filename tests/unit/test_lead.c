@@ -580,11 +580,11 @@ static void texts(void) {
     w->brief = yb_strdup("Start at list.ts.");
     yc_order o = { .git = true, .driver = true, .project = "record-web", .was = 44, .before = "- #11 Tags (thread 40)\n", .intro = "A page to\nwatch recordings." };
     s = yc_work_order(w, &o);
-    CHECK(strstr(s, "item #12") && strstr(s, "> 加个标签筛选\n> 点一下就行\n") && strstr(s, "Start at list.ts.") && strstr(s, "tell_driver") && strstr(s, "commit it to this worktree") && strstr(s, "thread 44") &&
+    CHECK(strstr(s, "item #12") && strstr(s, "> 加个标签筛选\n> 点一下就行\n") && strstr(s, "Start at list.ts.") && strstr(s, "tell_driver") && strstr(s, "commit it to this worktree") && strstr(s, "a sandbox keeps git from writing") && strstr(s, "thread 44") &&
           strstr(s, "#11 Tags") && strstr(s, "  watch recordings.") && strstr(s, "\"record-web\""));
     free(s);
     s = yc_work_order(w, &(yc_order){ .git = false });
-    CHECK(strstr(s, "in the project's own folder") && !strstr(s, "tell_driver") && !strstr(s, "thread "));
+    CHECK(strstr(s, "in the project's own folder") && !strstr(s, "tell_driver") && !strstr(s, "thread ") && !strstr(s, "sandbox") && !strstr(s, "go-ahead"));
     free(s);
     /* taken over from another whose folder is gone; one it builds on */
     w->branch = yb_strdup("ycode/filter-44");
@@ -627,7 +627,7 @@ static void texts(void) {
     w->branch = yb_strdup("ycode/login");
     s = yc_work_order(w, &(yc_order){ .git = true, .driver = true, .same = true });
     CHECK(strstr(s, "handed this conversation over") && strstr(s, "it is item #13") && strstr(s, "# 登录页 改版\n") && strstr(s, "what you have done already counts") && !strstr(s, "把登录页改成新样子") && !strstr(s, "besides:") &&
-          !strstr(s, "It is done when") && strstr(s, "Its code is in /p/.worktrees/login, branch ycode/login: when it is done, commit it there.") && strstr(s, "tell_driver"));
+          !strstr(s, "It is done when") && strstr(s, "Its code is in /p/.worktrees/login, branch ycode/login: when it is done, commit it there.") && strstr(s, "a sandbox keeps git from writing") && strstr(s, "is their go-ahead") && strstr(s, "tell_driver"));
     free(s);
     w->said[w->nsaid++] = (yc_said){ yb_strdup("加上记住我"), 7, 9 };   /* (to the main conversation, before it was told) */
     w->done = yb_strdup("记住我能用");
@@ -636,17 +636,17 @@ static void texts(void) {
     free(s);
     yc_lead_view v13 = { .keeper = true };
     s = yc_work_text(l, w, &v13);
-    CHECK(strstr(s, "in a conversation of their own (thread 70") && strstr(s, "the first and the last:\n") && strstr(s, "把登录页改成新样子"));
+    CHECK(strstr(s, "in a conversation of their own (thread 70") && strstr(s, "is their go-ahead") && strstr(s, "the first and the last:\n") && strstr(s, "把登录页改成新样子"));
     free(s);
     s = yc_work_back(w, &(yc_back){ .dirty = 0, .ahead = 1 }, &at, &n);
-    CHECK(strstr(s, "in a conversation of their own (thread 70") && strstr(s, "按钮再大一点"));
+    CHECK(strstr(s, "in a conversation of their own (thread 70") && strstr(s, "is their go-ahead") && strstr(s, "按钮再大一点"));
     free(s);
     /* ... or another one takes over from it: where that worked, what is not here, what was said and done */
     w->nsaid = 2;
     free(w->said[2].text);
     yb_replace(&w->done, NULL);
     s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true, .was = 70, .told = "WHAT WAS SAID\n", .left = "a b.c\nnew/", .nleft = 5 });
-    CHECK(strstr(s, "item #13 of this project's list of work. This conversation is for it alone.") && strstr(s, "in another conversation (thread 70: read_thread)") && strstr(s, "worked in the project's own folder; you are in a worktree") && !strstr(s, "worked on it before you") &&
+    CHECK(strstr(s, "item #13 of this project's list of work. This conversation is for it alone.") && strstr(s, "in another conversation (thread 70: read_thread)") && strstr(s, "is their go-ahead") && strstr(s, "worked in the project's own folder; you are in a worktree") && !strstr(s, "worked on it before you") &&
           strstr(s, "(that conversation's doing, or another's):\n\n- a b.c\n- new/\n- (and 3 more)\n\n") && strstr(s, "of that conversation the first and the last:\n\n") && strstr(s, "> 按钮再大一点\n") && !strstr(s, "It is done when") && strstr(s, "commit it to this worktree's branch"));
     CHECK(strstr(s, "\n## What was said and done in the conversation before\n\nWHAT WAS SAID\n") && !strcmp(s + strlen(s) - 14, "WHAT WAS SAID\n"));
     free(s);
@@ -657,7 +657,7 @@ static void texts(void) {
     CHECK(strstr(s, "The folder it worked in is gone; what it committed may still be on the branch ycode/login.") && !strstr(s, "own folder"));
     free(s);
     s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true });
-    CHECK(strstr(s, "which is deleted") && !strstr(s, "read_thread") && !strstr(s, "own folder") && strstr(s, "> 把登录页改成新样子\n"));
+    CHECK(strstr(s, "which is deleted") && strstr(s, "is their go-ahead") && !strstr(s, "read_thread") && !strstr(s, "own folder") && strstr(s, "> 把登录页改成新样子\n"));
     free(s);
     yc_lead_free(l);
 }

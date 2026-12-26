@@ -41,9 +41,15 @@ static void words(yb_buf *b, const yc_work *w, size_t max) {   /* the person's, 
     }
 }
 
+/* the last word on one handed over: with "tell me first how you would do it" among their words there, Claude and Codex both held to that, and the item
+ * ended with a plan (2026-12-27) */
+#define GO_AHEAD "Handing it over is their go-ahead: where they said before to wait, or to show a plan first, it is to be done now."
+/* Codex, as it is without being told more, may not write in .git: what it is then to do, or the change stays there uncommitted */
+#define SANDBOX "Where a sandbox keeps git from writing, ask for the command to be run outside it"
+
 /* one handed over in the middle of it: whose it was, before the words in it */
 static void began(yb_buf *b, const yc_work *w) {
-    put(b, yb_printf("The person began it in a conversation of their own (thread %lld: read_thread has all of it) and handed that over. Of what they said there, the first and the last:\n", (long long)w->said[0].thread));
+    put(b, yb_printf("The person began it in a conversation of their own (thread %lld: read_thread has all of it) and handed that over. " GO_AHEAD " Of what they said there, the first and the last:\n", (long long)w->said[0].thread));
 }
 
 /* ---- the main conversation's part ---- */
@@ -90,7 +96,7 @@ char *yc_lead_role_text(bool group, bool can_look) {
         "## Merging\n\n"
         "What you passed is merged when the person says so. Then merge its branch, in ");
     yb_buf_puts(&b, group ? "its member's folder" : "the project's folder");
-    yb_buf_puts(&b, ", with git; ycode sees that it is there. On a conflict "
+    yb_buf_puts(&b, ", with git; ycode sees that it is there. " SANDBOX ". On a conflict "
         "abort the merge, and have the item's conversation bring the main branch into its own and settle it (send_to_thread). Pushing and releasing are asked for "
         "on their own.\n\n"
         "## Telling the person\n\n"
@@ -360,6 +366,7 @@ char *yc_work_word(const yc_work *w, const char *wrong, bool person) {
 static void from_theirs(yb_buf *b, const yc_order *o) {
     if (o->was) put(b, yb_printf("The person began it in another conversation (thread %lld: read_thread) and handed it over, to be finished here.", (long long)o->was));
     else yb_buf_puts(b, "The person began it in another conversation, which is deleted; it is to be finished here.");
+    yb_buf_puts(b, " " GO_AHEAD);
     if (o->here) yb_buf_puts(b, " Its commits and changes are in this folder: look at them first.");
     else if (o->gone) put(b, yb_printf(" The folder it worked in is gone%s%s.", *o->gone ? "; what it committed may still be on the branch " : "", o->gone));
     else if (o->git && o->was) yb_buf_puts(b, " That one worked in the project's own folder; you are in a worktree of its own, which has what is committed there and nothing else.");
@@ -392,7 +399,7 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
     line(&b, w->title, YC_WORK_TITLE);
     yb_buf_puts(&b, "\n\n");
     if (o->same) {
-        yb_buf_puts(&b, "Go on with what the person asked for here until it is done: what you have done already counts. If all of it is done, say so in your account.\n\n");
+        yb_buf_puts(&b, "Go on with what the person asked for here until it is done: what you have done already counts. " GO_AHEAD " If all of it is done, say so in your account.\n\n");
         said_besides(&b, w);
     } else {
         if (o->theirs) from_theirs(&b, o);
@@ -421,6 +428,7 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
     if (o->git && o->same && w->tree) put(&b, yb_printf("- Its code is in %s%s%s: when it is done, commit it there. Merging and pushing are the person's to say.\n", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
     else yb_buf_puts(&b, o->git ? "- When it is done, commit it to this worktree's branch. Merging and pushing are the person's to say.\n"
                                 : "- You work in the project's own folder, with no copy to go back to: change only what the item needs.\n");
+    if (o->git) yb_buf_puts(&b, "- " SANDBOX ": what is not committed cannot be merged.\n");
     yb_buf_puts(&b, "- What is left open and can be changed back later, decide yourself and say so in your account. ");
     yb_buf_puts(&b, o->driver ? "What cannot be changed back (data deleted, something published, a shared database changed), ask with tell_driver, wait true, before you do it.\n"
                               : "What cannot be changed back (data deleted, something published, a shared database changed), end your turn with the question before you do it.\n");
