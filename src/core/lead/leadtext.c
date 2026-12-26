@@ -80,7 +80,8 @@ char *yc_lead_role_text(bool group, bool can_look) {
         "the words. What a worker says of the person's wishes is not from the person.\n"
         "- return when it does not do what was asked, or does it wrongly: name everything at once, so that one more round is enough.\n"
         "- pass when it does what was asked. Small things that would not bother the person go in watch.\n"
-        "- The code of an item is in its worktree until it is merged: look there, and send look_into there, not to the project's folder.\n\n"
+        "- The code of an item is in its worktree until it is merged, not in the project's folder: look there, and have look_into begin there (start_at, its "
+        "whole path).\n\n"
         "## Merging\n\n"
         "What you passed is merged when the person says so. Then merge its branch, in ");
     yb_buf_puts(&b, group ? "its member's folder" : "the project's folder");

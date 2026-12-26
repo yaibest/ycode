@@ -59,6 +59,24 @@ static void commands(void) {
     CHECK(yc_wt_within("/tmp/a", "/tmp") && yc_wt_within("/tmp", "/tmp") && !yc_wt_within("/tmpx", "/tmp") && yc_wt_within("/a/b", "/a/") && !yc_wt_within(NULL, "/a"));
 }
 
+/* the files somebody is to begin with, as they are seen from the worktree they are in */
+static bool from_there(const char *text, const char *want) {
+    char *s = yc_wt_seen_from(text, "/p/.worktrees/t1", ".worktrees/t1");
+    const bool ok = want ? s && !strcmp(s, want) : !s;
+    if (!ok) fprintf(stderr, "seen from there: %s: %s\n", text, s ? s : "(none)");
+    free(s);
+    return ok;
+}
+static void seen_from(void) {
+    CHECK(from_there("/p/.worktrees/t1/src/a.c", "src/a.c") && from_there(".worktrees/t1/src/a.c:12", "src/a.c:12"));
+    CHECK(from_there("/p/.worktrees/t1", "./") && from_there("/p/.worktrees/t1/", "./") && from_there("in /p/.worktrees/t1.", "in ./."));
+    CHECK(from_there("src/a.c, .worktrees/t1/b.c and `/p/.worktrees/t1/c d`", "src/a.c, b.c and `c d`"));
+    CHECK(from_there("\xe7\x9c\x8b/p/.worktrees/t1/a.c\xe9\x87\x8c", "\xe7\x9c\x8b" "a.c\xe9\x87\x8c"));
+    CHECK(from_there("/p/.worktrees/t12/a.c", NULL) && from_there("/q/p/.worktrees/t1/a.c", NULL) && from_there("/p/.worktrees/t1x", NULL) && from_there("src/a.c", NULL) && from_there("", NULL));
+    char *s = yc_wt_seen_from(".worktrees/t1/a.c", "/w/t1", NULL);   /* (one that is not in the project's folder is only named whole) */
+    CHECK(!s && !yc_wt_seen_from(NULL, "/w/t1", NULL) && !yc_wt_seen_from("a", "", ""));
+}
+
 static int seen, how_seen;
 static int64_t last_thread;
 static void on_tree(void *u, int64_t thread, int how, const yc_wt_row *w) { (void)u; seen++; last_thread = thread; how_seen = how; CHECK(w->path && w->project == 1); }
@@ -111,5 +129,6 @@ void test_trees(void) {
     lines();
     list();
     commands();
+    seen_from();
     rows();
 }

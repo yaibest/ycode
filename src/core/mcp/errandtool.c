@@ -18,7 +18,7 @@ static const char TOOL[] =
     "\"question\":{\"type\":\"string\",\"description\":\"What to find out, complete on its own, and what the answer must have in it (field names, the exact error, a version).\"},"
     "\"kind\":{\"type\":\"string\",\"enum\":[\"code\",\"web\"],\"description\":\"code (default): in a project's files. web: on the web.\"},"
     "\"project\":{\"type\":[\"integer\",\"string\"],\"description\":\"Whose code: a project's id or name (a bot's home only: one list_projects names); default: this thread's.\"},"
-    "\"start_at\":{\"type\":\"string\",\"description\":\"Files or folders to begin with, where you know some.\"}},\"required\":[\"question\"]}}},\"required\":[\"tasks\"]}}";
+    "\"start_at\":{\"type\":\"string\",\"description\":\"Files or folders to begin with, where you know some. For code that is in a worktree its whole path: that worktree is looked in then.\"}},\"required\":[\"question\"]}}},\"required\":[\"tasks\"]}}";
 
 const char *yc_errandtool_list(void) { return TOOL; }
 

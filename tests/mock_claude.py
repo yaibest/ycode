@@ -569,7 +569,8 @@ def errand(text):   # plan 26 (LOOK): sent to find something out: how it was sta
     q = text.split("The question:\n", 1)[1].split("\n\nHow to answer", 1)[0]
     if os.environ.get("YCODE_DATA_DIR"):
         with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-errands"), "a", encoding="utf-8") as f:
-            f.write(json.dumps({"cli": "claude", "argv": sys.argv[1:], "cwd": os.getcwd().replace(os.sep, "/"), "question": q.splitlines()[0], "mcp": sorted(mcp_servers())}) + "\n")
+            f.write(json.dumps({"cli": "claude", "argv": sys.argv[1:], "cwd": os.getcwd().replace(os.sep, "/"), "question": q.splitlines()[0], "mcp": sorted(mcp_servers()),
+                                "begin": (re.findall(r"(?m)^Begin with: (.*)$", text) or [None])[0]}) + "\n")
     tu = "toolu_e_" + uuid.uuid4().hex[:8]
     web = "Look on the web." in text
     assistant([{"type": "tool_use", "id": tu, "name": "WebSearch" if web else "Read", "input": {"query": q.splitlines()[0]} if web else {"file_path": "src/main.c"}}])
