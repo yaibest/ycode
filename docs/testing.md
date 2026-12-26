@@ -39,6 +39,8 @@
 
 - **第 25 批加的**（2026-12-23）：自家工具的行 OWNTOOLS、OWNMANY（60 个会话的列表）、OWNASK（每种审批卡片，参数一个不漏；Claude 和 Codex 各一遍）、BOTOWN；工作树 WTFOUND、WTENTER（`=again` 是重启以后）、WTOWNER、WTTOOL（`=cancel` 是中途停，`=left`、`=after` 是建到一半 core 没了，下一个 core 收拾）、WTTOOLFAIL、WTKIDS，在 `treetests.c` 和 `owntests.c`；服务器的行在 `tests/ssh/` 的 ui-check 里。mock Claude 的 “ycode ops: <文件> [{…}, …]” 按顺序真的调 YCode 的工具（每一步能带 `ask`、`bg`、`sub`、`late`，`run` 跑一条命令，`enter` / `exit` 进出工作树），每次的答复写进数据目录的那个文件；写新场景先看 `server_ops` 开头的说明。“phone own tools” 是给手机测试用的一份现成的（手机键盘会把引号变弯）。
 
+- **第 30 批加的**（2026-12-25 起，`src/ui/test/leadtests.c`，第 37 组）：WORKLIST（清单走一遍：开工、交回来、退回、通过、合并、认出来；`=left`、`=after` 是做到一半 core 没了，下一个接着做；`=tools` 是主会话的 agent 自己用工具；`=hand` 是把会话交给主会话）、WORKSAID（是不是你说的；`=after` 是重启以后）、LEADSWAP（换主会话、换 agent、ACP 的 agent 丢了自己的会话、压缩）；一个会话能开几个会话是 OWNSTARTS（`owntests.c`，第 23 组）。mock Claude 的 “ycode ops:” 多了 `edit`（用它的 Write 工具写一个文件）、`told`（系统提示里有没有这几句）、`names`（它有哪些工具）、`saw`（这条消息前面 ycode 加了什么）；一份报告里引用的 “ycode ops:” 它不照做。数据目录里放一个 `mock-acp-forgets`，mock ACP 就接不上原来的会话。不起 agent 的部分在 `ycode_core_unit`（`test_leads`、`test_keeper`、`test_handover`），规则和文字在 `ycode_unit` 的 `lead`；改了规则跑一次一百万步：`YCODE_UNIT_ONLY=lead YCODE_LEAD_STEPS=1000000 build/ycode_unit`（约 35 秒）。
+
 - **第 2 批加的**：`tests/fake_git.sh`（经 `YCODE_TEST_BIN` 放在 PATH 之前；`YCODE_FAKE_GIT_FAILS=<文件>` 里的数字是接下来要被杀掉的 `git status` 次数，`YCODE_FAKE_GIT_SLOW=<秒>` 让 push 先睡）。场景：GITRETRY（A5）、WTDELETE、WTRESTORE、WTCRASH（`YCODE_WT_DIE_AT=<步>` 让 core 在那一步之后 `_exit`）、QUITPUSH（C4，退出要在 3 秒内）、GITCANCEL（C5）、SWITCHBACK（G20）；单元测试 `test_store`（迁移到 11 及以后、线程号不复用）、`test_res` 的键满淘汰、`test_proc` 的 `yb_fs_write_atomic`、`yb_run_bytes_head`、`${}` 展开；`run.sh` 末尾检查没有客户端的 core 会自己退出。在别的场景之前插入会改变“最新的会话”的场景时，要自己建、自己删会话（LATESTOP 就是这样），不然后面 `REUSE` 的场景会接着用它。
 
 ## 并行的全量（T3，2026-11-30）

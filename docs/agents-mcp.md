@@ -4,9 +4,11 @@
 
 ## MCP 服务
 
-- MCP 服务（`core/mcp/`）：core 在 127.0.0.1 的随机端口上开一个 Streamable HTTP 的 MCP 服务（只回 JSON，GET 回 405），每个 agent 启动时拿到自己线程的随机令牌（`uv_random`，令牌就是身份：只能看、只能开同一个项目的会话）：Claude 用 `--mcp-config` 指向数据目录 `mcp/` 下 0600 的文件（令牌不出现在进程列表里），另设 `MCP_TOOL_TIMEOUT`；Codex 用 `-c mcp_servers.ycode.url=…`、`bearer_token_env_var`（令牌在环境变量里）、`tool_timeout_sec`。四个工具：`list_threads`、`read_thread`（`handoff.c` 的文字）、`start_thread`（默认新工作树；这样开出来的会话不能再开，每个会话最多开 `MCP_STARTS` 个）、`wait_thread`（答复挂起到那个会话这一轮结束，`yc_mcp_turn_ended`，不让 agent 轮询；最长 1 小时）。agent 调用这些工具和别的工具一样要你批准：Claude 走 `can_use_tool`，Codex 走 `mcpServer/elicitation/request`（`drv/codex.c` 的 `on_elicitation`，答复是 `{action, content}`，表单按默认值填）。设置“允许 agent 使用其他会话”（`PREF_AGENT_TOOLS`，`agents.ycodeTools`，agent 下次启动时生效）。ACP agent 还没有接（`session/new` 的 `mcpServers`）。自测 `YCODE_SELFTEST_MCP`（mock_claude 真的发 HTTP 请求），真实 agent 用 `YCODE_SELFTEST_MCP_REAL=claude-code` / `codex-cli`（各花一轮，2026-11-27 两个都实测通过）。
+- MCP 服务（`core/mcp/`）：core 在 127.0.0.1 的随机端口上开一个 Streamable HTTP 的 MCP 服务（只回 JSON，GET 回 405），每个 agent 启动时拿到自己线程的随机令牌（`uv_random`，令牌就是身份：只能看、只能开同一个项目的会话）：Claude 用 `--mcp-config` 指向数据目录 `mcp/` 下 0600 的文件（令牌不出现在进程列表里），另设 `MCP_TOOL_TIMEOUT`；Codex 用 `-c mcp_servers.ycode.url=…`、`bearer_token_env_var`（令牌在环境变量里）、`tool_timeout_sec`。四个工具：`list_threads`、`read_thread`（`handoff.c` 的文字）、`start_thread`（默认新工作树；这样开出来的会话不能再开，一个会话能开几个见下面的“能开几个”）、`wait_thread`（答复挂起到那个会话这一轮结束，`yc_mcp_turn_ended`，不让 agent 轮询；最长 1 小时）。agent 调用这些工具和别的工具一样要你批准：Claude 走 `can_use_tool`，Codex 走 `mcpServer/elicitation/request`（`drv/codex.c` 的 `on_elicitation`，答复是 `{action, content}`，表单按默认值填）。设置“允许 agent 使用其他会话”（`PREF_AGENT_TOOLS`，`agents.ycodeTools`，agent 下次启动时生效）。ACP agent 还没有接（`session/new` 的 `mcpServers`）。自测 `YCODE_SELFTEST_MCP`（mock_claude 真的发 HTTP 请求），真实 agent 用 `YCODE_SELFTEST_MCP_REAL=claude-code` / `codex-cli`（各花一轮，2026-11-27 两个都实测通过）。
 
-- **关系落盘、权限封顶**（G40、G45，2026-11-30）：令牌存在 `yc_thread.mcp_tok` 里（不再有 256 个的表）；`threads.origin` 记发起它的会话，“被启动的不能再启动”和“最多启动 8 个”都从这一列算，重启后照旧。`start_thread` 多了 `mode` 参数（12-04 又加了 `model`、`effort`，见 `roles.md` 的“派活时的模型和强度”）；新会话的权限模式继承发起者当前的（`config_json`，没有就看 `want_config`），并以它为上限：要求更宽的直接拒绝；目标 agent 上次报告过的模式里取不超过上限的最宽一档（按 `mode_rank`：plan < 问 < 自动改文件 < 全部放行），不知道它有什么模式时同一个 agent 就用发起者的值，否则让它按自己的默认启动。agent 之间不能互相批准请求。
+- **关系落盘、权限封顶**（G40、G45，2026-11-30）：令牌存在 `yc_thread.mcp_tok` 里（不再有 256 个的表）；`threads.origin` 记发起它的会话，“被启动的不能再启动”从这一列算，重启后照旧。`start_thread` 多了 `mode` 参数（12-04 又加了 `model`、`effort`，见 `roles.md` 的“派活时的模型和强度”）；新会话的权限模式继承发起者当前的（`config_json`，没有就看 `want_config`），并以它为上限：要求更宽的直接拒绝；目标 agent 上次报告过的模式里取不超过上限的最宽一档（按 `mode_rank`：plan < 问 < 自动改文件 < 全部放行），不知道它有什么模式时同一个 agent 就用发起者的值，否则让它按自己的默认启动。agent 之间不能互相批准请求。
+
+- **能开几个**（2026-12-26）：原来一个会话一辈子只能开 8 个，做完的也算，用久了的会话再也派不出去。现在是两条（`mcp.c` 的 `MCP_STARTS`，都是 8）：它派出去、还在跑或在排队的；你上次在里面说话以后（或者自动化开始那一轮以后）它开的。拒绝时写明是哪一条、怎么办。清单派出去的不算，清单有自己的上限。自测 OWNSTARTS。
 
 ## 谁有哪些工具
 
@@ -16,6 +18,8 @@
 | 派出去的会话 | 上面的，但不能再派会话（`look_into` 可以）；另有 `tell_driver`（见 `roles.md`） |
 | `look_into` 派出去的 | 一个都没有：不能再派，也看不到别的会话 |
 | 项目组的会话（第 26 批） | 另有 `list_projects`、`set_project_intro`；没有 `create_worktree`。`list_projects` 列成员和项目组自己的文件夹，会话类的工具和 `look_into` 能用在成员上（`mcp.c` 的 `group_main()`、`reaches()`）。启动时告诉它什么在 `core/group/grouptext.c` |
+| 管清单的主会话（第 30 批） | 另有 `worklist`、`set_work`；没有 `create_worktree`，`start_thread` 只在有 bot 时给，只能去问 bot |
+| 有清单的项目里别的会话 | 另有 `worklist`，和只能加的 `set_work`；派出去的没有 |
 | bot 自己的会话 | 另有 `list_projects`、`set_project_intro`、`remember`、`forget`、`ask_owner`、`set_purpose`、`create_automation`、`update_automation`、`delete_automation`、`list_automations`、`search_threads`（第 29 批）；从渠道来的那一轮还有 `reply`。见 [`bots.md`](bots.md) |
 
 - bot 派出去的 worker 没有 bot 的工具。低一档的 bot 会话（群、成员、`permission: "low"` 的自动化）只看得到自己和自己派出去的会话。
@@ -61,6 +65,17 @@
 - **怎么限制成只读**：驱动启动时问宿主 `ya_host.limits`，见 `docs/agents.md` 的“有限制的会话”。
 - **计数**：`RK_STATS` 的 `errand` 行（见 `docs/core.md`）。用量见 `docs/usage.md`，界面见 `docs/subagents.md`。
 - 自测 LOOK、LOOKLATER，真实 agent 是 LOOKREAL，见 `docs/testing.md`。
+
+- **在哪里看**（2026-12-26）：`start_at` 写的路径在这个项目某个会话自己的工作树里（项目组的会话没指定项目时，成员项目的也算），派出去的就在那个工作树里看（`errand.c` 的 `yc_errand_tree`），答复里写明是哪个。没合的改动不在项目目录里，以前在那里找，会当成没做。几个路径在两个工作树里就还在项目目录看；附带的工作树（`thread_trees`）不认。
+
+## 清单的两个工具（第 30 批，2026-12-26）
+
+设计在 `docs/design/lead/worklist.md`（WL4）。`core/mcp/leadtool.c` 是说明、谁能用、答复的文字；参数由 `core/lead/workargs.c` 整个读完、对着清单查过，能全做才做；真的动手的是推进（`docs/core.md` 的“一份清单”）。
+
+- **`worklist`**：清单，或者其中一件（`id`），或者最近做完的（`done`）。**`set_work`**：`add`、`change`、`judge`、`start`、`drop`、`decided`；只给主会话的那几样，别的会话的说明里不列，写了就拒绝。答复是每一样的结果，加上清单现在的样子；一样不对就全不做，一次说清所有的错。
+- **不每次问**：主会话用这两个不问你（`yc_leadtool_unasked`；Claude、Codex），设置“仍要问”里写了的照问。别的会话加一件照常问。
+- 带 `anthropic/alwaysLoad`：Claude 的工具多了会先只给名字，这两个始终在。
+- **推送**：主会话派出去做清单的会话，`git push` 推不出去（`keeper.c` 的 `yc_lead_no_push`，设计 WL6）；你接管了就放开。
 
 ## 项目介绍（第 26 批，2026-12-23）
 
