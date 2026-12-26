@@ -148,7 +148,7 @@ static void waits(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_v
     case YC_WAIT_WORK: yb_buf_puts(b, "being done"); break;
     case YC_WAIT_JUDGE:
         yb_buf_puts(b, w->flags & YC_WORKF_LOOSE ? "back, nothing of it committed" : "back");
-        yb_buf_puts(b, reader_or(v, ": waits for your verdict", ", to be judged"));
+        yb_buf_puts(b, reader_or(v, w->flags & YC_WORKF_SILENT ? ": to be judged" : ": waits for your verdict", ", to be judged"));
         break;
     case YC_WAIT_STUCK: {
         char *why = v->words && w->report ? v->words(w->report) : NULL;
@@ -161,7 +161,12 @@ static void waits(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_v
     case YC_WAIT_MERGE: yb_buf_puts(b, "passed; merged when the person says so"); where(b, w); break;
     default: yb_buf_puts(b, w->state == YC_WORK_MERGED ? "merged" : w->state == YC_WORK_DROPPED ? "dropped" : "finished"); break;
     }
-    if (w->thread && q.why != YC_WAIT_TREE) put(b, yb_printf(" (thread %lld)", (long long)w->thread));
+    const bool thread = w->thread && q.why != YC_WAIT_TREE, silent = v->keeper && (w->flags & YC_WORKF_SILENT);
+    if (!thread && !silent) return;
+    yb_buf_puts(b, " (");
+    if (thread) put(b, yb_printf("thread %lld", (long long)w->thread));
+    if (silent) put(b, yb_printf("%sput before the person, as you said nothing of it: %s still counts", thread ? "; " : "", q.why == YC_WAIT_JUDGE ? "your verdict" : "what you decide"));
+    yb_buf_puts(b, ")");
 }
 
 static void item_line(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_view *v, size_t title) {
@@ -528,6 +533,34 @@ char *yc_work_back(const yc_work *w, const yc_back *k, size_t *at, size_t *len) 
     }
     if (k->change && !stuck && !(w->flags & YC_WORKF_LOOSE)) { yb_buf_puts(&b, "\n\n"); yb_buf_puts(&b, k->change); }
     yb_buf_puts(&b, tail);
+    return yb_buf_take(&b);
+}
+
+char *yc_lead_nudge(const yc_lead *l, yc_work *const *w, int n, const yc_lead_view *v, size_t *at, size_t *len) {
+    yb_buf b = { 0 };
+    bool back = false, loose = false, stuck = false;
+    if (n == 1) yb_buf_puts(&b, "[From ycode: this item of the list still waits for you. This is not a message of the person.]\n\n");
+    else put(&b, yb_printf("[From ycode: these %d items of the list still wait for you. This is not a message of the person.]\n\n", n));
+    *at = b.len;
+    bool room = true;
+    for (int i = 0; i < n; i++) {
+        back |= w[i]->state == YC_WORK_BACK;
+        loose |= w[i]->state == YC_WORK_BACK && (w[i]->flags & YC_WORKF_LOOSE);
+        stuck |= w[i]->state == YC_WORK_STUCK;
+        const size_t was = b.len;
+        if (room) item_line(&b, l, w[i], v, YC_WORK_TITLE);
+        if (!room || b.len - *at <= YC_LEAD_BACK) continue;
+        room = false;
+        b.len = was;
+        put(&b, yb_printf("(and %d more: worklist)\n", n - i));
+    }
+    *len = b.len - *at;
+    put(&b, yb_printf("\nNothing happens to %s until you decide with set_work.", n == 1 ? "it" : "them"));
+    if (back) yb_buf_puts(&b, " Judge what is back now: pass, or return with everything that is wrong.");
+    if (loose) yb_buf_puts(&b, " One with nothing committed cannot pass: return it.");
+    if (stuck) yb_buf_puts(&b, " What is held up goes on when you judge it with return and what to do, or start it again; or drop it.");
+    yb_buf_puts(&b, " What ycode told you when it stopped is above; worklist with its id has all of an item. Where you asked the person and they have not answered yet, leave it as it is: "
+                    "it is put before them next.");
     return yb_buf_take(&b);
 }
 

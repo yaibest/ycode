@@ -856,6 +856,8 @@ void yc_save_resume(yc_thread *t);
 enum { YC_ROLLBACK_FAILED = 0, YC_ROLLBACK_DONE = 1, YC_ROLLBACK_ASKED = 2 };
 void yc_load_failed(yc_thread *t);     /* core.c SC8: its items cannot be read: what waited for them (a message goes to its queue, held) */
 void yc_queue_kick(yc_thread *t);      /* core.c: its items are here: a queue that waited for them goes on */
+void yc_queues_init(uv_loop_t *loop);  /* core.c: what starts the queued messages, on that loop; and closed */
+void yc_queues_close(void);
 void yc_rollback_lost(yc_thread *t, bool stopped);   /* core.c: the agent went (stopped: ended by ycode) before it answered one */
 void yc_rollback_answered(yc_thread *t, bool ok);   /* core.c: the agent's answer to a rollback asked (Codex's thread/revert) */   /* G8: resume_at, limit_until, limit_item into its row */   /* G9: its agent's process ended (each driver's exit): what it left open is settled */
 /* G3: the agent could not open the thread's stored session. Clears it, says so (note: a YC_T id), and returns
@@ -1118,6 +1120,7 @@ typedef struct {
 #define YC_CARD_PROGRESS "progress"         /* J57: what a thread it drives said of how it goes (tell_driver, wait false) */
 #define YC_CARD_ASK "ask"                   /* J57: a thread it drives asks it, waiting (tell_driver, wait true) */
 #define YC_CARD_LOOK "look"                 /* plan 26: what its errands found, come after it could wait (agent/errand.c) */
+#define YC_CARD_LEFT "left"                 /* plan 30: what of the list still waits for it, that keeps it (lead/push.c; no thread it is from) */
 #define YC_TELLS_MAX 3                      /* J57: tell_driver calls in one turn; past it refused */
 #define YC_ASK_WAIT 600                     /* J57: an ask waits this long (s) for its answer: then "no one answered" */
 #define YC_REPORT_THROTTLE 20               /* J58: reports that come this long (s) after the thread's turn ended wait till then */

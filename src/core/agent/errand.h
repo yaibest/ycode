@@ -35,6 +35,7 @@ typedef struct {
 /* n of them sent by a conversation (own: its call, owncall.h): the batch's number; 0: refused, *no why (malloc'd, for the agent) */
 int64_t yc_errands_send(struct ya_conv *from, const yc_errand_ask *ask, int n, unsigned own, char **no);
 bool yc_errands_back(int64_t batch);      /* all of it is (or the batch is gone) */
+bool yc_errands_of(const struct ya_conv *from);   /* it sent some out that are not answered yet */
 char *yc_errands_take(int64_t batch, bool *error);   /* what they found, for the agent; the batch is over. error: none found anything */
 /* nobody can wait for it any longer: its answer goes to the conversation as a message, once all are back */
 void yc_errands_later(int64_t batch);

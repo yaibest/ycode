@@ -908,10 +908,11 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yb_snprintf(line, sizeof line, "group\t%lu\t%lu\t%lu\t%lu\t%d\t%d\n", gs.made, gs.failed, gs.refused, gs.told, gs.groups, gs.members);
     yb_buf_puts(&b, line);
     yc_leads_stats ls;   /* plan 30: the lists looked at (for the time's sake, and those where something had been missed), items started, back, held up, merged, their
-                          * conversation lost; writes that failed, records given up; lists and items in memory */
+                          * conversation lost; writes that failed, records given up; those the main conversation was told of once more, that then went to the person; lists and
+                          * items in memory */
     yc_leads_get_stats(&ls);
-    yb_snprintf(line, sizeof line, "lead\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%d\n", ls.passes, ls.looks, ls.acted, ls.opened, ls.back, ls.stuck, ls.merged,
-                ls.lost, ls.unwritten, ls.notes_lost, ls.lists, ls.works);
+    yb_snprintf(line, sizeof line, "lead\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%d\n", ls.passes, ls.looks, ls.acted, ls.opened, ls.back, ls.stuck,
+                ls.merged, ls.lost, ls.unwritten, ls.notes_lost, ls.nudged, ls.silent, ls.lists, ls.works);
     yb_buf_puts(&b, line);
     yc_turns_stats tu;   /* plan 26 step 3b: a turn's looks at other folders, those too late, folders past the limits, files put back, left, undone */
     yc_turns_get_stats(&tu);

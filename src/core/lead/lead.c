@@ -222,6 +222,7 @@ static int keep(int64_t project, int64_t thread) {
     yc_thread *was = l->thread ? yc_thread_get(l->thread) : NULL;
     l->thread = thread;
     l->now->put = true;
+    yc_lead_ask_anew(l);
     yc_lead_log(l, NULL, YC_WL_KEEPER, YC_BY_PERSON, thread, NULL);
     for (int i = 0; i < l->nworks; i++) {
         yc_thread *x = l->works[i]->thread ? yc_thread_get(l->works[i]->thread) : NULL;

@@ -5,6 +5,7 @@
  * every list is looked at each minute as well. */
 #include "core/lead/leads.h"
 #include "core/core_internal.h"
+#include "core/agent/errand.h"
 #include "core/agent/intro.h"
 #include "core/agent/roles.h"
 #include "core/git/gitops.h"
@@ -42,14 +43,14 @@ bool yc_lead_still(const yc_thread *t) {
     return !runs(t) && (!t->turn_open || t->interrupted) && !t->wt_wait && !t->cap_wait && !t->prompt_waiting && !t->asking && !t->deferred && (!t->nqueue || t->queue_held);
 }
 
-/* Its turn is over and nothing it started is to come: neither a message that waits, nor its account's limit, nor a sub-agent or a command
- * in the background (those only so long: an agent may leave a server running) */
-static bool rests(const yc_thread *t, double now) {
-    if (!yc_lead_still(t) || t->limit_until) return false;
-    bool behind = t->bg != NULL;
-    for (int i = 0; i < t->nsubs; i++) behind |= !t->subs[i].ended_ms;
-    return !behind || (t->ended_at > 0 && now - t->ended_at > YC_LEAD_BG_SECS);
+static bool behind(const yc_thread *t, double now) {   /* a sub-agent of its, or a command in the background, goes on (only so long: an agent may leave a server running) */
+    bool any = t->bg != NULL;
+    for (int i = 0; i < t->nsubs; i++) any |= !t->subs[i].ended_ms;
+    return any && !(t->ended_at > 0 && now - t->ended_at > YC_LEAD_BG_SECS);
 }
+
+/* Its turn is over and nothing it started is to come: neither a message that waits, nor its account's limit, nor what it left running */
+static bool rests(const yc_thread *t, double now) { return yc_lead_still(t) && !t->limit_until && !behind(t, now); }
 
 unsigned yc_lead_job(yc_work *w) { return w->job = ++jobs ? jobs : ++jobs; }
 
@@ -209,7 +210,8 @@ static bool no_more_loose(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
     if (w->state != YC_WORK_BACK || !(w->flags & YC_WORKF_LOOSE) || j->ahead < 0 || j->dirty < 0 || loose(j)) return false;
     found(w, j);
     l->now->find = true;
-    w->flags &= ~(unsigned)YC_WORKF_LOOSE;
+    w->flags &= ~(unsigned)(YC_WORKF_LOOSE | YC_WORKF_NUDGED | YC_WORKF_SILENT);   /* (it is asked about another thing now) */
+    w->left = 0;
     if (!j->ahead) w->flags |= YC_WORKF_EMPTY;
     w->changed = true;
     report(l, w, t, j);
@@ -548,6 +550,42 @@ static void look_at(yc_lead *l, yc_work *w, double now, bool anew) {   /* anew: 
     else gather(l, w, t);
 }
 
+/* What is the main conversation's to decide, and that has not been at work for long and said nothing of it (a small one did: it used the turn that brought it the
+ * account to answer what it had been asked before, and an item lay there for good; 2026-12-27): it is told once more, all of them in one message; nor then: the
+ * person's. One that would not read it now is not told, theirs then: its queue is held after a turn that failed, the person stopped it, its account is at its limit,
+ * it waits for its folder or for a place among the agents, it has no tools of ycode's */
+static void left_to_it(yc_lead *l, double now) {
+    yc_thread *k = l->thread ? yc_thread_get(l->thread) : NULL;
+    if (!k || CORE.quitting) return;
+    const bool busy = runs(k) || k->prompt_waiting || (k->nqueue && !k->queue_held && !k->cap_wait) || behind(k, now) || yc_errands_of(k);
+    const bool reads = yc_lead_still(k) && !k->limit_until && !k->queue_held && !(k->ended_at > 0 && k->last_end == YC_END_STOPPED) && yc_lead_keeps(k);
+    yc_work *told[YC_WORKS_MAX];
+    int n = 0;
+    for (int i = 0; i < l->nworks; i++) {
+        yc_work *w = l->works[i];
+        const yc_wait q = yc_work_waits(l, w);
+        if (q.whom != YC_FOR_LEAD || q.why == YC_WAIT_PILE) { w->left = 0; continue; }   /* (one that waits for the pile: those in it are what is to be decided) */
+        if (w->left <= 0 || w->left > now) w->left = now;   /* (above: the clock was set back) */
+        const double since = k->ended_at > w->left && k->ended_at <= now ? k->ended_at : w->left;
+        if (busy || now - since < YC_LEAD_JUDGE_SECS) continue;
+        if (reads && yc_work_on(l, w, YC_WE_NUDGE)) {
+            w->left = now;
+            told[n++] = w;
+            yc_lead_log(l, w, YC_WL_NUDGED, YC_BY_APP, 0, NULL);
+            yc_leads_count.nudged++;
+        } else if (yc_work_on(l, w, YC_WE_SILENT)) {
+            yc_lead_log(l, w, YC_WL_SILENT, YC_BY_APP, 0, NULL);
+            yc_leads_count.silent++;
+        }
+    }
+    if (!n) return;
+    const yc_lead_view v = yc_lead_view_for(k, l);
+    size_t at = 0, len = 0;
+    char *text = yc_lead_nudge(l, told, n, &v, &at, &len);
+    yc_queue_report(k, text, &(yc_card){ .kind = YC_CARD_LEFT, .end = -1, .files = -1, .body_at = at, .body_len = len });
+    free(text);
+}
+
 static void pass(yc_lead *l) {
     const double now = yb_now();
     yc_leads_count.passes++;
@@ -555,6 +593,7 @@ static void pass(yc_lead *l) {
     l->now->due = false;
     l->crowded = !yc_agents_room();
     for (int i = 0; i < l->nworks; i++) look_at(l, l->works[i], now, anew);   /* (none is freed before the save) */
+    left_to_it(l, now);
     find_merged(l);
     for (yc_work *w; !CORE.quitting && (w = yc_lead_next(l)) && yc_work_on(l, w, YC_WE_OPEN);) {
         yc_lead_save(l);   /* written first: killed now, the next start finds that it was being started */
@@ -601,10 +640,11 @@ void yc_leads_tick(void) {
         const bool due = l->now->due;
         const int64_t day = l->now->day;
         const uint64_t was = l->now->shown;
+        const unsigned long silent = yc_leads_count.silent;   /* (that is for the time to do, nothing was missed) */
         l->now->find = true;
         yc_leads_count.looks++;
         pass(l);
-        if (!due && l->now->shown != was && l->now->day == day) yc_leads_count.acted++;
+        if (!due && l->now->shown != was && l->now->day == day && yc_leads_count.silent == silent) yc_leads_count.acted++;
     }
 }
 

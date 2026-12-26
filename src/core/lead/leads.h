@@ -11,6 +11,7 @@
 #define YC_LEAD_LOOK_SECS 60    /* every list is looked at so often though nothing called for it */
 #define YC_LEAD_BG_SECS 900     /* what a conversation left running in the background is waited for so long after its turn's end */
 #define YC_LEAD_CUT_SECS 120    /* a turn cut off by the end of the app that has not gone on so long after the start: its item is held up */
+#define YC_LEAD_JUDGE_SECS 600  /* what is the main conversation's to decide, and that has not worked for so long and said nothing of it: it is told once more; as long after that: the person's */
 
 struct ya_conv;                 /* a conversation (core_internal.h yc_thread) */
 
@@ -127,6 +128,7 @@ typedef struct {
     unsigned long passes, looks, acted;         /* lists looked at; of them because of the time alone, and of those the ones where something had been missed */
     unsigned long opened, back, stuck, merged, lost;
     unsigned long unwritten, notes_lost;        /* times nothing could be written (kept, tried again); records given up for want of room */
+    unsigned long nudged, silent;               /* items the main conversation was told of once more; that went to the person, as it said nothing of them */
     int lists, works;
 } yc_leads_stats;
 extern yc_leads_stats yc_leads_count;           /* (works.c; yc_leads_get_stats has the last two too) */

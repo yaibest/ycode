@@ -415,6 +415,86 @@ static void the_person(void) {
     yc_lead_free(l);
 }
 
+/* what waits for the main conversation, and that says nothing of it: it is told once more, then it is the person's; asked of it anew when the item stands anew */
+static void silence(void) {
+#define ASKED (unsigned)(YC_WORKF_NUDGED | YC_WORKF_SILENT)
+    yc_lead *l = list_new(YC_LEAD_HAND, 7);
+    int64_t last = 90;
+    yc_work *a = put(l, 1, YC_WORK_DOING, "a"), *b = put(l, 2, YC_WORK_QUEUED, "b"), *c = put(l, 3, YC_WORK_STUCK, "c"), *d = put(l, 4, YC_WORK_QUEUED, "d");
+    a->thread = 50;
+    c->thread = 51;
+    b->flags = YC_WORKF_GO;
+    c->report = yb_strdup("no room");
+    CHECK(!yc_work_on(l, a, YC_WE_NUDGE) && !yc_work_on(l, a, YC_WE_SILENT) && !yc_work_on(l, b, YC_WE_NUDGE) && !yc_work_on(l, b, YC_WE_SILENT) && !yc_work_on(l, d, YC_WE_SILENT));   /* (they wait for others) */
+    CHECK(yc_work_on(l, a, YC_WE_END) && yc_work_on(l, a, YC_WE_NUDGE) && a->state == YC_WORK_BACK && waits(l, a, YC_FOR_LEAD, YC_WAIT_JUDGE, 0) && !yc_work_on(l, a, YC_WE_NUDGE) && !yc_lead_for_person(l));
+    CHECK(yc_work_on(l, a, YC_WE_SILENT) && a->flags == YC_WORKF_SILENT && waits(l, a, YC_FOR_PERSON, YC_WAIT_JUDGE, 0) && yc_work_asks(l, a) && yc_lead_for_person(l) == 1 && !yc_work_on(l, a, YC_WE_SILENT) && !yc_work_on(l, a, YC_WE_NUDGE));
+    /* it is judged after all, by either; back anew, the main conversation is asked anew. Nobody reads there: the person's at once */
+    CHECK(yc_work_on(l, a, YC_WE_RETURN) && !a->flags && yc_work_on(l, a, YC_WE_TURN) && yc_work_on(l, a, YC_WE_END) && waits(l, a, YC_FOR_LEAD, YC_WAIT_JUDGE, 0) && yc_work_on(l, a, YC_WE_SILENT));
+    CHECK(yc_work_on(l, a, YC_WE_TAKE) && waits(l, a, YC_FOR_PERSON, YC_WAIT_TAKEN, 0) && !yc_work_on(l, a, YC_WE_NUDGE) && yc_work_on(l, a, YC_WE_GIVE) && !a->flags && waits(l, a, YC_FOR_LEAD, YC_WAIT_JUDGE, 0));
+    a->left = 5;
+    CHECK(yc_work_on(l, a, YC_WE_NUDGE) && yc_work_on(l, a, YC_WE_PASS) && a->state == YC_WORK_DONE && !a->flags && a->left == 0);
+    /* held up: the same, until another one takes it over */
+    CHECK(yc_work_on(l, c, YC_WE_NUDGE) && waits(l, c, YC_FOR_LEAD, YC_WAIT_STUCK, 0) && yc_work_on(l, c, YC_WE_SILENT) && waits(l, c, YC_FOR_PERSON, YC_WAIT_STUCK, 0) && yc_work_on(l, c, YC_WE_AGAIN) && !(c->flags & ASKED));
+    c->flags = 0;
+    /* what it was to build on is not done after all: so too, until that is settled, or it is so of yet another one */
+    yc_work *e = put(l, 5, YC_WORK_QUEUED, "e");
+    b->after[b->nafter++] = 4;
+    b->after[b->nafter++] = 5;
+    CHECK(!yc_work_on(l, b, YC_WE_NUDGE) && yc_work_on(l, d, YC_WE_DROP) && waits(l, b, YC_FOR_LEAD, YC_WAIT_GONE, 4) && yc_work_on(l, b, YC_WE_NUDGE) && yc_work_on(l, b, YC_WE_SILENT) && waits(l, b, YC_FOR_PERSON, YC_WAIT_GONE, 4));
+    CHECK(yc_work_on(l, e, YC_WE_DROP) && !(b->flags & ASKED) && waits(l, b, YC_FOR_LEAD, YC_WAIT_GONE, 5) && yc_work_on(l, b, YC_WE_SILENT));
+    CHECK(taken(l, "{\"change\":[{\"id\":2,\"after\":[]}]}", NULL, false, &last) && !b->gone && !(b->flags & ASKED) && waits(l, b, YC_FOR_APP, YC_WAIT_NOW, 0));
+    yc_lead_sweep(l);
+    /* enough to judge first: the main conversation's while one of them is, and nobody is asked for it by itself */
+    yc_work *back[YC_WORK_PILE];
+    for (int i = 0; i < YC_WORK_PILE; i++) back[i] = put(l, 10 + i, YC_WORK_BACK, "back");
+    CHECK(waits(l, b, YC_FOR_LEAD, YC_WAIT_PILE, 0) && !yc_work_on(l, b, YC_WE_NUDGE) && !yc_work_on(l, b, YC_WE_SILENT));
+    for (int i = 0; i < YC_WORK_PILE; i++) CHECK(waits(l, b, YC_FOR_LEAD, YC_WAIT_PILE, 0) && yc_work_on(l, back[i], YC_WE_SILENT));
+    CHECK(waits(l, b, YC_FOR_PERSON, YC_WAIT_PILE, 0) && !yc_work_asks(l, b) && yc_lead_for_person(l) == YC_WORK_PILE);
+    /* another main conversation: it is asked of all of it. None: there is nobody to tell */
+    CHECK(yc_work_on(l, c, YC_WE_GO) && !yc_work_on(l, c, YC_WE_NUDGE));
+    back[0]->changed = false;
+    back[0]->left = 5;
+    yc_lead_ask_anew(l);
+    CHECK(back[0]->changed && back[0]->left == 0 && !yc_lead_for_person(l) && waits(l, back[0], YC_FOR_LEAD, YC_WAIT_JUDGE, 0) && waits(l, b, YC_FOR_LEAD, YC_WAIT_PILE, 0));
+    l->thread = 0;
+    CHECK(!yc_work_on(l, back[0], YC_WE_NUDGE) && !yc_work_on(l, back[0], YC_WE_SILENT) && waits(l, back[0], YC_FOR_PERSON, YC_WAIT_JUDGE, 0));
+    l->thread = 7;
+
+    /* what it is told: each in a line of the list's, what can be done with those that are there, and what to leave */
+    const yc_lead_view v = { .keeper = true }, others = { .keeper = false };
+    size_t at, n;
+    back[0]->thread = 60;
+    char *s = yc_lead_nudge(l, back, 1, &v, &at, &n);
+    CHECK(strstr(s, "[From ycode: this item of the list still waits for you.") && strstr(s, "not a message of the person") && n == strlen("#10 back | back: waits for your verdict (thread 60)\n") && !strncmp(s + at, "#10 back | back: waits for your verdict (thread 60)\n", n));
+    CHECK(strstr(s, "pass, or return with everything that is wrong") && !strstr(s, "held up") && !strstr(s, "cannot pass") && strstr(s, "Where you asked the person"));
+    free(s);
+    back[1]->flags = YC_WORKF_LOOSE;
+    c->state = YC_WORK_STUCK;
+    b->gone = 4;
+    yc_work *these[] = { back[1], c, b };
+    s = yc_lead_nudge(l, these, 3, &v, &at, &n);
+    CHECK(strstr(s, "[From ycode: these 3 items of the list still wait for you.") && strstr(s, "#11 back | back, nothing of it committed: waits for your verdict\n#3 c | held up: no room") && strstr(s, "#2 b | what it was to build on, #4") && strstr(s, "cannot pass") && strstr(s, "What is held up"));
+    free(s);
+    yc_work *many[YC_WORKS_MAX];
+    char title[YC_WORK_TITLE + 1];
+    for (int i = 0; i + 3 <= YC_WORK_TITLE; i += 3) memcpy(title + i, "\xe5\xad\x97", 4);
+    int nmany = 0;
+    for (; l->nworks < YC_WORKS_MAX; nmany++) many[nmany] = put(l, 1000 + nmany, YC_WORK_BACK, title);
+    s = yc_lead_nudge(l, many, nmany, &v, &at, &n);
+    CHECK(strlen(s) < YC_LEAD_BACK + 1024 && n <= YC_LEAD_BACK + 64 && yb_utf8_valid(s, strlen(s)) && strstr(s, " more: worklist)\n\n"));
+    free(s);
+    /* ... and once it is the person's, in the list: that it still may */
+    CHECK(yc_work_on(l, back[0], YC_WE_SILENT));
+    s = yc_lead_text(l, &v);
+    CHECK(strstr(s, "#10 back | back: to be judged (thread 60; put before the person, as you said nothing of it: your verdict still counts)\n"));
+    free(s);
+    s = yc_lead_text(l, &others);
+    CHECK(strstr(s, "#10 back | back, to be judged (thread 60)\n") && !strstr(s, "verdict"));
+    free(s);
+    yc_lead_free(l);
+#undef ASKED
+}
+
 /* the limits, each at it and past it */
 static void bounds(void) {
     yc_lead *l = list_new(YC_LEAD_HAND, 7);
@@ -841,7 +921,7 @@ typedef struct {
     talk *t;                                 /* by thread */
     int64_t nt, ct;
     bool agreed;                             /* to the repository's setup */
-    int over[YC_WORK_STATES], started, calls, refusals, handed, told, urged;
+    int over[YC_WORK_STATES], started, calls, refusals, handed, told, urged, nudged, silent;
 } world;
 
 static talk *of(world *x, const yc_work *w) { return w->thread ? &x->t[w->thread] : NULL; }
@@ -1003,6 +1083,10 @@ static void happens(world *x, yc_work *w) {
     talk *t = of(x, w);
     if (!t || !t->busy) {
         if (w->until && odds(50)) speak(x, w);   /* its limit reset */
+        else if (odds(15)) {   /* the main conversation has been at rest for long; now and then it reads nothing at all */
+            if (odds(90) && yc_work_on(x->l, w, YC_WE_NUDGE)) x->nudged++;
+            else if (yc_work_on(x->l, w, YC_WE_SILENT)) x->silent++;
+        }
         return;
     }
     switch (pick(10)) {
@@ -1057,6 +1141,8 @@ static void truth(world *x, long step) {
         HOLDS(!w->thread || t->there);
         HOLDS(!(w->flags & YC_WORKF_LOOSE) || (w->state != YC_WORK_DONE && w->state != YC_WORK_QUEUED));   /* what could not be merged is not said to be ready for it */
         HOLDS(!(w->flags & YC_WORKF_URGED) || w->state == YC_WORK_DOING);
+        HOLDS(!(w->flags & (YC_WORKF_NUDGED | YC_WORKF_SILENT)) || w->state == YC_WORK_BACK || w->state == YC_WORK_STUCK || w->gone);   /* only what is to be decided is left lying */
+        HOLDS(!(w->flags & YC_WORKF_SILENT) || (q.whom != YC_FOR_LEAD && !(w->flags & YC_WORKF_NUDGED)));
         if (q.why == YC_WAIT_ROOM) HOLDS(yc_lead_running(l) >= l->together);
         if (q.why == YC_WAIT_PILE) { int back = 0; for (int k = 0; k < l->nworks; k++) back += l->works[k]->state == YC_WORK_BACK; HOLDS(back >= YC_WORK_PILE); }
         /* what it waits for is there, and following it comes to somebody */
@@ -1141,8 +1227,8 @@ static void at_random(long steps_, int mode, int together, int64_t keeper) {
         if (i % 5000 == 4999) to_the_end(&x);
     }
     to_the_end(&x);
-    CHECK(x.started > 0 && x.over[YC_WORK_MERGED] > 0 && x.over[YC_WORK_DROPPED] > 0 && x.refusals < x.calls && x.refusals > 0 && x.handed > 0 && x.told > 0 && x.urged > 0);
-    if (getenv("YCODE_LEAD_STEPS")) printf("  %ld steps, mode %d, %d at once: %d started, %d merged, %d dropped, %d of %d calls refused, %d handed over, %d told, %d urged\n", steps_, mode, together, x.started, x.over[YC_WORK_MERGED], x.over[YC_WORK_DROPPED], x.refusals, x.calls, x.handed, x.told, x.urged);
+    CHECK(x.started > 0 && x.over[YC_WORK_MERGED] > 0 && x.over[YC_WORK_DROPPED] > 0 && x.refusals < x.calls && x.refusals > 0 && x.handed > 0 && x.told > 0 && x.urged > 0 && (x.nudged > 0) == (keeper > 0) && (x.silent > 0) == (keeper > 0));
+    if (getenv("YCODE_LEAD_STEPS")) printf("  %ld steps, mode %d, %d at once: %d started, %d merged, %d dropped, %d of %d calls refused, %d handed over, %d told, %d urged, %d nudged, %d left to the person\n", steps_, mode, together, x.started, x.over[YC_WORK_MERGED], x.over[YC_WORK_DROPPED], x.refusals, x.calls, x.handed, x.told, x.urged, x.nudged, x.silent);
     yc_lead_free(x.l);
     free(x.t);
 }
@@ -1153,6 +1239,7 @@ void test_lead(void) {
     steps();
     asking();
     the_person();
+    silence();
     bounds();
     moving();
     kept();

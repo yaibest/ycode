@@ -64,6 +64,17 @@ void yc_lead_free(yc_lead *l) {
     free(l);
 }
 
+/* it stands otherwise than it did: what is to be decided of it now, nobody was asked yet */
+static void ask_anew(yc_work *w) { w->flags &= ~(unsigned)(YC_WORKF_NUDGED | YC_WORKF_SILENT); w->left = 0; }
+
+void yc_lead_ask_anew(yc_lead *l) {
+    for (int i = 0; i < l->nworks; i++) {
+        yc_work *w = l->works[i];
+        w->changed |= (w->flags & (YC_WORKF_NUDGED | YC_WORKF_SILENT)) != 0;
+        ask_anew(w);
+    }
+}
+
 /* the others need not wait for it any more: it is merged; or it will not be there, and what they were to do on it is to be thought over */
 static void let_go(yc_lead *l, const yc_work *of, bool gone) {
     for (int i = 0; i < l->nworks; i++) {
@@ -73,12 +84,12 @@ static void let_go(yc_lead *l, const yc_work *of, bool gone) {
         if (n == w->nafter) continue;
         w->nafter = n;
         w->changed = true;
-        if (gone) { w->gone = of->id; yb_replace(&w->gone_title, of->title); }
+        if (gone) { w->gone = of->id; yb_replace(&w->gone_title, of->title); ask_anew(w); }
         else if (w->non < YC_WORK_AFTER) w->on[w->non++] = of->id;   /* (past them: the first ones are named to who does it) */
     }
 }
 
-static void now_is(yc_work *w, int state) { w->state = state; w->making = w->permit = false; w->until = 0; }
+static void now_is(yc_work *w, int state) { w->state = state; w->making = w->permit = false; w->until = 0; ask_anew(w); }
 
 bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     const int s = w->state;
@@ -147,6 +158,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         if (!taken) return false;
         if (s == YC_WORK_DOING && !untold) now_is(w, YC_WORK_BACK);
         w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_URGED);
+        ask_anew(w);
         break;
     case YC_WE_GIVE_BUSY:
         if (!taken || s != YC_WORK_DOING) return false;
@@ -203,6 +215,13 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         if (s != YC_WORK_DOING || w->making || !untold) return false;
         w->flags &= ~(unsigned)YC_WORKF_TELL;
         break;
+    case YC_WE_NUDGE:
+    case YC_WE_SILENT: {   /* (one that waits for the others to be judged: they are what is to be decided) */
+        const yc_wait q = yc_work_waits(l, w);
+        if (q.whom != YC_FOR_LEAD || q.why == YC_WAIT_PILE || (event == YC_WE_NUDGE && (w->flags & YC_WORKF_NUDGED))) return false;
+        w->flags = (w->flags & ~(unsigned)YC_WORKF_NUDGED) | (event == YC_WE_NUDGE ? YC_WORKF_NUDGED : YC_WORKF_SILENT);
+        break;
+    }
     default: return false;
     }
     if (yc_work_over(w->state)) {
@@ -279,6 +298,7 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now) {
             if (!(x->has & YC_WH_AFTER)) break;
             memcpy(w->after, x->after, sizeof w->after);
             w->nafter = x->nafter;
+            if (w->gone) ask_anew(w);
             w->gone = 0;
             yb_replace(&w->gone_title, NULL);
             break;

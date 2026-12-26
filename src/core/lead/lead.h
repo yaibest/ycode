@@ -63,6 +63,7 @@ typedef struct yc_work {
     char *head;                        /* the main branch's commit its work was last looked for in, NULL not looked for since it is back */
     bool plain;                        /* its project is no git repository: done in the folder itself, one at a time */
     int64_t until;                     /* its account's limit reached: its conversation goes on by itself then (Unix seconds), 0 not */
+    double left;                       /* since when it has been left to the main conversation, or that was told so once more (yb_now; push.c); 0 it is not */
     char *command;                     /* its repository's setup, which the person has not agreed to: not started before */
 } yc_work;
 
@@ -158,6 +159,8 @@ enum {                                 /* what happens to an item */
     YC_WE_TOLD,                        /* the one that does one handed over has been told so (YC_WORKF_TELL: until then the end of a turn is not its end) */
     YC_WE_URGE,                        /* its turn ended with files changed and nothing committed: it is told to commit (YC_WORKF_URGED) before anyone is asked
                                         * to judge it. Once: not one that was back like that, or was told so since it was last back */
+    YC_WE_NUDGE,                       /* it is the main conversation's to decide, and that has long been at rest and said nothing of it: it is told once more */
+    YC_WE_SILENT,                      /* ... nor did it then, or it reads nothing: the person's to decide. Both until it stands otherwise: then it is asked anew */
     YC_WES
 };
 bool yc_work_on(yc_lead *l, yc_work *w, int event);    /* false: not to an item as this one is; nothing changed */
@@ -165,6 +168,7 @@ yc_work *yc_lead_add(yc_lead *l, int64_t id);          /* a new idea at the end;
 /* a conversation of the person's, handed over: an item from now on. stays: that one goes on with it (it works in a worktree of its own, or there are none);
  * not: another one takes it over from it (was), started when there is room. NULL when the list is full */
 yc_work *yc_lead_hand(yc_lead *l, int64_t id, int64_t thread, bool stays);
+void yc_lead_ask_anew(yc_lead *l);                     /* another main conversation: what the one before it said nothing of is asked of this one */
 void yc_work_name(yc_work *w, const char *title);      /* its title: a line, at most YC_WORK_TITLE bytes */
 void yc_lead_places(yc_lead *l);                       /* the places grow along the list: those that did not are given anew */
 void yc_lead_sweep(yc_lead *l);                        /* those that are over, freed (once written) */
@@ -237,6 +241,8 @@ typedef struct {
 } yc_back;
 /* to the main conversation, one that is back or stuck; where the account is in it: *at, *len (what is there of it) */
 char *yc_work_back(const yc_work *w, const yc_back *b, size_t *at, size_t *len);
+/* to the main conversation: these (n of them) are still its to decide, and it said nothing of them. *at, *len: where they are in it, a line each */
+char *yc_lead_nudge(const yc_lead *l, yc_work *const *w, int n, const yc_lead_view *v, size_t *at, size_t *len);
 #define YC_WORK_FILES 200              /* files yc_work.files names, and its bytes; past them they are counted */
 #define YC_WORK_FILES_MAX (16u << 10)
 /* yc_work.files from git's words: diff --numstat -z --no-renames, and ls-files --others -z (those it does not know yet: lines(u, path) says how many

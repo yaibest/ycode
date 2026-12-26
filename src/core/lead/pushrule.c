@@ -35,8 +35,10 @@ static bool clash(const yc_work *a, const yc_work *b) {
     return false;
 }
 
+/* what is to be decided of it: by the main conversation; the person's when there is none, or it said nothing though it was told twice */
+static int decides(const yc_lead *l, const yc_work *w) { return l->thread && !(w->flags & YC_WORKF_SILENT) ? YC_FOR_LEAD : YC_FOR_PERSON; }
+
 yc_wait yc_work_waits(const yc_lead *l, const yc_work *w) {
-    const int keeper = l->thread ? YC_FOR_LEAD : YC_FOR_PERSON;   /* (no main conversation: what it would do is the person's) */
     if (yc_work_over(w->state)) return (yc_wait){ YC_FOR_NOBODY, YC_WAIT_NOTHING, 0 };
     if (w->flags & YC_WORKF_TAKEN) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_TAKEN, 0 };
     if (w->permit) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_PERMIT, 0 };
@@ -45,19 +47,24 @@ yc_wait yc_work_waits(const yc_lead *l, const yc_work *w) {
     case YC_WORK_IDEA: return (yc_wait){ YC_FOR_PERSON, YC_WAIT_YES, 0 };
     case YC_WORK_QUEUED: {   /* the first that holds, in the order the person would have to undo them */
         if (w->flags & YC_WORKF_LATER) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_LATER, 0 };
-        if (w->gone) return (yc_wait){ keeper, YC_WAIT_GONE, w->gone };
+        if (w->gone) return (yc_wait){ decides(l, w), YC_WAIT_GONE, w->gone };
         if (w->nafter) return (yc_wait){ YC_FOR_ITEM, YC_WAIT_AFTER, w->after[0] };
         if (w->command) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_COMMAND, 0 };
         if (l->mode == YC_LEAD_HAND && !(w->flags & YC_WORKF_GO)) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_START, 0 };
-        int back = 0;
-        for (int i = 0; i < l->nworks; i++) back += l->works[i]->state == YC_WORK_BACK;
-        if (back >= YC_WORK_PILE) return (yc_wait){ keeper, YC_WAIT_PILE, 0 };
+        int back = 0, whose = YC_FOR_PERSON;   /* (one that the main conversation is to judge: so is the pile) */
+        for (int i = 0; i < l->nworks; i++) {
+            const yc_work *x = l->works[i];
+            if (x->state != YC_WORK_BACK) continue;
+            back++;
+            if (!(x->flags & YC_WORKF_TAKEN) && decides(l, x) == YC_FOR_LEAD) whose = YC_FOR_LEAD;
+        }
+        if (back >= YC_WORK_PILE) return (yc_wait){ whose, YC_WAIT_PILE, 0 };
         if (l->crowded || yc_lead_running(l) >= (l->together > 0 ? l->together : 1)) return (yc_wait){ YC_FOR_ITEM, YC_WAIT_ROOM, 0 };
         for (int i = 0; i < l->nworks; i++) if (running(l->works[i]) && clash(w, l->works[i])) return (yc_wait){ YC_FOR_ITEM, YC_WAIT_CLASH, l->works[i]->id };
         return (yc_wait){ YC_FOR_APP, YC_WAIT_NOW, 0 };
     }
-    case YC_WORK_BACK: return (yc_wait){ keeper, YC_WAIT_JUDGE, 0 };
-    case YC_WORK_STUCK: return (yc_wait){ keeper, YC_WAIT_STUCK, 0 };
+    case YC_WORK_BACK: return (yc_wait){ decides(l, w), YC_WAIT_JUDGE, 0 };
+    case YC_WORK_STUCK: return (yc_wait){ decides(l, w), YC_WAIT_STUCK, 0 };
     case YC_WORK_DONE: return (yc_wait){ YC_FOR_PERSON, (w->flags & YC_WORKF_LOOK) && !(w->flags & YC_WORKF_SEEN) ? YC_WAIT_LOOK : YC_WAIT_MERGE, 0 };
     default: return w->making ? (yc_wait){ YC_FOR_APP, YC_WAIT_TREE, 0 } : w->until ? (yc_wait){ YC_FOR_APP, YC_WAIT_LIMIT, 0 } : (yc_wait){ YC_FOR_WORKER, YC_WAIT_WORK, 0 };
     }

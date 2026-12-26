@@ -467,6 +467,11 @@ void yc_errands_drop(int64_t id) {
     for (yc_thread *x = CORE.threads; x; x = x->next) if (x->errand && x->errand->batch == id) end_now(x, STOPPED);
 }
 
+bool yc_errands_of(const yc_thread *from) {
+    for (const batch *b = batches; b; b = b->next) if (b->from == from->id && !b->back) return true;   /* (a bot's look: nobody's question) */
+    return false;
+}
+
 void yc_errands_drop_of(const yc_thread *from) {
     for (batch *b = batches, *next; b; b = next) {
         next = b->next;

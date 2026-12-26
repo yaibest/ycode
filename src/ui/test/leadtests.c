@@ -198,12 +198,14 @@ static bool list_test(ui_thread *t) {
     case 11: {
         const ui_res *r = ui_res_use((yc_rkey){ RK_STATS, 0, 0, NULL }, YC_PRIO_VISIBLE);
         const char *s = r->blob ? strstr(r->blob, "\nlead\t") : NULL;
-        unsigned long n[10] = { 0 };
+        unsigned long n[12] = { 0 };
         int lists = 0, works = -1;
-        if (s) sscanf(s, "\nlead\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%d", &n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6], &n[7], &n[8], &n[9], &lists, &works);
-        counts = n[3] == 2 && n[4] == 3 && !n[5] && n[6] == 1 && !n[7] && !n[8] && !n[9] && lists == 1 && !works;   /* started, back, held up, merged, lost, not written, given up */
+        if (s) sscanf(s, "\nlead\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%d", &n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6], &n[7], &n[8], &n[9], &n[10], &n[11], &lists, &works);
+        counts = n[3] == 2 && n[4] == 3 && !n[5] && n[6] == 1 && !n[7] && !n[8] && !n[9] && !n[10] && !n[11] && lists == 1 && !works;   /* started, back, held up, merged, lost, not
+                                                                                                * written, given up; told of once more, gone to the person */
         if (STILL_WAITING(!counts, at, 5)) { if (r->state == RS_READY && !r->refreshing) ui_res_refresh((yc_rkey){ RK_STATS, 0, 0, NULL }); return true; }
-        if (!counts) fprintf(stderr, "selftest: worklist counts %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %d %d\n", n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], lists, works);
+        if (!counts) fprintf(stderr, "selftest: worklist counts %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %d %d\n", n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11],
+                             lists, works);
         fprintf(stderr, "selftest: worklist added=%d started=%d order=%d back=%d files=%d returned=%d passed=%d merged=%d freed=%d told=%d dropped=%d log=%d counts=%d\n",
                 added, started, order, back, files, returned, passed, merged, freed, told, dropped, log, counts);
         keep(project, 0);

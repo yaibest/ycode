@@ -67,6 +67,7 @@ static void call(uint8_t how, const char *json, size_t n) {
         if (untold && (w->state == YC_WORK_QUEUED || (how & 8))) w->was = 50 + i;
         if (untold) w->flags = YC_WORKF_TELL;
         if (w->state == YC_WORK_BACK && (how & 16)) w->flags |= YC_WORKF_LOOSE;
+        if ((w->state == YC_WORK_BACK || w->state == YC_WORK_STUCK) && (how & 40)) w->flags |= how & 8 ? YC_WORKF_NUDGED : YC_WORKF_SILENT;   /* the main conversation said nothing of it */
         if (i < YC_WORK_MERGED) continue;
         if (w->state <= YC_WORK_QUEUED) w->after[w->nafter++] = 2;
         w->flags |= w->state == YC_WORK_DOING ? YC_WORKF_HALT : w->state == YC_WORK_BACK ? YC_WORKF_TAKEN : 0;
@@ -88,9 +89,12 @@ static void call(uint8_t how, const char *json, size_t n) {
     yc_lead_sweep(l);
     const yc_lead_view v = { .keeper = how & 64, .project = how & 4 ? name : NULL };
     text(yc_lead_text(l, &v), YC_LEAD_TEXT);
+    yc_work *left[YC_WORKS_MAX];
+    int nleft = 0;
     for (int i = 0; i < l->nworks; i++) {
         yc_work *w = l->works[i];
         const yc_wait q = yc_work_waits(l, w);
+        if (q.whom == YC_FOR_LEAD) { if (w->flags & YC_WORKF_SILENT) abort(); left[nleft++] = w; }
         if (q.whom == YC_FOR_NOBODY || q.why == YC_WAIT_NOTHING || q.why >= YC_WAITS || (i && w->place <= l->works[i - 1]->place)) abort();
         for (int k = 0; k < w->nafter; k++) if (!yc_lead_work(l, w->after[k])) abort();
         if (w->state == YC_WORK_DONE && (w->flags & YC_WORKF_LOOSE)) abort();   /* (nothing of it is committed) */
@@ -103,6 +107,12 @@ static void call(uint8_t how, const char *json, size_t n) {
         text(yc_work_word(w, how & 8 ? "wrong" : NULL, how & 16), 128u << 10);
         text(yc_work_before(w), 4096);
         shown(w);
+    }
+    size_t at, len;
+    if (nleft) text(yc_lead_nudge(l, left, nleft, &v, &at, &len), YC_LEAD_BACK + 1024);
+    for (int i = 0; i < nleft; i++) {   /* it says nothing still: the person's, whatever is asked of it (one that waits for the others to be judged: as they are) */
+        if (!yc_work_on(l, left[i], YC_WE_SILENT)) continue;
+        if (yc_work_waits(l, left[i]).whom != YC_FOR_PERSON || yc_work_on(l, left[i], YC_WE_NUDGE)) abort();
     }
     yb_buf_free(&no);
     yyjson_doc_free(d);

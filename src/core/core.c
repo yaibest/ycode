@@ -675,6 +675,15 @@ static void on_queue(uv_timer_t *h) {
 
 void yc_queue_kick(yc_thread *t) { if (t->queue_due) uv_timer_start(&queue_timer, on_queue, 0, 0); }
 
+void yc_queues_init(uv_loop_t *loop) {
+    uv_timer_init(loop, &queue_timer);
+    uv_timer_init(loop, &throttle_timer);
+}
+void yc_queues_close(void) {
+    uv_close((uv_handle_t *)&queue_timer, NULL);
+    uv_close((uv_handle_t *)&throttle_timer, NULL);
+}
+
 /* SC8: its items could not be read. A message sent meanwhile waits in the queue, held (shown, "go on" reads them again):
  * its words are not lost. The other commands have nothing to work on: dropped, the toast said why */
 void yc_load_failed(yc_thread *t) {
@@ -2334,8 +2343,7 @@ static void cmd_quit(void) {
     if (L.in) uv_mutex_unlock(&L.lock);
     uv_close((uv_handle_t *)&L.async, NULL);
     uv_close((uv_handle_t *)&L.flush, NULL);
-    uv_close((uv_handle_t *)&queue_timer, NULL);
-    uv_close((uv_handle_t *)&throttle_timer, NULL);
+    yc_queues_close();
     yc_clients_stop();   /* a core process: its clients' connections and the endpoint */
 }
 
@@ -3303,8 +3311,7 @@ static void core_setup(void) {
     yc_res_init();
     yc_wire_on();   /* read YCODE_WIRE once, before the threads that ask */   /* before anything reaches the pool: it sets the pool's size */
     uv_async_init(&CORE.loop, &L.async, on_async);
-    uv_timer_init(&CORE.loop, &queue_timer);
-    uv_timer_init(&CORE.loop, &throttle_timer);
+    yc_queues_init(&CORE.loop);
     uv_timer_init(&CORE.loop, &L.flush);
     uv_timer_start(&L.flush, on_flush, 1000, 1000);
     yc_leads_init(&CORE.loop);

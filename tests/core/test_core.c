@@ -1195,9 +1195,10 @@ static void test_uncommitted(const char *dir) {
     CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"return\",\"wrong\":\"Commit it.\"}]}") == YC_LEADNO_OK && loop_until(was_given) && given_as("Commit it.", NULL));
     ends(t, "I still may not.");
     CHECK(loop_until(w_loose) && !lw->job && !strcmp(lw->report, "I still may not.") && !given && log_has(YC_WL_URGED, YC_BY_APP, 1) && k->queue[0].reports == 2);
-    /* somebody else commits it: what is asked for next is looked at anew */
+    /* somebody else commits it: what is asked for next is looked at anew (the main conversation had said nothing of it: it is another thing now) */
+    lw->flags |= YC_WORKF_SILENT;
     run_git(tree, "git add -A && git commit -qm blue");
-    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_BAD && w_loose() && loop_until(w_whole) && lw->tip && strcmp(lw->tip, lw->base) && !(lw->flags & YC_WORKF_EMPTY));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_BAD && w_loose() && loop_until(w_whole) && lw->tip && strcmp(lw->tip, lw->base) && !(lw->flags & (YC_WORKF_EMPTY | YC_WORKF_SILENT)));
     /* ... and the main conversation told of it anew, with the change itself: it was told that it cannot pass */
     CHECK(k->queue[0].reports == 3 && strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 0.") && strstr(k->queue[0].text, "I still may not.\n\nIts change:\n\n```diff\ndiff --git a/a.txt b/a.txt\n") && strstr(k->queue[0].text, " one\n+blue\n") && strstr(k->queue[0].text, "+new\n```\n\nJudge it with"));
     CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_OK && lw->state == YC_WORK_DONE);
@@ -1235,6 +1236,147 @@ static void test_uncommitted(const char *dir) {
     yc_store_close();
 }
 
+/* plan 30: what is left to the main conversation, and that says nothing of it though it is at rest: it is told once more, then it is the person's to decide.
+ * One that reads nothing now is not told: the person's at once. Whoever keeps the list next is asked anew */
+static bool at_work(const yc_thread *t) { return t->status == TH_STARTING || t->status == TH_RUNNING; }
+static void none_wait(yc_thread *t) { while (t->nqueue) { t->nqueue--; free(t->queue[t->nqueue].text); free(t->queue[t->nqueue].cards); } }
+static bool quiet(yc_lead *l, yc_thread *k, double secs) {   /* so many seconds later: the list looked at; whether nobody was told anything */
+    if (k->ended_at > 0) k->ended_at -= secs;
+    for (int i = 0; i < l->nworks; i++) if (l->works[i]->left > 0) l->works[i]->left -= secs;
+    yb_replace(&given, NULL);
+    yc_lead_due(l);
+    yc_leads_run();
+    return !given && !k->nqueue && !k->queue_due;
+}
+static void test_silent(const char *dir) {
+    char path[1100], root[1100], tree[1200], other[1200];
+    snprintf(path, sizeof path, "%s/silent.db", dir);
+    snprintf(root, sizeof root, "%s/silent", dir);
+    snprintf(tree, sizeof tree, "%s/silent-blue", dir);
+    snprintf(other, sizeof other, "%s/silent-green", dir);
+    CORE.threads = NULL;
+    CORE.projects = NULL;
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    run_git(root, "git init -q -b main && echo one > a.txt && git add -A && git commit -qm one");
+    yc_settings_set("intros.auto", "false", 0);
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    lp = p->id;
+    uv_os_setenv("YCODE_REPORT_THROTTLE_SECS", "0");
+    yc_leads_init(&CORE.loop);
+    yc_queues_init(&CORE.loop);
+    ya_driver keeps_it = YA_DRIVER_CLAUDE;
+    keeps_it.prompt = keep_prompt;
+    yc_thread *k = a_thread(lp, "main"), *o = a_thread(lp, "another");
+    k->driver = o->driver = &keeps_it;
+    k->session = yb_strdup("k1");
+    o->session = yb_strdup("o1");
+    CHECK(KEEP(k->id) == YC_LEADNO_OK);
+    yc_lead *l = yc_lead_of(lp);
+    yc_leads_start();
+    yc_leads_stats was, now;
+    yc_leads_get_stats(&was);
+
+    /* back, and told so; its turn ends without a word of it */
+    yc_thread *t = does_one(l, k, &keeps_it, "blue", root, tree, "ycode/blue");
+    run_git(tree, "echo blue >> a.txt && git commit -qam blue");
+    ends(t, "It is blue.");
+    CHECK(loop_until(was_given) && strstr(given, "item #1 of the list is back") && lw->state == YC_WORK_BACK && at_work(k));
+    CHECK(quiet(l, k, 5000) && !(lw->flags & YC_WORKF_NUDGED));   /* (it is at work) */
+    ends(k, "This is a list of notes.");
+    lw->left = yb_now();
+    CHECK(quiet(l, k, 0) && quiet(l, k, YC_LEAD_JUDGE_SECS - 5) && !(lw->flags & YC_WORKF_NUDGED) && log_has(YC_WL_NUDGED, YC_BY_APP, 0));
+    char *no = NULL;                                               /* (what it asked somebody to look up is still to come) */
+    const yc_errand_ask ask = { .kind = YC_ERRAND_CODE, .question = "Where is it?" };
+    if (yc_errands_send(k, &ask, 1, 0, &no)) {
+        CHECK(yc_errands_of(k) && !yc_errands_of(o) && quiet(l, k, 10) && !(lw->flags & YC_WORKF_NUDGED));
+        yc_errands_drop_of(k);
+    } else printf("  (no agent here to send: not tried while an errand of its is out)\n");
+    free(no);
+    CHECK(!yc_errands_of(k));
+    CHECK(!quiet(l, k, 0) && (lw->flags & YC_WORKF_NUDGED) && lw->state == YC_WORK_BACK && list_says("\"flags\":1024") && log_has(YC_WL_NUDGED, YC_BY_APP, 1));
+    CHECK(loop_until(was_given) && given_as("[From ycode: this item of the list still waits for you. This is not a message of the person.]\n\n#1 blue | back: waits for your verdict (thread ", "it is put before them next.") && at_work(k));
+    ends(k, "Yes.");
+    lw->left = yb_now();
+    CHECK(quiet(l, k, YC_LEAD_JUDGE_SECS - 5) && !(lw->flags & YC_WORKF_SILENT) && !yc_lead_for_person(l));
+    CHECK(quiet(l, k, 10) && lw->flags == YC_WORKF_SILENT && yc_lead_for_person(l) == 1 && lw->asked > 0 && log_has(YC_WL_SILENT, YC_BY_APP, 1) && log_has(YC_WL_NUDGED, YC_BY_APP, 1));
+    CHECK(list_says("\"whom\":1,\"why\":17") && quiet(l, k, 100000) && log_has(YC_WL_SILENT, YC_BY_APP, 1));   /* (the person's: and nobody is told again) */
+    lw->asked -= 60;
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_OK && lw->state == YC_WORK_DONE && !lw->flags && !yc_lead_for_person(l));
+    size_t nlog = 0;
+    char *log = yc_store_lead_log_json(lp, 0, &nlog);
+    CHECK(log && strstr(log, "\"waited\":6"));   /* (seconds it went no further without the person: this week's) */
+    free(log);
+
+    /* its turn was stopped, and its queue is held: it does not read that one is back */
+    t = does_one(l, k, &keeps_it, "green", root, other, "ycode/green");
+    run_git(other, "echo green >> a.txt && git commit -qam green");
+    k->queue_held = true;
+    ends(t, "It is green.");
+    CHECK(loop_until(w_back) && k->nqueue == 1 && !given);
+    quiet(l, k, YC_LEAD_JUDGE_SECS - 5);
+    CHECK(!(lw->flags & YC_WORKF_SILENT));
+    quiet(l, k, 10);
+    CHECK(lw->flags == YC_WORKF_SILENT && k->nqueue == 1 && k->queue[0].reports == 1 && !given && log_has(YC_WL_SILENT, YC_BY_APP, 2) && log_has(YC_WL_NUDGED, YC_BY_APP, 1) && yc_lead_for_person(l) == 1);
+    /* another one keeps the list: that is asked, after as long */
+    CHECK(KEEP(o->id) == YC_LEADNO_OK && !lw->flags && !yc_lead_for_person(l) && quiet(l, o, 0) && lw->left > 0 && quiet(l, o, YC_LEAD_JUDGE_SECS - 5) && !lw->flags);
+    CHECK(!quiet(l, o, 10) && lw->flags == YC_WORKF_NUDGED && loop_until(was_given) && strstr(given, "[From ycode: this item of the list still waits for you.") && at_work(o) && k->nqueue == 1);
+    ends(o, "Hm.");
+    /* over an end of the app: that it was told is known, and it has as long again */
+    yc_lead_save(l);
+    yc_leads_free();
+    yc_leads_load(0);
+    l = yc_lead_of(lp);
+    lw = yc_lead_work(l, 2);
+    o->ended_at = 0;
+    CHECK(lw && lw->flags == YC_WORKF_NUDGED && lw->left == 0 && quiet(l, o, 0) && quiet(l, o, YC_LEAD_JUDGE_SECS - 5) && lw->flags == YC_WORKF_NUDGED && quiet(l, o, 10) && lw->flags == YC_WORKF_SILENT);
+    /* it has no tools of ycode's any more: it could decide nothing */
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":2,\"verdict\":\"return\",\"wrong\":\"greener\"}]}") == YC_LEADNO_OK && loop_until(was_given) && !lw->flags);
+    ends(t, "Greener.");
+    CHECK(loop_until(was_given) && strstr(given, "item #2 of the list is back"));
+    ends(o, "Hm.");
+    lw->left = yb_now();
+    yc_settings_set("agents.ycodeTools", "false", 0);
+    CHECK(quiet(l, o, YC_LEAD_JUDGE_SECS + 1) && lw->flags == YC_WORKF_SILENT && log_has(YC_WL_NUDGED, YC_BY_APP, 2) && log_has(YC_WL_SILENT, YC_BY_APP, 4));
+    yc_settings_set("agents.ycodeTools", NULL, 0);
+    /* two of them: told of both at once. The person stopped that turn: it does not begin again by itself */
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"title\":\"red\",\"said\":\"red\"}]}") == YC_LEADNO_OK && KEEP(k->id) == YC_LEADNO_OK && !lw->flags);
+    yc_work *red = l->works[l->nworks - 1];
+    red->state = YC_WORK_BACK;
+    red->changed = true;
+    none_wait(k);
+    k->queue_held = false;
+    k->ended_at = 0;
+    CHECK(quiet(l, k, 0) && !quiet(l, k, YC_LEAD_JUDGE_SECS + 1) && lw->flags == YC_WORKF_NUDGED && red->flags == YC_WORKF_NUDGED && k->nqueue == 1 && k->queue[0].reports == 1);
+    CHECK(loop_until(was_given) && strstr(given, "[From ycode: these 2 items of the list still wait for you.") && at_work(k));
+    yb_replace(&given, NULL);
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":2,\"verdict\":\"return\",\"wrong\":\"greener still\"}]}") == YC_LEADNO_OK && loop_until(was_given) && !lw->flags && red->flags == YC_WORKF_NUDGED);
+    ends(t, "Greener still.");
+    CHECK(loop_until(w_back) && k->nqueue == 1);
+    none_wait(k);
+    yc_ev_turn_ended(k, "cancelled", NULL);
+    lw->left = red->left = yb_now();
+    CHECK(quiet(l, k, YC_LEAD_JUDGE_SECS + 1) && lw->flags == YC_WORKF_SILENT && red->flags == YC_WORKF_SILENT && yc_lead_for_person(l) == 2);
+    yc_leads_get_stats(&now);
+    CHECK(now.nudged - was.nudged == 4 && now.silent - was.silent == 6 && log_has(YC_WL_NUDGED, YC_BY_APP, 4) && log_has(YC_WL_SILENT, YC_BY_APP, 6));
+    /* its account is at its limit, for hours maybe: not told, and theirs meanwhile. What it reads next says so, and that it still may decide */
+    CHECK(KEEP(o->id) == YC_LEADNO_OK && !lw->flags && !red->flags && quiet(l, o, 0));
+    o->limit_until = (int64_t)yb_now() + 5000;
+    CHECK(quiet(l, o, YC_LEAD_JUDGE_SECS - 5) && !lw->flags && quiet(l, o, 10) && lw->flags == YC_WORKF_SILENT && red->flags == YC_WORKF_SILENT && log_has(YC_WL_NUDGED, YC_BY_APP, 4));
+    o->limit_until = 0;
+    send_to(o, "How is it?", NULL);
+    CHECK(given && strstr(given, "\n#2 green | back: to be judged (thread ") && strstr(given, "; put before the person, as you said nothing of it: your verdict still counts)\n"));
+
+    yb_replace(&given, NULL);
+    yc_leads_close();
+    yc_leads_free();
+    yc_queues_close();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    uv_os_unsetenv("YCODE_REPORT_THROTTLE_SECS");
+    yc_store_close();
+}
+
 int main(void) {
     char tpl[1024], dir[1024];
     size_t n = sizeof tpl - 32;
@@ -1256,6 +1398,7 @@ int main(void) {
     test_handover(dir);
     test_reminder(dir);
     test_uncommitted(dir);
+    test_silent(dir);
     test_search_words();
     free(answered);
     yb_fs_rmtree(dir, 8, NULL);
