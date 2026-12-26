@@ -99,6 +99,25 @@ def cwd():   # where the session works: its folder, or the worktree it went into
 def set_name(title):   # as 2.1.319: session_title_changed after each rename
     with open(name_file(), "w", encoding="utf-8") as f: f.write(title)
     send({"type": "system", "subtype": "session_title_changed", "title": title, "session_id": SESSION})
+def added():   # what this start adds to the system prompt (--append-system-prompt-file)
+    at = next((i + 1 for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file"), 0)
+    if not 0 < at < len(sys.argv) or not os.path.exists(sys.argv[at]): return ""
+    with open(sys.argv[at], encoding="utf-8") as f: return f.read()
+ADDED = added()
+# What the model of a session has of what it was told. Its system prompt is the one the session began with: Claude Code keeps that and gives it again at
+# each --resume, whatever a later start adds, until the session is compacted (2.1.267 on; tried with 2.1.355 on 2026-12-27). And what was said since
+def context_file(): return os.path.join(os.environ.get("YCODE_DATA_DIR", "/tmp"), "mock-claude-context-" + SESSION)
+def context():
+    if not os.path.exists(context_file()): return {"system": ADDED, "said": ""}
+    with open(context_file(), encoding="utf-8") as f: return json.load(f)
+def hears(text, compacted=False):   # a message comes; compacted: what was said before is gone, and the system prompt is this start's
+    c = {"system": ADDED, "said": ""} if compacted else context()
+    c["said"] += text.split("ycode ops:", 1)[0].split("memory ops:", 1)[0] + "\n"   # (not the words those ask after)
+    with open(context_file() + ".tmp", "w", encoding="utf-8") as f: json.dump(c, f)
+    os.replace(context_file() + ".tmp", context_file())
+def told(words):   # which of them it was told: "1,0"
+    c = context()
+    return ",".join(str(int(w in c["system"] or w in c["said"])) for w in words)
 EFFORT_ARG = next((a[len("--effort="):] for a in sys.argv if a.startswith("--effort=")), "-")
 if os.environ.get("YCODE_DATA_DIR") and os.environ.get("YCODE_PROBE_RUN"):   # the catalog's probe (catalog.c): counted apart, and
     # it must not read the person's settings (their hooks would run): --setting-sources= with nothing
@@ -198,10 +217,7 @@ def memory_ops(text):   # bot memory (docs/design/bot/memory.md): MEMORY.md writ
             import shutil
             shutil.rmtree(os.path.join("skills", op["rmskill"]))
             out.append("removed " + op["rmskill"])
-        elif "told" in op:   # what its system prompt holds of these words (BOTSKILL: its folder's rules, its skills)
-            sysf = sys.argv[sys.argv.index("--append-system-prompt-file") + 1] if "--append-system-prompt-file" in sys.argv else ""
-            sysp = open(sysf, encoding="utf-8").read() if sysf and os.path.exists(sysf) else ""
-            out.append("told " + ",".join(str(int(w in sysp)) for w in op["told"]))
+        elif "told" in op: out.append("told " + told(op["told"]))   # which of these words it was told (BOTSKILL: its folder's rules, its skills)
         elif "saw" in op: out.append("saw " + text.split("memory ops:", 1)[0].strip())
         elif "sleep" in op:   # (the turn still running meanwhile: the owner's save in the editor, BOTWORK)
             time.sleep(op["sleep"])
@@ -355,7 +371,7 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
     # "sub": a sub-agent's call; {"run": command}: a Bash call that runs it (plan 25: git worktree add...); {"enter": path},
     # {"exit": true}: EnterWorktree and ExitWorktree as 2.1.355 says them (batch 25 AW3), with "ask" its own question first;
     # "$tree" in any of them: the folder create_worktree made last. {"edit": path, "text": all of it}: a file written with its Write tool.
-    # Plan 30: {"told": [words]}: which of them its system prompt has;
+    # Plan 30: {"told": [words]}: which of them it was told, in its system prompt or since;
     # {"names": true}: ycode's tools it has; {"saw": true}: what its message had before "ycode ops:"
     import re
     name, spec = text.split("ycode ops:", 1)[1].strip().split(None, 1)
@@ -429,9 +445,7 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
             continue
         if "sleep" in op: time.sleep(op["sleep"]); continue
         if "told" in op or "names" in op or "saw" in op:
-            sysf = sys.argv[sys.argv.index("--append-system-prompt-file") + 1] if "--append-system-prompt-file" in sys.argv else ""
-            sysp = open(sysf, encoding="utf-8").read() if sysf and os.path.exists(sysf) else ""
-            out.append({"told": ",".join(str(int(w in sysp)) for w in op["told"])} if "told" in op else {"names": " " + " ".join(ycode_tools()) + " "} if "names" in op
+            out.append({"told": told(op["told"])} if "told" in op else {"names": " " + " ".join(ycode_tools()) + " "} if "names" in op
                        else {"saw": text.split("ycode ops:", 1)[0]})
             continue
         slot = {"tool": op["tool"]}
@@ -784,6 +798,7 @@ def turn(text):
     elif text.startswith("/context"):   # a local command: its answer whole, nothing streamed (as 2.1.319)
         assistant([{"type": "text", "text": "## Context Usage\n\n**Tokens:** 25.3k / 200k (13%)"}])
     elif text.startswith("/compact"):   # status compacting, then its boundary (captured 2026-11-27)
+        hears("", compacted=True)
         send({"type": "system", "subtype": "status", "status": "compacting", "session_id": SESSION})
         time.sleep(0.3)
         send({"type": "system", "subtype": "status", "status": None, "compact_result": "success", "session_id": SESSION})
@@ -905,14 +920,13 @@ def turn(text):
             tool_result(tu, got)
         say("replied: " + got)
     elif "which group" in text:   # plan 26 (GROUP): a project group's words in its system prompt, a change of its members before the message
-        sp = next((open(sys.argv[i + 1], encoding="utf-8").read() for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file" and i + 1 < len(sys.argv)), "")
+        sp = context()["system"]
         folders = [l.split("  ", 1)[1] for l in sp.splitlines() if l.startswith("- [") and "  " in l]
         say("group=%d members=%d paths=%d looks=%d mode=%s delta=%d" % ("# This project group" in sp, len(folders), all(os.path.isdir(f) for f in folders), "look_into" in sp,
             next((a[len("--permission-mode="):] for a in sys.argv if a.startswith("--permission-mode=")), "-"), "[ycode: the members of this project group changed" in text)
             + (" back=" + text.split("say it back: ", 1)[1].strip() if "say it back: " in text else ""))
-    elif "what do you remember" in text:   # a bot's memory in its system prompt (--append-system-prompt-file), BOTDELTA
-        sp = next((open(sys.argv[i + 1], encoding="utf-8").read() for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file" and i + 1 < len(sys.argv)), "")
-        say("remembered: " + ("yes" if "SEED-FACT" in sp else "no"))
+    elif "what do you remember" in text:   # a bot's memory as it was told it, BOTDELTA
+        say("remembered: " + ("yes" if told(["SEED-FACT"]) == "1" else "no"))
     elif "[ycode: your owner has just made you" in text:   # batch 21 (BOTNEW): it speaks first
         import re
         m = re.search(r"locale ([A-Za-z-]+)", text)
@@ -1011,7 +1025,7 @@ for line in sys.stdin:
     elif kind == "user":
         content = msg.get("message", {}).get("content", [])
         text = " ".join(b.get("text", "") for b in content if isinstance(b, dict))
-        if ACTIVE.is_set(): STEERS.append(text); continue   # into the running turn
+        if ACTIVE.is_set(): STEERS.append(text); hears(text); continue   # into the running turn
         if (os.environ.get("YCODE_DATA_DIR") and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-lost"))
                 and any(a.startswith("--resume") for a in sys.argv)):   # the stored session gone: out before system/init, as Claude Code does
             sys.stderr.write("No conversation found with session ID: %s\n" % SESSION)
@@ -1021,5 +1035,6 @@ for line in sys.stdin:
             sys.exit(1)
         if os.environ.get("YCODE_DATA_DIR"):   # the prompt as it came, for the agent-switch test
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-prompt.txt"), "w", encoding="utf-8") as f: f.write(text)
+        hears(text)
         if text.startswith("name yourself "): set_name(text[len("name yourself "):])   # renamed in the CLI itself (its /rename)
         turn(text)

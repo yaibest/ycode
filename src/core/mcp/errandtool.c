@@ -22,10 +22,9 @@ static const char TOOL[] =
 
 const char *yc_errandtool_list(void) { return TOOL; }
 
-const char *yc_errandtool_when(void) {
-    return "\nReading much to learn little fills your context. When an answer takes reading more than about three files, or looking on the web, send it out with look_into "
-           "(several questions in one call) and keep only what comes back. Read for yourself what you are about to change.\n";
-}
+#define WHEN "\nReading much to learn little fills your context. When an answer takes reading more than about three files, or looking on the web, send it out with look_into " \
+             "(several questions in one call) and keep only what comes back."
+const char *yc_errandtool_when(bool changes) { return changes ? WHEN " Read for yourself what you are about to change.\n" : WHEN "\n"; }
 
 bool yc_errandtool_offered(const yc_thread *t) { return t && !t->bot_low && yc_errand_can(); }
 

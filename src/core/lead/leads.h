@@ -76,14 +76,24 @@ void yc_lead_take_over(yc_lead *l, yc_work *w, struct ya_conv *t);   /* t goes o
 const char *yc_lead_works_in(const struct ya_conv *t, const char **branch, const char **base);
 
 /* ---- keeper.c: what the main conversation is told, and what the person said in it ---- */
+/* What a conversation's agent was told last of keeping the list (ya_conv.part_told). An agent that goes on with its session has the system prompt that
+ * session began with, whatever it is started with later (Claude Code from 2.1.267 on, until it is compacted; Codex 0.178; both tried on 2026-12-27): a
+ * conversation that has a session is told in front of a message, and what it was told is kept in its row */
+enum { YC_PART_NONE,    /* nothing */
+       YC_PART_KEEPS,   /* that it keeps it: its part, which it still has */
+       YC_PART_OVER,    /* that it keeps it no longer */
+       YC_PART_LOST };  /* one or the other, and it may not have that any more: it is told again how it is */
 bool yc_lead_keeps(const struct ya_conv *t);    /* it keeps its project's list, and can: it has the tools */
 char *yc_lead_brief(const struct ya_conv *t);   /* its part, for its session's start; NULL it keeps none */
 yc_lead_view yc_lead_view_for(const struct ya_conv *t, const yc_lead *l);
 char *yc_lead_told(struct ya_conv *t, const yc_lead *l);   /* the list as text, for its agent, which has seen it so from now on */
-/* before a message to its agent: the list when it is other than that has seen it (all of it to a new session, or after a compaction), or that it keeps none
- * any more. NULL nothing; malloc'd */
+/* before a message to its agent: its part, when its session does not have it, and all of the list; the list when it is other than that has seen it; or
+ * that it keeps none any more. NULL nothing; malloc'd */
 char *yc_lead_delta(struct ya_conv *t);
-void yc_lead_unseen(struct ya_conv *t);         /* its agent has lost sight of it: compacted, another session, another agent */
+/* its part in a line, for right before the words of a message; NULL it keeps no list, or its agent began before it did (it has none of the tools yet) */
+const char *yc_lead_reminder(const struct ya_conv *t);
+const char *yc_lead_unreminded(const char *text);   /* the words after it, or text as it is */
+void yc_lead_unseen(struct ya_conv *t);         /* its agent may have lost sight of both: compacted, gone back, another session, another agent */
 void yc_lead_unheard(struct ya_conv *t);        /* its turn failed or was stopped: with nothing from its agent, that may never have got the message and what went before it */
 void yc_lead_restart(struct ya_conv *t);        /* between two turns: its agent begins anew when its part is another than it began with */
 bool yc_lead_no_push(const struct ya_conv *t);  /* the main conversation has it do an item: `git push` of its agent goes nowhere and says to ask the person (WL6) */

@@ -312,7 +312,7 @@ void test_store(void) {
               "DROP TABLE project_intros; DROP TABLE group_members; ALTER TABLE projects DROP COLUMN kind;"   /* 41, 42 */
               "ALTER TABLE threads DROP COLUMN account_ok;"   /* 44 */
               "DROP TABLE command_consents;"   /* 48 */
-              "DROP TABLE work_log; DROP TABLE works; DROP TABLE leads;"   /* 49 */
+              "DROP TABLE work_log; DROP TABLE works; DROP TABLE leads; ALTER TABLE threads DROP COLUMN part_told;"   /* 49 */
               "PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"

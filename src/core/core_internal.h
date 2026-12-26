@@ -345,6 +345,7 @@ typedef struct ya_conv {
     char *skills_seen;                     /* ... and its skills (botskill.c): what its session has, NULL not known */
     char *list_seen;                       /* plan 30: it keeps its project's list of work: the list as its session was told it last
                                             * (lead/keeper.c), NULL not at all, or lost from its context; at most YC_LEAD_TEXT */
+    int part_told;                         /* ... and what its agent was told last of keeping one: YC_PART_* (lead/leads.h), in its row */
     bool keeps;                            /* ... and its agent began knowing that it keeps one (its instructions, its tools) */
     bool no_push;                          /* plan 30: its agent began with what it pushes going nowhere (yc_lead_no_push) */
     char *mem_seen;                        /* a bot's home: the memory view its session was given last (its instructions, a

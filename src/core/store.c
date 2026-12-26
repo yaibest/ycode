@@ -545,7 +545,8 @@ static void migrate(void) {
         "PRAGMA user_version = 48",
     };
     if (user_version() < 48 && !migrate_to(48, to48, sizeof to48 / sizeof to48[0])) return;
-    /* 49 (plan 30 WL1; storelead.c): a project's list of work, at most one; its items; what happened to them, and the numbers (n: tokens, seconds) */
+    /* 49 (plan 30 WL1; storelead.c): a project's list of work, at most one; its items; what happened to them, and the numbers (n: tokens, seconds);
+     * what a conversation's agent was told last of keeping it (YC_PART_*, lead/leads.h) */
     static const char *const to49[] = {
         ("CREATE TABLE IF NOT EXISTS leads(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,"
          " thread_id INTEGER NOT NULL DEFAULT 0, mode INTEGER NOT NULL DEFAULT 0, opts TEXT)"),
@@ -559,6 +560,7 @@ static void migrate(void) {
          " work_id INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, kind INTEGER NOT NULL, whose INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, text TEXT)"),
         "CREATE INDEX IF NOT EXISTS work_log_lead ON work_log(lead_id, id)",
         "CREATE INDEX IF NOT EXISTS work_log_work ON work_log(work_id)",
+        "ALTER TABLE threads ADD COLUMN part_told INTEGER NOT NULL DEFAULT 0",
         "PRAGMA user_version = 49",
     };
     if (user_version() < 49) migrate_to(49, to49, sizeof to49 / sizeof to49[0]);
@@ -1477,7 +1479,7 @@ void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u)
     }
     sqlite3_finalize(st);
     st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until, handoff, handoff_from, parked, want_config, worktree_id, refs_ns, agent_next, origin, resume_at, limit_until, limit_item, (SELECT base_oid FROM worktrees WHERE worktrees.id = threads.worktree_id),"
-              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken, seen_turn, auto_approve, bot_low, at_worktree, account_ok FROM threads WHERE deleted = 0"
+              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken, seen_turn, auto_approve, bot_low, at_worktree, account_ok, part_told FROM threads WHERE deleted = 0"
               " AND project_id IN (SELECT id FROM projects WHERE deleted = 0) AND (?1 = 0 OR project_id = ?1)"   /* (not a set-aside project's) */
               " ORDER BY updated DESC, id DESC");
     if (st) sqlite3_bind_int64(st, 1, project);
@@ -1495,6 +1497,7 @@ void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u)
         r.bot_low = sqlite3_column_int(st, 44) != 0;
         r.at_worktree = sqlite3_column_int64(st, 45);
         r.account_ok = sqlite3_column_int(st, 46) != 0;
+        r.part_told = sqlite3_column_int(st, 47);
         cb->thread(u, &r);
     }
     sqlite3_finalize(st);
@@ -1839,6 +1842,12 @@ void yc_store_set_handoff(int64_t thread, int turn) {
 void yc_store_set_account_ok(int64_t thread, bool ok) {
     sqlite3_stmt *st = prep_kept("UPDATE threads SET account_ok = ? WHERE id = ?");
     sqlite3_bind_int(st, 1, ok); sqlite3_bind_int64(st, 2, thread);
+    step_kept(st);
+}
+
+void yc_store_set_part_told(int64_t thread, int part) {
+    sqlite3_stmt *st = prep_kept("UPDATE threads SET part_told = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, part); sqlite3_bind_int64(st, 2, thread);
     step_kept(st);
 }
 

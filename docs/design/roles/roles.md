@@ -64,7 +64,7 @@ Agent（CLI：claude-code、codex-cli、agy、ACP 的…）       已有：agent
 | Codex | `thread/start` 和 `thread/resume` 的 `developerInstructions`，续接时也带上 | 0.172 的 schema |
 | ACP | 协议里没有对应的字段：作为一段“[ycode 角色设定]”拼在这个会话的第一条消息前面；会话不能续接、重新开始时再拼一次。设置页在这类 agent 上写明“这个 agent 没有系统提示，背景作为第一条消息的一部分发出” | ACP v1 |
 
-- Claude 的系统提示不记在会话记录里，`--resume` 时按这次的参数重建，所以中途改了背景，下次启动就生效。Codex 续接时也会带上新的 `developerInstructions`。
+- 中途改了背景，新会话里生效。已经在的会话续接时也带上新的，但 agent 看到的还是会话开头那份：Claude Code 从 2.1.267 起是这样，要到压缩以后才换；Codex 0.178 也是（2026-12-27 用真的试过；写这份设计时的 Claude Code 还会按这次的参数重建）。怎么补见 [known-issues.md](../../known-issues.md)。
 - 交出去的只有用户写的背景。调度要用的说明（名册、工具怎么用）放在 ycode 的 MCP 服务里（[调度](dispatch.md) J13），不混进背景。
 
 ## J3 续接身份带上角色

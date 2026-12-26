@@ -728,9 +728,18 @@ static void files_free(yc_files *f) { ya_files_clear(f); }
 
 static bool steer_agent(yc_thread *t, const char *text, const yc_files *f) {
     char *full = yc_group_mentions(t, text);   /* plan 26: a member's file by its folder */
+    const char *part = yc_lead_reminder(t);    /* plan 30 */
+    if (part) { char *with = yb_printf("%s%s", part, full ? full : text); free(full); full = with; }
     bool ok = t->driver->steer(t, full ? full : text, f);
     free(full);
     return ok;
+}
+
+static bool went_as(yc_thread *t, const char *said, const char *text) {   /* what was said, as steer_agent sent it (without the reminder) */
+    char *full = yc_group_mentions(t, said);
+    const bool is = !strcmp(full ? full : said, text);
+    free(full);
+    return is;
 }
 
 /* the person's own words, or an automation of theirs: from here it may start as many threads as one may (mcp.c MCP_STARTS) */
@@ -765,13 +774,14 @@ static bool steer(yc_thread *t, const char *text, const char *files_json) {
 }
 
 void yc_ev_steer_failed(yc_thread *t, const char *text) {
-    char *as_written = NULL;   /* TS2: one translated first went as its translation: queued as the person wrote it */
+    char *as_written = NULL;   /* TS2: one translated first went as its translation: queued as the person wrote it (plan 26: one that names a member's file too) */
+    text = yc_lead_unreminded(text);
     for (int i = t->nitems - 1; i >= 0; i--) {   /* its row says where it went */
         yc_item *s = &t->items[i];
         if (s->kind != IT_STEER || s->status != 0 || !s->text.p) continue;
         char *sent = NULL;
-        bool mine = !strcmp(s->text.p, text) ||
-                    (s->detail && yc_send_state(s->detail, strlen(s->detail), &sent) == YC_SEND_DONE && sent && !strcmp(sent, text));
+        bool mine = went_as(t, s->text.p, text) ||
+                    (s->detail && yc_send_state(s->detail, strlen(s->detail), &sent) == YC_SEND_DONE && sent && went_as(t, sent, text));
         free(sent);
         if (!mine) continue;
         if (strcmp(s->text.p, text)) as_written = yb_strndup(s->text.p, s->text.len);
@@ -1737,7 +1747,8 @@ void yc_bot_threads_follow(int64_t project, const char *role, const char *was) {
 
 /* ---- prompts ---- */
 
-typedef struct { char *text; yc_files files; unsigned gen; int64_t thread; } pending_prompt;   /* gen: t->turn_gen when sent */
+/* gen: t->turn_gen when sent. words: where in text what was written begins, after all that goes in front of it; -1 it is ycode's own */
+typedef struct { char *text; yc_files files; unsigned gen; int64_t thread; ptrdiff_t words; } pending_prompt;
 
 static void pending_free(pending_prompt *p) {
     ya_files_clear(&p->files);
@@ -1865,11 +1876,13 @@ static void prompt_to_agent(int64_t thread, void *u) {
             return;
         }
         if (!t->drv) { yc_config_keep(t); t->keeps = yc_lead_keeps(t); }   /* J59: an agent to start: what was in effect (a crash saw it not go). Plan 30: as it is told its part */
+        const bool command = p->text && *p->text == '/';   /* (one of the CLI's own: with something before it, it is none. The next message says what changed) */
+        const char *part = command || p->words < 0 ? NULL : yc_lead_reminder(t);   /* plan 30 */
+        if (part) { char *with = yb_printf("%.*s%s%s", (int)p->words, p->text, part, p->text + p->words); free(p->text); p->text = with; }
         char *full = yc_group_mentions(t, p->text);   /* plan 26: "@<member>/a file" by its folder */
         if (full) { free(p->text); p->text = full; }
         /* a bot's home: its MEMORY.md changed since its running session saw it: the change before the message (a session
          * to start gets it whole with its instructions) */
-        const bool command = p->text && *p->text == '/';   /* (one of the CLI's own: with something before it, it is none. The next message says what changed) */
         char *list = command ? NULL : yc_lead_delta(t);   /* plan 30: the list of work it keeps, when it is other than it saw */
         if (list) { char *with = yb_printf("%s%s", list, p->text ? p->text : ""); free(p->text); p->text = with; free(list); }
         char *delta = t->drv && !command ? yc_bot_memory_delta(t) : NULL;
@@ -1921,6 +1934,8 @@ static void prompt_send(yc_thread *t, int seq, const char *text, const char *fil
         }
         t->handoff_sent = true;   /* the turn's end clears it (state.c): one that fails, the next message carries it again */
     } else p->text = yb_strdup(text);
+    const char *title = t->items[at].title;
+    p->words = title && !strcmp(title, "report") ? -1 : (ptrdiff_t)(strlen(p->text) - strlen(text));   /* (they end it, up to here) */
     char *named_shown = NULL;   /* J10: the user item's output: the ids named, a line each, \x1f, what the agent was told */
     if (t->named_note) {   /* J10: what the agent is told of the roles named (not in the person's own message shown) */
         char *with = yb_printf("%s%s", p->text, t->named_note);
@@ -1939,6 +1954,7 @@ static void prompt_send(yc_thread *t, int seq, const char *text, const char *fil
         t->interrupted = false;
         if (!continuing) {
             char *with = yb_printf("%s\n\n%s", YC_CONTINUE_NOTICE, p->text);
+            if (p->words >= 0) p->words += (ptrdiff_t)(strlen(with) - strlen(p->text));
             free(p->text);
             p->text = with;
         }
@@ -3109,6 +3125,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->wt_state = r->worktree_id ? r->worktree_state : YC_WT_NONE;
     t->at_tree = r->at_worktree;
     t->account_ok = r->account_ok;
+    t->part_told = r->part_told && r->turn_open ? YC_PART_LOST : r->part_told;   /* (cut off when the app went: the message with it may never have got there) */
     if (r->want_config && *r->want_config == '{' && strlen(r->want_config) < 4096) t->want_config = yb_strdup(r->want_config);
     if (r->config_now && *r->config_now == '{' && strlen(r->config_now) < 4096) t->config_now = yb_strdup(r->config_now);
     t->loaded = false;

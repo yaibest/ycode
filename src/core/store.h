@@ -55,6 +55,7 @@ typedef struct {
     bool bot_low;                 /* batch 21 BT3: others speak in it: a tier lower (schema 38) */
     bool account_ok;              /* its session goes on under another account than the one that began it (schema 44) */
     int64_t at_worktree;          /* the attached worktree its agent works in, 0 its own folder (schema 40) */
+    int part_told;                /* what its agent was told last of keeping the project's list: YC_PART_* (lead/leads.h; schema 49) */
 } yc_thread_row;
 
 typedef struct {
@@ -256,6 +257,7 @@ void yc_store_set_parent(int64_t thread, int64_t parent, int parent_seq);
 void yc_store_set_queue(int64_t thread, const char *queue);   /* NULL: none */
 void yc_store_set_handoff(int64_t thread, int turn);
 void yc_store_set_account_ok(int64_t thread, bool ok);
+void yc_store_set_part_told(int64_t thread, int part);
 void yc_store_set_parked(int64_t thread, int handoff_from, const char *parked);   /* the switch's sessions left, the handoff to come */
 void yc_store_set_want(int64_t thread, const char *want_config);   /* NULL: none */
 void yc_store_set_config_now(int64_t thread, const char *config_now);   /* J59; NULL: none */

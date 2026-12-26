@@ -1,6 +1,6 @@
 /* The conversation that keeps a list (leads.h; docs/design/lead/lead.md LD6, worklist.md WL2): what its agent is told -- its part, with
- * its session's start; the list, before a message, when it is other than it was told last -- and what the person said in it, which is what
- * an item may be asked for with. */
+ * its session's start or, once it has one, before a message, and in a line before each; the list, before a message, when it is other than it
+ * was told last -- and what the person said in it, which is what an item may be asked for with. */
 #include "core/lead/leads.h"
 #include "core/core_internal.h"
 #include "core/agent/errand.h"
@@ -41,22 +41,50 @@ char *yc_lead_told(yc_thread *t, const yc_lead *l) {
 
 static int became(void *u, int64_t id) { return yc_store_work_state(((const yc_lead *)u)->id, id); }
 
+static void part_told(yc_thread *t, int part) {
+    if (t->part_told == part) return;
+    t->part_told = part;
+    if (t->id > 0) yc_store_set_part_told(t->id, part);
+}
+
+/* A project group's other words for one of its conversations ("make the changes yourself") are the opposite of its part, and its session may have begun
+ * with either: they go with what is told here */
+static char *its_part(yc_thread *t) {
+    char *group = yc_group_brief(t), *part = yc_lead_brief(t);
+    char *s = yb_printf("%s%s%s", group ? group : "", group ? "\n" : "", part);
+    free(group);
+    free(part);
+    return s;
+}
+
+static char *no_part(yc_thread *t) {
+    char *group = yc_group_brief(t);
+    char *s = yb_printf("[From ycode: you no longer keep this project's list of work; the person changed that. What you were told about keeping it holds no more: "
+                        "what the person asks for here, you do yourself%s%s]\n\n", group ? ", in this way.\n\n" : ".", group ? group : "");
+    free(group);
+    return s;
+}
+
 char *yc_lead_delta(yc_thread *t) {
     yc_lead *l = yc_lead_keeps(t) ? yc_lead_kept_by(t) : NULL;
+    if (!t->session) yc_lead_unseen(t);   /* (one that is not there yet has seen nothing) */
     if (!l) {
-        if (!t->list_seen) return NULL;
         yb_replace(&t->list_seen, NULL);
-        return yb_strdup("[From ycode: you no longer keep this project's list of work; the person changed that. What you were told about keeping it holds no more.]\n\n");
+        if (t->part_told == YC_PART_NONE || t->part_told == YC_PART_OVER) return NULL;
+        part_told(t, YC_PART_OVER);
+        return no_part(t);
     }
-    char *was = t->session ? t->list_seen : NULL, *out = NULL;   /* (a session that is not there yet has seen nothing) */
+    char *part = t->session && t->part_told != YC_PART_KEEPS ? its_part(t) : NULL;   /* (a session that begins has it with its start: yc_session_instructions, yc_role_preamble) */
+    part_told(t, YC_PART_KEEPS);
+    char *was = part ? NULL : t->list_seen, *out = NULL;
     if (was) t->list_seen = NULL;
     char *now = yc_lead_told(t, l), *news = was ? yc_lead_news(was, now, became, l) : NULL;
-    /* an agent of ACP's has no system prompt: one that goes on with its session is told its part here (a new one: yc_role_preamble) */
-    char *part = !was && t->session && t->driver == &YA_DRIVER_ACP ? yc_lead_brief(t) : NULL;
-    if (was ? news != NULL : l->nworks || t->session) {
+    if (part)
+        out = yb_printf("[From ycode: the person has this conversation keep the project's list of work. This is not a message of the person. What follows is your part in "
+                        "it: it holds from here on, in place of how you worked here before.\n\n%s\n## The list, as it is now\n\n%s]\n\n", part, now);
+    else if (was ? news != NULL : l->nworks || t->session) {
         const bool lines = news && strlen(news) <= NEWS_MOST;
-        out = yb_printf("[From ycode: %s It is not a message of the person.\n%s%s%s]\n\n", lines ? "the list of work is other than when you last saw it." : "the list of work, as it is now.",
-                        part ? part : "", part ? "\n" : "", lines ? news : now);
+        out = yb_printf("[From ycode: %s It is not a message of the person.\n%s]\n\n", lines ? "the list of work is other than when you last saw it." : "the list of work, as it is now.", lines ? news : now);
     }
     free(part);
     free(news);
@@ -65,7 +93,18 @@ char *yc_lead_delta(yc_thread *t) {
     return out;
 }
 
-void yc_lead_unseen(yc_thread *t) { yb_replace(&t->list_seen, NULL); }
+/* Its part, told once and far above, does not hold with the least of the models: asked for two changes in so many words, Claude's haiku at low effort made them itself in 6 of 6
+ * conversations, and kept to the list in all 29 that had this line right before the words (2026-12-27). A longer one, or one that speaks of "now", held less often */
+static const char REMINDER[] = "[From ycode: you keep the list of work: what the person asks here to have done goes on it (set_work), and those who do the items change the files.]\n\n";
+
+const char *yc_lead_reminder(const yc_thread *t) { return t->keeps && yc_lead_keeps(t) ? REMINDER : NULL; }
+
+const char *yc_lead_unreminded(const char *text) { return strncmp(text, REMINDER, sizeof REMINDER - 1) ? text : text + sizeof REMINDER - 1; }
+
+void yc_lead_unseen(yc_thread *t) {
+    yb_replace(&t->list_seen, NULL);
+    if (t->part_told) part_told(t, YC_PART_LOST);
+}
 
 void yc_lead_unheard(yc_thread *t) {
     int i = t->nitems - 1;

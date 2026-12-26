@@ -842,7 +842,6 @@ void yc_flush_all(void) {
             t->loaded = false;
             yc_bot_memory_seen(t, NULL);   /* (no session: the next one is given its memory whole) */
             yb_replace(&t->skills_seen, NULL);
-            yc_lead_unseen(t);
             /* the index and the pages come from the database now, whose items' versions are 0: a UI that holds the index
              * of memory (versions above 0) must not be told RES_SAME, or every page it asks the database for is older
              * than its entries (model.c page_fill) and never fills in */
@@ -871,7 +870,9 @@ char *yc_session_lost(yc_thread *t, const char *note) {
     yc_save_thread(t);
     int user = -1;   /* the message being sent: the last one of the user's */
     for (int i = t->nitems - 1; i >= 0 && user < 0; i--) if (t->items[i].kind == IT_USER) user = i;
-    char *msg = yb_strdup(user >= 0 && t->items[user].text.p ? t->items[user].text.p : "");
+    const bool report = user >= 0 && t->items[user].title && !strcmp(t->items[user].title, "report");
+    const char *part = user < 0 || report ? NULL : yc_lead_reminder(t);   /* plan 30: before the words, as core.c prompt_to_agent */
+    char *msg = yb_printf("%s%s", part ? part : "", user >= 0 && t->items[user].text.p ? t->items[user].text.p : "");
     int window = 0;   /* G25: the same agent: its window as it last said ("used size\tcost") */
     if (t->usage) sscanf(t->usage, "%*d %d", &window);
     yc_handoff_opts ho = { .message = msg, .budget = yc_handoff_budget(window, strlen(msg)), .thread_id = t->id };

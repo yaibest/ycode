@@ -419,7 +419,7 @@ char *yc_mcp_instructions(const yc_thread *me) {
     char *roster = yc_roles_roster(16);
     char *s = yb_printf("ycode runs this agent; these tools reach the other threads of the project%s:\n%s%s%s",
                         keeps ? ", and its list of work, which you keep. Who an item may be given to (set_work's who)" : ". Who work may be handed to (start_thread's role)", roster,
-                        yc_errandtool_offered(me) ? yc_errandtool_when() : "",
+                        yc_errandtool_offered(me) ? yc_errandtool_when(!keeps) : "",
                         yc_treetool_offered(me) && !keeps ? "\nWhen you need another copy of the code, call create_worktree rather than "
                                                             "`git worktree add`: the person can see it then, and the ignored files and the setup it needs are taken care of.\n" : "");
     free(roster);

@@ -284,13 +284,14 @@ static void test_unload(const char *dir) {
     says(t, IT_USER, "one");
     yc_flush_all();
     CHECK(t->loaded && t->nitems == 1 && t->unwatched_since > 0);
+    t->list_seen = yb_strdup("The list");
     t->unwatched_since -= YC_UNLOAD_SECONDS + 1;
     t->status = TH_RUNNING;
     yc_flush_all();
     CHECK(t->loaded);
     t->status = TH_IDLE;
     yc_flush_all();
-    CHECK(!t->loaded && !t->nitems && t->last_seq == 1);
+    CHECK(!t->loaded && !t->nitems && t->last_seq == 1 && t->list_seen);   /* (what its session saw it saw) */
     yc_thread_load(t);
     CHECK(loop_until(read_in) && t->nitems == 1 && !strcmp(t->items[0].text.p, "one"));
     yc_flush_all();
@@ -549,6 +550,23 @@ static bool tells(char *s, const char *has, const char *hasnt) {   /* (taken) */
     free(s);
     return ok;
 }
+static bool in_order(char *s, const char *const *parts, int n) {   /* one after the other, each once (taken) */
+    const char *at = s;
+    bool ok = s != NULL;
+    for (int i = 0; ok && i < n; i++) ok = (at = strstr(at, parts[i])) && !strstr(at + 1, parts[i]);
+    if (!ok) printf("  (told: %s)\n", s ? s : "nothing");
+    free(s);
+    return ok;
+}
+#define IN_ORDER(s, ...) in_order(s, (const char *const[]){ __VA_ARGS__ }, (int)(sizeof((const char *const[]){ __VA_ARGS__ }) / sizeof(char *)))
+static int told_kept;   /* what the database has of what a conversation was told */
+static void on_told(void *u, const yc_thread_row *r) { if (r->id == ((const yc_thread *)u)->id) told_kept = r->part_told; }
+static bool was_told(yc_thread *t, int part) {
+    told_kept = -1;
+    yc_store_load_project(t->project, &(yc_store_load_cb){ on_proj, on_told }, t);
+    if (t->part_told != part || told_kept != part) printf("  (told %d, kept %d)\n", t->part_told, told_kept);
+    return t->part_told == part && told_kept == part;
+}
 static yc_project *grouped(void) { for (yc_project *p = CORE.projects; p; p = p->next) if (p->group) return p; return NULL; }
 static bool group_made(void) { return grouped() != NULL; }
 
@@ -603,6 +621,7 @@ static void test_keeper(const char *dir) {
     CHECK(tools_are(o, "worklist set_work start_thread create_worktree", "tell_driver") && tools_are(sent, "tell_driver start_thread", "worklist set_work"));
     CHECK(tells(yc_mcp_tools(k), "\"judge\":", NULL) && tells(yc_mcp_tools(k), "anthropic/alwaysLoad", "\"project\":{\"type\":\"string\"") && tells(yc_mcp_tools(o), "\"add\":", "\"judge\":") && tells(yc_mcp_tools(o), "set_work", "alwaysLoad"));
     CHECK(tells(yc_mcp_instructions(k), "set_work's who", "create_worktree") && tells(yc_mcp_instructions(o), "start_thread's role", "set_work"));
+    CHECK(tells(yc_mcp_instructions(k), "send it out with look_into", "about to change") && tells(yc_mcp_instructions(o), "Read for yourself what you are about to change.", NULL));   /* (it changes nothing itself) */
     CHECK(tool_says(sent, "set_work", "{\"add\":[{\"title\":\"a\",\"done\":\"b\"}]}", true, "This project's list of work is not for this conversation", NULL));
 
     /* the person's own words, wherever they said them; not the agent's, not a report's */
@@ -691,16 +710,21 @@ static void test_keeper(const char *dir) {
     yc_settings_set("agents.stillAsk", NULL, 0);
 
     /* before a message: the list to a session that has not seen it, then what is other than it saw, then nothing */
-    CHECK(k->list_seen && tells(yc_lead_delta(k), "[From ycode: the list of work, as it is now. It is not a message of the person.\n", "# You keep") && k->list_seen);   /* (no session yet: what the last one saw does not count) */
+    CHECK(was_told(k, YC_PART_NONE) && k->list_seen);
+    CHECK(tells(yc_lead_delta(k), "[From ycode: the list of work, as it is now. It is not a message of the person.\n", "# You keep") && k->list_seen && was_told(k, YC_PART_KEEPS));   /* (no session yet: what the last one saw does not count, and its start tells it its part) */
     k->session = yb_strdup("s1");
     CHECK(!yc_lead_delta(k));
     CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":3}],\"add\":[{\"title\":\"By hand\"}]}") == YC_LEADNO_OK);
     CHECK(tells(yc_lead_delta(k), "other than when you last saw it. It is not a message of the person.\n#3 Tests | dropped\n#8 By hand | ", "#1 ") && !yc_lead_delta(k));
     CHECK(tool_says(k, "set_work", "{\"change\":[{\"id\":8,\"title\":\"By hand still\"}]}", false, "#8 changed\n", NULL) && !yc_lead_delta(k));   /* (its own change: it was answered with it) */
+    yb_replace(&k->list_seen, NULL);   /* (the app was closed meanwhile: its session has its part, the list may be another) */
+    CHECK(tells(yc_lead_delta(k), "as it is now.", "# You keep") && !yc_lead_delta(k));
+    yc_lead_unseen(k);   /* compacted, gone back to a turn before, another session: all of it again */
+    CHECK(was_told(k, YC_PART_LOST));
     yc_lead_unseen(k);
-    CHECK(tells(yc_lead_delta(k), "as it is now.", NULL) && !yc_lead_delta(k));
+    CHECK(IN_ORDER(yc_lead_delta(k), "[From ycode: the person has this conversation keep the project's list of work.", "# You keep this project's list of work", "\n## The list, as it is now\n", "#1 Export") && !yc_lead_delta(k) && was_told(k, YC_PART_KEEPS));
 
-    /* its part: with its session's start; an agent of ACP's has it in its first message, or, when it goes on with its session, with the list */
+    /* its part: with its session's start; an agent of ACP's has it in its first message */
     CHECK(tells(yc_session_instructions(k), "# You keep this project's list of work", NULL) && !yc_lead_brief(o) && !yc_role_preamble(o, "hello"));
     k->driver = &YA_DRIVER_ACP;
     yc_lead_unseen(k);
@@ -715,9 +739,18 @@ static void test_keeper(const char *dir) {
     const char *named[] = { "claude-code" };
     CHECK(tells(yc_role_named_note(named, 1, true), "(set_work)", "start_thread") && tells(yc_role_named_note(named, 1, false), "start_thread", "set_work"));
 
-    /* another one keeps it: the one that did is told so, once */
-    CHECK(KEEP(o->id) == YC_LEADNO_OK && tells(yc_lead_delta(k), "you no longer keep this project's list of work", "#1") && !yc_lead_delta(k) && tools_are(k, "start_thread create_worktree set_work", ""));
-    CHECK(tells(yc_lead_delta(o), "#1 Export", NULL) && KEEP(0) == YC_LEADNO_OK && !yc_lead_keeps(o));
+    /* another one keeps it: the one that did is told so, once (and again when it may have lost that); the one that does now had begun before: its agent
+     * has the system prompt it began with, so it is told its part here */
+    o->session = yb_strdup("o1");
+    CHECK(!yc_lead_delta(o) && KEEP(o->id) == YC_LEADNO_OK && tells(yc_lead_delta(k), "you no longer keep this project's list of work", "#1") && !yc_lead_delta(k) && !k->list_seen && tools_are(k, "start_thread create_worktree set_work", ""));
+    CHECK(was_told(k, YC_PART_OVER));
+    yc_lead_unseen(k);
+    CHECK(tells(yc_lead_delta(k), "you no longer keep this project's list of work", "# This project group") && !yc_lead_delta(k) && was_told(k, YC_PART_OVER));
+    CHECK(IN_ORDER(yc_lead_delta(o), "the person has this conversation keep", "# You keep this project's list of work", "#1 Export") && !yc_lead_delta(o) && was_told(o, YC_PART_KEEPS));
+    CHECK(KEEP(k->id) == YC_LEADNO_OK && IN_ORDER(yc_lead_delta(k), "the person has this conversation keep", "# You keep this project's list of work", "#1 Export") && tells(yc_lead_delta(o), "you no longer keep", NULL));
+    CHECK(KEEP(0) == YC_LEADNO_OK && !yc_lead_keeps(k));
+    yb_replace(&k->session, NULL);   /* (its agent switched: the new one has read what was said here) */
+    CHECK(tells(yc_lead_delta(k), "you no longer keep", NULL) && !yc_lead_brief(k));
 
     /* a project group's: each item is done in a member, named */
     yc_msg *m = yc_msg_new(CMD_GROUP);
@@ -737,6 +770,9 @@ static void test_keeper(const char *dir) {
         CHECK(tool_says(gk, "set_work", "{\"add\":[{\"title\":\"A\",\"done\":\"x\",\"project\":\"api\"}]}", false, "#9 added: nobody asked", "[api]"));
         CHECK(tells(yc_group_brief(gk), "## Across members", "## Working") && tells(yc_group_brief(go), "## Working", "## Across members"));
         CHECK(tells(yc_session_instructions(gk), "its member's folder, with git", NULL));
+        gk->session = yb_strdup("g1");   /* (it began as any other of the group's: "Make the changes yourself") */
+        CHECK(IN_ORDER(yc_lead_delta(gk), "in place of", "# This project group", "## Across members", "# You keep this project's list of work", "#9 A") && !yc_lead_delta(gk) && !yc_group_delta(gk));
+        CHECK(lead_cmd(CMD_LEAD, g->id, YC_LEADCMD_KEEPER, 0, 0, NULL) == YC_LEADNO_OK && IN_ORDER(yc_lead_delta(gk), "you no longer keep", "# This project group", "## Working") && !yc_lead_delta(gk));
         snprintf(text, sizeof text, "%s/.worktrees/one/src/a.c", root);
         CHECK(begins_in(gk, text, does, "src/a.c") && !yc_group_has(lp, g->id));   /* (a member's) */
     }
@@ -956,6 +992,122 @@ static void test_handover(const char *dir) {
     yc_store_close();
 }
 
+/* plan 30: what an agent is given with a message, whole (the driver here only keeps it: nothing is started). The conversation that keeps the list has it said
+ * right before the person's words who does the work: after all else that goes in front of them, the conversation so far too; not before a command, not before
+ * what ycode itself tells it */
+#define REMINDS "[From ycode: you keep the list of work: what the person asks here to have done goes on it (set_work), and those who do the items change the files.]\n\n"
+static char *given;
+static void keep_prompt(ya_conv *t, const char *text, const ya_files *files) { (void)t; (void)files; yb_replace(&given, text); }
+static bool keep_steer(ya_conv *t, const char *text, const ya_files *files) { (void)t; (void)files; yb_replace(&given, text); return true; }
+static bool was_given(void) { return given != NULL; }
+static void send_to(yc_thread *t, const char *text, const char *named) {   /* the person's: a turn of its own, or put into the one that runs */
+    const bool in_turn = t->status == TH_RUNNING;
+    yb_replace(&given, NULL);
+    yc_msg *m = yc_msg_new(CMD_PROMPT);
+    m->thread = t->id; m->s1 = yb_strdup(text); m->s3 = yb_strdup(named); m->i1 = in_turn;
+    yc_core_handle(m);
+    yc_msg_free(m);
+    CHECK(loop_until(was_given));
+    if (!in_turn) yc_ev_turn_ended(t, "end_turn", NULL);
+}
+static bool given_as(const char *begins, const char *ends) {   /* ends NULL: it is begins, no more */
+    const size_t n = given ? strlen(given) : 0, b = strlen(begins), e = ends ? strlen(ends) : 0;
+    const bool ok = given && (ends ? n >= b + e && !strncmp(given, begins, b) && !strcmp(given + n - e, ends) : !strcmp(given, begins));
+    if (!ok) printf("  (given: %s)\n", given ? given : "nothing");
+    return ok;
+}
+#define GIVES(t, text, whole) (send_to(t, text, NULL), given_as(whole, NULL))
+
+static void test_reminder(const char *dir) {
+    char path[1100], root[1100];
+    snprintf(path, sizeof path, "%s/reminder.db", dir);
+    snprintf(root, sizeof root, "%s/reminded", dir);
+    CORE.threads = NULL;
+    CORE.projects = NULL;
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    yc_settings_set("intros.auto", "false", 0);
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    lp = p->id;
+    yc_leads_init(&CORE.loop);
+    ya_driver keeps_it = YA_DRIVER_CLAUDE;
+    keeps_it.prompt = keep_prompt;
+    keeps_it.steer = keep_steer;
+    yc_thread *k = a_thread(lp, "main"), *o = a_thread(lp, "another");
+    k->driver = o->driver = &keeps_it;
+    k->session = yb_strdup("k1");
+    o->session = yb_strdup("o1");
+    CHECK(GIVES(k, "Make it blue.", "Make it blue.") && KEEP(k->id) == YC_LEADNO_OK);
+    send_to(k, "Make it red.", NULL);
+    CHECK(given_as("[From ycode: the person has this conversation keep the project's list of work.", "]\n\n" REMINDS "Make it red."));   /* (its part and the list first) */
+    CHECK(GIVES(k, "Make it blue.", REMINDS "Make it blue.") && GIVES(o, "Make it blue.", "Make it blue.") && GIVES(k, "/compact", "/compact"));
+    yb_replace(&given, NULL);
+    k->queue_held = true;   /* (what starts the next of a queue by itself is a timer of the core's own, which is not begun here) */
+    yc_queue_now(k, "#1 is back.", NULL);
+    yc_msg *m = yc_msg_new(CMD_QUEUE);
+    m->thread = k->id; m->i1 = YC_QUEUE_RESUME;
+    yc_core_handle(m);
+    yc_msg_free(m);
+    CHECK(loop_until(was_given) && given_as("#1 is back.", NULL));
+    CHECK(tells(yc_session_lost(k, "gone"), "\n\nThe new message:\n\n#1 is back.", REMINDS));   /* (what is being sent when the session turns out to be gone) */
+    yc_ev_turn_ended(k, "end_turn", NULL);
+    k->handoff_from = -1;
+    k->session = yb_strdup("k2");
+
+    /* with what else goes around it */
+    send_to(k, "Make it blue.", "claude-code");
+    CHECK(given_as(REMINDS "Make it blue.\n\n[ycode: the person named ", "(set_work), and start it if they said so.]"));
+    k->interrupted = true;
+    send_to(k, "Go on.", NULL);
+    CHECK(given_as("[From ycode: the app was restarted", "]\n\n" REMINDS "Go on."));
+    k->handoff_from = 0;   /* (another agent than before) */
+    send_to(k, "And green.", NULL);
+    CHECK(given_as("You are taking over this conversation", "\n\nThe new message:\n\n" REMINDS "And green.") && strstr(given, "Go on.") && !strstr(given, REMINDS "Go on."));
+    k->status = TH_RUNNING;
+    CHECK(tells(yc_session_lost(k, "gone"), "\n\nThe new message:\n\n" REMINDS "And green.", REMINDS "Go on."));
+    k->session = yb_strdup("k3");
+
+    /* put into the turn that runs; when that had ended, the person's words wait for one of their own */
+    k->drv = &keeps_it;
+    CHECK(GIVES(k, "No, teal.", REMINDS "No, teal.") && k->items[k->nitems - 1].kind == IT_STEER && !k->nqueue);
+    char *was = yb_strdup(given);
+    yc_ev_steer_failed(k, was);
+    free(was);
+    CHECK(k->nqueue == 1 && !strcmp(k->queue[0].text, "No, teal.") && k->items[k->nitems - 1].status == TS_SKIPPED);
+    k->keeps = false;   /* (made the main one while its agent works: that has none of the tools yet) */
+    CHECK(GIVES(k, "Or grey.", "Or grey."));
+    k->drv = NULL;
+    k->status = TH_IDLE;
+    m = yc_msg_new(CMD_GROUP);   /* (a project group's: a member's file went by its folder) */
+    m->i1 = YC_GROUP_NEW;
+    m->s1 = yb_strdup("shop");
+    m->s2 = yb_printf("[%lld]", (long long)lp);
+    yc_core_handle(m);
+    yc_msg_free(m);
+    CHECK(loop_until(group_made));
+    yc_thread *g = grouped() ? a_thread(grouped()->id, "the shop") : NULL;
+    if (g) {
+        CHECK(lead_cmd(CMD_LEAD, g->project, YC_LEADCMD_KEEPER, 0, g->id, NULL) == YC_LEADNO_OK);
+        g->driver = &keeps_it;
+        g->drv = &keeps_it;
+        g->status = TH_RUNNING;
+        g->keeps = true;
+        was = yb_printf(REMINDS "See @%s/a.c", p->path);
+        CHECK(GIVES(g, "See @api/a.c", was));
+        yc_ev_steer_failed(g, was);
+        free(was);
+        CHECK(g->nqueue == 1 && !strcmp(g->queue[0].text, "See @api/a.c") && g->items[g->nitems - 1].status == TS_SKIPPED);
+        g->drv = NULL;
+        g->status = TH_IDLE;
+    }
+    yb_replace(&given, NULL);
+    yc_leads_close();
+    yc_leads_free();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    yc_store_close();
+}
+
 int main(void) {
     char tpl[1024], dir[1024];
     size_t n = sizeof tpl - 32;
@@ -975,6 +1127,7 @@ int main(void) {
     test_leads(dir);
     test_keeper(dir);
     test_handover(dir);
+    test_reminder(dir);
     test_search_words();
     yb_fs_rmtree(dir, 8, NULL);
     printf("core unit: %d checks, %d failed\n", checks, failed);
