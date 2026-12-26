@@ -281,6 +281,11 @@ lists "gone on with by the next core" "selftest: worklist again on=1 back=1 over
 fresh
 run "the list of work: the tools, the folder's first run"
 lists "the main conversation by its agent" "selftest: worklist tools began=1 did=1 unasked=1 came=1 quiet=1 news=1 passed=1 looked=1 stopped=1 goes_on=1 beside=1 less=1 pushes=1" YCODE_SELFTEST_WORKLIST=tools
+# two conversations of the person's handed over to the main one: one goes on in its worktree, another takes over from the one in the project's folder,
+# once what that wrote is committed. Shots handed, takeover
+fresh
+run "the list of work: conversations handed over, the folder's first run"
+lists "conversations handed over" "selftest: worklist hand refused=1 goes_on=1 told=1 back=1 asked=1 moved=1 knows=1 note=1 once=1" YCODE_WINDOW=1100x600 YCODE_SELFTEST_WORKLIST=hand
 # what the person said is checked against what they did say, also what they said in the middle of the turn; started again, the list is whole
 fresh
 run "the list of work: what was said, the folder's first run"

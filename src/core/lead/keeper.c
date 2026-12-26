@@ -12,6 +12,8 @@
 #define NEWS_MOST (4u << 10)      /* what is other than it was, line by line; past it the whole list */
 #define HEARD_MESSAGES 200        /* of the person's, the newest, that an item's words are looked for in ... */
 #define HEARD_BYTES (1u << 20)    /* ... and so much of them, with the words the list has already: older ones are not found */
+#define HANDED_FIRST (3u << 10)   /* bytes of the first thing they said in one they hand over, at most: what it is about ... */
+#define HANDED_LAST (3u << 9)     /* ... and of each of the last: where it stands. The rest is in the conversation */
 #define FEW_CHARS 8               /* fewer ("yes", "do it") hold only for what is being talked of: the last message, and what was said since */
 
 /* ---- its part, the list ---- */
@@ -122,6 +124,25 @@ static const char *spoken(const yc_thread *t, const yc_item *it, size_t *n) {
     if (it->kind != IT_PERMISSION || it->resolved != 1 || !it->output || it->text.len < sizeof form - 1 || strncmp(it->text.p, form, sizeof form - 1)) return NULL;
     *n = strlen(it->output);
     return it->output;
+}
+
+/* one of their messages, for an item: at most so many bytes, what is left out marked */
+static yc_said kept_of(const yc_thread *t, const yc_item *it, size_t most) {
+    const size_t keep = yb_utf8_cut(it->text.p, it->text.len, most);
+    char *s = yb_strndup(it->text.p, keep);
+    if (keep < it->text.len) { char *cut = yb_printf("%s [\xe2\x80\xa6]", s); free(s); s = cut; }
+    return (yc_said){ s, t->id, it->seq };
+}
+
+int yc_lead_their_words(const yc_thread *t, yc_said out[YC_LEAD_HANDED_SAIDS]) {
+    int at[YC_LEAD_HANDED_SAIDS], n = 0;   /* the first; then the last ones, the newest first */
+    size_t len;
+#define THEIRS(i) (t->items[i].kind != IT_PERMISSION && spoken(t, &t->items[i], &len) && len)
+    for (int i = 0; i < t->nitems && !n; i++) if (THEIRS(i)) at[n++] = i;
+    for (int i = t->nitems - 1; n && i > at[0] && n < YC_LEAD_HANDED_SAIDS; i--) if (THEIRS(i)) at[n++] = i;
+#undef THEIRS
+    for (int i = 0; i < n; i++) out[i] = kept_of(t, &t->items[at[i ? n - i : 0]], i ? HANDED_LAST : HANDED_FIRST);
+    return n;
 }
 
 bool yc_lead_person_spoke(const yc_thread *t) {

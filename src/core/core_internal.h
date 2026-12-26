@@ -105,6 +105,7 @@
  *     works.c         the lists in memory and in the database, EV_LEAD, RK_LEAD, RK_LEADDONE, RK_LEADLOG, RK_WORK
  *     push.c          what the program does by itself: an item started, looked at when its conversation is done, found in the main branch
  *     lead.c          what is asked of a list: CMD_LEAD, CMD_WORK, set_work done; a conversation taken over and given back
+ *     handover.c      a conversation of the person's handed over: an item it goes on with itself, or that another one takes over from it
  *     keeper.c        the conversation that keeps a list: its part and the list told to its agent, what the person said in it
  *     pushrule.c      whom each item waits for, and so which one is started next (pure)
  *     workstep.c      what becomes of an item: everything that changes where one stands (pure)
@@ -821,6 +822,8 @@ void yc_thread_load(yc_thread *t);                          /* on the pool; defe
 void yc_thread_defer(yc_thread *t, const yc_msg *cmd);      /* runs cmd (a copy) once its items are in */
 void yc_items_sub(int64_t thread, uint64_t have, int client);   /* RK_ITEMS subscribed by a client (res.c) */
 void yc_items_unsub(int64_t thread, int client);
+bool yc_items_read(int64_t thread, yc_item **items, int *n);   /* a conversation's as the database has them, on any thread (as one opened reads them); false: not read. Theirs who asked: yc_items_free */
+void yc_items_free(yc_item *items, int n);
 void yc_emit_summary(yc_thread *t);                         /* EV_SUMMARY */
 /* projsum.c (batch 14 D1): EV_PROJECT_SUMMARY, counted again for a project at the end of the loop's turn when one of its
  * threads changed */
@@ -1377,6 +1380,8 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
  * such project. Then what is said to it: card YC_CARD_TASK or _MORE from the main conversation, NULL the person's own words */
 yc_thread *yc_work_thread(int64_t project, const char *agent, const char *choices, bool worktree, const char *wt_opts, const char *title, yc_thread *keeper);
 void yc_work_say(yc_thread *t, const char *text, const char *card);
+void yc_thread_handed(yc_thread *t, int64_t keeper);   /* a conversation of the person's is an item now, and goes on with it: sent out by keeper from now on */
+void yc_limit_off(yc_thread *t);                   /* its turn that hit a usage limit does not go on by itself when that resets */
 bool yc_thread_can_dispatch(const yc_thread *t);   /* it can send others out, and keep a list: not one that was sent out itself, one whose agent takes no tools of ycode's */
 /* handoff.c: the first message to an agent taking a thread over: the conversation so far, then message */
 typedef struct {
@@ -1389,6 +1394,9 @@ typedef struct {
     int omitted;            /* out: items left out */
 } yc_handoff_opts;
 char *yc_handoff_make(const yc_item *items, int n, yc_handoff_opts *o);
+/* the same of another conversation (thread), as the last part of a message that says what is to be done: that it is context, what was done, what was said.
+ * malloc'd; NULL: nothing was said in it. budget: as above */
+char *yc_handoff_told(const yc_item *items, int n, size_t budget, int64_t thread);
 void yc_emit_checkpoints(yc_thread *t);
 void yc_reveal_later(const char *path);
 char *yc_backup_serial(const char *folder, const char *rel);   /* backup.c: its saves' serial key (RK_BACKUP waits behind them) */   /* core.c: a folder in the file manager, from the pool */   /* EV_CHECKPOINTS: turns, YC_REVERT_* bits, handoff_turn (core.c) */

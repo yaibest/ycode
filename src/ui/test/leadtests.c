@@ -257,6 +257,111 @@ static bool left_test(ui_thread *t) {
     return true;
 }
 
+/* WORKLIST=hand: conversations of the person's handed over to the main one. One in a worktree of its own goes on there, is told that it is an item now, and
+ * comes back. One in the project's folder is not taken while what its agent wrote is not committed, nor unasked while something else changed there that may
+ * be its doing; then another takes over from it, in a worktree of its own, with what was said and done. Once more: they are items already. The main one is
+ * none. Shots handed (the one before), takeover (the one after) */
+#define MINE "Make it say hello"
+#define THERE "Write down what was said"
+static void hand_over(int64_t project, int64_t thread, bool sure) {
+    yc_msg *m = yc_msg_new(CMD_WORK);
+    m->project = project;
+    m->thread = thread;
+    m->i1 = YC_WORKCMD_HAND;
+    m->i2 = sure;
+    yc_core_send(m);
+}
+static int64_t begun(const char *title) {   /* the newest conversation of that title, once its first turn is over; 0 not yet */
+    const int64_t id = titled_thread(title);
+    const ui_thread *t = id ? model_thread(id) : NULL;
+    return t && t->turns > 0 && !ui_thread_busy(t) ? id : 0;
+}
+static bool hand_test(ui_thread *t) {
+    static int phase, refused, goes_on, told, back, asked, moved, knows, note, once;
+    static int64_t project, lead, mine, there, after;
+    static char folder[700];
+    static double at;
+    ui_thread *k = lead > 0 ? model_thread(lead) : NULL, *m = mine > 0 ? model_thread(mine) : NULL, *h = there > 0 ? model_thread(there) : NULL, *x = after > 0 ? model_thread(after) : NULL;
+    yyjson_val *l = project ? list(project) : NULL, *wa = titled(l, MINE), *wb = titled(l, THERE);
+    char text[200];
+    switch (phase) {
+    case 0:
+        if (!t) return true;
+        project = t->project;
+        yb_snprintf(folder, sizeof folder, "%s", model_project(project)->path);
+        M.diff_open = false;
+        ui_cmd(CMD_NEW_THREAD, project, 0, "mock-claude", "hand: you keep the list", 0, 0);
+        ui_cmd(CMD_NEW_THREAD, project, 0, "mock-claude", MINE "\nycode ops: hand-a.json [{\"edit\":\"hello.txt\",\"text\":\"hello\\n\"},{\"run\":\"git add . && git commit -qm hello\"}]", 1, 0);
+        ui_cmd(CMD_NEW_THREAD, project, 0, "mock-claude", THERE "\nycode ops: hand-b.json [{\"edit\":\"said.txt\",\"text\":\"hello\\n\"},{\"run\":\"echo more >> README.md\"}]", 0, 0);
+        at = yb_now(); phase = 1; break;
+    case 1:
+        lead = begun("hand: you keep the list"); mine = begun(MINE); there = begun(THERE);
+        if (STILL_WAITING(!lead || !mine || !there, at, 30)) return true;
+        keep(project, lead);
+        hand_over(project, lead, true);
+        hand_over(project, there, true);
+        hand_over(project, mine, false);
+        ui_select_thread(mine);
+        at = yb_now(); phase = 2; break;
+    case 2: {
+        yyjson_val *o = whole(num(wa, "id"));
+        const ui_item *last = user_item(m, -1);
+        const bool handed = was(project, YC_WL_HANDED, YC_BY_PERSON, MINE);
+        if (STILL_WAITING(!handed || !is(wa, YC_WORK_BACK, YC_FOR_LEAD, YC_WAIT_JUDGE) || num(o, "state") != YC_WORK_BACK || !last || last == user_item(m, 0) || !k || k->turns < 2 || ui_thread_busy(k), at, 40)) return true;
+        goes_on = num(wa, "thread") == mine && num(wa, "source") == YC_WORK_HANDED && m && m->driven == lead && m->turns == 2;
+        yb_snprintf(text, sizeof text, "it is item #%lld of this project's list of work from now on", (long long)num(wa, "id"));
+        told = says(last, text) && says(last, "commit it there");
+        back = !strcmp(str(o, "files"), "hello.txt +1 -0") && m && m->worktree && !strcmp(str(o, "tree"), m->worktree) && !strcmp(str(o, "report"), "Done.");
+        if (!back) fprintf(stderr, "selftest: worklist hand files \"%s\" tree %s report %s\n", str(o, "files"), str(o, "tree"), str(o, "report"));
+        refused = handed && yyjson_arr_size(yyjson_obj_get(l, "works")) == 1;   /* (the main one is none, and said.txt is not committed) */
+        if (!git(folder, "add", "said.txt", NULL, NULL) || !git(folder, "commit", "-qm", "said", NULL)) fprintf(stderr, "selftest: worklist: said.txt is not committed\n");
+        hand_over(project, there, false);
+        ui_select_thread(there);
+        at = yb_now(); phase = 3; break;
+    }
+    case 3:
+        if (yb_now() - at < 2) return true;
+        asked = !wb && h && !h->driven;   /* (README.md changed while it was at work, by a command) */
+        hand_over(project, there, true);
+        at = yb_now(); phase = 4; break;
+    case 4: {
+        after = num(wb, "thread");
+        const ui_item *last = h && h->nitems ? &h->items[h->nitems - 1] : NULL;
+        if (STILL_WAITING(!is(wb, YC_WORK_BACK, YC_FOR_LEAD, YC_WAIT_JUDGE) || !x || !last || !last->loaded || last->kind != IT_INFO || !k || k->turns < 3 || ui_thread_busy(k), at, 40)) return true;
+        moved = after != there && x && x->driven == lead && x->worktree && h && !h->driven && !ui_thread_busy(h);
+        note = last && last->text.len && strstr(last->text.p, "core-work-handed") != NULL;
+        selftest_shot("handed");
+        phase = 5; break;
+    }
+    case 5:
+        if (selftest_shooting()) return true;
+        ui_select_thread(after);
+        at = yb_now(); phase = 6; break;
+    case 6: {
+        const ui_item *first = user_item(x, 0);
+        if (STILL_WAITING(!first || yb_now() - at < 1, at, 20)) return true;
+        yb_snprintf(text, sizeof text, "(thread %lld: read_thread)", (long long)there);
+        knows = says(first, text) && says(first, "> " THERE) && says(first, "Not committed in the project's folder") && says(first, "\n- README.md\n") && says(first, "## What was said and done in the conversation before") && says(first, "Ran them.");
+        selftest_shot("takeover");
+        phase = 7; break;
+    }
+    case 7:
+        if (selftest_shooting()) return true;
+        hand_over(project, there, true);
+        hand_over(project, after, true);
+        hand_over(project, mine, true);
+        at = yb_now(); phase = 8; break;
+    case 8:
+        if (yb_now() - at < 2) return true;
+        once = yyjson_arr_size(yyjson_obj_get(l, "works")) == 2 && num(wa, "thread") == mine && num(wb, "thread") == after;
+        fprintf(stderr, "selftest: worklist hand refused=%d goes_on=%d told=%d back=%d asked=%d moved=%d knows=%d note=%d once=%d\n", refused, goes_on, told, back, asked, moved, knows, note, once);
+        ui_select_thread(M.threads[M.nthreads - 1]->id);   /* (the oldest: the self test's own) */
+        phase = 9; break;
+    default: selftest_done("YCODE_SELFTEST_WORKLIST");
+    }
+    return true;
+}
+
 /* ---- the main conversation, by its agent: the mock calls the tools its message has, and writes down what they answered ---- */
 
 /* what a message's agent is asked first: does its system prompt have the main conversation's part, which tools has it, what stood before the message */
@@ -651,7 +756,7 @@ static bool swap_test(ui_thread *t) {
 bool selftest_lead(void) {
     ui_thread *t = model_thread(M.selected);
     const char *how = getenv("YCODE_SELFTEST_WORKLIST");
-    if (how) return !strcmp(how, "tools") ? tools_test(t) : !strcmp(how, "left") || !strcmp(how, "after") ? left_test(t) : list_test(t);
+    if (how) return !strcmp(how, "tools") ? tools_test(t) : !strcmp(how, "hand") ? hand_test(t) : !strcmp(how, "left") || !strcmp(how, "after") ? left_test(t) : list_test(t);
     if (getenv("YCODE_SELFTEST_WORKSAID")) return said_test(t);
     if (getenv("YCODE_SELFTEST_LEADSWAP")) return swap_test(t);
     return false;

@@ -26,6 +26,10 @@ void test_handoff(void) {
     seqs(items, 4);
     char *s = yc_handoff_text(items, 4, 0, "Claude Code", "fix x");
     CHECK(strstr(s, "(Claude Code)") != NULL);
+    char *told = yc_handoff_told(items, 4, 0, 42);   /* plan 30: to another one that does what it was about: the same, with no new message */
+    CHECK(told && !strncmp(told, "It is context: ", 15) && strstr(told, "  - Bash: make (failed)\n") && strstr(told, "[user]\nmake it build") && !strstr(told, "The new message") && !strstr(told, "left out") && told[strlen(told) - 1] == '\n');
+    free(told);
+    CHECK(!yc_handoff_told(items + 1, 1, 0, 42) && !yc_handoff_told(NULL, 0, 0, 42));   /* (only a thought; nothing) */
     const char *u = strstr(s, "[user]\nmake it build"), *tool = strstr(s, "- tool: Bash: make (failed) -> error: x\n"), *a = strstr(s, "[assistant]\nIt fails on x.");
     CHECK(u && tool && a && u < tool && tool < a);
     CHECK(!strstr(s, "secret thinking") && !strstr(s, "more\n"));   /* no thoughts, the output's first line only */
@@ -51,6 +55,9 @@ void test_handoff(void) {
     CHECK(strstr(s, "THE ORIGINAL TASK") && strstr(s, "reply 200 ") && !strstr(s, "reply 1 "));
     CHECK(o.omitted > 100 && strstr(s, "left out here: items 2 to ") && strstr(s, "thread_id 42"));
     CHECK(strlen(s) < (20u << 10));
+    told = yc_handoff_told(many, N, 0, 42);
+    CHECK(strlen(told) < (20u << 10) && strstr(told, "THE ORIGINAL TASK") && strstr(told, "reply 200 ") && strstr(told, "thread_id 42") && strstr(told, "only if you need them"));
+    free(told);
     /* whole items: every reply in it is complete (its 1000 zeros, then the newline) */
     for (const char *p = strstr(s, "reply "); p; p = strstr(p + 1, "reply ")) {
         const char *nl = strchr(p, '\n');

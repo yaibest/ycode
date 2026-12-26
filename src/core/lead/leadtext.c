@@ -41,6 +41,11 @@ static void words(yb_buf *b, const yc_work *w, size_t max) {   /* the person's, 
     }
 }
 
+/* one handed over in the middle of it: whose it was, before the words in it */
+static void began(yb_buf *b, const yc_work *w) {
+    put(b, yb_printf("The person began it in a conversation of their own (thread %lld: read_thread has all of it) and handed that over. Of what they said there, the first and the last:\n", (long long)w->said[0].thread));
+}
+
 /* ---- the main conversation's part ---- */
 
 char *yc_lead_role_text(bool group, bool can_look) {
@@ -202,8 +207,11 @@ static void field(yb_buf *b, const char *name, const char *text, size_t max) {  
 char *yc_work_text(const yc_lead *l, const yc_work *w, const yc_lead_view *v) {
     yb_buf b = { 0 };
     item_line(&b, l, w, v, YC_WORK_TITLE);
-    if (w->nsaid) { yb_buf_puts(&b, "In the person's words:\n"); words(&b, w, YC_WORK_SAID_MAX / (size_t)w->nsaid); }
-    else yb_buf_puts(&b, w->source == YC_WORK_AGREED ? "An agent's idea, the person said yes to it.\n" : "An agent's idea.\n");
+    if (w->nsaid) {
+        if (w->source == YC_WORK_HANDED) began(&b, w);
+        else yb_buf_puts(&b, "In the person's words:\n");
+        words(&b, w, YC_WORK_SAID_MAX / (size_t)w->nsaid);
+    } else yb_buf_puts(&b, w->source == YC_WORK_AGREED ? "An agent's idea, the person said yes to it.\n" : w->source == YC_WORK_HANDED ? "The person handed over the conversation that does it.\n" : "An agent's idea.\n");
     field(&b, "Done when", w->done, YC_WORK_DONE_MAX);
     field(&b, "Brief", w->brief, WHOLE_BRIEF);
     field(&b, "Touches", w->touches, WHOLE_FILES);
@@ -348,16 +356,54 @@ char *yc_work_word(const yc_work *w, const char *wrong, bool person) {
     return yb_buf_take(&b);
 }
 
+/* the first words to the conversation that takes one over from the person's own */
+static void from_theirs(yb_buf *b, const yc_order *o) {
+    if (o->was) put(b, yb_printf("The person began it in another conversation (thread %lld: read_thread) and handed it over, to be finished here.", (long long)o->was));
+    else yb_buf_puts(b, "The person began it in another conversation, which is deleted; it is to be finished here.");
+    if (o->here) yb_buf_puts(b, " Its commits and changes are in this folder: look at them first.");
+    else if (o->gone) put(b, yb_printf(" The folder it worked in is gone%s%s.", *o->gone ? "; what it committed may still be on the branch " : "", o->gone));
+    else if (o->git && o->was) yb_buf_puts(b, " That one worked in the project's own folder; you are in a worktree of its own, which has what is committed there and nothing else.");
+    if (o->told) yb_buf_puts(b, " What was said and done in it is at the end of this message: go on from there.");
+    yb_buf_puts(b, "\n\n");
+    if (!o->left) return;
+    yb_buf_puts(b, "Not committed in the project's folder, and so not here (that conversation's doing, or another's):\n\n");
+    int n = 1;
+    for (const char *p = o->left; (p = strchr(p, '\n')); p++) n++;
+    quote(b, o->left, "- ", BACK_FILES * 4);
+    if (o->nleft > n) put(b, yb_printf("- (and %d more)\n", o->nleft - n));
+    yb_buf_puts(b, "\nRead them there when what you do needs them, and leave them as they are.\n\n");
+}
+
+/* what the person said of it elsewhere, to the conversation they said the rest in */
+static void said_besides(yb_buf *b, const yc_work *w) {
+    int n = 0;
+    for (int i = 0; i < w->nsaid; i++) {
+        if (w->said[i].thread == w->thread) continue;
+        yb_buf_puts(b, n++ ? ">\n" : "The person said besides:\n\n");
+        quote(b, w->said[i].text, "> ", YC_WORK_SAID_MAX);
+    }
+    if (n) yb_buf_puts(b, "\n");
+}
+
 char *yc_work_order(const yc_work *w, const yc_order *o) {
     yb_buf b = { 0 };
-    put(&b, yb_printf("[From ycode: item #%lld of this project's list of work. This conversation is for it alone.]\n\n# ", (long long)w->id));
+    put(&b, yb_printf(o->same ? "[From ycode: the person handed this conversation over to the main conversation: it is item #%lld of this project's list of work from now on. This is not a message of the person.]\n\n# "
+                              : "[From ycode: item #%lld of this project's list of work. This conversation is for it alone.]\n\n# ", (long long)w->id));
     line(&b, w->title, YC_WORK_TITLE);
     yb_buf_puts(&b, "\n\n");
-    if (w->nsaid) { yb_buf_puts(&b, "What the person said:\n\n"); words(&b, w, YC_WORK_SAID_MAX); yb_buf_puts(&b, "\n"); }
-    yb_buf_puts(&b, "It is done when:\n\n");
-    quote(&b, w->done ? w->done : w->title, "", YC_WORK_DONE_MAX);
+    if (o->same) {
+        yb_buf_puts(&b, "Go on with what the person asked for here until it is done: what you have done already counts. If all of it is done, say so in your account.\n\n");
+        said_besides(&b, w);
+    } else {
+        if (o->theirs) from_theirs(&b, o);
+        if (w->nsaid) { yb_buf_puts(&b, o->theirs ? "What the person said, of that conversation the first and the last:\n\n" : "What the person said:\n\n"); words(&b, w, YC_WORK_SAID_MAX); yb_buf_puts(&b, "\n"); }
+    }
+    if (w->done || !(o->same || o->theirs)) {   /* (nobody said it of a conversation handed over: its words are what there is) */
+        yb_buf_puts(&b, "It is done when:\n\n");
+        quote(&b, w->done ? w->done : w->title, "", YC_WORK_DONE_MAX);
+    }
     if (w->brief) { yb_buf_puts(&b, "\n## Where to begin\n\n"); yb_buf_puts(&b, w->brief); yb_buf_puts(&b, "\n"); }
-    if (o->was) {
+    if (o->was && !o->theirs) {
         put(&b, yb_printf("\nAnother conversation (thread %lld: read_thread) worked on it before you: ", (long long)o->was));
         if (o->here) yb_buf_puts(&b, "its commits and changes are in this folder. Look at them first.\n");
         else put(&b, yb_printf("its folder is gone%s%s%s. Look there first.\n", w->branch ? ", what it committed may still be on the branch " : "", w->branch ? w->branch : "", w->branch ? "" : ", what it said is there"));
@@ -372,8 +418,9 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
         yb_buf_puts(&b, "\", one of the repositories of a product. The others are for others to change: what is needed there goes into your account.\n");
     }
     yb_buf_puts(&b, "- Do this one item. What else you see that should be changed goes into your account, not into the code.\n");
-    yb_buf_puts(&b, o->git ? "- When it is done, commit it to this worktree's branch. Merging and pushing are the person's to say.\n"
-                           : "- You work in the project's own folder, with no copy to go back to: change only what the item needs.\n");
+    if (o->git && o->same && w->tree) put(&b, yb_printf("- Its code is in %s%s%s: when it is done, commit it there. Merging and pushing are the person's to say.\n", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
+    else yb_buf_puts(&b, o->git ? "- When it is done, commit it to this worktree's branch. Merging and pushing are the person's to say.\n"
+                                : "- You work in the project's own folder, with no copy to go back to: change only what the item needs.\n");
     yb_buf_puts(&b, "- What is left open and can be changed back later, decide yourself and say so in your account. ");
     yb_buf_puts(&b, o->driver ? "What cannot be changed back (data deleted, something published, a shared database changed), ask with tell_driver, wait true, before you do it.\n"
                               : "What cannot be changed back (data deleted, something published, a shared database changed), end your turn with the question before you do it.\n");
@@ -381,6 +428,7 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
                     "- Start services on ports that are free, send requests only to those you started, and stop yours when you are done.\n\n"
                     "End your turn when it is done, with an account for the one who judges it: what you did, what you did not do or did not try, what you decided for the "
                     "person and how that is changed back, what else you saw. In the language of the person's words.\n");
+    if (o->theirs && o->told) { yb_buf_puts(&b, "\n## What was said and done in the conversation before\n\n"); yb_buf_puts(&b, o->told); }
     return yb_buf_take(&b);
 }
 
@@ -393,7 +441,11 @@ char *yc_work_back(const yc_work *w, const yc_back *k, size_t *at, size_t *len) 
     if (w->thread) put(&b, yb_printf(" (thread %lld)", (long long)w->thread));
     yb_buf_puts(&b, "\n");
     if (k->facts) { yb_buf_puts(&b, k->facts); yb_buf_puts(&b, "\n"); }
-    if (w->nsaid) { yb_buf_puts(&b, "The person's words:\n"); words(&b, w, BACK_WORDS / (size_t)w->nsaid); }
+    if (w->nsaid) {
+        if (w->source == YC_WORK_HANDED) began(&b, w);
+        else yb_buf_puts(&b, "The person's words:\n");
+        words(&b, w, BACK_WORDS / (size_t)w->nsaid);
+    }
     if (w->done) { yb_buf_puts(&b, "Done when: "); line(&b, w->done, BACK_WORDS); yb_buf_puts(&b, "\n"); }
     if (w->tree) put(&b, yb_printf("Its code: %s%s%s\n", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
     if (k->ahead > 0 || k->dirty > 0) {
@@ -455,12 +507,17 @@ char *yc_lead_clean(const char *s, size_t n, size_t max) {
     return b.len ? yb_buf_take(&b) : NULL;
 }
 
+static char *path_name(const char *path, size_t len) {   /* on one line, whatever is in it; NULL nothing */
+    char *name = yc_lead_clean(path, len, 4096);
+    for (char *p = name; p && *p; p++) if ((unsigned char)*p < 0x20 || *p == 0x7f) *p = ' ';
+    return name;
+}
+
 /* one more: named while there is room */
 static void file(yb_buf *b, const char *path, size_t len, int added, int removed, int *n) {
     if (!len || (*n)++ >= YC_WORK_FILES) return;
-    char *name = yc_lead_clean(path, len, 4096), counts[40];
+    char *name = path_name(path, len), counts[40];
     if (!name) return;
-    for (char *p = name; *p; p++) if ((unsigned char)*p < 0x20 || *p == 0x7f) *p = ' ';
     yb_snprintf(counts, sizeof counts, " +%d -%d", added, removed);
     if (b->len + strlen(name) + strlen(counts) + 1 <= YC_WORK_FILES_MAX) {
         if (b->len) yb_buf_puts(b, "\n");
@@ -494,4 +551,66 @@ char *yc_work_files(const char *stat, size_t nstat, const char *others, size_t n
         at = (size_t)(end - others) + 1;
     }
     return b.len ? yb_buf_take(&b) : NULL;
+}
+
+/* ---- what a conversation leaves uncommitted ---- */
+
+typedef struct { const char **at; size_t n; } paths;
+
+static int by_path(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
+
+static paths paths_of(const char *list, size_t n) {   /* sorted; they stand in the list */
+    paths p = { 0 };
+    size_t cap = 0;
+    for (size_t at = 0; list && at < n;) {
+        const char *row = list + at, *end = memchr(row, 0, n - at);
+        if (!end) break;   /* (cut short: no whole path) */
+        if (end > row) {
+            if (p.n == cap) { cap = cap ? 2 * cap : 64; p.at = yb_realloc(p.at, cap * sizeof *p.at); }
+            p.at[p.n++] = row;
+        }
+        at = (size_t)(end - list) + 1;
+    }
+    if (p.n > 1) yb_qsort(p.at, p.n, sizeof *p.at, by_path);
+    return p;
+}
+
+/* one of them is path, or (in) is in the folder path */
+static bool path_there(const paths *p, const char *path, bool in) {
+    size_t len = strlen(path), lo = 0, hi = p->n;
+    while (len && path[len - 1] == '/') len--;
+    while (lo < hi) {
+        const size_t mid = lo + (hi - lo) / 2;
+        const char *at = p->at[mid];
+        int c = strncmp(at, path, len);
+        if (!c) { const int next = (unsigned char)at[len], want = in ? '/' : 0; c = next - want; }
+        if (!c) return true;
+        if (c < 0) lo = mid + 1; else hi = mid;
+    }
+    return false;
+}
+
+static void one_unsaved(yb_buf *b, const char *path, int *n) {
+    if ((*n)++ >= YC_LEAD_UNSAVED) return;
+    char *name = path_name(path, strlen(path));
+    if (name && b->len + strlen(name) < YC_LEAD_TEXT) { if (b->len) yb_buf_puts(b, "\n"); yb_buf_puts(b, name); }   /* (no room for it: counted) */
+    free(name);
+}
+
+void yc_work_unsaved(const char *dirty, size_t ndirty, const char *wrote, size_t nwrote, const char *changed, size_t nchanged, yc_unsaved *out) {
+    const paths w = paths_of(wrote, nwrote), c = paths_of(changed, nchanged);
+    yb_buf its = { 0 }, maybe = { 0 };
+    memset(out, 0, sizeof *out);
+    for (size_t at = 0; dirty && at < ndirty;) {
+        const char *row = dirty + at, *end = memchr(row, 0, ndirty - at);
+        if (!end) break;
+        if (end == row) {}
+        else if (path_there(&w, row, false) || path_there(&w, row, true)) one_unsaved(&its, row, &out->nits);
+        else if (path_there(&c, row, false) || path_there(&c, row, true)) one_unsaved(&maybe, row, &out->nmaybe);
+        at = (size_t)(end - dirty) + 1;
+    }
+    out->its = its.len ? yb_buf_take(&its) : NULL;
+    out->maybe = maybe.len ? yb_buf_take(&maybe) : NULL;
+    free(w.at);
+    free(c.at);
 }

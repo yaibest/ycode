@@ -79,8 +79,8 @@ static char *who_of(yyjson_val *o, int *why) {
 
 typedef struct { int64_t thread; char *say; const char *card; bool stop, gone; } deed;   /* once the list is written. gone: deleted (its worktree is only being made) */
 
-/* the one at work on it is told what it is now */
-static bool tells(const yc_work *w) { return w->untold && w->state == YC_WORK_DOING && w->thread && !(w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)); }
+/* the one at work on it is told what it is now. (One that does not know yet that it does an item: with that) */
+static bool tells(const yc_work *w) { return w->untold && w->state == YC_WORK_DOING && w->thread && !(w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_TELL)); }
 
 /* what came of one of the changes, a line for the agent that asked for it */
 static void said_done(yb_buf *did, const yc_change *x, const yc_work *w, int was, bool held, bool stopped) {
@@ -194,14 +194,18 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
 
 /* ---- the clients ---- */
 
-static void answer(const yc_msg *m, int64_t item, int why) {
+void yc_lead_answer(int seq, int64_t project, int64_t item, int why, const char *files, int n) {
     yc_msg *r = yc_msg_new(EV_LEAD_DONE);
-    r->seq = m->seq;
-    r->project = m->project;
+    r->seq = seq;
+    r->project = project;
     r->ver = (uint64_t)item;
     r->i1 = why;
+    r->i2 = n;
+    r->s1 = yb_strdup(files);
     yc_emit(r);
 }
+
+static void answer(const yc_msg *m, int64_t item, int why) { yc_lead_answer(m->seq, m->project, item, why, NULL, 0); }
 
 /* the main conversation from now on; what is being done goes on, and reports to it */
 static int keep(int64_t project, int64_t thread) {
@@ -293,7 +297,7 @@ static int change(const yc_msg *m, int64_t *first) {
 static int say(yc_lead *l, yc_work *w, const char *text) {
     yc_thread *t = w->thread ? yc_thread_get(w->thread) : NULL;
     if (!text || !*text) return YC_LEADNO_BAD;
-    if (t && !w->making) {
+    if (t && !w->making && !((w->flags & YC_WORKF_TELL) && w->was)) {   /* (one that has not been told what it is about yet: as one being made) */
         char *s = yc_work_word(w, text, true);
         w->untold = 0;
         w->told = w->nsaid;
@@ -330,6 +334,7 @@ void yc_work_cmd(const yc_msg *m) {
         [YC_WORKCMD_YES] = { YC_WE_YES, YC_WL_YES }, [YC_WORKCMD_LATER] = { YC_WE_LATER, YC_WL_LATER }, [YC_WORKCMD_READY] = { YC_WE_READY, YC_WL_READY },
         [YC_WORKCMD_LOOKED] = { YC_WE_LOOKED, YC_WL_LOOKED }, [YC_WORKCMD_MERGED] = { YC_WE_MERGED, YC_WL_MERGED } };
     int64_t id = (int64_t)m->ver;
+    if (m->i1 == YC_WORKCMD_HAND) { yc_lead_hand_cmd(m); return; }   /* (answered once its folder has been looked at) */
     if (m->i1 == YC_WORKCMD_SET) {
         id = 0;
         const int why = change(m, &id);

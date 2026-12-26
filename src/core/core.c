@@ -683,6 +683,12 @@ void yc_load_failed(yc_thread *t) {
     for (yc_msg *m = list, *n; m; m = n) {
         n = m->next;
         if (m->kind == CMD_PROMPT && m->s1 && *m->s1 && !CORE.quitting) queue_add(t, m->s1, m->s2, false);
+        if (m->kind == CMD_WORK && !CORE.quitting) {   /* plan 30: handed over: the window waits for the answer */
+            const uint32_t was = yc_requester;
+            yc_requester = m->from;
+            yc_lead_answer(m->seq, m->project, 0, YC_LEADNO_NOW, NULL, 0);
+            yc_requester = was;
+        }
         yc_msg_free(m);
     }
     t->queue_due = false;
@@ -977,6 +983,14 @@ static void take_over(yc_thread *t) {
     yc_emit_thread(t);
 }
 
+static void driven_by(yc_thread *t, int64_t by) {   /* from now on, whoever had it before; written (0: nobody) */
+    t->driven = by;
+    t->taken = t->driven_turns = 0;
+    yc_store_set_taken(t->id, 0);
+    yc_store_set_driven(t->id, by);
+    yc_chain_save(t);
+}
+
 /* J53: "give it back": driven again by the thread that started it, which is told what happened while it was the person's
  * (their messages, its turns, its last reply). Its items are in (the core's deferral) */
 static bool item_back(yc_thread *t) {   /* plan 30: an item's: what they said to it goes to the main conversation with the item, once it has been looked at (lead/push.c) */
@@ -989,11 +1003,7 @@ static bool item_back(yc_thread *t) {   /* plan 30: an item's: what they said to
         said_add(t, s);
         free(s);
     }
-    t->driven = l->thread;
-    t->taken = t->driven_turns = 0;
-    yc_store_set_taken(t->id, 0);
-    yc_store_set_driven(t->id, t->driven);
-    yc_chain_save(t);
+    driven_by(t, l->thread);
     yc_lead_given(t);
     yc_emit_thread(t);
     yc_thread *k = t->driven ? yc_thread_get(t->driven) : NULL;
@@ -1096,6 +1106,27 @@ static void marks_emit(yc_thread *t) {
     m->ver = (uint64_t)(t->snooze_until > 0 ? t->snooze_until : 0);
     yc_emit(m);
 }
+
+/* plan 30: the person handed it over (lead/handover.c): the main conversation has it done from now on. It is among that one's conversations,
+ * whatever marks it had; that they stopped its last turn once does not hold it any more */
+void yc_thread_handed(yc_thread *t, int64_t keeper) {
+    free(t->said);
+    t->said = NULL;
+    if (t->archived || t->snooze_until) {
+        t->archived = false;
+        t->snooze_until = 0;
+        yc_store_set_marks(t->id, t->pinned, false, 0);
+        marks_emit(t);
+    }
+    if (!turn_runs(t) && t->last_end == YC_END_STOPPED) t->last_end = YC_END_DONE;
+    t->report_quiet = true;   /* its turns' ends are the item's to tell of */
+    driven_by(t, keeper);
+    yc_emit_thread(t);
+    yc_thread *k = keeper ? yc_thread_get(keeper) : NULL;
+    if (k) yc_emit_summary(k);
+}
+
+void yc_limit_off(yc_thread *t) { if (t->limit_until) limit_done(t); }
 
 static void cmd_mark(yc_thread *t, int what, int64_t value) {
     if (t->parent && what != YC_MARK_ARCHIVE) return;   /* a sub-agent's conversation is not in the list; archived, it is off its
@@ -2409,6 +2440,7 @@ static void handle(yc_msg *m) {
     const char *folder = m->thread > 0 ? yc_root_path(m->thread) : NULL;
     if (t && !t->loaded && (m->kind == CMD_PROMPT || m->kind == CMD_REVERT || m->kind == CMD_SET_AGENT || m->kind == CMD_EXPORT_THREAD ||
                                m->kind == CMD_CONTINUE || m->kind == CMD_INTERRUPTED || m->kind == CMD_HANDBACK ||
+                               (m->kind == CMD_WORK && m->i1 == YC_WORKCMD_HAND) ||
                                (m->kind == CMD_CANCEL && t->deferred) ||   /* a stop after a message that waits: it stops that one */
                                (m->kind == CMD_TRANSLATE && m->i1 >= YC_TRANSLATE_SEND_RETRY))) { yc_thread_defer(t, m); return; }   /* they need its items */
     switch (m->kind) {
@@ -2519,7 +2551,7 @@ static void handle(yc_msg *m) {
         break;
     case CMD_MCP: yc_mcp_command(m->i1, m->s1, m->s2, m->s3, m->i2, m->blob, m->nblob); break;   /* step 5 */
     case CMD_FORCE_STOP: if (t) cmd_force_stop(t); break;
-    case CMD_NO_AUTO_CONTINUE: if (t && t->limit_until) limit_done(t); break;
+    case CMD_NO_AUTO_CONTINUE: if (t) yc_limit_off(t); break;
     case CMD_IMPORT_THREAD: yc_import_thread(m->s1, m->s2, m->s3, m->s4); break;
     case CMD_THREAD_MARK: if (t) cmd_mark(t, m->i1, (int64_t)(uint32_t)m->seq); break;
     case CMD_CANCEL: if (t) cmd_cancel(t); break;

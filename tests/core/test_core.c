@@ -4,6 +4,7 @@
 #include "core/agent/errand.h"
 #include "core/store.h"
 #include "core/lanes.h"
+#include "core/git/wttrees.h"
 #include "core/lead/leads.h"
 #include "core/group/group.h"
 #include "core/mcp/leadtool.h"
@@ -745,6 +746,216 @@ static void test_keeper(const char *dir) {
     yc_store_close();
 }
 
+/* plan 30 LD9 (core/lead/handover.c): a conversation of the person's handed over to the main one -- which can be, what stops it in the project's own
+ * folder, what the item is then, what the one that takes over is told. Nothing is started here (WORKLIST=hand does that) */
+static struct { int seq, why, n; int64_t item; char files[400]; } handed;
+static bool hand_answered(void) {
+    for (yc_msg *m = yc_queue_take_all(yc_core_out), *n; m; m = n) {
+        n = m->next;
+        if (m->kind == EV_LEAD_DONE) {
+            handed.seq = m->seq; handed.why = (int)m->i1; handed.n = (int)m->i2; handed.item = (int64_t)m->ver;
+            snprintf(handed.files, sizeof handed.files, "%s", m->s1 ? m->s1 : "");
+        }
+        yc_msg_free(m);
+    }
+    return handed.seq == lead_seq;
+}
+static void hand_ask(int64_t thread, bool sure) {
+    yc_msg *m = yc_msg_new(CMD_WORK);
+    m->project = lp; m->i1 = YC_WORKCMD_HAND; m->thread = thread; m->i2 = sure; m->seq = ++lead_seq;
+    yc_core_handle(m);
+    yc_msg_free(m);
+}
+static int hand_over(int64_t thread, bool sure) {   /* the answer (YC_LEADNO_*); handed has the rest of it */
+    memset(&handed, 0, sizeof handed);
+    hand_ask(thread, sure);
+    CHECK(loop_until(hand_answered));
+    return handed.why;
+}
+static bool stopped_by(int64_t thread, bool sure, int why, const char *files, int n) {
+    const bool ok = hand_over(thread, sure) == why && !handed.item && !strcmp(handed.files, files) && handed.n == n;
+    if (!ok) printf("  (why %d, item %d, %d files: %s)\n", handed.why, (int)handed.item, handed.n, handed.files);
+    return ok;
+}
+static bool taken_as(int64_t thread, bool sure, int64_t item) {   /* it is that item now: lw */
+    const bool ok = hand_over(thread, sure) == YC_LEADNO_OK && handed.item == item && (lw = yc_lead_work(yc_lead_of(lp), item));
+    if (!ok) printf("  (why %d, item %d, %d files: %s)\n", handed.why, (int)handed.item, handed.n, handed.files);
+    return ok;
+}
+static yc_thread *new_one;
+static bool one_told(void) { return new_one->nitems > 0; }
+
+static void test_handover(const char *dir) {
+    char path[1100], root[1100], real[1100], tree[1200], other[1200], plain[1100], text[2400];
+    snprintf(path, sizeof path, "%s/handover.db", dir);
+    snprintf(root, sizeof root, "%s/theirs", dir);   /* a link to where it is */
+    snprintf(real, sizeof real, "%s/theirs-one", dir);
+    snprintf(plain, sizeof plain, "%s/notes", dir);
+    snprintf(tree, sizeof tree, "%s/theirs-two", dir);
+    snprintf(other, sizeof other, "%s/theirs-three", dir);
+    CORE.threads = NULL;
+    CORE.projects = NULL;
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(real, YB_FS_SHARED, NULL) && yb_fs_mkdirs(plain, YB_FS_SHARED, NULL));
+    yc_settings_set("intros.auto", "false", 0);
+    run_git(dir, "ln -s theirs-one theirs");
+    uv_fs_t rq;
+    CHECK(uv_fs_realpath(NULL, &rq, root, NULL) == 0 && rq.ptr && strcmp((const char *)rq.ptr, root));
+    snprintf(real, sizeof real, "%s", rq.ptr ? (const char *)rq.ptr : "");
+    uv_fs_req_cleanup(&rq);
+    run_git(root, "git init -q -b main && mkdir src && echo one > src/a.c && echo one > b.txt && git add -A && git commit -qm one");
+    yc_project *p = yc_add_project_named(root, "api"), *q = yc_add_project_named(plain, "notes");
+    CHECK(p && q);
+    if (!p || !q) return;
+    lp = p->id;
+    yc_leads_init(&CORE.loop);
+    yc_thread *k = a_thread(lp, "main"), *sent = a_thread(lp, "sent"), *t = a_thread(lp, "Dark theme"), *far = a_thread(q->id, "Letters");
+    sent->driven = sent->origin = t->id;
+
+    /* which can be: there is a main conversation, it is not that one nor another's, it was asked for something, and it is at rest */
+    says(t, IT_USER, "Make the dark theme less bright.");
+    CHECK(stopped_by(t->id, false, YC_LEADNO_GONE, "", 0) && KEEP(k->id) == YC_LEADNO_OK && stopped_by(9999, false, YC_LEADNO_GONE, "", 0));
+    CHECK(stopped_by(k->id, false, YC_LEADNO_KEEPER, "", 0) && stopped_by(sent->id, false, YC_LEADNO_KEEPER, "", 0) && stopped_by(far->id, false, YC_LEADNO_KEEPER, "", 0));
+    yc_lead *l = yc_lead_of(lp);
+    yc_thread *silent = a_thread(lp, "nothing said");
+    CHECK(stopped_by(silent->id, false, YC_LEADNO_NOW, "", 0));
+    t->turn = 1;
+    t->ended_at = yb_now();
+    t->last_end = YC_END_DONE;
+    t->status = TH_RUNNING;
+    CHECK(stopped_by(t->id, false, YC_LEADNO_NOW, "", 0));
+    t->status = TH_IDLE;
+    sent->status = TH_RUNNING;
+    CHECK(stopped_by(t->id, false, YC_LEADNO_NOW, "", 0));
+    sent->status = TH_IDLE;
+    t->nqueue = 1; t->queue_held = true; t->queue[0].text = yb_strdup("and then");
+    CHECK(stopped_by(t->id, false, YC_LEADNO_NOW, "", 0));
+    yb_replace(&t->queue[0].text, NULL); t->nqueue = 0; t->queue_held = false;
+    t->nsubs = 1; t->subs[0].ended_ms = 0;
+    CHECK(stopped_by(t->id, false, YC_LEADNO_NOW, "", 0));
+    t->nsubs = 0;
+    t->wt_state = YC_WT_MISSING;
+    CHECK(stopped_by(t->id, false, YC_LEADNO_NOW, "", 0) && !l->nworks);
+    t->wt_state = YC_WT_NONE;
+
+    /* in the project's own folder: what its agent's tools wrote is to be committed first; what else changed while it was at work is asked about
+     * once; what is only there is not its business */
+    yc_item *wrote_it = yc_item_get(t, wrote(t, IT_TOOL, "Edit src/a.c", NULL));
+    snprintf(text, sizeof text, "{\"files\":[{\"path\":\"src/a.c\",\"op\":\"edit\"},{\"path\":\"%s/src/new file.c\",\"op\":\"add\"},{\"path\":\"%s/d.txt\",\"op\":\"add\"},{\"path\":\"/elsewhere/c.txt\",\"op\":\"edit\"},{\"path\":\"clean.c\",\"op\":\"edit\"}]}", root, real);
+    wrote_it->detail = yb_strdup(text);
+    yc_item_save(t, wrote_it);
+    says(t, IT_TEXT, "It is darker now.");
+    says(t, IT_USER, "Now the borders.");
+    snprintf(text, sizeof text, "git update-ref refs/ycode/checkpoints/%d/0 HEAD && echo two > b.txt && cp .git/index .git/ix && GIT_INDEX_FILE=.git/ix git add b.txt &&"
+             " git update-ref refs/ycode/checkpoints/%d/1 $(git commit-tree -m t $(GIT_INDEX_FILE=.git/ix git write-tree)) && echo two > src/a.c && echo new > 'src/new file.c' && echo new > d.txt && echo mine > c.txt", (int)t->id, (int)t->id);
+    run_git(root, text);
+    CHECK(stopped_by(t->id, false, YC_LEADNO_DIRTY, "src/a.c\nd.txt\nsrc/new file.c", 3) && stopped_by(t->id, true, YC_LEADNO_DIRTY, "src/a.c\nd.txt\nsrc/new file.c", 3));
+    run_git(root, "git add src d.txt && git commit -qm two");
+    CHECK(stopped_by(t->id, false, YC_LEADNO_MAYBE, "b.txt", 1) && !l->nworks);
+    t->config_json = yb_strdup("[{\"id\":\"model\",\"category\":\"model\",\"currentValue\":\"haiku\"},{\"id\":\"effort\",\"category\":\"thought_level\",\"currentValue\":\"low\"},{\"id\":\"mode\",\"category\":\"mode\",\"currentValue\":\"plan\"}]");
+    t->spent.out = 70;
+    CHECK(taken_as(t->id, true, 1));
+    CHECK(lw && lw->state == YC_WORK_QUEUED && lw->source == YC_WORK_HANDED && (lw->flags & YC_WORKF_TELL) && !lw->thread && lw->was == t->id && !lw->tree && lw->project == lp && !strcmp(lw->title, "Dark theme"));
+    CHECK(lw && lw->nsaid == 2 && lw->told == 2 && !strcmp(lw->said[0].text, "Make the dark theme less bright.") && !strcmp(lw->said[1].text, "Now the borders.") && lw->said[0].thread == t->id);
+    CHECK(lw && lw->who && !strcmp(lw->who, "{\"agent\":\"claude-code\",\"model\":\"haiku\",\"thought_level\":\"low\"}"));   /* (planning is not how it is to be done) */
+    CHECK(!t->driven && t->items[t->nitems - 1].kind == IT_INFO && strstr(t->items[t->nitems - 1].text.p, "core-work-handed") && strstr(t->items[t->nitems - 1].text.p, "1"));
+    size_t n = 0;
+    char *log = yc_store_lead_log_json(lp, 0, &n);
+    snprintf(text, sizeof text, "\"kind\":%d,\"whose\":%d,\"n\":%d", YC_WL_HANDED, YC_BY_PERSON, (int)t->id);
+    CHECK(tells(log, text, NULL));
+    const int notes = t->nitems;
+    CHECK(taken_as(t->id, false, 1) && l->nworks == 1 && t->nitems == notes);   /* once more: it is that already */
+
+    /* the one that takes over: what was said and done there, and what of it is not here. (It has a worktree that is still being made to its side: the
+     * message waits for that, no agent is started) */
+    new_one = a_thread(lp, "takes over");
+    new_one->wt_state = YC_WT_PREPARING;
+    lw->state = YC_WORK_DOING;
+    lw->thread = new_one->id;
+    lw->started = 5;
+    CHECK(WORK(YC_WORKCMD_SAY, 1, "go on") == YC_LEADNO_NOW);   /* (it does not know of anything yet) */
+    yc_lead_take_over(l, lw, new_one);
+    CHECK(loop_until(one_told) && !(lw->flags & YC_WORKF_TELL) && lw->was == t->id && new_one->wt_wait);
+    const char *first = new_one->nitems ? new_one->items[0].text.p : "";
+    snprintf(text, sizeof text, "%d", (int)t->id);
+    CHECK(strstr(first, "Make the dark theme less bright.") && strstr(first, "It is darker now.") && strstr(first, "Now the borders.") && strstr(first, "b.txt") && !strstr(first, "c.txt") && strstr(first, text));
+    CHECK(new_one->turn_from == YC_FROM_AGENT);
+
+    /* one that works in a worktree of its own goes on itself, and is the main conversation's from then on; the turn that runs is not in the way */
+    run_git(root, "git worktree add -q -b ycode/two ../theirs-two && git worktree add -q -b ycode/three ../theirs-three && git commit -q --allow-empty -m three");
+    run_git(tree, "echo three > src/a.c && git commit -qam work");
+    snprintf(text, sizeof text, "%s/.git/refs/heads/ycode/three", root);
+    char *base = yb_fs_read(text, 100, &n);
+    if (base) base[strcspn(base, "\n")] = 0;
+    yc_thread *t2 = a_thread(lp, YC_T("core-new-thread"));
+    t2->worktree = yb_strdup(tree);
+    t2->wt_state = YC_WT_READY;
+    t2->branch = yb_strdup("ycode/before-it-was-renamed");
+    t2->archived = true;
+    t2->turn = 1;
+    t2->turn_open = 1;
+    t2->status = TH_RUNNING;
+    says(t2, IT_USER, "  Sort the list by date\nthe newest first");
+    CHECK(taken_as(t2->id, false, 2));
+    CHECK(lw && lw->state == YC_WORK_DOING && (lw->flags & YC_WORKF_TELL) && lw->thread == t2->id && !lw->was && !lw->plain && lw->tree && !strcmp(lw->tree, tree) && lw->branch && !strcmp(lw->branch, "ycode/two") && lw->base && base && !strcmp(lw->base, base) && !lw->who);
+    CHECK(lw && !strcmp(lw->title, "Sort the list by date") && t2->driven == k->id && !t2->archived && yc_lead_work_of(t2, NULL) == lw && l->nworks == 2);
+    CHECK(WORK(YC_WORKCMD_SAY, 2, "go on") == YC_LEADNO_OK && t2->nqueue == 1 && taken_as(t2->id, false, 2) && l->nworks == 2);   /* (what the person says is for the one they said it to) */
+
+    /* one worktree attached to it: that is where it works. With two it is not known which: the project's own folder then */
+    yc_thread *t3 = a_thread(lp, "In one its agent made"), *t4 = a_thread(lp, "In two of them");
+    says(t3, IT_USER, "three");
+    says(t4, IT_USER, "four");
+    const int64_t w2 = yc_store_wt_add_found(lp, tree, "ycode/two", "main", base), w3 = yc_store_wt_add_found(lp, other, "ycode/three", "main", base);
+    CHECK(yc_tree_attach(t3, w3, YC_TREE_FOUND) && yc_tree_attach(t4, w2, YC_TREE_FOUND) && yc_tree_attach(t4, w3, YC_TREE_FOUND));
+    CHECK(taken_as(t3->id, false, 3) && lw->thread == t3->id && lw->tree && !strcmp(lw->tree, other) && lw->branch && !strcmp(lw->branch, "ycode/three") && t3->driven == k->id);
+    CHECK(stopped_by(t4->id, false, YC_LEADNO_MAYBE, "b.txt\nc.txt", 2));   /* (it has no checkpoints: whatever is not committed may be its) */
+    CHECK(taken_as(t4->id, true, 4) && lw->was == t4->id && !lw->thread && lw->state == YC_WORK_QUEUED);
+
+    /* over an end of the app that came between the list and the conversation: it is the main one's all the same */
+    t2->driven = 0;
+    t2->status = TH_IDLE;
+    t2->interrupted = true;
+    yc_leads_free();
+    yc_leads_load(0);
+    l = yc_lead_of(lp);
+    lw = yc_lead_work(l, 2);
+    CHECK(lw && lw->thread == t2->id && (lw->flags & YC_WORKF_TELL) && !lw->making && t2->driven == k->id && l->nworks == 4);
+
+    /* one that is not in memory is read first; one that cannot be read is answered too */
+    yc_thread *t5 = a_thread(lp, "Long ago"), *t6 = a_thread(lp, "Damaged");
+    says(t5, IT_USER, "five");
+    says(t6, IT_USER, "six");
+    yc_flush_all();
+    t5->unwatched_since -= YC_UNLOAD_SECONDS + 1;
+    yc_flush_all();
+    CHECK(!t5->loaded && taken_as(t5->id, true, 5) && lw->nsaid == 1 && !strcmp(lw->said[0].text, "five"));
+    memset(&handed, 0, sizeof handed);
+    t6->loaded = false;
+    t6->loading = true;   /* (being read) */
+    hand_ask(t6->id, true);
+    CHECK(!hand_answered() && t6->deferred);
+    yc_load_failed(t6);
+    CHECK(hand_answered() && handed.why == YC_LEADNO_NOW && !t6->deferred);
+    t6->loaded = true;
+    t6->loading = false;
+
+    /* as many as a list holds */
+    while (l->nworks < YC_WORKS_MAX && WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"title\":\"More\",\"said\":\"more\"}]}") == YC_LEADNO_OK) {}
+    CHECK(l->nworks == YC_WORKS_MAX && stopped_by(t6->id, true, YC_LEADNO_FULL, "", 0));
+
+    /* a project that is no repository: it goes on in the folder it is in */
+    yc_thread *qk = a_thread(q->id, "main of the notes");
+    says(far, IT_USER, "Write the letter.");
+    lp = q->id;
+    CHECK(KEEP(qk->id) == YC_LEADNO_OK && taken_as(far->id, false, *yc_works_last() + 1));
+    CHECK(lw && lw->state == YC_WORK_DOING && lw->thread == far->id && !lw->tree && lw->plain && far->driven == qk->id);
+
+    yc_leads_close();
+    yc_leads_free();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    free(base);
+    yc_store_close();
+}
+
 int main(void) {
     char tpl[1024], dir[1024];
     size_t n = sizeof tpl - 32;
@@ -763,6 +974,7 @@ int main(void) {
     test_unload(dir);
     test_leads(dir);
     test_keeper(dir);
+    test_handover(dir);
     test_search_words();
     yb_fs_rmtree(dir, 8, NULL);
     printf("core unit: %d checks, %d failed\n", checks, failed);

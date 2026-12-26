@@ -1,6 +1,6 @@
 /* The list of work (core/lead/, plan 30): any bytes as set_work's arguments, on a list that has an item in every state (the
  * first byte: which of the four; what is set beside); as the person's words and the message they are looked for in; as a
- * column of an item's row, and of a list's; as what git says of its files. A call is refused with a reason or done whole, and
+ * column of an item's row, and of a list's; as what git says of its files, and of those not committed. A call is refused with a reason or done whole, and
  * after it every item says whom it waits for; what agents are told is text in its bounds; what the clients get is JSON. */
 #include "core/lead/lead.h"
 #include <stdlib.h>
@@ -60,12 +60,15 @@ static void call(uint8_t how, const char *json, size_t n) {
         yc_work *w = yc_lead_add(l, i + 1);
         w->project = 1 + i % 2;
         w->state = i % YC_WORK_MERGED;
-        w->source = i % 3;
+        w->source = (i + (how >> 5)) % 4;
         w->title = yb_strdup("t");
         if (w->state >= YC_WORK_DOING) w->thread = 100 + i;
+        const bool untold = w->source == YC_WORK_HANDED && (w->state == YC_WORK_QUEUED || w->state == YC_WORK_DOING);   /* handed over, and nobody knows of it yet */
+        if (untold && (w->state == YC_WORK_QUEUED || (how & 8))) w->was = 50 + i;
+        if (untold) w->flags = YC_WORKF_TELL;
         if (i < YC_WORK_MERGED) continue;
         if (w->state <= YC_WORK_QUEUED) w->after[w->nafter++] = 2;
-        w->flags = w->state == YC_WORK_DOING ? YC_WORKF_HALT : w->state == YC_WORK_BACK ? YC_WORKF_TAKEN : 0;
+        w->flags |= w->state == YC_WORK_DOING ? YC_WORKF_HALT : w->state == YC_WORK_BACK ? YC_WORKF_TAKEN : 0;
         w->fails = YC_WORK_FAILS;
         w->backs = YC_WORK_BACKS;
     }
@@ -92,7 +95,9 @@ static void call(uint8_t how, const char *json, size_t n) {
         text(yc_work_text(l, w, &v), 256u << 10);
         size_t at, len;
         text(yc_work_back(w, &(yc_back){ .said = w->brief }, &at, &len), YC_LEAD_BACK + YC_LEAD_ACCOUNT);
-        text(yc_work_order(w, &(yc_order){ .git = true }), 128u << 10);
+        const bool tell = w->flags & YC_WORKF_TELL;
+        text(yc_work_order(w, &(yc_order){ .git = how & 4, .driver = how & 8, .was = w->was, .here = how & 16, .why = w->report, .same = tell && !w->was, .theirs = tell && w->was,
+                                           .told = w->brief, .left = how & 64 ? w->brief : NULL, .nleft = 3, .gone = how & 128 ? "" : NULL }), 128u << 10);
         text(yc_work_word(w, how & 8 ? "wrong" : NULL, how & 16), 128u << 10);
         text(yc_work_before(w), 4096);
         shown(w);
@@ -112,6 +117,17 @@ static void of_git(const char *in, size_t n) {   /* its first byte: how much of 
     for (const char *p = s; p; p = strchr(p, '\n'), p += p != NULL) named++;
     if (files < named || named > YC_WORK_FILES || (files && !s)) abort();
     if (s) text(s, YC_WORK_FILES_MAX);
+    const size_t wrote = (all - first) / 2;
+    yc_unsaved u;   /* the first list not committed; the rest in two: what its agent wrote, what changed meanwhile */
+    yc_work_unsaved(in + 1, first, in + 1 + first, wrote, in + 1 + first + wrote, all - first - wrote, &u);
+    for (int k = 0; k < 2; k++) {
+        char *these = k ? u.maybe : u.its;
+        const int n_of = k ? u.nmaybe : u.nits;
+        named = 0;
+        for (const char *p = these; p; p = strchr(p, '\n'), p += p != NULL) named++;
+        if (named > n_of || named > YC_LEAD_UNSAVED) abort();
+        if (these) text(these, YC_LEAD_TEXT);
+    }
     s = yc_lead_clean(in, n, 100);
     if (s) text(s, 100);
 }

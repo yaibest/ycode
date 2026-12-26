@@ -186,6 +186,27 @@ static void steps(void) {
     d->flags = YC_WORKF_EMPTY;
     e->flags = YC_WORKF_EMPTY | YC_WORKF_LOOK;
     CHECK(yc_work_on(l, d, YC_WE_PASS) && d->state == YC_WORK_MERGED && yc_work_on(l, e, YC_WE_PASS) && e->state == YC_WORK_DONE && yc_work_on(l, e, YC_WE_LOOKED) && e->state == YC_WORK_MERGED);
+    yc_lead_sweep(l);
+    /* a conversation of the person's handed over goes on with it: how its turn ends is the item's end only once it knows that it does one */
+    yc_work *h = yc_lead_hand(l, 6, 60, true);
+    CHECK(h && h->state == YC_WORK_DOING && h->thread == 60 && !h->was && h->source == YC_WORK_HANDED && h->flags == YC_WORKF_TELL && !h->making && yc_lead_running(l) == 1);
+    CHECK(!yc_work_on(l, h, YC_WE_END) && yc_work_on(l, h, YC_WE_TURN) && !yc_work_on(l, h, YC_WE_END) && yc_work_on(l, h, YC_WE_TAKE) && !yc_work_on(l, h, YC_WE_END) && yc_work_on(l, h, YC_WE_GIVE) && h->state == YC_WORK_DOING);
+    CHECK(yc_work_on(l, h, YC_WE_TOLD) && !h->flags && !yc_work_on(l, h, YC_WE_TOLD) && yc_work_on(l, h, YC_WE_END) && h->state == YC_WORK_BACK);
+    /* ... or another one takes over from it, started because the person said so; until that one is told, what there is of it is in the one before */
+    yc_work *m = yc_lead_hand(l, 7, 61, false);
+    CHECK(m && m->state == YC_WORK_QUEUED && m->was == 61 && !m->thread && m->source == YC_WORK_HANDED && yc_lead_next(l) == m && yc_work_on(l, m, YC_WE_OPEN) && !yc_work_on(l, m, YC_WE_TOLD));
+    m->thread = 62;
+    CHECK(yc_work_on(l, m, YC_WE_OPENED) && !yc_work_on(l, m, YC_WE_END) && yc_work_on(l, m, YC_WE_FAIL) && yc_work_on(l, m, YC_WE_AGAIN) && m->was == 61 && !m->thread && yc_work_on(l, m, YC_WE_OPEN));
+    m->thread = 63;
+    CHECK(yc_work_on(l, m, YC_WE_OPENED) && yc_work_on(l, m, YC_WE_TOLD) && yc_work_on(l, m, YC_WE_FAIL) && yc_work_on(l, m, YC_WE_AGAIN) && m->was == 63);
+    /* deleted before it knew: whoever does it now begins from what is known of it */
+    yc_work *g = yc_lead_hand(l, 8, 64, true);
+    CHECK(yc_work_on(l, g, YC_WE_LOST) && g->state == YC_WORK_STUCK && g->was == 64 && !g->thread && yc_work_on(l, g, YC_WE_AGAIN) && g->was == 64 && (g->flags & YC_WORKF_TELL) && yc_work_on(l, g, YC_WE_DROP) && !(g->flags & YC_WORKF_TELL));
+    CHECK(!yc_work_on(l, c, YC_WE_HANDED) && !yc_work_on(l, h, YC_WE_HANDED));
+    yc_lead_free(l);
+    l = list_new(YC_LEAD_HAND, 7);
+    while (l->nworks < YC_WORKS_MAX) put(l, 100 + l->nworks, YC_WORK_QUEUED, "one more");
+    CHECK(!yc_lead_hand(l, 300, 65, true) && !yc_lead_hand(l, 301, 66, false) && l->nworks == YC_WORKS_MAX);
     yc_lead_free(l);
 }
 
@@ -596,6 +617,48 @@ static void texts(void) {
     s = yc_work_back(w, &(yc_back){ .dirty = 0, .ahead = 0 }, &at, &n);
     CHECK(strstr(s, "Nothing was changed") && strstr(s, "without a word") && !n);
     free(s);
+    /* a conversation of the person's, handed over: it goes on with it itself, and is told what it is now, not what it knows */
+    w = yc_lead_hand(l, 13, 70, true);
+    yc_work_name(w, "登录页\n改版");
+    CHECK(!strcmp(w->title, "登录页 改版"));
+    w->said[w->nsaid++] = (yc_said){ yb_strdup("把登录页改成新样子"), 70, 1 };
+    w->said[w->nsaid++] = (yc_said){ yb_strdup("按钮再大一点"), 70, 40 };
+    w->tree = yb_strdup("/p/.worktrees/login");
+    w->branch = yb_strdup("ycode/login");
+    s = yc_work_order(w, &(yc_order){ .git = true, .driver = true, .same = true });
+    CHECK(strstr(s, "handed this conversation over") && strstr(s, "it is item #13") && strstr(s, "# 登录页 改版\n") && strstr(s, "what you have done already counts") && !strstr(s, "把登录页改成新样子") && !strstr(s, "besides:") &&
+          !strstr(s, "It is done when") && strstr(s, "Its code is in /p/.worktrees/login, branch ycode/login: when it is done, commit it there.") && strstr(s, "tell_driver"));
+    free(s);
+    w->said[w->nsaid++] = (yc_said){ yb_strdup("加上记住我"), 7, 9 };   /* (to the main conversation, before it was told) */
+    w->done = yb_strdup("记住我能用");
+    s = yc_work_order(w, &(yc_order){ .git = false, .same = true });
+    CHECK(strstr(s, "The person said besides:\n\n> 加上记住我\n") && !strstr(s, "按钮再大一点") && strstr(s, "It is done when:\n\n记住我能用") && strstr(s, "in the project's own folder, with no copy") && !strstr(s, "Its code is in"));
+    free(s);
+    yc_lead_view v13 = { .keeper = true };
+    s = yc_work_text(l, w, &v13);
+    CHECK(strstr(s, "in a conversation of their own (thread 70") && strstr(s, "the first and the last:\n") && strstr(s, "把登录页改成新样子"));
+    free(s);
+    s = yc_work_back(w, &(yc_back){ .dirty = 0, .ahead = 1 }, &at, &n);
+    CHECK(strstr(s, "in a conversation of their own (thread 70") && strstr(s, "按钮再大一点"));
+    free(s);
+    /* ... or another one takes over from it: where that worked, what is not here, what was said and done */
+    w->nsaid = 2;
+    free(w->said[2].text);
+    yb_replace(&w->done, NULL);
+    s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true, .was = 70, .told = "WHAT WAS SAID\n", .left = "a b.c\nnew/", .nleft = 5 });
+    CHECK(strstr(s, "item #13 of this project's list of work. This conversation is for it alone.") && strstr(s, "in another conversation (thread 70: read_thread)") && strstr(s, "worked in the project's own folder; you are in a worktree") && !strstr(s, "worked on it before you") &&
+          strstr(s, "(that conversation's doing, or another's):\n\n- a b.c\n- new/\n- (and 3 more)\n\n") && strstr(s, "of that conversation the first and the last:\n\n") && strstr(s, "> 按钮再大一点\n") && !strstr(s, "It is done when") && strstr(s, "commit it to this worktree's branch"));
+    CHECK(strstr(s, "\n## What was said and done in the conversation before\n\nWHAT WAS SAID\n") && !strcmp(s + strlen(s) - 14, "WHAT WAS SAID\n"));
+    free(s);
+    s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true, .was = 70, .here = true });
+    CHECK(strstr(s, "Its commits and changes are in this folder") && !strstr(s, "own folder") && !strstr(s, "Not committed") && !strstr(s, "end of this message"));
+    free(s);
+    s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true, .was = 70, .gone = "ycode/login" });
+    CHECK(strstr(s, "The folder it worked in is gone; what it committed may still be on the branch ycode/login.") && !strstr(s, "own folder"));
+    free(s);
+    s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true });
+    CHECK(strstr(s, "which is deleted") && !strstr(s, "read_thread") && !strstr(s, "own folder") && strstr(s, "> 把登录页改成新样子\n"));
+    free(s);
     yc_lead_free(l);
 }
 
@@ -629,6 +692,26 @@ static void files(void) {
     CHECK(s && strlen(s) <= YC_WORK_FILES_MAX && n == 6);
     free(s);
 
+    /* what a conversation leaves uncommitted: what its agent wrote, what else changed while it was at work; the others are not its. A folder
+     * that is a repository of its own is named whole */
+    yc_unsaved u;
+    yc_work_unsaved(GIT("mine.c\0both.c\0theirs.c\0new/\0sub\0a\0ab\0other\0"), GIT("both.c\0new/a.c\0gone.c\0mine.c\0a-b\0a!c\0a/c\0a0\0ab.c/x\0"), GIT("theirs.c\0both.c\0sub/x\0abc/d\0"), &u);
+    CHECK(u.nits == 4 && u.its && !strcmp(u.its, "mine.c\nboth.c\nnew/\na") && u.nmaybe == 2 && u.maybe && !strcmp(u.maybe, "theirs.c\nsub"));
+    free(u.its); free(u.maybe);
+    yc_work_unsaved(GIT("a\nb\0\0cut"), GIT("a\nb\0cut"), GIT("cut"), &u);   /* (a path is a line; half of one is none) */
+    CHECK(u.nits == 1 && u.its && !strcmp(u.its, "a b") && !u.nmaybe && !u.maybe);
+    free(u.its);
+    yc_work_unsaved(NULL, 0, GIT("a\0"), GIT("a\0"), &u);
+    CHECK(!u.its && !u.maybe && !u.nits && !u.nmaybe);
+    yb_buf lot = { 0 };
+    for (int i = 0; i < 2 * YC_LEAD_UNSAVED; i++) { char one[40]; snprintf(one, sizeof one, "f%d", i); yb_buf_append(&lot, one, strlen(one) + 1); }
+    yc_work_unsaved(lot.p, lot.len, NULL, 0, lot.p, lot.len, &u);
+    lines = 1;
+    for (const char *p = u.maybe; p && (p = strchr(p, '\n')); p++) lines++;
+    CHECK(!u.its && lines == YC_LEAD_UNSAVED && u.nmaybe == 2 * YC_LEAD_UNSAVED);
+    free(u.maybe);
+    yb_buf_free(&lot);
+
     s = yc_lead_clean(GIT("a\xff" "b\0cd"), 100);
     CHECK(s && !strcmp(s, "a?b"));
     free(s);
@@ -658,14 +741,44 @@ typedef struct {
     talk *t;                                 /* by thread */
     int64_t nt, ct;
     bool agreed;                             /* to the repository's setup */
-    int over[YC_WORK_STATES], started, calls, refusals;
+    int over[YC_WORK_STATES], started, calls, refusals, handed, told;
 } world;
 
 static talk *of(world *x, const yc_work *w) { return w->thread ? &x->t[w->thread] : NULL; }
 static void speak(world *x, yc_work *w) { if (yc_work_on(x->l, w, YC_WE_TURN)) of(x, w)->busy = true; }   /* a message to the one that does it */
 
-/* the program: what the rule calls "now" is started, and nothing else ever is */
+static int64_t talk_new(world *x, bool busy) {
+    if (x->nt == x->ct) x->t = yb_realloc(x->t, (size_t)(x->ct *= 2) * sizeof *x->t);
+    x->t[x->nt] = (talk){ true, busy };
+    return x->nt++;
+}
+
+/* the person hands one of their conversations over, at work or not: it goes on with it, or another takes over from it */
+static void hand(world *x) {
+    const int64_t thread = talk_new(x, odds(40));
+    const bool stays = odds(50);
+    yc_work *w = yc_lead_hand(x->l, ++x->last, thread, stays);
+    HOLDS(w != NULL);
+    if (!w) return;
+    w->project = 1;
+    yc_work_name(w, "handed over");
+    HOLDS(stays ? w->state == YC_WORK_DOING && w->thread == thread : w->state == YC_WORK_QUEUED && w->was == thread && !w->thread);
+    x->handed++;
+}
+
+/* the program: one handed over is told what it does, at its next rest -- not at once: what it takes over is read first */
+static void tell(world *x, yc_work *w) {
+    speak(x, w);
+    HOLDS(yc_work_on(x->l, w, YC_WE_TOLD));
+    x->told++;
+}
+
+/* ... what the rule calls "now" is started, and nothing else ever is */
 static void push(world *x) {
+    for (int i = 0; i < x->l->nworks; i++) {
+        yc_work *w = x->l->works[i];
+        if ((w->flags & YC_WORKF_TELL) && w->state == YC_WORK_DOING && !w->making && !(w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)) && !w->until && !of(x, w)->busy && odds(50)) tell(x, w);
+    }
     for (yc_work *w; (w = yc_lead_next(x->l));) {
         const yc_lead *l = x->l;
         HOLDS(yc_lead_running(l) < l->together && !w->nafter && !w->gone && w->source != YC_WORK_ADDED && !(w->flags & YC_WORKF_LATER) && (l->mode != YC_LEAD_HAND || (w->flags & YC_WORKF_GO)));
@@ -677,11 +790,9 @@ static void push(world *x) {
 static void made(world *x, yc_work *w) {   /* its worktree is there, or is not */
     if (!x->agreed && odds(50)) { w->command = yb_strdup("make setup"); HOLDS(yc_work_on(x->l, w, YC_WE_HELD)); return; }
     if (odds(10)) { yb_replace(&w->report, "no room"); HOLDS(yc_work_on(x->l, w, YC_WE_FAIL)); return; }
-    if (x->nt == x->ct) x->t = yb_realloc(x->t, (size_t)(x->ct *= 2) * sizeof *x->t);
-    w->thread = x->nt;
-    x->t[x->nt++] = (talk){ true, false };
+    w->thread = talk_new(x, false);
     HOLDS(yc_work_on(x->l, w, YC_WE_OPENED));
-    speak(x, w);
+    if (!(w->flags & YC_WORKF_TELL)) speak(x, w);
 }
 
 /* an item's number: mostly one in such a state (bits), else any, else one that may not be there */
@@ -834,7 +945,9 @@ static void truth(world *x, long step) {
         const yc_wait q = yc_work_waits(l, w);
         HOLDS(!yc_work_over(w->state) && q.whom > YC_FOR_NOBODY && q.why > YC_WAIT_NOTHING && q.why < YC_WAITS);
         HOLDS(q.whom != YC_FOR_LEAD || l->thread);
-        HOLDS(q.why != YC_WAIT_WORK || (t && t->there && t->busy));          /* said to be done: somebody does it */
+        HOLDS(q.why != YC_WAIT_WORK || (t && t->there && (t->busy || (w->flags & YC_WORKF_TELL))));   /* said to be done: somebody does it, or is about to be told */
+        HOLDS(!(w->flags & YC_WORKF_TELL) || (w->source == YC_WORK_HANDED && w->state != YC_WORK_IDEA && w->state != YC_WORK_CHECK && w->state != YC_WORK_BACK && w->state != YC_WORK_DONE));   /* (none comes back that nobody was told of) */
+        HOLDS(!(w->flags & YC_WORKF_TELL) || w->thread || w->was);           /* ... and it is known where it began */
         HOLDS(q.why != YC_WAIT_TREE || w->making);
         HOLDS(q.why != YC_WAIT_NOW);                                         /* push has been through */
         HOLDS(q.why != YC_WAIT_STUCK || w->report);
@@ -890,7 +1003,7 @@ static void to_the_end(world *x) {
             case YC_WAIT_LOOK: HOLDS(yc_work_on(x->l, w, YC_WE_LOOKED)); break;
             case YC_WAIT_MERGE: HOLDS(yc_work_on(x->l, w, YC_WE_MERGED)); break;
             case YC_WAIT_TREE: made(x, w); break;
-            case YC_WAIT_WORK: t->busy = false; HOLDS(yc_work_on(x->l, w, YC_WE_END)); break;
+            case YC_WAIT_WORK: if (w->flags & YC_WORKF_TELL) tell(x, w); t->busy = false; HOLDS(yc_work_on(x->l, w, YC_WE_END)); break;
             default: break;   /* another item, the program */
             }
         }
@@ -910,6 +1023,7 @@ static void at_random(long steps_, int mode, int together, int64_t keeper) {
         const unsigned what = pick(100);
         if (what < 20) agent_call(&x);
         else if (what < 45) { if (w) click(&x, w); }
+        else if (what < 47) { if (x.l->nworks < 20) hand(&x); }
         else if (what < 97) { if (w) happens(&x, w); }
         else if (what < 98) { x.agreed = !x.agreed; for (int k = 0; k < x.l->nworks; k++) yb_replace(&x.l->works[k]->command, NULL); }   /* agreed to; or it changed */
         else restart(&x);
@@ -919,8 +1033,8 @@ static void at_random(long steps_, int mode, int together, int64_t keeper) {
         if (i % 5000 == 4999) to_the_end(&x);
     }
     to_the_end(&x);
-    CHECK(x.started > 0 && x.over[YC_WORK_MERGED] > 0 && x.over[YC_WORK_DROPPED] > 0 && x.refusals < x.calls && x.refusals > 0);
-    if (getenv("YCODE_LEAD_STEPS")) printf("  %ld steps, mode %d, %d at once: %d started, %d merged, %d dropped, %d of %d calls refused\n", steps_, mode, together, x.started, x.over[YC_WORK_MERGED], x.over[YC_WORK_DROPPED], x.refusals, x.calls);
+    CHECK(x.started > 0 && x.over[YC_WORK_MERGED] > 0 && x.over[YC_WORK_DROPPED] > 0 && x.refusals < x.calls && x.refusals > 0 && x.handed > 0 && x.told > 0);
+    if (getenv("YCODE_LEAD_STEPS")) printf("  %ld steps, mode %d, %d at once: %d started, %d merged, %d dropped, %d of %d calls refused, %d handed over, %d told\n", steps_, mode, together, x.started, x.over[YC_WORK_MERGED], x.over[YC_WORK_DROPPED], x.refusals, x.calls, x.handed, x.told);
     yc_lead_free(x.l);
     free(x.t);
 }

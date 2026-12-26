@@ -1461,6 +1461,7 @@ enum {
     TR_core_upload_timeout,
     TR_core_work_cut,
     TR_core_work_failed,
+    TR_core_work_handed,
     TR_core_work_lost,
     TR_core_work_no_agent,
     TR_core_work_no_folder,

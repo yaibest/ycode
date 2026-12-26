@@ -62,9 +62,18 @@ void yc_lead_settled(const struct ya_conv *t);  /* its worktree is there, or cou
 void yc_lead_thread_gone(const struct ya_conv *t);   /* it is deleted */
 bool yc_lead_goes_on(const struct ya_conv *t);  /* its turn was cut off by the end of the app: it is to go on by itself */
 void yc_lead_git_moved(int64_t root);           /* the commits of a folder are others now (seen by its watch, or ycode's own git) */
-void yc_lead_order(yc_lead *l, yc_work *w, struct ya_conv *t);   /* what it is to do, said to it */
-
+void yc_lead_order(yc_lead *l, yc_work *w, struct ya_conv *t);   /* what it is to do, said to it; one that takes over from a conversation of the person's: once that has been read (handover.c) */
+void yc_lead_order_with(yc_lead *l, yc_work *w, struct ya_conv *t, const char *told, const char *left, int nleft);   /* ... with what came of that (yc_order) */
+bool yc_lead_still(const struct ya_conv *t);    /* its turn is over, and none of its messages is under way. (One cut off by the end of the app that has not gone on is still) */
+unsigned yc_lead_job(yc_work *w);               /* something about it is looked at on the pool from now on, by this number (yc_work.job) */
+yyjson_val *yc_lead_option(yyjson_val *options, const char *part);   /* of an agent's options (configOptions) the one for "model" and the like: its category, or its id; NULL none */
 bool yc_lead_stop(struct ya_conv *t);           /* the main conversation is to stop its turn (the caller does): its item is held up then, not halted by the person. false: it does none */
+
+/* ---- handover.c: a conversation of the person's becomes an item (LD9) ---- */
+void yc_lead_hand_cmd(const yc_msg *m);         /* CMD_WORK, HAND; its conversation's items are in */
+void yc_lead_take_over(yc_lead *l, yc_work *w, struct ya_conv *t);   /* t goes on with what w->was began: that is read, and what is not committed there; then it is told (yc_lead_order_with) */
+/* where a conversation works: a worktree (its branch, the commit it began from: as ycode has them, NULL not known), NULL its project's own folder */
+const char *yc_lead_works_in(const struct ya_conv *t, const char **branch, const char **base);
 
 /* ---- keeper.c: what the main conversation is told, and what the person said in it ---- */
 bool yc_lead_keeps(const struct ya_conv *t);    /* it keeps its project's list, and can: it has the tools */
@@ -86,8 +95,12 @@ void yc_lead_hear(yc_lead_heard *h, const yc_lead *l, const struct ya_conv *t);
 bool yc_lead_heard_words(const yc_lead_heard *h, const char *words, int64_t *thread, int *seq);   /* they said that: in which message. A few characters only hold for `now` */
 void yc_lead_heard_free(yc_lead_heard *h);
 bool yc_lead_person_spoke(const struct ya_conv *t);   /* its turn answers the person themselves */
+/* what the person said in one they hand over, for the item it becomes: the first of it and the last, the oldest first, long ones cut. How many; malloc'd texts */
+#define YC_LEAD_HANDED_SAIDS 4                  /* (of YC_WORK_SAIDS: there is room for what they say of it later) */
+int yc_lead_their_words(const struct ya_conv *t, yc_said out[YC_LEAD_HANDED_SAIDS]);
 
 /* ---- lead.c: what is asked for ---- */
+void yc_lead_answer(int seq, int64_t project, int64_t item, int why, const char *files, int n);   /* EV_LEAD_DONE, to the client that asked; files: of DIRTY, MAYBE, n in all */
 void yc_lead_cmd(const yc_msg *m);              /* CMD_LEAD */
 void yc_work_cmd(const yc_msg *m);              /* CMD_WORK */
 /* set_work, whoever calls it (whose: YC_BY_*): done, written, and those it is about told; or false, nothing done, and every mistake a line

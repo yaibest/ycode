@@ -354,7 +354,8 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
     # call gone out before its row is said; "unsaid": no number with the call; "says": the output of a tool not ycode's ("own");
     # "sub": a sub-agent's call; {"run": command}: a Bash call that runs it (plan 25: git worktree add...); {"enter": path},
     # {"exit": true}: EnterWorktree and ExitWorktree as 2.1.355 says them (batch 25 AW3), with "ask" its own question first;
-    # "$tree" in any of them: the folder create_worktree made last. Plan 30: {"told": [words]}: which of them its system prompt has;
+    # "$tree" in any of them: the folder create_worktree made last. {"edit": path, "text": all of it}: a file written with its Write tool.
+    # Plan 30: {"told": [words]}: which of them its system prompt has;
     # {"names": true}: ycode's tools it has; {"saw": true}: what its message had before "ycode ops:"
     import re
     name, spec = text.split("ycode ops:", 1)[1].strip().split(None, 1)
@@ -402,6 +403,11 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
             r = subprocess.run(put(op["run"]), shell=True, cwd=cwd(), capture_output=True, text=True)
             slot["text"] = (r.stdout + r.stderr).strip()
             tool_result(tu, slot["text"] or "(no output)")
+        elif "edit" in op:
+            path = os.path.join(cwd(), put(op["edit"]))
+            assistant([{"type": "tool_use", "id": tu, "name": "Write", "input": {"file_path": path, "content": op["text"]}}])
+            with open(path, "w", encoding="utf-8") as f: f.write(op["text"])
+            tool_result(tu, "File created successfully at: " + path)
         elif "enter" in op:
             path = os.path.join(cwd(), put(op["enter"]))
             assistant([{"type": "tool_use", "id": tu, "name": "EnterWorktree", "input": {"path": path}}])
@@ -416,8 +422,9 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
             tool_result(tu, "Exited the worktree", fields={"action": "keep", "originalCwd": os.getcwd(), "worktreePath": was, "restoredCwd": os.getcwd()})
     threads = []
     for op in ops:
-        if "run" in op or "enter" in op or "exit" in op:
-            out.append({"tool": "run" if "run" in op else "enter" if "enter" in op else "exit"})
+        does = next((k for k in ("run", "edit", "enter", "exit") if k in op), None)
+        if does:
+            out.append({"tool": does})
             work(op, out[-1])
             continue
         if "sleep" in op: time.sleep(op["sleep"]); continue
@@ -648,7 +655,7 @@ def turn(text):
         return True
     if text.startswith("phone own tools"):   # plan 25 step 6: what the phones' tests type for the calls below (a keyboard there turns quotes)
         text = PHONE_OWN
-    if "ycode ops:" in text:   # plan 22: ycode's server tools; a stop ends the turn at once, as Claude Code does
+    if "ycode ops:" in text and " of the list is back." not in text:   # plan 22: ycode's server tools; a stop ends the turn at once, as Claude Code does. (Not what a report of the list quotes)
         def run():
             work = threading.Thread(target=server_ops, args=(text,), daemon=True)
             INTERRUPT.clear()

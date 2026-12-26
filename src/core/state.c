@@ -2005,6 +2005,19 @@ static void load_work(void *u) {
     j->ok = yc_store_read_items(j->thread, load_row, j);
 }
 
+void yc_items_free(yc_item *items, int n) {
+    for (int i = 0; i < n; i++) item_free(&items[i]);
+    free(items);
+}
+
+bool yc_items_read(int64_t thread, yc_item **items, int *n) {
+    load_job j = { .thread = thread };
+    const bool ok = yc_store_read_items(thread, load_row, &j);
+    *items = j.items;
+    *n = j.n;
+    return ok;
+}
+
 static void send_snapshot(yc_thread *t, uint64_t have);
 
 /* what was open when the app last quit cannot go on: a permission asked then has expired, a tool
@@ -2049,8 +2062,7 @@ static void install(yc_thread *t, yc_item *items, int n) {
 }
 
 static void load_free(load_job *j) {
-    for (int i = 0; i < j->n; i++) item_free(&j->items[i]);
-    free(j->items);
+    yc_items_free(j->items, j->n);
     free(j);
 }
 

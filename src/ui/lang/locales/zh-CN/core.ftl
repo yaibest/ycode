@@ -552,3 +552,4 @@ core-work-stopped = 主会话把它停下了。
 core-work-cut = 做到一半时 YCode 退出了，之后没有自己接着做下去。
 core-work-failed = 它出错结束了，没有说是什么错。
 core-work-unread = 读不出清单。
+core-work-handed = 已经交给主会话：清单上的第 { $a } 件。由另一个会话在新的工作树里从这里接着做。

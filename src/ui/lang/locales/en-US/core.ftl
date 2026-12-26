@@ -556,3 +556,4 @@ core-work-stopped = The main thread stopped it.
 core-work-cut = YCode ended while it was being done, and it did not go on by itself.
 core-work-failed = It ended with an error and did not say which.
 core-work-unread = Could not read the list of work.
+core-work-handed = Handed over to the main thread: item #{ $a } of the list of work. Another thread goes on with it from here, in a worktree of its own.

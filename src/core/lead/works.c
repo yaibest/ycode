@@ -185,7 +185,8 @@ void yc_lead_save(yc_lead *l) {
 
 /* An item as it was when the app went. Its conversation gone: it was deleted with the database written and the item not. Being done
  * with no conversation: it was being started and nothing came of it. Its conversation there, its worktree's not in the item yet:
- * it is still being made as far as the item is concerned, and the next look at it (push.c) goes on from there */
+ * it is still being made as far as the item is concerned, and the next look at it (push.c) goes on from there. A conversation of the
+ * person's that goes on with it (handover.c) was there before, and may work in a worktree besides its own */
 static void found(yc_lead *l, yc_work *w) {
     w->counted = w->tokens;
     w->told = w->nsaid;
@@ -198,11 +199,15 @@ static void found(yc_lead *l, yc_work *w) {
         yc_leads_count.lost++;
         return;
     }
-    if (t) t->report_quiet = true;   /* (its turns' ends are the item's to tell of) */
+    if (t) {
+        t->report_quiet = true;   /* (its turns' ends are the item's to tell of) */
+        if (!(w->flags & YC_WORKF_TAKEN) && t->driven != l->thread) { t->driven = l->thread; yc_store_set_driven(t->id, t->driven); }   /* (handed over, and the app went before that was written) */
+    }
     if (!doing) return;
     if (!t) { yc_work_on(l, w, YC_WE_REDO); return; }
-    w->plain = !t->worktree;
-    w->making = t->wt_state == YC_WT_PREPARING || !w->started || (t->wt_id && (!w->tree || strcmp(w->tree, t->worktree ? t->worktree : "")));
+    const bool theirs = w->source == YC_WORK_HANDED && !w->was;
+    w->plain = !w->tree && !t->worktree;
+    w->making = t->wt_state == YC_WT_PREPARING || (!theirs && (!w->started || (t->wt_id && (!w->tree || strcmp(w->tree, t->worktree ? t->worktree : "")))));
 }
 
 void yc_leads_load(int64_t project) {

@@ -154,10 +154,16 @@ enum {                                 /* what happens to an item */
     YC_WE_DROP,
     YC_WE_LOST,                        /* its conversation was deleted (report: that) */
     YC_WE_REDO,                        /* the app went while it was being started: nothing came of it */
+    YC_WE_HANDED,                      /* a conversation of the person's is this item (thread): it is being done by that one */
+    YC_WE_TOLD,                        /* the one that does one handed over has been told so (YC_WORKF_TELL: until then the end of a turn is not its end) */
     YC_WES
 };
 bool yc_work_on(yc_lead *l, yc_work *w, int event);    /* false: not to an item as this one is; nothing changed */
 yc_work *yc_lead_add(yc_lead *l, int64_t id);          /* a new idea at the end; NULL when the list is full */
+/* a conversation of the person's, handed over: an item from now on. stays: that one goes on with it (it works in a worktree of its own, or there are none);
+ * not: another one takes it over from it (was), started when there is room. NULL when the list is full */
+yc_work *yc_lead_hand(yc_lead *l, int64_t id, int64_t thread, bool stays);
+void yc_work_name(yc_work *w, const char *title);      /* its title: a line, at most YC_WORK_TITLE bytes */
 void yc_lead_places(yc_lead *l);                       /* the places grow along the list: those that did not are given anew */
 void yc_lead_sweep(yc_lead *l);                        /* those that are over, freed (once written) */
 void yc_lead_free(yc_lead *l);
@@ -202,6 +208,13 @@ typedef struct {
     int64_t was;                       /* the conversation that did it before this one, 0 none */
     bool here;                         /* ... in this same worktree */
     const char *why;                   /* ... and why it did not finish; NULL */
+    /* a conversation of the person's, handed over in the middle of it */
+    bool same;                         /* this is that one: it goes on with it */
+    bool theirs;                       /* was is that one (0: it is deleted), and this one takes it over; git, not here: it worked in the project's folder ... */
+    const char *gone;                  /* ... or in a worktree that is not there any more: its branch, "" not known */
+    const char *told;                  /* ... what was said and done in it (yc_handoff_told); NULL it is not known */
+    const char *left;                  /* ... what is not committed there, and so not here, a path a line; NULL nothing it may have had a part in */
+    int nleft;                         /* how many of them in all */
 } yc_order;
 char *yc_work_order(const yc_work *w, const yc_order *o);   /* the message its conversation starts with */
 char *yc_work_before(const yc_work *done);                  /* one that is merged, to those that build on it */
@@ -222,6 +235,11 @@ char *yc_work_back(const yc_work *w, const yc_back *b, size_t *at, size_t *len);
 /* yc_work.files from git's words: diff --numstat -z --no-renames, and ls-files --others -z (those it does not know yet: lines(u, path) says how many
  * lines one has). *n: how many files in all. NULL: none */
 char *yc_work_files(const char *stat, size_t nstat, const char *others, size_t nothers, int (*lines)(void *u, const char *path), void *u, int *n);
+/* What is not committed in a folder that a conversation had a part in; lists of paths, a NUL after each: dirty, those not committed (git's: a folder that is
+ * a repository of its own is named whole); wrote, those its agent's edits went to; changed, those that changed while it was at work, by whomever. its: those
+ * it wrote; maybe: the others of them that changed then. A path a line, YC_LEAD_UNSAVED of each at most; NULL none; and how many in all */
+typedef struct { char *its, *maybe; int nits, nmaybe; } yc_unsaved;
+void yc_work_unsaved(const char *dirty, size_t ndirty, const char *wrote, size_t nwrote, const char *changed, size_t nchanged, yc_unsaved *out);
 /* s, n bytes of it, as text that can be kept and shown: at most max bytes, what is no UTF-8 a question mark, a NUL its end. malloc'd; NULL: nothing is left */
 char *yc_lead_clean(const char *s, size_t n, size_t max);
 #endif

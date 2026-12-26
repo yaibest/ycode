@@ -200,7 +200,7 @@ enum {
                           done, i3 how many go no further without the person, seq the unfinished in all, ver those they are to look at. One
                           for each project that has a list, when a client is greeted and when one of these changed */
     EV_LEAD_DONE,      /* CMD_LEAD's, CMD_WORK's answer, to the client that asked: seq its, project, ver the item (the first one added), i1
-                          YC_LEADNO_OK or why nothing was done */
+                          YC_LEADNO_OK or why nothing was done; DIRTY, MAYBE: s1 the files, a line each (at most YC_LEAD_UNSAVED), i2 how many in all */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -450,7 +450,8 @@ enum {
                               once, "who": {"role" or "agent", "model", "thought_level", "mode"} (null: as the person starts their own)} */
     CMD_WORK,              /* plan 30 (core/lead/lead.c): an item of project's list, by the person: seq the client's (EV_LEAD_DONE), ver the item, i1
                               YC_WORKCMD_*: SET s1 what set_work takes (core/lead/workargs.c), theirs: ver not used. SAY s1 to the one who does it: it
-                              goes on with that. AGREE s1 the command it waits for them to agree to, as they were shown it */
+                              goes on with that. AGREE s1 the command it waits for them to agree to, as they were shown it. HAND (core/lead/
+                              handover.c) thread a conversation of theirs, an item from now on: ver not used; i2 1: though the answer was MAYBE */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -590,17 +591,21 @@ enum { YC_WORK_IDEA = 0 /* an agent's, nobody agreed to it yet */, YC_WORK_QUEUE
        account, to be judged */, YC_WORK_DONE /* passed, not in the main branch yet */, YC_WORK_STUCK, YC_WORK_MERGED, YC_WORK_DROPPED, YC_WORK_UNDONE,
        YC_WORK_STATES };
 #define yc_work_over(state) ((state) >= YC_WORK_MERGED)
-enum { YC_WORK_SAID = 0 /* the person's words ask for it */, YC_WORK_ADDED /* an agent's idea */, YC_WORK_AGREED /* that, and the person's yes to it */ };
+enum { YC_WORK_SAID = 0 /* the person's words ask for it */, YC_WORK_ADDED /* an agent's idea */, YC_WORK_AGREED /* that, and the person's yes to it */,
+       YC_WORK_HANDED /* a conversation of the person's, handed over in the middle of it */ };
 enum { YC_WORKF_LOOK = 1 /* only the person can say that it is right */, YC_WORKF_SEEN = 2 /* they looked */, YC_WORKF_LATER = 4 /* put off by them */,
        YC_WORKF_TAKEN = 8 /* its conversation is theirs now */, YC_WORKF_GO = 16 /* by hand: told to start */, YC_WORKF_HALT = 32 /* they stopped it */,
-       YC_WORKF_EMPTY = 64 /* back with nothing changed: nothing to merge */ };
+       YC_WORKF_EMPTY = 64 /* back with nothing changed: nothing to merge */, YC_WORKF_TELL = 128 /* handed over: the one that does it is not told so yet */ };
 enum { YC_LEAD_HAND = 0, YC_LEAD_AUTO, YC_LEAD_FULL };
 enum { YC_LEADCMD_KEEPER = 0, YC_LEADCMD_SET };
 enum { YC_WORKCMD_SET = 0, YC_WORKCMD_YES /* an idea: wanted */, YC_WORKCMD_LATER, YC_WORKCMD_READY /* put off; not any more */, YC_WORKCMD_LOOKED,
-       YC_WORKCMD_SAY, YC_WORKCMD_AGREE, YC_WORKCMD_MERGED /* it is in the main branch already, however it came there */ };
-/* EV_LEAD_DONE: not to an item as it is now; no such item, project, conversation; the list is full; what was asked cannot be read; no such agent or
- * role; that conversation cannot keep a list (sent out by another, a bot's, its agent takes no tools of ycode's) */
-enum { YC_LEADNO_OK = 0, YC_LEADNO_NOW, YC_LEADNO_GONE, YC_LEADNO_FULL, YC_LEADNO_BAD, YC_LEADNO_WHO, YC_LEADNO_KEEPER };
+       YC_WORKCMD_SAY, YC_WORKCMD_AGREE, YC_WORKCMD_MERGED /* it is in the main branch already, however it came there */, YC_WORKCMD_HAND };
+/* EV_LEAD_DONE: not to an item, or a conversation, as it is now; no such item, project, conversation (HAND: or nobody keeps the list); the list is full;
+ * what was asked cannot be read; no such agent or role; that conversation cannot keep a list, or be an item of it (sent out by another, a bot's, its agent
+ * takes no tools of ycode's; HAND: one that keeps a list, a sub-agent's, one of another project). HAND, of one that worked in the project's folder: files
+ * its agent wrote are not committed, and would be left behind; files that changed while it was at work are not, which may be its doing or another's */
+enum { YC_LEADNO_OK = 0, YC_LEADNO_NOW, YC_LEADNO_GONE, YC_LEADNO_FULL, YC_LEADNO_BAD, YC_LEADNO_WHO, YC_LEADNO_KEEPER, YC_LEADNO_DIRTY, YC_LEADNO_MAYBE };
+#define YC_LEAD_UNSAVED 20          /* of those files, named; the others are counted */
 #define YC_LEAD_TOGETHER 3          /* items of a list done at once, at most */
 #define YC_LEAD_PAGE 50             /* rows of a page of RK_LEADDONE, RK_LEADLOG */
 #define YC_LEAD_MOST (64u << 10)    /* RK_LEAD's bytes: past them the reports are left out, then the last items */
@@ -612,7 +617,8 @@ enum { YC_WL_ADDED = 1 /* n: YC_WORK_SAID ... */, YC_WL_YES /* an agent's idea a
        YC_WL_LOOKED, YC_WL_MERGED, YC_WL_DROPPED /* text why */, YC_WL_UNDONE, YC_WL_DECIDED /* for the person: text JSON {what, why, undo} */, YC_WL_CHANGED,
        YC_WL_TAKEN, YC_WL_GIVEN /* its conversation the person's; the program's again */, YC_WL_SPOKE /* the person, to its conversation itself */, YC_WL_AGREED /* text
        the command they agreed to */, YC_WL_KEEPER /* n: the main conversation now, 0 none */, YC_WL_MODE /* n: YC_LEAD_* */, YC_WL_TURN /* a turn of the main
-       conversation, n its tokens; the person's doing when they spoke */, YC_WL_WAITED /* it went no further without the person: n seconds */, YC_WLS };
+       conversation, n its tokens; the person's doing when they spoke */, YC_WL_WAITED /* it went no further without the person: n seconds */,
+       YC_WL_HANDED /* n: the conversation handed over */, YC_WLS };
 #define yc_wl_shown(kind) ((kind) != YC_WL_TURN && (kind) != YC_WL_WAITED)
 enum { YC_BY_APP = 0, YC_BY_LEAD /* the main conversation */, YC_BY_PERSON, YC_BY_WORKER /* the one that does it */, YC_BY_AGENT /* another conversation, a bot */ };
 /* Whom an unfinished item waits for, and why (core/lead/pushrule.c yc_work_waits: always one thing; what the person reads and what the
