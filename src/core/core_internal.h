@@ -201,7 +201,7 @@ struct yb_pty;
 
 /* ---- state ---- */
 
-#define YC_UNLOAD_SECONDS 30.0   /* a thread's items stay in memory this long after the UI let go of them (and no agent runs) */
+#define YC_UNLOAD_SECONDS 30.0   /* a thread's items stay in memory this long with no window looking at them (and no agent running) */
 
 struct yc_botpack;   /* bot/botpack.h */
 typedef struct ya_item {
@@ -275,7 +275,7 @@ typedef struct ya_conv {
     uint32_t items_watched;                /* the clients subscribed to RK_ITEMS (a bit each): changes to its items go to them */
     uint64_t items_ver;                    /* goes up with every change to its items */
     uint64_t snapshot_have;                /* the version the last subscriber holds, for the snapshot once loaded */
-    double unwatched_since;                /* when the UI let go of its items (yb_now), 0 while it holds them */
+    double unwatched_since;                /* since when no window has its items (yb_now): one let go of them, or they were made or read with none looking; 0 while one does */
     int total_items, last_seq;             /* kept in its row (store.h) */
     bool counts_dirty;
     int pending;                           /* permission requests not answered */

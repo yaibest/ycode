@@ -545,6 +545,7 @@ yc_thread *yc_thread_alloc(int64_t id, int64_t project) {
     t->revert_turn = -1;    /* no rollback asked */
     t->next_seq = 1;
     t->loaded = true;   /* a new thread has all its items: none; one from the database is not */
+    t->unwatched_since = yb_now();
     t->items_ver = 1;
     t->spent = t->turn_spent = YC_SPENT_NONE;   /* J54: nothing spent, no money said */
     t->chain_saved = -1;
@@ -2020,6 +2021,7 @@ static void install(yc_thread *t, yc_item *items, int n) {
     t->items = items;
     t->nitems = t->cap = n;
     t->loaded = true;
+    if (!t->items_watched) t->unwatched_since = yb_now();   /* (read for a command: here as long as after a window let go of them) */
     /* the items are the truth: the row's counts follow them (a row written by an older ycode, or by hand) */
     int users = 0;
     for (int i = 0; i < n; i++) users += items[i].kind == IT_USER;

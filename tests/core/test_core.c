@@ -253,6 +253,54 @@ static void test_picture(const char *dir) {
     CHECK(yc_picture_put(root, "none/a.md", "x", 1, &made) < 0 && !made);
 }
 
+static void says(yc_thread *t, int kind, const char *text) {
+    yc_item *it = yc_item_new(t, kind);
+    yb_buf_puts(&it->text, text);
+    yc_item_save(t, it);
+}
+static void tick(uv_timer_t *h) { (void)h; }
+static bool loop_until(bool (*ok)(void)) {   /* the loop turned until then, 8 s at most */
+    uv_timer_t on;   /* (the core's own timers do not keep a loop going) */
+    uv_timer_init(&CORE.loop, &on);
+    uv_timer_start(&on, tick, 2, 2);
+    for (const double end = yb_now() + 8; !ok() && yb_now() < end;) uv_run(&CORE.loop, UV_RUN_ONCE);
+    uv_close((uv_handle_t *)&on, NULL);
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    return ok();
+}
+
+/* a conversation that no window ever showed (one the program or another agent sent out, a sub-agent's) leaves memory as the others do, a while after
+ * it is at rest; and so does one that was read because a command needed it */
+static bool read_in(void) { return CORE.threads->loaded; }
+static void test_unload(const char *dir) {
+    char path[1100];
+    snprintf(path, sizeof path, "%s/unload.db", dir);
+    CORE.threads = NULL;
+    CHECK(yc_store_open(path));
+    const int64_t project = yc_store_add_project("p", dir);
+    yc_thread *t = yc_thread_alloc(yc_store_add_thread(project, "t", "a"), project);
+    CORE.threads = t;
+    says(t, IT_USER, "one");
+    yc_flush_all();
+    CHECK(t->loaded && t->nitems == 1 && t->unwatched_since > 0);
+    t->unwatched_since -= YC_UNLOAD_SECONDS + 1;
+    t->status = TH_RUNNING;
+    yc_flush_all();
+    CHECK(t->loaded);
+    t->status = TH_IDLE;
+    yc_flush_all();
+    CHECK(!t->loaded && !t->nitems && t->last_seq == 1);
+    yc_thread_load(t);
+    CHECK(loop_until(read_in) && t->nitems == 1 && !strcmp(t->items[0].text.p, "one"));
+    yc_flush_all();
+    CHECK(t->loaded);   /* (not at once again: what it was read for may take a while) */
+    t->unwatched_since -= YC_UNLOAD_SECONDS + 1;
+    yc_flush_all();
+    CHECK(!t->loaded);
+    CORE.threads = NULL;
+    yc_store_close();
+}
+
 /* plan 30 (core/lead/): a project's list of work -- the commands as a client's, what comes back, what is kept over an end of the app, and what
  * the program finds by itself in a repository. Its conversations are made by hand here: no agent is started (WORKLIST does that) */
 static struct { int done, why; int64_t item, thread; int lists, mode, running, asks, left, look; } heard;
@@ -298,25 +346,10 @@ static yc_thread *a_thread(int64_t project, const char *title) {
     CORE.threads = t;
     return t;
 }
-static void says(yc_thread *t, int kind, const char *text) {
-    yc_item *it = yc_item_new(t, kind);
-    yb_buf_puts(&it->text, text);
-    yc_item_save(t, it);
-}
 static void run_git(const char *dir, const char *cmds) {
     char *line = yb_printf("cd '%s' && export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t && { %s; } >/dev/null 2>&1", dir, cmds);
     CHECK(system(line) == 0);
     free(line);
-}
-static void tick(uv_timer_t *h) { (void)h; }
-static bool loop_until(bool (*ok)(void)) {   /* the loop turned until then, 8 s at most */
-    uv_timer_t on;   /* (the core's own timers do not keep a loop going) */
-    uv_timer_init(&CORE.loop, &on);
-    uv_timer_start(&on, tick, 2, 2);
-    for (const double end = yb_now() + 8; !ok() && yb_now() < end;) uv_run(&CORE.loop, UV_RUN_ONCE);
-    uv_close((uv_handle_t *)&on, NULL);
-    uv_run(&CORE.loop, UV_RUN_NOWAIT);
-    return ok();
 }
 static yc_work *lw;   /* the item looked at */
 static bool w_back(void) { return lw->state == YC_WORK_BACK; }
@@ -727,6 +760,7 @@ int main(void) {
     test_spaces(dir);
     test_picture(dir);
     test_lanes();
+    test_unload(dir);
     test_leads(dir);
     test_keeper(dir);
     test_search_words();
