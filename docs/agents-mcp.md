@@ -72,7 +72,7 @@
 
 设计在 `docs/design/lead/worklist.md`（WL4）。`core/mcp/leadtool.c` 是说明、谁能用、答复的文字；参数由 `core/lead/workargs.c` 整个读完、对着清单查过，能全做才做；真的动手的是推进（`docs/core.md` 的“一份清单”）。
 
-- **`worklist`**：清单，或者其中一件（`id`），或者最近做完的（`done`）。**`set_work`**：`add`、`change`、`judge`、`start`、`drop`、`decided`；只给主会话的那几样，别的会话的说明里不列，写了就拒绝。答复是每一样的结果，加上清单现在的样子；一样不对就全不做，一次说清所有的错。
+- **`worklist`**：清单，或者其中一件（`id`），或者最近做完的（`done`）。**`set_work`**：`add`、`change`、`judge`、`start`、`drop`、`decided`；只给主会话的那几样，别的会话的说明里不列，写了就拒绝。答复是每一样的结果，加上清单现在的样子；一样不对就全不做，一次说清所有的错。主会话加了东西的那次，末尾多一句“清单里没有的就是没记，还有没加的现在加”（Codex 会只记一件，却说两件都记了）。
 - **不每次问**：主会话用这两个不问你（`yc_leadtool_unasked`；Claude、Codex），设置“仍要问”里写了的照问。别的会话加一件照常问。
 - 带 `anthropic/alwaysLoad`：Claude 的工具多了会先只给名字，这两个始终在。
 - **推送**：主会话派出去做清单的会话，`git push` 推不出去（`keeper.c` 的 `yc_lead_no_push`，设计 WL6）；你接管了就放开。
