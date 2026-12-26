@@ -1804,6 +1804,12 @@ out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCOD
 if grep -q "selftest: ownmany named=48 told=1 built=[0-9]* ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    fifty conversations listed: only the rows in view built"
 else echo "FAIL  fifty conversations listed: only the rows in view built"; grep "selftest: ownmany\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+# eight started in one turn, the ninth refused; once they are done and the person has spoken it starts more
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_OWNSTARTS=1 "$BIN" 2>&1)
+if grep -q "selftest: ownstarts eight=1 refused=1 again=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    ycode's own tools: how many threads one may start"
+else echo "FAIL  ycode's own tools: how many threads one may start"; grep "selftest: ownstarts\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
 # the request to call one of them (OT10): five of ycode's own in words, each argument of each said, one ycode does not know
 # too, the task whole in room of its own; another server's by its server and tool; Codex's the same. Shots ownask-start,
 # -send, -tree, -other, -codex ...

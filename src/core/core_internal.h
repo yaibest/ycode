@@ -351,6 +351,7 @@ typedef struct ya_conv {
     int64_t driven;                        /* J15: the thread that drives it (sent out by start_thread): no prompt of the person's */
     int driven_turns;                      /* J17: turns that thread sent it since the person last spoke there (in memory) */
 #define YC_MENTIONS_MAX 4                  /* J10: roles named in a message; past it plain text */
+    int starts;                            /* threads it started since the person last spoke in it, or an automation began its turn (in memory; mcp.c MCP_STARTS) */
     char named[YC_MENTIONS_MAX][40];       /* J10, J13: the roles (or agents) the person named in their last message */
     int nnamed;
     unsigned named_used;                   /* J11: the named ones already allowed a start this turn (a bit each) */

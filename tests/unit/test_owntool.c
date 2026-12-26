@@ -170,7 +170,7 @@ void test_owntool(void) {
     CHECK(yc_own_read("mcp__ycode__start_thread", "{\"task\":\"\\n fix it\\nthen more\"}", "Started thread 12 (codex-cli). Its report", NULL, &o) &&
           o.thread == 12 && !strcmp(o.line, "fix it"));
     CHECK(yc_own_read("ycode: start_thread", "{\"task\":\"x\"}", "{\"content\":[{\"type\":\"text\",\"text\":\"Started thread 13 (mock).\"}]}", NULL, &o) && o.thread == 13);
-    CHECK(yc_own_read("mcp__ycode__start_thread", "{}", "This thread has started as many threads as it may.", NULL, &o) && !o.thread);
+    CHECK(yc_own_read("mcp__ycode__start_thread", "{}", "8 threads you started are still at work, as many as may be at once.", NULL, &o) && !o.thread);
     CHECK(yc_own_read("mcp__ycode__list_threads", "{}", "id\ttitle\tagent\tstatus\n3\ta\tmock\tidle\n5\tb\tmock\tidle\nx\n", NULL, &o) && o.nthreads == 2 && o.threads[1] == 5 && !o.more);
     CHECK(!yc_own_read("Bash: echo", "{\"command\":\"echo\"}", "Started thread 1", NULL, &o) && !o.tool);
     CHECK(!yc_own_read(NULL, NULL, NULL, NULL, &o));

@@ -6,7 +6,7 @@
  *   list_threads   the project's threads: id, title, agent, status
  *   read_thread    a thread's conversation as text (handoff.c's)
  *   start_thread   a new thread doing a task, in a worktree of its own by default; a thread started this way
- *                  starts none (no fan-out past one level), and a thread starts at most MCP_STARTS
+ *                  starts none (no fan-out past one level); how many: MCP_STARTS
  *   create_worktree   a worktree for the caller itself, attached to its conversation (treetool.c); held until it is made
  *   look_into      agents sent to look something up for the caller (errandtool.c, agent/errand.c); held until all are back
  *   worklist, set_work   the project's list of work: for the conversation that keeps it, which starts no threads beside it (leadtool.c)
@@ -42,7 +42,8 @@
 #endif
 
 #define MCP_CONNS 64          /* connections at once; past it a new one is closed */
-#define MCP_STARTS 8          /* threads one thread may start (G40: counted from threads.origin, a restart gives no more) */
+#define MCP_STARTS 8          /* threads one thread has at work at once, and starts before the person speaks in it again: past either refused, and told which. One that lives
+                               * long is not used up by what is finished; one that goes on by itself comes to an end. The list of work's are not its own (lead.h has their limits) */
 #define MCP_WAIT_DEFAULT 30   /* wait_thread's timeout, seconds, unless asked (at most MCP_WAIT_MAX). G42: short; a thread's end */
 #define MCP_WAIT_MAX 45       /* wakes the one that started it (G41), so it does not wait its turn away */
 #define MCP_LOOK_SECONDS 45     /* an automation's first look (its check has 60 s): answered without it after this (a client may give a tool a minute) */
@@ -54,7 +55,7 @@
 #define MCP_TREE_SECONDS 1260     /* create_worktree: git's ten minutes and the setup's; past it cancelled, its rollback answers */
 #define MCP_READ_MAX (64u << 10)   /* read_thread's text, its newest part kept */
 
-typedef yc_thread token;   /* G40: a token is its thread's own (t->mcp_tok), the limits counted from threads.origin */
+typedef yc_thread token;   /* G40: a token is its thread's own (t->mcp_tok), and its limits with it */
 
 typedef struct conn {
     uv_tcp_t tcp;
@@ -137,10 +138,10 @@ static char *child_choices(yc_thread *caller, const char *agent, const char *ask
     return out;
 }
 
-/* threads this one started (G40: from the database's origin, so a restart does not give it more) */
-static int started_by(int64_t thread) {
+static int at_work_for(int64_t thread) {   /* those it sent out that work, or will when there is room */
     int n = 0;
-    for (yc_thread *t = CORE.threads; t; t = t->next) n += t->origin == thread;
+    for (yc_thread *t = CORE.threads; t; t = t->next)
+        n += t->driven == thread && (t->status == TH_RUNNING || t->status == TH_STARTING || t->nqueue || t->wt_wait) && !yc_lead_work_of(t, NULL);
     return n;
 }
 
@@ -1066,7 +1067,13 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         bool worktree = bot ? false : yyjson_is_bool(wt) ? yyjson_get_bool(wt) : role ? yc_role_worktree(role) : true;
         if (!task || !*task) { send_tool(c, id, "A task is needed.", true); return; }
         if (me->origin) { send_tool(c, id, "A thread started by another one cannot start threads.", true); return; }
-        if (started_by(me->id) >= MCP_STARTS) { send_tool(c, id, "This thread has started as many threads as it may.", true); return; }
+        if (at_work_for(me->id) >= MCP_STARTS || me->starts >= MCP_STARTS) {
+            char *no = me->starts >= MCP_STARTS ? yb_printf("You have started %d threads since the person last spoke here, as many as you may without them. Say how things stand, and what more you would start.", me->starts)
+                                                : yb_printf("%d threads you started are still at work, as many as may be at once. Go on once one of them ends: you are told, or wait_thread.", MCP_STARTS);
+            send_tool(c, id, no, true);
+            free(no);
+            return;
+        }
         if (agent && !yc_agent_find(agent)) { send_tool(c, id, "No such agent.", true); return; }
         if (!role && yc_bot_of_project(where) && yc_bot_agent(where)) agent = yc_bot_agent(where);   /* (in a bot's home with no role: it is the bot, on its agent) */
         const char *refusal = NULL;
@@ -1126,6 +1133,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         if (!t) { send_tool(c, id, "The thread could not be made.", true); return; }
         if (where != caller->project) yc_intro_use(where);   /* plan 26 IN3: work goes there: what it is, written when nobody has */
         t->driven = caller->id;   /* J15: sent out: the caller drives it */
+        me->starts++;
         yc_owncall_thread(c->own, t);
         yc_thread_named_started(caller, role ? role : agent);   /* J12: one the person named: done as asked */
         yc_store_set_driven(t->id, t->driven);

@@ -292,6 +292,48 @@ static bool many_test(ui_thread *t) {
     return true;
 }
 
+/* OWNSTARTS: eight threads started in one turn, the ninth refused; they end, and what is finished does not count against it for good: the person speaks,
+ * and it starts another */
+#define STARTS(n) "{\"tool\":\"start_thread\",\"args\":{\"task\":\"child: number " #n "\",\"agent\":\"mock-claude\",\"worktree\":false,\"notify\":false}}"
+static bool starts_test(ui_thread *t) {
+    static int phase, eight, refused, again;
+    static int64_t th;
+    static double at;
+    ui_thread *w = th > 0 ? model_thread(th) : NULL;
+    int out = 0, busy = 0;
+    for (int i = 0; th > 0 && i < M.nthreads; i++) if (M.threads[i]->origin == th) { out++; busy += ui_thread_busy(M.threads[i]); }
+    switch (phase) {
+    case 0:
+        if (!t) return true;
+        M.diff_open = false;
+        start_with(t, "mock-claude", "ycode ops: ownstarts.json [" STARTS(1) "," STARTS(2) "," STARTS(3) "," STARTS(4) "," STARTS(5) "," STARTS(6) "," STARTS(7) "," STARTS(8) "," STARTS(9) "]");
+        at = yb_now(); phase = 1; break;
+    case 1:
+        if (STILL_WAITING(!t || !t->title || strncmp(t->title, "ycode ops", 9), at, 10)) return true;
+        th = t ? t->id : 0; at = yb_now(); phase = 2; break;
+    case 2: {
+        const ui_item *last = own_row(w, YC_OWN_START, 8);
+        if (STILL_WAITING(!last || ui_thread_busy(w) || out < 8 || busy, at, 60)) return true;
+        const ui_item *before = own_row(w, YC_OWN_START, 7);
+        eight = out == 8 && before && before->status == CUI_TASK_DONE;
+        refused = last && last->output && strstr(last->output, "since the person last spoke") != NULL;   /* (the mock does not mark a refusal as one) */
+        ui_cmd(CMD_PROMPT, 0, th, "ycode ops: ownstarts-2.json [" STARTS(10) "]", NULL, 0, 0);
+        at = yb_now(); phase = 3; break;
+    }
+    case 3: {
+        const ui_item *more = own_row(w, YC_OWN_START, 9);
+        if (STILL_WAITING(!more || more->status == CUI_TASK_RUNNING || ui_thread_busy(w) || out < 9 || busy, at, 30)) return true;
+        again = more && more->status == CUI_TASK_DONE && out == 9;
+        fprintf(stderr, "selftest: ownstarts eight=%d refused=%d again=%d\n", eight, refused, again);
+        for (int k = M.nthreads - 1; k >= 0; k--)
+            if (M.threads[k]->id == th || M.threads[k]->origin == th) ui_cmd(CMD_DELETE_THREAD, 0, M.threads[k]->id, NULL, NULL, 0, 0);
+        phase = 4; break;
+    }
+    default: selftest_done("YCODE_SELFTEST_OWNSTARTS");
+    }
+    return true;
+}
+
 /* OWNREAL (by hand: a turn of a real agent, YCODE_AGENT, at its cheapest): it calls four of ycode's tools, the thread it
  * starts a mock's; the core's word on each row */
 static bool real_test(ui_thread *t) {
@@ -491,6 +533,7 @@ bool selftest_own(void) {
     ui_thread *t = model_thread(M.selected);
     if (getenv("YCODE_SELFTEST_OWNASK")) return ask_test(t);
     if (getenv("YCODE_SELFTEST_OWNMANY")) return many_test(t);
+    if (getenv("YCODE_SELFTEST_OWNSTARTS")) return starts_test(t);
     if (getenv("YCODE_SELFTEST_OWNREAL")) return real_test(t);
     if (getenv("YCODE_SELFTEST_OWNTOOLS")) return tools_test(t);
     return selftest_look() || selftest_intro() || selftest_trees() || selftest_lead();

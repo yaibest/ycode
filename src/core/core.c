@@ -727,6 +727,9 @@ static bool steer_agent(yc_thread *t, const char *text, const yc_files *f) {
     return ok;
 }
 
+/* the person's own words, or an automation of theirs: from here it may start as many threads as one may (mcp.c MCP_STARTS) */
+static void spoken_to(yc_thread *t, int from) { if ((yc_from_owner(from) && !msg_cards) || from == YC_FROM_AUTO) t->starts = 0; }
+
 /* into the running turn: shown as the person's (no turn of its own); false when the agent cannot take it now */
 static bool steer(yc_thread *t, const char *text, const char *files_json) {
     if (!t->drv || !t->driver->steer || text[0] == '/') return false;   /* a command would replace the agent's task */
@@ -737,6 +740,7 @@ static bool steer(yc_thread *t, const char *text, const char *files_json) {
         if (files_json && strcmp(files_json, "[]")) s->input = yb_strdup(files_json);
         yc_item_emit(t, s);
         yc_item_save(t, s);
+        spoken_to(t, msg_from);
         yc_sendtr_start(t, s->seq, lang);   /* then yc_steer_item */
         return true;
     }
@@ -745,6 +749,7 @@ static bool steer(yc_thread *t, const char *text, const char *files_json) {
     bool ok = steer_agent(t, text, &f);
     files_free(&f);
     if (!ok) return false;
+    spoken_to(t, msg_from);
     yc_item *s = yc_item_new(t, IT_STEER);
     yb_buf_puts(&s->text, text);
     if (files_json && strcmp(files_json, "[]")) s->input = yb_strdup(files_json);
@@ -1975,6 +1980,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     yc_autos_turn_began(t);   /* J51 */
     t->turn_spent = YC_SPENT_NONE;   /* J54: what this turn spends, from here */
     t->turn_from = prompt_is_report ? YC_FROM_AGENT : msg_from;
+    spoken_to(t, t->turn_from);
     if (yc_from_owner(t->turn_from)) yc_asks_owner_spoke(t, text);   /* BT7 */
     yc_lead_turn_began(t, yc_from_owner(t->turn_from) && !msg_cards ? text : NULL);   /* plan 30 */
     t->counts_dirty = true;
