@@ -354,7 +354,8 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
     # call gone out before its row is said; "unsaid": no number with the call; "says": the output of a tool not ycode's ("own");
     # "sub": a sub-agent's call; {"run": command}: a Bash call that runs it (plan 25: git worktree add...); {"enter": path},
     # {"exit": true}: EnterWorktree and ExitWorktree as 2.1.355 says them (batch 25 AW3), with "ask" its own question first;
-    # "$tree" in any of them: the folder create_worktree made last
+    # "$tree" in any of them: the folder create_worktree made last. Plan 30: {"told": [words]}: which of them its system prompt has;
+    # {"names": true}: ycode's tools it has; {"saw": true}: what its message had before "ycode ops:"
     import re
     name, spec = text.split("ycode ops:", 1)[1].strip().split(None, 1)
     ops, out, last = json.JSONDecoder().raw_decode(spec)[0], [], [0]   # (a child's task has words of ycode after it)
@@ -420,6 +421,12 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
             work(op, out[-1])
             continue
         if "sleep" in op: time.sleep(op["sleep"]); continue
+        if "told" in op or "names" in op or "saw" in op:
+            sysf = sys.argv[sys.argv.index("--append-system-prompt-file") + 1] if "--append-system-prompt-file" in sys.argv else ""
+            sysp = open(sysf, encoding="utf-8").read() if sysf and os.path.exists(sysf) else ""
+            out.append({"told": ",".join(str(int(w in sysp)) for w in op["told"])} if "told" in op else {"names": " " + " ".join(ycode_tools()) + " "} if "names" in op
+                       else {"saw": text.split("ycode ops:", 1)[0]})
+            continue
         slot = {"tool": op["tool"]}
         out.append(slot)
         if op.get("bg"):

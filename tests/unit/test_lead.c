@@ -344,7 +344,7 @@ static void the_person(void) {
     yc_work *c = l->works[2];
     CHECK(c->source == YC_WORK_SAID && c->state == YC_WORK_QUEUED && c->nsaid == 1 && !c->said[0].thread && !c->done);
     CHECK(refused(l, "{\"add\":[{\"said\":\"x\"}]}", NULL, false, "a title is needed") && refused(l, "{\"add\":[{\"title\":\"x\",\"after\":[77]}]}", NULL, false, "no #77"));
-    CHECK(taken(l, "{\"add\":[{\"title\":\"only that\"}]}", NULL, false, &last) && l->works[3]->source == YC_WORK_SAID && l->works[3]->state == YC_WORK_QUEUED && !l->works[3]->nsaid);   /* (theirs, though it is only a title) */
+    CHECK(taken(l, "{\"add\":[{\"title\":\"only that\"}]}", NULL, false, &last) && l->works[3]->source == YC_WORK_SAID && l->works[3]->state == YC_WORK_QUEUED && l->works[3]->nsaid == 1 && !strcmp(l->works[3]->said[0].text, "only that") && !l->works[3]->said[0].thread);   /* (only a title: their words, whatever becomes of the title) */
     CHECK(taken(l, "{\"drop\":[{\"id\":4}]}", NULL, false, &last));
     yc_lead_sweep(l);
     /* an idea started is one agreed to; done, returned as often as they like, and let go of after all */
@@ -470,12 +470,34 @@ static void kept(void) {
 
 static const char *project_name(void *u, int64_t id) { (void)u; return id == 2 ? "record-web" : "record-api"; }
 
+static int became(void *u, int64_t id) { (void)u; return id == 1 ? YC_WORK_MERGED : id == 2 ? YC_WORK_DROPPED : YC_WORK_QUEUED; }
+
+static bool news(const char *was, const char *now, const char *want) {
+    char *s = yc_lead_news(was, now, became, NULL);
+    const bool ok = want ? s && !strcmp(s, want) : !s;
+    if (!ok) fprintf(stderr, "  news: %s\n", s ? s : "(none)");
+    free(s);
+    return ok;
+}
+
+/* what the one who keeps the list is told of it before a message: only what is other than it saw */
+static void changes(void) {
+    static const char was[] = "The list, in order (4 unfinished; the person starts them):\n#1 a | being done (thread 7)\n#2 b | c | waits for the person to start it\n#3 d | x\n#4 e | y\n";
+    CHECK(news(was, was, NULL) && news("The list is empty: nothing is left to do.\n", "The list is empty: nothing is left to do.\n", NULL));
+    CHECK(news(was, "The list, in order (3 unfinished):\n#3 d | other\n#4 e | y\n#9 new | z\n", "#1 a | merged\n#2 b | dropped\n#3 d | other\n#9 new | z\n"));
+    CHECK(news(was, "#4 e | y\n#3 d | x\n", "#1 a | merged\n#2 b | dropped\nThe order is now: #4, #3\n"));   /* moved */
+    CHECK(news(was, "#9 new | z\n#1 a | being done (thread 7)\n#2 b | c | waits for the person to start it\n#3 d | x\n#4 e | y\n", "#9 new | z\nThe order is now: #9, #1, #2, #3, #4\n"));   /* a new one before the others */
+    CHECK(news(was, "#1 a | being done (thread 7)\n#2 b | c | waits for the person to start it\n#3 d | x\n(and 1 more: worklist with id for one of them)\n", NULL));   /* one left out for want of room is no news */
+    CHECK(news("", "#5 a | x\n#5 a | x\n#bad\n# 6 b\n#99999999999999999999 c | x", "#5 a | x\n#5 a | x\n"));   /* no such text is made: read without harm */
+}
+
 static void texts(void) {
     for (int k = 0; k < 4; k++) {
         char *s = yc_lead_role_text(k & 1, k & 2);
-        CHECK(yb_utf8_valid(s, strlen(s)) && strlen(s) < 6000 && !strstr(s, "project: the member") == !(k & 1) && !strstr(s, "look_into; a file") == !(k & 2));
+        CHECK(yb_utf8_valid(s, strlen(s)) && strlen(s) < 6000 && !strstr(s, "project: the member") == !(k & 1) && !strstr(s, "look_into; a file") == !(k & 2) && !strstr(s, "in its member's folder, with git") == !(k & 1));
         free(s);
     }
+    changes();
     yc_lead *l = list_new(YC_LEAD_HAND, 7);
     yc_lead_view v = { .keeper = true };
     char *s = yc_lead_text(l, &v);
@@ -506,7 +528,7 @@ static void texts(void) {
     for (int i = 0; i < YC_WORK_MERGED; i++) {
         yc_work *w = l->works[i];
         s = yc_work_text(l, w, &v);
-        CHECK(yb_utf8_valid(s, strlen(s)) && strstr(s, "Done when: "));
+        CHECK(yb_utf8_valid(s, strlen(s)) && strstr(s, "Done when: ") && strlen(s) < 26u << 10 && strstr(s, "Its own account: ") != NULL == (w->state != YC_WORK_STUCK));   /* (what is long is cut, each by itself: the account at the end stays) */
         free(s);
         size_t at, n;
         w->state = i & 1 ? YC_WORK_BACK : YC_WORK_STUCK;
@@ -516,6 +538,18 @@ static void texts(void) {
         CHECK(strstr(s, "more)") && strstr(s, "Commits: 2.") && !strstr(s, "Judge it with set_work") == !(i & 1));
         free(s);
     }
+    /* those that are over: 20 of them in the 8 KB of an answer */
+    yc_work *over[20];
+    for (int i = 0; i < 20; i++) { over[i] = l->works[i]; over[i]->state = i % 2 ? YC_WORK_DROPPED : YC_WORK_MERGED; over[i]->ended = i ? 1766700000 + i : 0; }
+    s = yc_lead_over_text(over, 20, &v);
+    CHECK(strlen(s) <= YC_LEAD_TEXT && yb_utf8_valid(s, strlen(s)) && !strncmp(s, "Finished, the last first:\n#1000 ", 32) && strstr(s, " | merged (thread 500)\n") && strstr(s, " | dropped 2025-12-2") && strstr(s, "[record-web]"));
+    free(s);
+    s = yc_work_text(l, over[1], &v);
+    CHECK(strstr(s, " | dropped (thread 501)\n"));
+    free(s);
+    s = yc_lead_over_text(NULL, 0, &v);
+    CHECK(!strcmp(s, "Nothing is finished yet.\n"));
+    free(s);
     yc_lead_free(l);
     free(long_text);
     /* the order: the person's words as they are, the whole of them; what stands in a folder without git */

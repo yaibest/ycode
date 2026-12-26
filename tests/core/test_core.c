@@ -4,6 +4,9 @@
 #include "core/store.h"
 #include "core/lanes.h"
 #include "core/lead/leads.h"
+#include "core/group/group.h"
+#include "core/mcp/leadtool.h"
+#include "core/mcp/mcp.h"
 #include "core/mcp/searchtool.h"
 #include "proto/msg.h"
 #include "base/util.h"
@@ -457,6 +460,214 @@ static void test_leads(const char *dir) {
     yc_store_close();
 }
 
+/* plan 30: the conversation that keeps the list (core/lead/keeper.c, core/mcp/leadtool.c): whose words an item is asked for with, who has which
+ * tools and what they answer, what its agent is told and when. Nothing is started: the lists are not begun (yc_leads_start) */
+static int wrote(yc_thread *t, int kind, const char *text, const char *input) {
+    yc_item *it = yc_item_new(t, kind);
+    yb_buf_puts(&it->text, text);
+    it->input = yb_strdup(input);
+    it->status = TS_DONE;
+    return it->seq;
+}
+static bool tool_says(yc_thread *t, const char *tool, const char *args, bool refused, const char *begins, const char *has) {
+    yyjson_doc *d = yyjson_read(args, strlen(args), 0);
+    bool error = false;
+    char *s = yc_leadtool_call(t, tool, yyjson_doc_get_root(d), &error);
+    const bool ok = d && error == refused && !strncmp(s, begins, strlen(begins)) && (!has || strstr(s, has));
+    if (!ok) printf("  (%s: %s)\n", error ? "refused" : "done", s);
+    free(s);
+    yyjson_doc_free(d);
+    return ok;
+}
+static bool schema_ok(yyjson_val *o) {   /* each object's `required` are of its properties, all the way down */
+    size_t i, n;
+    yyjson_val *k, *v, *of = yyjson_obj_get(o, "properties"), *need = yyjson_obj_get(o, "required");
+    if (yyjson_get_str(yyjson_obj_get(o, "type")) && !strcmp(yyjson_get_str(yyjson_obj_get(o, "type")), "object") && !yyjson_is_obj(of)) return false;
+    yyjson_arr_foreach(need, i, n, v) if (!yyjson_obj_get(of, yyjson_get_str(v))) return false;
+    if (of) yyjson_obj_foreach(of, i, n, k, v) if (!schema_ok(v)) return false;
+    v = yyjson_obj_get(o, "items");
+    return !v || schema_ok(v);
+}
+static bool tools_are(const yc_thread *t, const char *with, const char *without) {   /* their names, a space after each */
+    char *all = yc_mcp_tools(t), names[4096] = " ", one[80];
+    yyjson_doc *d = yyjson_read(all, strlen(all), 0);
+    size_t i, n;
+    yyjson_val *x;
+    bool ok = d != NULL;
+    yyjson_arr_foreach(yyjson_obj_get(yyjson_doc_get_root(d), "tools"), i, n, x) {
+        const char *name = yyjson_get_str(yyjson_obj_get(x, "name"));
+        if (!name || !yyjson_get_str(yyjson_obj_get(x, "description")) || !schema_ok(yyjson_obj_get(x, "inputSchema"))) { ok = false; printf("  (tool %d is not right)\n", (int)i); continue; }
+        snprintf(names + strlen(names), sizeof names - strlen(names), "%s ", name);
+    }
+    for (int k = 0; k < 2; k++)
+        for (const char *p = k ? without : with; *p; p += strcspn(p, " "), p += strspn(p, " ")) {
+            snprintf(one, sizeof one, " %.*s ", (int)strcspn(p, " "), p);
+            if (!strstr(names, one) == !k) { ok = false; printf("  (%s%s)\n", k ? "there is" : "no", one); }
+        }
+    yyjson_doc_free(d);
+    free(all);
+    return ok;
+}
+static bool tells(char *s, const char *has, const char *hasnt) {   /* (taken) */
+    const bool ok = s && strstr(s, has) && (!hasnt || !strstr(s, hasnt));
+    if (!ok) printf("  (told: %s)\n", s ? s : "nothing");
+    free(s);
+    return ok;
+}
+static yc_project *grouped(void) { for (yc_project *p = CORE.projects; p; p = p->next) if (p->group) return p; return NULL; }
+static bool group_made(void) { return grouped() != NULL; }
+
+static void test_keeper(const char *dir) {
+    char path[1100], root[1100], text[400];
+    snprintf(path, sizeof path, "%s/keeper.db", dir);
+    snprintf(root, sizeof root, "%s/kept", dir);
+    CORE.threads = NULL;
+    CORE.projects = NULL;
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    yc_settings_set("intros.auto", "false", 0);   /* (no agent is to write what a project is) */
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    lp = p->id;
+    yc_leads_init(&CORE.loop);
+    yc_thread *k = a_thread(lp, "main"), *o = a_thread(lp, "another"), *sent = a_thread(lp, "sent"), *does = a_thread(lp, "does #1");
+    sent->driven = sent->origin = o->id;
+
+    /* who has which tools; each one's schema holds together */
+    CHECK(tools_are(o, "list_threads read_thread start_thread wait_thread send_to_thread list_roles stop_thread create_worktree", "worklist set_work tell_driver list_projects"));
+    CHECK(tool_says(o, "worklist", "{}", true, "This project has no list of work", NULL));
+    CHECK(KEEP(k->id) == YC_LEADNO_OK);
+    yc_lead *l = yc_lead_of(lp);
+    CHECK(l && yc_lead_keeps(k) && !yc_lead_keeps(o) && !yc_lead_keeps(sent));
+    CHECK(tools_are(k, "worklist set_work list_threads read_thread wait_thread send_to_thread list_roles stop_thread", "start_thread create_worktree tell_driver"));
+    CHECK(tools_are(o, "worklist set_work start_thread create_worktree", "tell_driver") && tools_are(sent, "tell_driver start_thread", "worklist set_work"));
+    CHECK(tells(yc_mcp_tools(k), "\"judge\":", NULL) && tells(yc_mcp_tools(k), "anthropic/alwaysLoad", "\"project\":{\"type\":\"string\"") && tells(yc_mcp_tools(o), "\"add\":", "\"judge\":") && tells(yc_mcp_tools(o), "set_work", "alwaysLoad"));
+    CHECK(tells(yc_mcp_instructions(k), "set_work's who", "create_worktree") && tells(yc_mcp_instructions(o), "start_thread's role", "set_work"));
+    CHECK(tool_says(sent, "set_work", "{\"add\":[{\"title\":\"a\",\"done\":\"b\"}]}", true, "This project's list of work is not for this conversation", NULL));
+
+    /* the person's own words, wherever they said them; not the agent's, not a report's */
+    int first = wrote(k, IT_USER, "\xe7\x99\xbb\xe5\xbd\x95\xe9\xa1\xb5\xe7\x9a\x84\xe8\xbf\x87\xe6\x9c\x9f\xe6\x8f\x90\xe7\xa4\xba\xe6\x94\xb9\xe6\x88\x90\xe4\xb8\xad\xe6\x96\x87\xef\xbc\x8c\n\xe9\xa1\xba\xe4\xbe\xbf\xe5\x8a\xa0\xe4\xb8\x80\xe4\xb8\xaa\xe5\xaf\xbc\xe5\x87\xba\xe6\x8c\x89\xe9\x92\xae\xe3\x80\x82", NULL);   /* 登录页的过期提示改成中文，⏎顺便加一个导出按钮。 */
+    wrote(k, IT_TEXT, "I could rename the button besides.", NULL);
+    wrote(k, IT_USER, "[A report from ycode] the words of a report", "[{\"kind\":\"report\",\"from\":9}]");
+    CHECK(!yc_lead_person_spoke(k));
+    CHECK(tool_says(k, "set_work", "{\"add\":[{\"title\":\"A\",\"done\":\"x\",\"ref\":\"a\"}],\"start\":[\"a\"]}", true, "Nothing was changed:\n- start 1: ", "nobody asked for it yet"));
+    int steered = wrote(k, IT_STEER, "The dark theme is too bright.", NULL);
+    CHECK(yc_lead_person_spoke(k));
+    int last = wrote(k, IT_USER, "Also: sort by date, please!", "[{\"path\":\"/x/kind.png\",\"name\":\"a \\\"kind\\\"\"}]");   /* (files, no cards) */
+    CHECK(yc_lead_person_spoke(k));
+    k->turn_from = YC_FROM_AGENT;
+    CHECK(!yc_lead_person_spoke(k));
+    k->turn_from = YC_FROM_OWNER;
+    static const struct { const char *words; int in; } SAID[] = {   /* in: 1 the first message, 2 the one put in, 3 the last; 0 not theirs */
+        { "\xe8\xbf\x87\xe6\x9c\x9f\xe6\x8f\x90\xe7\xa4\xba\xe6\x94\xb9\xe6\x88\x90\xe4\xb8\xad\xe6\x96\x87, \xe9\xa1\xba\xe4\xbe\xbf\xe5\x8a\xa0\xe4\xb8\x80\xe4\xb8\xaa", 1 },   /* over the line's end */
+        { "the dark theme is too bright", 2 }, { "Sort by date", 3 }, { "date", 3 },
+        { "\xe5\xaf\xbc\xe5\x87\xba", 0 },   /* 导出: so few hold for the last message only */
+        { "rename the button", 0 }, { "the words of a report", 0 }, { "please sort by date", 0 }, { "?!", 0 } };
+    yc_lead_heard h;
+    yc_lead_hear(&h, l, k);
+    for (size_t i = 0; i < sizeof SAID / sizeof SAID[0]; i++) {
+        int64_t in = 0;
+        int seq = 0;
+        const bool found = yc_lead_heard_words(&h, SAID[i].words, &in, &seq);
+        CHECK(found == (SAID[i].in > 0) && (!found || (in == k->id && seq == (SAID[i].in == 1 ? first : SAID[i].in == 2 ? steered : last))));
+    }
+    yc_lead_heard_free(&h);
+    yc_item *asked = yc_item_get(k, wrote(k, IT_PERMISSION, "{\"" YC_QUESTIONS_KEY "\":[{\"question\":\"Which?\"}]}", NULL));
+    asked->resolved = 1;
+    asked->output = yb_strdup("Which? The blue one of the two");
+    yc_item *tr = yc_item_get(k, wrote(k, IT_STEER, "\xe5\xbf\xab\xe4\xb8\x80\xe7\x82\xb9", NULL));   /* 快一点, sent translated */
+    tr->detail = yc_send_detail(YC_SEND_DONE, "en", "Make it a good deal faster", 26, "a", "m", NULL);
+
+    /* set_work: what came of each, then the list */
+    CHECK(tool_says(k, "set_work", "{\"add\":[{\"title\":\"Export\",\"done\":\"a file\",\"said\":\"The blue one of the two\",\"ref\":\"a\"},{\"title\":\"Faster\",\"done\":\"1 s\",\"said\":\"make it a good deal faster\"},"
+        "{\"title\":\"Tests\",\"done\":\"green\",\"said\":\"write tests for it\",\"after\":[\"a\"]},{\"title\":\"Docs\",\"done\":\"there\"}],\"start\":[\"a\"],\"decided\":[{\"what\":\"CSV\",\"why\":\"usual\",\"undo\":\"say so\"}]}", false,
+        "#1 added\n#2 added\n#3 added: the words in said are not in what the person wrote, so it waits for their yes\n#4 added: nobody asked for it, so it waits for the person's yes\n#1 set to start\nnoted what you decided\n\n", "#2 Faster"));
+    CHECK(l->nworks == 4 && l->works[0]->state == YC_WORK_QUEUED && (l->works[0]->flags & YC_WORKF_GO) && l->works[2]->state == YC_WORK_IDEA && l->works[2]->source == YC_WORK_ADDED);
+    CHECK(tool_says(k, "set_work", "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}],\"drop\":[{\"id\":9,\"why\":\"x\"}],\"change\":[{\"id\":2,\"who\":\"nobody\"}]}", true, "Nothing was changed:\n- ", "\n- drop #9: there is no #9 in this list\n") && l->nworks == 4);
+    CHECK(tool_says(k, "set_work", "{\"change\":[{\"id\":2,\"who\":\"claude code\"}]}", false, "#2 changed\n", NULL) && l->works[1]->who && !strcmp(l->works[1]->who, "{\"agent\":\"claude-code\"}"));
+    CHECK(tool_says(k, "worklist", "{\"id\":\"#1\"}", false, "#1 Export", "> The blue one of the two") && tool_says(k, "worklist", "{\"id\":77}", true, "There is no #77 in this list.", NULL));
+    CHECK(tool_says(k, "worklist", "{\"done\":true}", false, "Nothing is finished yet.", NULL));
+    CHECK(tool_says(k, "set_work", "{\"drop\":[{\"id\":4,\"why\":\"not now\"}]}", false, "#4 dropped\n", NULL) && tool_says(k, "worklist", "{\"done\":true}", false, "Finished, the last first:\n#4 Docs | dropped", NULL));
+    CHECK(tool_says(k, "worklist", "{\"id\":4}", false, "#4 Docs | dropped", NULL));
+
+    /* another conversation of the project: it adds, no more */
+    wrote(o, IT_USER, "make the search box wider", NULL);
+    CHECK(tool_says(o, "set_work", "{\"start\":[1]}", true, "Nothing was changed:\n- start: only the conversation that keeps this list may", NULL));
+    CHECK(tool_says(o, "set_work", "{\"add\":[{\"title\":\"Wider\",\"done\":\"w\",\"said\":\"the search box wider\"},{\"title\":\"Leak\",\"done\":\"none\"}]}", false, "#5 added\n#6 added: nobody asked", "#5 Wider | waits for the person to start it\n"));
+    CHECK(l->nworks == 5 && l->works[3]->said[0].thread == o->id && l->works[4]->state == YC_WORK_IDEA);
+    CHECK(tool_says(k, "set_work", "{\"add\":[{\"title\":\"Wider still\",\"done\":\"w\",\"said\":\"the search box wider\"}]}", false, "#7 added\n", NULL));   /* (the list has those words already) */
+
+    /* the one that does an item has neither; stopped by the main conversation, it is held up, not halted */
+    l->works[0]->state = YC_WORK_DOING;
+    l->works[0]->thread = does->id;
+    CHECK(tools_are(does, "start_thread", "worklist set_work") && !yc_lead_stop(o) && yc_lead_stop(does) && !l->works[0]->stopping);
+    does->status = TH_RUNNING;
+    CHECK(yc_lead_stop(does) && l->works[0]->stopping);
+    does->status = TH_IDLE;
+    l->works[0]->state = YC_WORK_QUEUED;
+    l->works[0]->thread = 0;
+    l->works[0]->stopping = false;
+
+    /* not asked about each time, unless the person wants to be */
+    CHECK(yc_leadtool_unasked(k, "set_work") && yc_leadtool_unasked(k, "worklist") && !yc_leadtool_unasked(k, "stop_thread") && !yc_leadtool_unasked(o, "set_work"));
+    yc_settings_set("agents.stillAsk", "\"rm -rf\\nset_work\"", 0);
+    CHECK(!yc_leadtool_unasked(k, "set_work") && yc_leadtool_unasked(k, "worklist"));
+    yc_settings_set("agents.stillAsk", NULL, 0);
+
+    /* before a message: the list to a session that has not seen it, then what is other than it saw, then nothing */
+    CHECK(k->list_seen && tells(yc_lead_delta(k), "[From ycode: the list of work, as it is now. It is not a message of the person.\n", "# You keep") && k->list_seen);   /* (no session yet: what the last one saw does not count) */
+    k->session = yb_strdup("s1");
+    CHECK(!yc_lead_delta(k));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":3}],\"add\":[{\"title\":\"By hand\"}]}") == YC_LEADNO_OK);
+    CHECK(tells(yc_lead_delta(k), "other than when you last saw it. It is not a message of the person.\n#3 Tests | dropped\n#8 By hand | ", "#1 ") && !yc_lead_delta(k));
+    CHECK(tool_says(k, "set_work", "{\"change\":[{\"id\":8,\"title\":\"By hand still\"}]}", false, "#8 changed\n", NULL) && !yc_lead_delta(k));   /* (its own change: it was answered with it) */
+    yc_lead_unseen(k);
+    CHECK(tells(yc_lead_delta(k), "as it is now.", NULL) && !yc_lead_delta(k));
+
+    /* its part: with its session's start; an agent of ACP's has it in its first message, or, when it goes on with its session, with the list */
+    CHECK(tells(yc_session_instructions(k), "# You keep this project's list of work", NULL) && !yc_lead_brief(o) && !yc_role_preamble(o, "hello"));
+    k->driver = &YA_DRIVER_ACP;
+    yc_lead_unseen(k);
+    char *delta = yc_lead_delta(k), *with = yb_printf("%shello", delta ? delta : "");
+    CHECK(delta && strstr(delta, "# You keep this project's list of work") && strstr(delta, "#1 Export") && !yc_role_preamble(k, with));
+    free(delta);
+    free(with);
+    yb_replace(&k->session, NULL);
+    CHECK(tells(yc_lead_delta(k), "as it is now.", "# You keep") && tells(yc_role_preamble(k, "hello"), "[ycode list of work]\n# You keep this project's list of work", NULL));
+    k->driver = &YA_DRIVER_CLAUDE;
+    k->session = yb_strdup("s2");
+    const char *named[] = { "claude-code" };
+    CHECK(tells(yc_role_named_note(named, 1, true), "(set_work)", "start_thread") && tells(yc_role_named_note(named, 1, false), "start_thread", "set_work"));
+
+    /* another one keeps it: the one that did is told so, once */
+    CHECK(KEEP(o->id) == YC_LEADNO_OK && tells(yc_lead_delta(k), "you no longer keep this project's list of work", "#1") && !yc_lead_delta(k) && tools_are(k, "start_thread create_worktree set_work", ""));
+    CHECK(tells(yc_lead_delta(o), "#1 Export", NULL) && KEEP(0) == YC_LEADNO_OK && !yc_lead_keeps(o));
+
+    /* a project group's: each item is done in a member, named */
+    yc_msg *m = yc_msg_new(CMD_GROUP);
+    m->i1 = YC_GROUP_NEW;
+    m->s1 = yb_strdup("shop");
+    snprintf(text, sizeof text, "[%lld]", (long long)lp);
+    m->s2 = yb_strdup(text);
+    yc_core_handle(m);
+    yc_msg_free(m);
+    CHECK(loop_until(group_made));
+    yc_project *g = grouped();
+    if (g) {
+        yc_thread *gk = a_thread(g->id, "the shop"), *go = a_thread(g->id, "beside it");
+        CHECK(lead_cmd(CMD_LEAD, g->id, YC_LEADCMD_KEEPER, 0, gk->id, NULL) == YC_LEADNO_OK);
+        CHECK(tools_are(gk, "worklist set_work list_projects", "start_thread create_worktree") && tells(yc_mcp_tools(gk), "\"required\":[\"title\",\"done\",\"project\"]", NULL) && tells(yc_mcp_tools(go), "\"required\":[\"title\",\"done\",\"project\"]", "judge"));
+        CHECK(tool_says(gk, "set_work", "{\"add\":[{\"title\":\"A\",\"done\":\"x\"}]}", true, "Nothing was changed:\n- add 1: ", "project"));
+        CHECK(tool_says(gk, "set_work", "{\"add\":[{\"title\":\"A\",\"done\":\"x\",\"project\":\"api\"}]}", false, "#9 added: nobody asked", "[api]"));
+        CHECK(tells(yc_group_brief(gk), "## Across members", "## Working") && tells(yc_group_brief(go), "## Working", "## Across members"));
+        CHECK(tells(yc_session_instructions(gk), "its member's folder, with git", NULL));
+    }
+    yc_leads_close();
+    yc_leads_free();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    yc_store_close();
+}
+
 int main(void) {
     char tpl[1024], dir[1024];
     size_t n = sizeof tpl - 32;
@@ -473,6 +684,7 @@ int main(void) {
     test_picture(dir);
     test_lanes();
     test_leads(dir);
+    test_keeper(dir);
     test_search_words();
     yb_fs_rmtree(dir, 8, NULL);
     printf("core unit: %d checks, %d failed\n", checks, failed);

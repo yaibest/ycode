@@ -163,7 +163,12 @@ static void read_add(reader *r, yyjson_val *o) {
     if (!(c->has & YC_WH_DONE) && !r->ask->person) wrong(r, yb_strdup("done is needed: what can be seen when it is finished"));   /* (theirs: the main conversation says it, or their words are all there is) */
     char *no = NULL;
     if (!(c->project = r->ask->where(r->ask->u, o, &no))) wrong(r, no);
-    if (r->ask->person) c->found = true;   /* (theirs, whether they wrote more than its title or not) */
+    if (!r->ask->person) return;
+    c->found = true;
+    if (c->said || !c->title) return;   /* only a title: that is what they said, and stays so whatever the main conversation makes of the title */
+    if (strlen(c->title) > YC_WORK_SAID_MAX) { wrong(r, yb_printf("title is too long (at most %u bytes)", YC_WORK_SAID_MAX)); return; }
+    c->said = c->title;
+    c->has |= YC_WH_SAID;
 }
 
 static void read_change(reader *r, yyjson_val *o, int64_t id) {

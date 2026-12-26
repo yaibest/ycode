@@ -1,0 +1,166 @@
+/* The conversation that keeps a list (leads.h; docs/design/lead/lead.md LD6, worklist.md WL2): what its agent is told -- its part, with
+ * its session's start; the list, before a message, when it is other than it was told last -- and what the person said in it, which is what
+ * an item may be asked for with. */
+#include "core/lead/leads.h"
+#include "core/core_internal.h"
+#include "core/agent/errand.h"
+#include "core/group/group.h"
+#include "core/mcp/treetool.h"
+#include <stdlib.h>
+#include <string.h>
+
+#define NEWS_MOST (4u << 10)      /* what is other than it was, line by line; past it the whole list */
+#define HEARD_MESSAGES 200        /* of the person's, the newest, that an item's words are looked for in ... */
+#define HEARD_BYTES (1u << 20)    /* ... and so much of them, with the words the list has already: older ones are not found */
+#define FEW_CHARS 8               /* fewer ("yes", "do it") hold only for what is being talked of: the last message, and what was said since */
+
+/* ---- its part, the list ---- */
+
+bool yc_lead_keeps(const yc_thread *t) { return yc_lead_kept_by(t) && yc_thread_can_dispatch(t); }
+
+char *yc_lead_brief(const yc_thread *t) { return yc_lead_keeps(t) ? yc_lead_role_text(yc_group_is(t->project), yc_errand_can()) : NULL; }
+
+static const char *project_name(void *u, int64_t id) {
+    (void)u;
+    const yc_project *p = yc_project_get(id);
+    return p ? p->name : NULL;
+}
+
+yc_lead_view yc_lead_view_for(const yc_thread *t, const yc_lead *l) {
+    return (yc_lead_view){ .keeper = yc_lead_keeps(t) && l->thread == t->id, .project = yc_group_is(l->project) ? project_name : NULL, .words = yc_treetool_said };
+}
+
+char *yc_lead_told(yc_thread *t, const yc_lead *l) {
+    const yc_lead_view v = yc_lead_view_for(t, l);
+    char *s = yc_lead_text(l, &v);
+    if (v.keeper) yb_replace(&t->list_seen, s);
+    return s;
+}
+
+static int became(void *u, int64_t id) { return yc_store_work_state(((const yc_lead *)u)->id, id); }
+
+char *yc_lead_delta(yc_thread *t) {
+    yc_lead *l = yc_lead_keeps(t) ? yc_lead_kept_by(t) : NULL;
+    if (!l) {
+        if (!t->list_seen) return NULL;
+        yb_replace(&t->list_seen, NULL);
+        return yb_strdup("[From ycode: you no longer keep this project's list of work; the person changed that. What you were told about keeping it holds no more.]\n\n");
+    }
+    char *was = t->session ? t->list_seen : NULL, *out = NULL;   /* (a session that is not there yet has seen nothing) */
+    if (was) t->list_seen = NULL;
+    char *now = yc_lead_told(t, l), *news = was ? yc_lead_news(was, now, became, l) : NULL;
+    /* an agent of ACP's has no system prompt: one that goes on with its session is told its part here (a new one: yc_role_preamble) */
+    char *part = !was && t->session && t->driver == &YA_DRIVER_ACP ? yc_lead_brief(t) : NULL;
+    if (was ? news != NULL : l->nworks || t->session) {
+        const bool lines = news && strlen(news) <= NEWS_MOST;
+        out = yb_printf("[From ycode: %s It is not a message of the person.\n%s%s%s]\n\n", lines ? "the list of work is other than when you last saw it." : "the list of work, as it is now.",
+                        part ? part : "", part ? "\n" : "", lines ? news : now);
+    }
+    free(part);
+    free(news);
+    free(now);
+    free(was);
+    return out;
+}
+
+void yc_lead_unseen(yc_thread *t) { yb_replace(&t->list_seen, NULL); }
+
+/* the person made it the main conversation, or no longer has it be that: its agent, which was told its part and given its tools as it began, begins
+ * anew on the same session, before its next message */
+void yc_lead_restart(yc_thread *t) {
+    if (!t->drv || t->keeps == yc_lead_keeps(t)) return;
+    yc_config_keep(t);
+    yc_agent_stop(t);
+    t->idle_since = 0;
+}
+
+/* ---- what the person said ---- */
+
+/* a message the person wrote: not a report, not another conversation's (what it has is cards: objects with a "kind"; a person's: files) */
+static bool wrote(const yc_item *it) {
+    if (it->title && !strcmp(it->title, "report")) return false;
+    if (!it->input || !strstr(it->input, "\"kind\"")) return true;
+    yyjson_doc *d = yyjson_read(it->input, strlen(it->input), 0);
+    const bool card = yyjson_is_str(yyjson_obj_get(yyjson_arr_get_first(yyjson_doc_get_root(d)), "kind"));
+    yyjson_doc_free(d);
+    return !card;
+}
+
+/* what they said with it, NULL nothing: a message, one put into the running turn, their answer to a question. (Into the turn of one that another
+ * conversation sent out: it may be that one's, no card is kept of those) */
+static const char *spoken(const yc_thread *t, const yc_item *it, size_t *n) {
+    static const char form[] = "{\"" YC_QUESTIONS_KEY "\"";
+    *n = it->text.len;
+    if (it->kind == IT_USER) return wrote(it) ? it->text.p : NULL;
+    if (it->kind == IT_STEER) return it->status != TS_SKIPPED && t->driven <= 0 && t->origin <= 0 ? it->text.p : NULL;
+    if (it->kind != IT_PERMISSION || it->resolved != 1 || !it->output || it->text.len < sizeof form - 1 || strncmp(it->text.p, form, sizeof form - 1)) return NULL;
+    *n = strlen(it->output);
+    return it->output;
+}
+
+bool yc_lead_person_spoke(const yc_thread *t) {
+    for (int i = t->nitems - 1; i >= 0; i--) {
+        const yc_item *it = &t->items[i];
+        size_t n;
+        const bool theirs = spoken(t, it, &n) != NULL;
+        if (it->kind == IT_USER) return theirs && yc_from_owner(t->turn_from);
+        if (theirs) return true;
+    }
+    return false;
+}
+
+static void hear(yc_lead_heard *h, const char *s, size_t n, int64_t thread, int seq) {
+    if (!s || h->bytes >= HEARD_BYTES) return;
+    if (n > HEARD_BYTES - h->bytes) n = HEARD_BYTES - h->bytes;
+    h->bytes += n;
+    size_t len = 0;
+    char *f = yc_said_fold(s, n, &len, NULL);
+    if (len) {
+        if (h->n == h->cap) { h->cap = h->cap ? 2 * h->cap : 32; h->of = yb_realloc(h->of, (size_t)h->cap * sizeof *h->of); }
+        yb_buf_append(&h->all, f, len);
+        yb_buf_append(&h->all, "", 1);   /* (between two: no folded words hold one) */
+        h->of[h->n++] = (yc_lead_heard_one){ h->all.len, thread, seq };
+    }
+    free(f);
+}
+
+void yc_lead_hear(yc_lead_heard *h, const yc_lead *l, const yc_thread *t) {
+    memset(h, 0, sizeof *h);
+    bool last = true;
+    for (int i = t->nitems - 1, k = 0; i >= 0 && k < HEARD_MESSAGES && h->bytes < HEARD_BYTES; i--) {
+        const yc_item *it = &t->items[i];
+        size_t n;
+        const char *s = spoken(t, it, &n);
+        if (s) {
+            k++;
+            hear(h, s, n, t->id, it->seq);
+            char *sent = NULL;   /* one translated before it was sent: its agent knows that */
+            if (it->kind != IT_PERMISSION && it->detail && yc_send_state(it->detail, strlen(it->detail), &sent) == YC_SEND_DONE && sent) hear(h, sent, strlen(sent), t->id, it->seq);
+            free(sent);
+        }
+        if (last && it->kind == IT_USER) { h->now = h->all.len; last = false; }
+    }
+    if (last) h->now = h->all.len;
+    for (int i = 0; i < l->nworks; i++)   /* those were looked up, or are the person's own, when they were put there */
+        for (int j = 0; j < l->works[i]->nsaid; j++) { const yc_said *s = &l->works[i]->said[j]; hear(h, s->text, strlen(s->text), s->thread, s->seq); }
+}
+
+bool yc_lead_heard_words(const yc_lead_heard *h, const char *words, int64_t *thread, int *seq) {
+    size_t n = 0;
+    int chars = 0;
+    char *f = yc_said_fold(words, strlen(words), &n, &chars);
+    const char *at = n && h->all.len ? yc_said_find(h->all.p, chars < FEW_CHARS ? h->now : h->all.len, f, n) : NULL;
+    free(f);
+    if (!at) return false;
+    int i = 0;
+    while (h->of[i].end <= (size_t)(at - h->all.p)) i++;
+    *thread = h->of[i].thread;
+    *seq = h->of[i].seq;
+    return true;
+}
+
+void yc_lead_heard_free(yc_lead_heard *h) {
+    yb_buf_free(&h->all);
+    free(h->of);
+    memset(h, 0, sizeof *h);
+}

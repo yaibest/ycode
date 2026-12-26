@@ -585,7 +585,7 @@ void yc_thread_free(yc_thread *t) {
     yc_bg_free(t);
     for (int i = 0; i < t->nitems; i++) item_free(&t->items[i]);
     free(t->items);
-    free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree); free(t->mem_seen); free(t->skills_seen); free(t->group_seen);
+    free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree); free(t->mem_seen); free(t->skills_seen); free(t->group_seen); free(t->list_seen);
     free(t->config_json);
     free(t->parked);
     free(t->want_config);
@@ -841,6 +841,7 @@ void yc_flush_all(void) {
             t->loaded = false;
             yc_bot_memory_seen(t, NULL);   /* (no session: the next one is given its memory whole) */
             yb_replace(&t->skills_seen, NULL);
+            yc_lead_unseen(t);
             /* the index and the pages come from the database now, whose items' versions are 0: a UI that holds the index
              * of memory (versions above 0) must not be told RES_SAME, or every page it asks the database for is older
              * than its entries (model.c page_fill) and never fills in */
@@ -854,6 +855,7 @@ static void close_streams(yc_thread *t) { t->text_seq = t->thought_seq = -1; }
 
 void yc_ev_session(yc_thread *t, const char *session_id) {
     if (!session_id) return;
+    if (t->session && strcmp(t->session, session_id)) yc_lead_unseen(t);   /* (another one: Claude Code's /clear) */
     yb_replace(&t->session, session_id);
     yc_save_thread(t);
 }
@@ -877,6 +879,8 @@ char *yc_session_lost(yc_thread *t, const char *note) {
     yc_add_note(t, IT_INFO, note);
     t->handoff_from = 0;
     t->handoff_sent = true;
+    char *list = yc_lead_delta(t);   /* plan 30: the message had what the old one was to be told; the new one has seen no list */
+    if (list) { char *with = yb_printf("%s%s", list, text); free(text); free(list); text = with; }
     return text;
 }
 
@@ -1715,6 +1719,7 @@ void yc_ev_compact(yc_thread *t, int state, const char *trigger, int before, int
     it->text.len = 0;
     yb_buf_puts(&it->text, line);
     it->status = state == 0 ? TS_RUNNING : state == 1 ? TS_DONE : TS_FAILED;
+    if (state == 1) yc_lead_unseen(t);   /* plan 30: told the list again, whole, with its next message */
     yc_item_emit(t, it);
 }
 

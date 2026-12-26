@@ -1,0 +1,201 @@
+/* leadtool.h */
+#include "core/mcp/leadtool.h"
+#include "core/group/group.h"
+#include "core/lead/leads.h"
+#include <stdlib.h>
+#include <string.h>
+
+#define OVER_SHOWN 20          /* worklist with done: the last ones */
+
+/* The words were tried on real agents before they were built (docs/design/lead/lead.md, what was tried) */
+#define STR(name, what) "\"" name "\":{\"type\":\"string\",\"description\":\"" what "\"}"
+#define ITEM(said_more) \
+    STR("title", "One line: the result, not the way to it.") "," \
+    STR("said", "The person's own words that ask for it, copied exactly from their message, in their language: a sentence or a part of one. ycode looks them up; words you " \
+        "changed are not found. Leave it out for what the person did not ask for." said_more) "," \
+    STR("done", "What can be seen when it is finished, in one or two lines.") "," \
+    STR("brief", "For the one who does it, who has not heard this conversation: where to look first, what was settled.") "," \
+    "\"after\":{\"type\":\"array\",\"items\":{\"type\":[\"integer\",\"string\"]},\"description\":\"What must be finished first because this builds on it: numbers of items, or the ref of one " \
+        "added in this call.\"}," \
+    "\"touches\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"The folders or files it will change, from the repository's top, if you know them.\"}," \
+    STR("who", "Who does it: a role or an agent. Leave it out for the list's own choice.") "," \
+    "\"look\":{\"type\":\"boolean\",\"description\":\"true when only the person can say that it is right: how something looks, a text written for them.\"}"
+#define ADD_A \
+    "\"add\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{" ITEM("") "," \
+    STR("ref", "A short name for it in this call, for another one's after.")
+#define PROJECT "," STR("project", "The member of the project group it is done in, by its name.")
+#define ADD_B "},\"required\":[\"title\",\"done\"]}}"
+#define ADD_B_GROUP "},\"required\":[\"title\",\"done\",\"project\"]}}"
+
+/* Claude Code has the tools of a server looked up before they are first used, unless one says this of itself (2.1.355). The main conversation needs its own at every turn */
+#define ALWAYS ",\"_meta\":{\"anthropic/alwaysLoad\":true}"
+
+static const char LIST[] =
+    ",{\"name\":\"worklist\",\"description\":\"This project's list of work: what is not finished, in order, each with what it waits for. id: that one whole. done: true for the 20 finished "
+    "last.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"description\":\"An item's number.\"},\"done\":{\"type\":\"boolean\"}}}";
+
+static const char SET[] =
+    ",{\"name\":\"set_work\",\"description\":\"Change this project's list of work: several changes in one call, all of them made or none (then every mistake is named). The answer has the list as "
+    "it is then. An item is started when the person says so (start): ycode gives it a conversation and a worktree of its own, and writes to you when it is back.\","
+    "\"inputSchema\":{\"type\":\"object\",\"properties\":{" ADD_A;
+static const char SET_REST[] =
+    ",\"change\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}," ITEM(" In change: words to add to those that are there.") ","
+    "\"place\":{\"type\":\"integer\",\"description\":\"Its place in the order, 1 is next.\"}},\"required\":[\"id\"]}},"
+    "\"judge\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"verdict\":{\"type\":\"string\",\"enum\":[\"pass\",\"return\"]},"
+    STR("wrong", "With return: everything that is wrong, at once.") "," STR("watch", "With pass: small things to keep in mind.") "},\"required\":[\"id\",\"verdict\"]},"
+    "\"description\":\"What you say to items that are back. One that is held up may be returned too: with how to go on.\"},"
+    "\"start\":{\"type\":\"array\",\"items\":{\"type\":[\"integer\",\"string\"]},\"description\":\"Items to start, by number, or by the ref of one added in this call: when the person says so. One that "
+    "is held up starts again, with another conversation in the same worktree.\"},"
+    "\"drop\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"why\":{\"type\":\"string\"}},\"required\":[\"id\",\"why\"]},\"description\":\"Not to be done "
+    "after all. What the person asked for only when they say so.\"},"
+    "\"decided\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"description\":\"The item it is about, if one.\"}," STR("what", "What you decided.") ","
+    STR("why", "Why.") "," STR("undo", "How it is changed back.") "},\"required\":[\"what\",\"why\",\"undo\"]},\"description\":\"What you decided for the person; they see each one.\"}}}" ALWAYS "}";
+
+static const char ADD_ONLY[] =
+    ",{\"name\":\"set_work\",\"description\":\"Add to this project's list of work, which another conversation keeps: something the person wants on it, or something you saw that should be done and is not "
+    "part of your task (once, when you are sure of it). It is done by another conversation, not by you. What the person did not ask for waits for their yes.\","
+    "\"inputSchema\":{\"type\":\"object\",\"properties\":{" ADD_A;
+
+typedef enum { NOTHING, ADDS, KEEPS } part;
+
+/* what t may do with its project's list. (A project group's members' own conversations: not the group's) */
+static part part_of(const yc_thread *t, yc_lead **l) {
+    *l = t ? yc_lead_of(t->project) : NULL;
+    if (!*l) return NOTHING;
+    if (yc_lead_keeps(t)) return KEEPS;
+    /* one that was sent out has its task, one of a list what it does of it: what else they see goes into their account */
+    if (t->driven > 0 || t->parent || t->errand || t->bot_low || yc_bot_of_project(t->project) || yc_lead_work_of(t, NULL)) return NOTHING;
+    return ADDS;
+}
+
+bool yc_leadtool_offered(const yc_thread *t) { yc_lead *l; return part_of(t, &l) != NOTHING; }
+
+bool yc_leadtool_is(const char *name) { return !strcmp(name, "worklist") || !strcmp(name, "set_work"); }
+
+char *yc_leadtool_list(const yc_thread *t) {
+    yc_lead *l;
+    const part p = part_of(t, &l);
+    if (p == NOTHING) return yb_strdup("");
+    const bool group = yc_group_is(l->project);
+    return yb_printf("%s%s%s%s%s%s", LIST, p == KEEPS ? ALWAYS "}" : "}", p == KEEPS ? SET : ADD_ONLY, group ? PROJECT : "", group ? ADD_B_GROUP : ADD_B, p == KEEPS ? SET_REST : "}}}");
+}
+
+bool yc_leadtool_unasked(const yc_thread *t, const char *name) {
+    if (!yc_leadtool_is(name) || !yc_lead_keeps(t)) return false;
+    char words[80];
+    yb_snprintf(words, sizeof words, "mcp__ycode__%s ycode: %s", name, name);
+    return !yc_still_ask(words);
+}
+
+/* ---- worklist ---- */
+
+static int64_t number(yyjson_val *v) {   /* 12, "12", "#12"; 0 none, -1 something else */
+    if (!v || yyjson_is_null(v)) return 0;
+    if (yyjson_is_int(v)) return yyjson_get_sint(v) > 0 ? yyjson_get_sint(v) : -1;
+    const char *s = yyjson_get_str(v);
+    char *end = NULL;
+    const long long n = s ? strtoll(s + (*s == '#'), &end, 10) : 0;
+    return n > 0 && end && !*end ? n : -1;
+}
+
+static char *worklist(yc_thread *t, yc_lead *l, yyjson_val *args, bool *error) {
+    const int64_t id = number(yyjson_obj_get(args, "id"));
+    const yc_lead_view v = yc_lead_view_for(t, l);
+    if (id) {
+        const yc_work *w = yc_lead_work(l, id);
+        if (w) return yc_work_text(l, w, &v);
+        yc_work *over = NULL;
+        if (id > 0 && yc_store_works_over(l->id, id, &over, 1)) {
+            char *s = yc_work_text(l, over, &v);
+            yc_work_free(over);
+            return s;
+        }
+        *error = true;
+        return id < 0 ? yb_strdup("id is an item's number.") : yb_printf("There is no #%lld in this list.", (long long)id);
+    }
+    if (!yyjson_is_true(yyjson_obj_get(args, "done"))) return yc_lead_told(t, l);
+    yc_work *over[OVER_SHOWN];
+    const int n = yc_store_works_over(l->id, 0, over, OVER_SHOWN);
+    char *s = yc_lead_over_text(over, n, &v);
+    for (int i = 0; i < n; i++) yc_work_free(over[i]);
+    return s;
+}
+
+/* ---- set_work ---- */
+
+typedef struct {
+    yc_thread *t;
+    yc_lead *l;
+    yc_lead_heard heard;       /* what the person said, once it is asked for */
+    bool listened;
+    char named[YC_WORK_CHANGES][80];   /* the roles and agents it gives work to */
+    int nnamed;
+} asker;
+
+static int over(void *u, int64_t id) { return yc_store_work_state(((asker *)u)->l->id, id); }
+static int64_t where(void *u, yyjson_val *item, char **no) { return yc_lead_where(((asker *)u)->l, item, no); }
+
+static bool said(void *u, const char *words, int64_t *thread, int *seq) {
+    asker *a = u;
+    if (!a->listened) yc_lead_hear(&a->heard, a->l, a->t);
+    a->listened = true;
+    return yc_lead_heard_words(&a->heard, words, thread, seq);
+}
+
+static char *who(void *u, const char *name, char **no) {
+    asker *a = u;
+    char *json = yc_lead_who(name, no);
+    if (!json) return NULL;
+    yyjson_doc *d = yyjson_read(json, strlen(json), 0);
+    const char *role = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "role")), *agent = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "agent")), *id = role ? role : agent ? agent : "";
+    if (yc_role_may_call(a->t, id, yc_thread_named(a->t, id))) {   /* (the person set it so: roles.c) */
+        *no = yb_printf("who: \"%.*s\" is given work only when the person names it, or cannot do any now: leave who out, or name another", (int)yb_utf8_cut(name, strlen(name), 80), name);
+        free(json);
+        json = NULL;
+    } else if (a->nnamed < YC_WORK_CHANGES) yb_snprintf(a->named[a->nnamed++], sizeof a->named[0], "%s", id);
+    yyjson_doc_free(d);
+    return json;
+}
+
+static char *set_work(yc_thread *t, yc_lead *l, part p, yyjson_val *args, bool *error) {
+    asker *a = yb_calloc(1, sizeof *a);
+    a->t = t;
+    a->l = l;
+    const yc_change_ask ask = { .lead = l, .only_add = p != KEEPS, .person_spoke = yc_lead_person_spoke(t), .u = a, .over = over, .said = said, .where = where, .who = who };
+    yb_buf no = { 0 }, did = { 0 }, out = { 0 };
+    int64_t first = 0;
+    if (yc_lead_change(l, args, &ask, p == KEEPS ? YC_BY_LEAD : YC_BY_AGENT, &first, &no, &did)) {
+        for (int i = 0; i < a->nnamed; i++) yc_thread_named_started(t, a->named[i]);   /* J12: one the person named in their message has work now */
+        char *list = yc_lead_told(t, l);
+        yb_buf_append(&out, did.p ? did.p : "", did.len);
+        yb_buf_puts(&out, "\n");
+        yb_buf_puts(&out, list);
+        free(list);
+    } else {
+        *error = true;
+        yb_buf_puts(&out, "Nothing was changed:\n");
+        for (size_t at = 0; at < no.len;) {
+            const char *line = no.p + at, *end = memchr(line, '\n', no.len - at);
+            const size_t n = end ? (size_t)(end - line) : no.len - at;
+            yb_buf_puts(&out, "- ");
+            yb_buf_append(&out, line, n);
+            yb_buf_puts(&out, "\n");
+            at += n + 1;
+        }
+    }
+    yc_lead_heard_free(&a->heard);
+    free(a);
+    yb_buf_free(&no);
+    yb_buf_free(&did);
+    return yb_buf_take(&out);
+}
+
+char *yc_leadtool_call(yc_thread *t, const char *name, yyjson_val *args, bool *error) {
+    yc_lead *l;
+    const part p = part_of(t, &l);
+    *error = false;
+    if (p != NOTHING) return !strcmp(name, "worklist") ? worklist(t, l, args, error) : set_work(t, l, p, args, error);
+    *error = true;
+    return yb_strdup(!t || !yc_lead_of(t->project) ? "This project has no list of work: the person begins one by making a conversation its main one."
+                     : "This project's list of work is not for this conversation: do your own task, and put what else you see that should be done into your answer.");
+}

@@ -151,7 +151,8 @@ static void settle(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
         if (j->tip) yb_replace(&w->tip, j->tip);
     }
     yb_replace(&w->head, NULL);   /* (what it is now has not been looked for in the main branch) */
-    const bool stopped = w->stopping;
+    const bool stopped = w->stopping && t->last_end == YC_END_STOPPED;   /* (asked to stop as it ended by itself: what it did counts) */
+    w->stopping = false;
     if (stopped || (t->ended_at > 0 ? t->last_end == YC_END_ERROR : j->failed)) {
         held_up(l, w, t, stopped ? YC_T("core-work-stopped") : j->error, j, !stopped);
         return;
@@ -574,6 +575,13 @@ void yc_lead_turn_ended(yc_thread *t) {
         yc_lead_due(l);
     }
     for (l = yc_leads_all(); l; l = l->next) if (l->crowded) yc_lead_due(l);   /* a place among all the agents is free */
+}
+
+bool yc_lead_stop(yc_thread *t) {
+    yc_work *w = yc_lead_work_of(t, NULL);
+    if (!w) return false;
+    if (w->state == YC_WORK_DOING && !w->making && runs(t)) w->stopping = true;
+    return true;
 }
 
 void yc_lead_changed(const yc_thread *t) {

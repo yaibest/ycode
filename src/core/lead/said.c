@@ -53,13 +53,18 @@ char *yc_said_fold(const char *s, size_t n, size_t *len, int *chars) {
     return out;
 }
 
+const char *yc_said_find(const char *all, size_t n, const char *folded, size_t nfolded) {
+    if (!nfolded) return NULL;
+    for (const char *p = all, *end = all + n; (size_t)(end - p) >= nfolded && (p = memchr(p, folded[0], (size_t)(end - p) - nfolded + 1)); p++)
+        if (!memcmp(p, folded, nfolded)) return p;
+    return NULL;
+}
+
 bool yc_said_in(const char *folded, size_t nfolded, const char *message, size_t n) {
     if (!nfolded || nfolded > n) return false;   /* (folding never makes one longer) */
     size_t m;
     char *all = yc_said_fold(message, n, &m, NULL);
-    bool found = false;
-    for (const char *p = all, *end = all + m; !found && (size_t)(end - p) >= nfolded && (p = memchr(p, folded[0], (size_t)(end - p) - nfolded + 1)); p++)
-        found = !memcmp(p, folded, nfolded);
+    const bool found = yc_said_find(all, m, folded, nfolded) != NULL;
     free(all);
     return found;
 }

@@ -5,6 +5,7 @@
 #include "core/lead/lead.h"
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define LINE_TITLE 60          /* a title in the list when it is too long whole */
 #define BACK_WORDS 1024        /* the person's words, and what done is, in what comes back: the whole is in worklist */
@@ -81,7 +82,9 @@ char *yc_lead_role_text(bool group, bool can_look) {
         "- pass when it does what was asked. Small things that would not bother the person go in watch.\n"
         "- The code of an item is in its worktree until it is merged: look there, and send look_into there, not to the project's folder.\n\n"
         "## Merging\n\n"
-        "What you passed is merged when the person says so. Then merge its branch, in the project's folder, with git; ycode sees that it is there. On a conflict "
+        "What you passed is merged when the person says so. Then merge its branch, in ");
+    yb_buf_puts(&b, group ? "its member's folder" : "the project's folder");
+    yb_buf_puts(&b, ", with git; ycode sees that it is there. On a conflict "
         "abort the merge, and have the item's conversation bring the main branch into its own and settle it (send_to_thread). Pushing and releasing are asked for "
         "on their own.\n\n"
         "## Telling the person\n\n"
@@ -139,7 +142,7 @@ static void waits(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_v
     }
     case YC_WAIT_LOOK: yb_buf_puts(b, "passed; the person is to look at it"); where(b, w); break;
     case YC_WAIT_MERGE: yb_buf_puts(b, "passed; merged when the person says so"); where(b, w); break;
-    default: yb_buf_puts(b, "finished"); break;
+    default: yb_buf_puts(b, w->state == YC_WORK_MERGED ? "merged" : w->state == YC_WORK_DROPPED ? "dropped" : "finished"); break;
     }
     if (w->thread && q.why != YC_WAIT_TREE) put(b, yb_printf(" (thread %lld)", (long long)w->thread));
 }
@@ -184,30 +187,108 @@ static void who_text(yb_buf *b, const char *json) {
     yyjson_doc_free(d);
 }
 
-static void field(yb_buf *b, const char *name, const char *text) {
+static void field(yb_buf *b, const char *name, const char *text, size_t max) {   /* at most max bytes of it */
     if (!text || !*text) return;
-    put(b, yb_printf("%s:%s", name, strchr(text, '\n') ? "\n" : " "));
-    if (strchr(text, '\n')) quote(b, text, "  ", strlen(text));
-    else { yb_buf_puts(b, text); yb_buf_puts(b, "\n"); }
+    const bool one = !strchr(text, '\n');
+    put(b, yb_printf("%s:%s", name, one ? " " : "\n"));
+    if (one) { line(b, text, max); yb_buf_puts(b, "\n"); }
+    else quote(b, text, "  ", max);
 }
+
+#define WHOLE_BRIEF 4096       /* one of the list, asked for: what the one who asks wrote themselves, and its files, are what is cut */
+#define WHOLE_FILES 3072
 
 char *yc_work_text(const yc_lead *l, const yc_work *w, const yc_lead_view *v) {
     yb_buf b = { 0 };
     item_line(&b, l, w, v, YC_WORK_TITLE);
-    if (w->nsaid) { yb_buf_puts(&b, "In the person's words:\n"); words(&b, w, YC_WORK_SAID_MAX); }
+    if (w->nsaid) { yb_buf_puts(&b, "In the person's words:\n"); words(&b, w, YC_WORK_SAID_MAX / (size_t)w->nsaid); }
     else yb_buf_puts(&b, w->source == YC_WORK_AGREED ? "An agent's idea, the person said yes to it.\n" : "An agent's idea.\n");
-    field(&b, "Done when", w->done);
-    field(&b, "Brief", w->brief);
-    field(&b, "Touches", w->touches);
+    field(&b, "Done when", w->done, YC_WORK_DONE_MAX);
+    field(&b, "Brief", w->brief, WHOLE_BRIEF);
+    field(&b, "Touches", w->touches, WHOLE_FILES);
     if (w->who) { yb_buf_puts(&b, "Done by: "); who_text(&b, w->who); yb_buf_puts(&b, "\n"); }
     if (w->flags & YC_WORKF_LOOK) yb_buf_puts(&b, w->flags & YC_WORKF_SEEN ? "The person looked at it.\n" : "The person is to look at it themselves.\n");
     if (w->tree) put(&b, yb_printf("Worktree: %s%s%s\n", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
     if (w->backs) put(&b, yb_printf("Returned %d time%s, of %d.\n", w->backs, w->backs == 1 ? "" : "s", YC_WORK_BACKS));
     if (w->fails) put(&b, yb_printf("Held up %d time%s.\n", w->fails, w->fails == 1 ? "" : "s"));
-    field(&b, "Files changed", w->files);
-    if (w->state != YC_WORK_STUCK) field(&b, "Its own account", w->report);   /* (stuck: its line has it) */
-    field(&b, "To keep in mind", w->watch);
+    field(&b, "Files changed", w->files, WHOLE_FILES);
+    if (w->state != YC_WORK_STUCK) field(&b, "Its own account", w->report, YC_WORK_REPORT);   /* (stuck: its line has it) */
+    field(&b, "To keep in mind", w->watch, YC_WORK_DONE_MAX);
     return yb_buf_take(&b);
+}
+
+char *yc_lead_over_text(yc_work *const *w, int n, const yc_lead_view *v) {
+    if (!n) return yb_strdup("Nothing is finished yet.\n");
+    yb_buf b = { 0 };
+    yb_buf_puts(&b, "Finished, the last first:\n");
+    for (int i = 0; i < n; i++) {
+        const char *project = v->project ? v->project(v->u, w[i]->project) : NULL;
+        char when[32] = "";
+        struct tm at;
+        yb_localtime(w[i]->ended, &at);
+        if (w[i]->ended > 0 && !strftime(when, sizeof when, " %Y-%m-%d %H:%M", &at)) when[0] = 0;
+        put(&b, yb_printf("#%lld ", (long long)w[i]->id));
+        line(&b, w[i]->title, YC_WORK_TITLE);
+        if (project) { yb_buf_puts(&b, " ["); line(&b, project, 80); yb_buf_puts(&b, "]"); }
+        put(&b, yb_printf(" | %s%s", w[i]->state == YC_WORK_DROPPED ? "dropped" : "merged", when));
+        if (w[i]->thread) put(&b, yb_printf(" (thread %lld)", (long long)w[i]->thread));
+        yb_buf_puts(&b, "\n");
+    }
+    return yb_buf_take(&b);
+}
+
+/* ---- what of it is other than it was ---- */
+
+typedef struct { int64_t id; const char *at; size_t len; } row;
+
+static int rows_of(const char *text, row r[YC_WORKS_MAX]) {   /* its items' lines, "#12 ..." */
+    int n = 0;
+    for (const char *p = text; *p && n < YC_WORKS_MAX;) {
+        const size_t len = strcspn(p, "\n");
+        int64_t id = 0;
+        int k = 1;
+        for (; *p == '#' && p[k] >= '0' && p[k] <= '9' && k < 19; k++) id = id * 10 + (p[k] - '0');
+        if (id && p[k] == ' ') r[n++] = (row){ id, p, len };
+        p += len + (p[len] == '\n');
+    }
+    return n;
+}
+
+static int row_at(const row *r, int n, int64_t id) {
+    for (int i = 0; i < n; i++) if (r[i].id == id) return i;
+    return -1;
+}
+
+char *yc_lead_news(const char *was, const char *now, int (*state)(void *u, int64_t id), void *u) {
+    row a[YC_WORKS_MAX], b[YC_WORKS_MAX];
+    int64_t order[YC_WORKS_MAX * 2];   /* what it would be if none was moved: those that were there, then the new */
+    const int na = rows_of(was, a), nb = rows_of(now, b);
+    int n = 0;
+    yb_buf out = { 0 };
+    for (int i = 0; i < na; i++) {
+        if (row_at(b, nb, a[i].id) >= 0) { order[n++] = a[i].id; continue; }
+        const int s = state(u, a[i].id);
+        if (s != YC_WORK_MERGED && s != YC_WORK_DROPPED) continue;
+        size_t title = 0;   /* (up to what it waited for) */
+        while (title < a[i].len && strncmp(a[i].at + title, " | ", 3)) title++;
+        yb_buf_append(&out, a[i].at, title);
+        yb_buf_puts(&out, s == YC_WORK_MERGED ? " | merged\n" : " | dropped\n");
+    }
+    for (int i = 0; i < nb; i++) {
+        const int k = row_at(a, na, b[i].id);
+        if (k < 0) order[n++] = b[i].id;
+        if (k >= 0 && a[k].len == b[i].len && !memcmp(a[k].at, b[i].at, b[i].len)) continue;
+        yb_buf_append(&out, b[i].at, b[i].len);
+        yb_buf_puts(&out, "\n");
+    }
+    bool moved = false;
+    for (int i = 0; i < nb && i < n && !moved; i++) moved = order[i] != b[i].id;   /* (each of now's is in it, once) */
+    if (moved) {
+        yb_buf_puts(&out, "The order is now: ");
+        for (int i = 0; i < nb; i++) put(&out, yb_printf("%s#%lld", i ? ", " : "", (long long)b[i].id));
+        yb_buf_puts(&out, "\n");
+    }
+    return out.len ? yb_buf_take(&out) : NULL;
 }
 
 /* ---- to and from the conversation that does one ---- */

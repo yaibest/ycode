@@ -9,6 +9,7 @@
  *                  starts none (no fan-out past one level), and a thread starts at most MCP_STARTS
  *   create_worktree   a worktree for the caller itself, attached to its conversation (treetool.c); held until it is made
  *   look_into      agents sent to look something up for the caller (errandtool.c, agent/errand.c); held until all are back
+ *   worklist, set_work   the project's list of work: for the conversation that keeps it, which starts no threads beside it (leadtool.c)
  *   search_threads a bot's: what was said before (searchtool.c); held until the search is back
  *   wait_thread    held until that thread's turn ends (no polling: the agents' one lesson), or a timeout
  * The person still sees every thread, and an agent's MCP calls ask for permission as its other tools do. */
@@ -20,6 +21,8 @@
 #include "core/mcp/http.h"
 #include "core/mcp/mcp.h"
 #include "core/mcp/errandtool.h"
+#include "core/mcp/leadtool.h"
+#include "core/lead/leads.h"
 #include "core/mcp/searchtool.h"
 #include "core/agent/intro.h"
 #include "core/group/group.h"
@@ -230,8 +233,7 @@ static void send_tool(conn *c, const char *id, const char *text, bool error) {
 
 /* ---- the tools ---- */
 
-static const char TOOLS[] =
-    "{\"tools\":["
+static const char READ_TOOLS[] =
     "{\"name\":\"list_threads\",\"description\":\"List the threads (conversations with coding agents) of this project in ycode, newest first: "
     "id, title, agent, status. project: another project's (from a project group, or a bot's home: those list_projects names).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
     "\"project\":{\"type\":[\"integer\",\"string\"],\"description\":\"A project's id or name; default: this thread's.\"}}}},"
@@ -239,8 +241,10 @@ static const char TOOLS[] =
     "its tool calls, the newest that fit; where items were left out a line names them. before_item: the items before that one instead "
     "(to page back). item: that one item whole (a long one in parts, from offset).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
     "\"thread_id\":{\"type\":\"integer\"},\"before_item\":{\"type\":\"integer\"},\"item\":{\"type\":\"integer\"},"
-    "\"offset\":{\"type\":\"integer\"}},\"required\":[\"thread_id\"]}},"
-    "{\"name\":\"start_thread\",\"description\":\"Start a new thread in this project that works on a task with a coding agent, by default in a "
+    "\"offset\":{\"type\":\"integer\"}},\"required\":[\"thread_id\"]}}";
+
+static const char START_TOOL[] =
+    ",{\"name\":\"start_thread\",\"description\":\"Start a new thread in this project that works on a task with a coding agent, by default in a "
     "git worktree of its own so its changes stay apart. Returns its id. When its turn ends, a report of it comes to you as a "
     "message (unless notify is false), so there is no need to wait or poll: go on with other work, or end your turn. "
     "A thread started this way cannot start threads itself, and the person does not write in it: you drive it, with "
@@ -260,8 +264,17 @@ static const char TOOLS[] =
     "leave it out unless the task asks for another.\"},"
     "\"notify\":{\"type\":\"boolean\",\"description\":\"Report its turns' ends to you as messages (default true).\"},"
     "\"project\":{\"type\":[\"integer\",\"string\"],\"description\":\"The project it works in, its id or name (a bot's home only: "
-    "one list_projects names); default: this thread's.\"}},\"required\":[\"task\"]}},"
-    "{\"name\":\"wait_thread\",\"description\":\"Wait a short while for a thread's current turn to end, then return how it ended, "
+    "one list_projects names); default: this thread's.\"}},\"required\":[\"task\"]}}";
+
+/* plan 30: the conversation that keeps the list of work starts none beside it, or the list would not have all there is. A bot does no items */
+static const char START_BOT[] =
+    ",{\"name\":\"start_thread\",\"description\":\"Ask a bot the person named in their message: it works in its own folder, with its own memory, and its report comes to you as a "
+    "message. For bots only: what is to be done in the project is an item of the list (set_work).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"task\":{\"type\":\"string\",\"description\":\"What it is asked, complete on its own.\"},"
+    "\"role\":{\"type\":\"string\",\"description\":\"The bot, by the role id given with the person's message.\"}},\"required\":[\"task\",\"role\"]}}";
+
+static const char DRIVE_TOOLS[] =
+    ",{\"name\":\"wait_thread\",\"description\":\"Wait a short while for a thread's current turn to end, then return how it ended, "
     "where it worked and its last reply. Returns at once when it is not working or waits for the person. Threads you started "
     "report to you when they end anyway.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"},"
     "\"timeout_seconds\":{\"type\":\"integer\",\"description\":\"At most 45; default 30.\"}},\"required\":[\"thread_id\"]}},"
@@ -272,12 +285,12 @@ static const char TOOLS[] =
     "\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"},\"message\":{\"type\":\"string\"},"
     "\"steer\":{\"type\":\"boolean\"},\"reply_to\":{\"type\":\"integer\",\"description\":\"The number of a question that thread "
     "asks you (tell_driver): the message is its answer, given to it in its running turn (no turn of its own). Without it a "
-    "message is queued as usual and the question still waits.\"}},\"required\":[\"thread_id\",\"message\"]}},"
-    "{\"name\":\"list_roles\",\"description\":\"The roles and agents work may be handed to (start_thread's role), with what each runs on and is good at.\","
-    "\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-    "{\"name\":\"stop_thread\",\"description\":\"Stop the current turn of a thread you started. Its report says you stopped it.\","
+    "message is queued as usual and the question still waits.\"}},\"required\":[\"thread_id\",\"message\"]}}";
+
+#define ROLES_TOOL(what) ",{\"name\":\"list_roles\",\"description\":\"The roles and agents " what ", with what each runs on and is good at.\"," \
+    "\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+#define STOP_TOOL(then) ",{\"name\":\"stop_thread\",\"description\":\"Stop the current turn of a thread you started. " then "\"," \
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"thread_id\":{\"type\":\"integer\"}},\"required\":[\"thread_id\"]}}"
-    "]}";
 
 /* a bot's home only (docs/design/bot/memory.md M2): its memory's two tools, after the others */
 static const char MEM_TOOLS[] =
@@ -370,15 +383,46 @@ static bool asked_elsewhere(const yc_thread *t) {
 
 static bool group_main(const yc_thread *t) { return t && !t->parent && !t->worktree && yc_group_is(t->project); }   /* plan 26 step 3: it works across its group's members */
 
-static void send_tools(conn *c, const char *id, const yc_thread *me) {
-    bool mem = me && !me->worktree && yc_bot_of_project(me->project), tell = me && me->driven > 0;
-    bool srv = yc_srvtools_offered(me);   /* plan 22: a server open to it */
-    bool tree = yc_treetool_offered(me), look = yc_errandtool_offered(me);
-    if (!mem && !tell && !srv && !tree && !look && !group_main(me)) { send_result(c, id, TOOLS); return; }
-    char *all = yb_printf("%.*s%s%s%s%s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, look ? yc_errandtool_list() : "", tree ? yc_treetool_list() : "", tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem || group_main(me) ? PROJ_TOOL : "",
-                          mem ? REPLY_TOOL : "", mem && (!tell || asked_elsewhere(me)) ? AUTO_TOOLS : "", mem && (!tell || asked_elsewhere(me)) ? yc_searchtool_list() : "", srv ? yc_srvtools_list() : "");   /* (TOOLS ends "]}") */
-    send_result(c, id, all);
-    free(all);
+char *yc_mcp_tools(const yc_thread *me) {
+    const bool mem = me && !me->worktree && yc_bot_of_project(me->project), tell = me && me->driven > 0, own = mem && (!tell || asked_elsewhere(me));
+    const bool keeps = me && yc_lead_keeps(me);   /* plan 30: it hands work out by its list, and changes no code itself */
+    const yc_role *bots[1];
+    char *list = yc_leadtool_list(me);
+    const char *const part[] = {
+        "{\"tools\":[", READ_TOOLS,
+        !keeps ? START_TOOL : yc_bots_on() && yc_bot_defs(bots, 1) ? START_BOT : "",
+        DRIVE_TOOLS,
+        keeps ? ROLES_TOOL("an item of the list may be given to (set_work's who)") : ROLES_TOOL("work may be handed to (start_thread's role)"),
+        keeps ? STOP_TOOL("If it does an item of the list, that is held up then, and waits for what you say of it.") : STOP_TOOL("Its report says you stopped it."),
+        list,
+        yc_errandtool_offered(me) ? yc_errandtool_list() : "",
+        yc_treetool_offered(me) && !keeps ? yc_treetool_list() : "",
+        tell ? TELL_TOOL : "",
+        mem ? MEM_TOOLS : "",
+        mem || group_main(me) ? PROJ_TOOL : "",
+        mem ? REPLY_TOOL : "",
+        own ? AUTO_TOOLS : "",
+        own ? yc_searchtool_list() : "",
+        yc_srvtools_offered(me) ? yc_srvtools_list() : "",   /* plan 22: a server open to it */
+        "]}",
+    };
+    yb_buf b = { 0 };
+    for (size_t i = 0; i < sizeof part / sizeof part[0]; i++) yb_buf_puts(&b, part[i]);
+    free(list);
+    return yb_buf_take(&b);
+}
+
+/* told as its session starts, no push afterwards (J13): who it may hand work to, made for this thread; when to use what */
+char *yc_mcp_instructions(const yc_thread *me) {
+    const bool keeps = me && yc_lead_keeps(me);
+    char *roster = yc_roles_roster(16);
+    char *s = yb_printf("ycode runs this agent; these tools reach the other threads of the project%s:\n%s%s%s",
+                        keeps ? ", and its list of work, which you keep. Who an item may be given to (set_work's who)" : ". Who work may be handed to (start_thread's role)", roster,
+                        yc_errandtool_offered(me) ? yc_errandtool_when() : "",
+                        yc_treetool_offered(me) && !keeps ? "\nWhen you need another copy of the code, call create_worktree rather than "
+                                                            "`git worktree add`: the person can see it then, and the ignored files and the setup it needs are taken care of.\n" : "");
+    free(roster);
+    return s;
 }
 
 static const char *status_name(const yc_thread *t) {
@@ -503,7 +547,7 @@ static char *report(yc_thread *t, yc_card *card, size_t *git_at) {   /* card: J6
 static void answer_wait(conn *c, yc_thread *t, bool timed_out) {
     char *text = !t ? yb_strdup("The thread is gone (it was deleted).")
                : timed_out ? yb_printf("Thread %lld is still %s after the time given. %s", (long long)t->id, status_name(t),
-                                       t->report_quiet ? "Wait again later if you need its result."
+                                       t->report_quiet && !yc_lead_work_of(t, NULL) ? "Wait again later if you need its result."
                                                        : "It will wake you when it finishes: do not wait again or poll; go on with other "
                                                          "work, and if there is none, end this turn.")
                : report(t, NULL, NULL);
@@ -788,6 +832,13 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         else { hold(c, 7, caller->id, 3600, id); c->srv = w; }
         return;
     }
+    if (yc_leadtool_is(name)) {   /* plan 30: the project's list of work */
+        bool error = false;
+        char *text = yc_leadtool_call(caller, name, args, &error);
+        send_tool(c, id, text, error);
+        free(text);
+        return;
+    }
     if (!strcmp(name, "list_projects")) {   /* J55: a bot's home */
         if (!home_bot(caller) && !group_main(caller)) { send_tool(c, id, "list_projects is for a project group's conversations and a bot's own (this thread works in its own project only).", true); return; }
         if (!yc_intros_ready(reaches, caller)) { hold(c, 10, caller->id, YC_INTRO_WAIT, id); return; }   /* (READMEs are being read: a moment) */
@@ -979,7 +1030,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
     }
     if (!strcmp(name, "list_roles")) {   /* J13: the whole roster, as it is now */
         char *roster = yc_roles_roster_ex(1000, true);
-        char *text = yb_printf("Roles and agents work may be handed to (start_thread's role):\n%s", roster);
+        char *text = yb_printf("Roles and agents %s:\n%s", yc_lead_keeps(caller) ? "an item may be given to (set_work's who)" : "work may be handed to (start_thread's role)", roster);
         send_tool(c, id, text, false);
         free(text);
         free(roster);
@@ -995,6 +1046,11 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         const char *role = yyjson_get_str(yyjson_obj_get(args, "role"));   /* J14: a role's id, or an agent's (its implicit role) */
         if (role && !*role) role = NULL;
         int64_t bot = yc_role_is_bot(role) ? yc_bot_id_of(role) : 0;   /* BT10: a bot the person named: in its own folder, whatever is asked */
+        if (!bot && yc_lead_keeps(caller)) {   /* plan 30: two ways to hand work out, and the list has not all there is */
+            send_tool(c, id, "This conversation keeps the project's list of work: what is to be done goes on the list (set_work, with who for the one who does it), and is started there when "
+                             "the person says so.", true);
+            return;
+        }
         char *perr = NULL;
         int64_t where = bot ? caller->project : project_arg(caller, args, &perr);   /* J55: another project (a bot's home, as the person allows) */
         if (!where) { send_tool(c, id, perr, true); free(perr); return; }
@@ -1087,9 +1143,13 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
     if (!strcmp(name, "send_to_thread") || !strcmp(name, "stop_thread")) {   /* J16: only the threads it drives */
         yc_thread *t = visible(me, tid);
         if (!t || t->driven != caller->id) { send_tool(c, id, "That is not a thread you drive (start it with start_thread; one the person took over is theirs).", true); return; }
+        const yc_work *item = yc_lead_work_of(t, NULL);   /* plan 30: it does an item of the list */
         if (!strcmp(name, "stop_thread")) {
+            yc_lead_stop(t);
             yc_driven_stop(t);
-            char *text = yb_printf("Thread %lld is being stopped; its report comes to you.", (long long)t->id);
+            char *text = item ? yb_printf("Thread %lld is being stopped: #%lld, which it does, is held up then. With set_work: judge it with return and how to go on, start it again (another "
+                                          "conversation, in the same worktree), or drop it.", (long long)t->id, (long long)item->id)
+                              : yb_printf("Thread %lld is being stopped; its report comes to you.", (long long)t->id);
             send_tool(c, id, text, false);
             free(text);
             return;
@@ -1126,7 +1186,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         bool steer = yyjson_is_true(yyjson_obj_get(args, "steer"));
         bool busy = t->status == TH_RUNNING || t->status == TH_STARTING;
         bool can_steer = steer && busy && t->driver && t->driver->steer && (t->driver != &YA_DRIVER_ACP || ya_acp_can_steer(t));
-        t->report_quiet = false;
+        if (!item) t->report_quiet = false;   /* (one of the list's: the list tells of it, with what it changed) */
         yc_driven_send(t, msg, steer);
         char *text = yb_printf("Sent to thread %lld%s. Its report comes to you when the turn ends.", (long long)t->id,
                                !busy ? "; it starts now" : can_steer ? " into its running turn" : steer ? "; this agent cannot be steered, so it is queued after the running turn" : "; queued after its running turn");
@@ -1155,24 +1215,19 @@ static void handle(conn *c, const yc_http_req *r) {
     else if (!method) send_error(c, id, -32600, "invalid request");
     else if (!strcmp(method, "initialize")) {
         const char *v = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(o, "params"), "protocolVersion"));
-        /* J13: the roster in the instructions, made for this thread (when its session starts: no push afterwards) */
-        char *roster = yc_roles_roster(16);
         yyjson_mut_doc *rd = yyjson_mut_doc_new(NULL);
-        char *ins = yb_printf("ycode runs this agent; these tools reach the other threads of the project. Who work may be handed to "
-                              "(start_thread's role):\n%s%s%s", roster, yc_errandtool_offered(me) ? yc_errandtool_when() : "", yc_treetool_offered(me) ? "\nWhen you need another copy of the code, call create_worktree rather than "
-                              "`git worktree add`: the person can see it then, and the ignored files and the setup it needs are taken care of.\n" : "");
+        char *ins = yc_mcp_instructions(me);
         char *ins_json = yyjson_mut_val_write(yyjson_mut_strcpy(rd, ins), 0, NULL);   /* (quoted, escaped) */
         yyjson_mut_doc_free(rd);
         char *res = yb_printf("{\"protocolVersion\":\"%s\",\"capabilities\":{\"tools\":{\"listChanged\":false}},"
                               "\"serverInfo\":{\"name\":\"ycode\",\"version\":\"1\"},\"instructions\":%s}",
                               v && strlen(v) < 32 && !strchr(v, '"') && !strchr(v, '\\') ? v : "2025-06-18", ins_json ? ins_json : "\"\"");
-        free(roster);
         free(ins);
         free(ins_json);
         send_result(c, id, res);
         free(res);
     } else if (!strcmp(method, "ping")) send_result(c, id, "{}");
-    else if (!strcmp(method, "tools/list")) send_tools(c, id, me);
+    else if (!strcmp(method, "tools/list")) { char *all = yc_mcp_tools(me); send_result(c, id, all); free(all); }
     else if (!strcmp(method, "tools/call")) call_tool(c, me, id, yyjson_obj_get(o, "params"));
     else send_error(c, id, -32601, "method not found");
     free(id);

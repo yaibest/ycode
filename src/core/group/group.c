@@ -8,6 +8,7 @@
 #include "core/agent/errand.h"
 #include "core/agent/intro.h"
 #include "core/git/turnfolders.h"
+#include "core/lead/leads.h"
 #include "core/lanes.h"
 #include "core/store.h"
 #include "base/util.h"
@@ -285,7 +286,7 @@ char *yc_group_brief(yc_thread *t) {
     yc_group_member m[YC_GROUP_MEMBERS];
     int n = told(g, m);
     const yc_project *p = yc_project_get(g->id);
-    char *text = yc_group_brief_text(p->name, p->path, m, n, yc_errand_can());
+    char *text = yc_group_brief_text(p->name, p->path, m, n, yc_errand_can(), yc_lead_keeps(t));
     free(t->group_seen);
     t->group_seen = yc_group_list_text(m, n, false);
     for (int i = 0; i < n; i++) if (m[i].path) yc_intro_use(m[i].id);   /* (out of date, or never written: for the next one) */

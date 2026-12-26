@@ -37,5 +37,6 @@ char *yc_group_list_text(const yc_group_member *m, int n, bool what);
  * agent (it is not in that folder). malloc'd; NULL: none in it. At most YC_GROUP_NAMED of them, the rest as written */
 #define YC_GROUP_NAMED 64
 char *yc_group_mentions_text(const char *text, const yc_group_member *m, int n);
-char *yc_group_brief_text(const char *name, const char *folder, const yc_group_member *m, int n, bool can_look);
+/* keeps: it keeps the group's list of work (plan 30): what is changed is changed by those that do the items */
+char *yc_group_brief_text(const char *name, const char *folder, const yc_group_member *m, int n, bool can_look, bool keeps);
 #endif

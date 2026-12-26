@@ -86,6 +86,7 @@ yc_work *yc_lead_work(const yc_lead *l, int64_t id);   /* NULL: none such among 
  * characters are left. malloc'd, at most n bytes and a NUL */
 char *yc_said_fold(const char *s, size_t n, size_t *len, int *chars);
 bool yc_said_in(const char *folded, size_t nfolded, const char *message, size_t n);   /* those words are in this message */
+const char *yc_said_find(const char *all, size_t n, const char *folded, size_t nfolded);   /* where, both folded; NULL nowhere */
 
 /* ---- pushrule.c, pure ---- */
 typedef struct { int whom, why; int64_t item; } yc_wait;   /* YC_FOR_*, YC_WAIT_*; item: the other one (AFTER, GONE, CLASH) */
@@ -188,7 +189,11 @@ typedef struct {
 /* what the main conversation is told with its session's start; group: the list is a project group's; can_look: it has look_into */
 char *yc_lead_role_text(bool group, bool can_look);
 char *yc_lead_text(const yc_lead *l, const yc_lead_view *v);                    /* the list */
-char *yc_work_text(const yc_lead *l, const yc_work *w, const yc_lead_view *v);  /* one of it, whole */
+char *yc_work_text(const yc_lead *l, const yc_work *w, const yc_lead_view *v);  /* one of it, whole but for what is very long */
+char *yc_lead_over_text(yc_work *const *w, int n, const yc_lead_view *v);       /* those that are over, as they come */
+/* what of the list is other than it was, both as yc_lead_text has them: the lines that are new or another; those that are gone (state: what became
+ * of one, YC_WORK_*; one still unfinished was only left out); the order, when that is another. NULL nothing */
+char *yc_lead_news(const char *was, const char *now, int (*state)(void *u, int64_t id), void *u);
 typedef struct {
     const char *project;               /* a project group's: the member's name; NULL */
     const char *intro;                 /* what the project is, as ycode has it; NULL */

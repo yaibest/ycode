@@ -45,8 +45,10 @@ char *yc_lead_who(const char *name, char **no) {
     const yc_role *r = yc_role_find(name);
     if (!r) r = yc_role_named(name);
     if (r && !yc_role_is_bot(r->id)) return yc_json_with(NULL, "role", r->id);
-    if (!r && yc_agent_find(name)) return yc_json_with(NULL, "agent", name);
-    *no = r ? yb_strdup("who: a bot does no items: name a role or an agent") : yb_printf("who: there is no role or agent \"%.*s\"", (int)yb_utf8_cut(name, strlen(name), 80), name);
+    const yc_agent *a = r ? NULL : yc_agent_find(name);
+    for (int i = 0; !r && !a && (a = yc_agent_nth(i)); i++) if (a->disabled || !a->name || strcasecmp(a->name, name)) a = NULL;   /* (as people call it: case aside) */
+    if (a) return yc_json_with(NULL, "agent", a->id);
+    *no = r ? yb_strdup("who: a bot does no items: name a role or an agent") : yb_printf("who: there is no role or agent \"%.*s\" (list_roles names them)", (int)yb_utf8_cut(name, strlen(name), 80), name);
     return NULL;
 }
 
@@ -77,7 +79,40 @@ static char *who_of(yyjson_val *o, int *why) {
 
 typedef struct { int64_t thread; char *say; const char *card; bool stop, gone; } deed;   /* once the list is written. gone: deleted (its worktree is only being made) */
 
-bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int whose, int64_t *first, yb_buf *no) {
+/* the one at work on it is told what it is now */
+static bool tells(const yc_work *w) { return w->untold && w->state == YC_WORK_DOING && w->thread && !(w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)); }
+
+/* what came of one of the changes, a line for the agent that asked for it */
+static void said_done(yb_buf *did, const yc_change *x, const yc_work *w, int was, bool held, bool stopped) {
+    if (!did) return;
+    const char *then = "";
+    if (x->kind == YC_WC_DECIDED) {
+        char *s = x->id ? yb_printf("noted what you decided (#%lld)\n", (long long)x->id) : yb_strdup("noted what you decided\n");
+        yb_buf_puts(did, s);
+        free(s);
+        return;
+    }
+    switch (x->kind) {
+    case YC_WC_ADD:
+        then = w->state != YC_WORK_IDEA ? "added" : x->said ? "added: the words in said are not in what the person wrote, so it waits for their yes" : "added: nobody asked for it, so it waits for the person's yes";
+        break;
+    case YC_WC_CHANGE:
+        then = was == YC_WORK_IDEA && w->state != YC_WORK_IDEA ? "changed: the person asked for it, so it needs no yes any more" : held && (x->has & YC_WH_WHO) && w->state == YC_WORK_QUEUED ? "changed: another conversation takes it over"
+             : tells(w) ? "changed: the one who does it is told" : "changed";
+        break;
+    case YC_WC_JUDGE:
+        then = x->pass ? w->state == YC_WORK_MERGED ? "passed: nothing of it is to be merged, it is finished" : "passed" : w->state == YC_WORK_DOING ? "returned: its conversation goes on with it" : "returned";
+        break;
+    case YC_WC_START: then = held ? "starts again, with another conversation" : "set to start"; break;
+    case YC_WC_DROP: then = stopped ? "dropped, and its conversation is stopped" : "dropped"; break;
+    default: return;
+    }
+    char *s = yb_printf("#%lld %s\n", (long long)w->id, then);
+    yb_buf_puts(did, s);
+    free(s);
+}
+
+bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int whose, int64_t *first, yb_buf *no, yb_buf *did) {
     yc_changes c;
     *first = 0;
     if (!yc_changes_read(args, ask, &c, no)) { yc_changes_free(&c); return false; }
@@ -102,10 +137,13 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
             for (int k = 0; k < 2; k++) if (more[k][1]) { char *s = yc_json_with(json, more[k][0], more[k][1]); free(json); json = s; }
             yc_lead_log(l, &(yc_work){ .id = x->id }, YC_WL_DECIDED, whose, 0, json);
             free(json);
+            said_done(did, x, NULL, 0, false, false);
             continue;
         }
         if (!w) continue;
         const bool held = was[i].state == YC_WORK_STUCK || was[i].halted || ((was[i].state == YC_WORK_BACK || was[i].state == YC_WORK_DONE) && !was[i].thread);
+        const bool stops = x->kind == YC_WC_DROP && was[i].state == YC_WORK_DOING && was[i].thread && !was[i].taken;
+        said_done(did, x, w, was[i].state, held, stops && !was[i].making);   /* (before they are told: then nothing is untold) */
         switch (x->kind) {
         case YC_WC_ADD:
             if (!*first) *first = w->id;
@@ -129,14 +167,14 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
             break;
         case YC_WC_DROP:
             yc_lead_log(l, w, YC_WL_DROPPED, whose, 0, x->why);
-            if (was[i].state == YC_WORK_DOING && was[i].thread && !was[i].taken) todo[n++] = (deed){ .thread = was[i].thread, .stop = !was[i].making, .gone = was[i].making };
+            if (stops) todo[n++] = (deed){ .thread = was[i].thread, .stop = !was[i].making, .gone = was[i].making };
             break;
         default: break;
         }
     }
     for (int i = 0; i < c.n; i++) {   /* those at work on it: what it is now. (Back, or stopped by the person: with what they are told next) */
         yc_work *w = yc_lead_work(l, c.c[i].id);
-        if (!w || !w->untold || w->state != YC_WORK_DOING || !w->thread || (w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)) || n == 2 * YC_WORK_CHANGES) continue;
+        if (!w || !tells(w) || n == 2 * YC_WORK_CHANGES) continue;
         todo[n++] = (deed){ .thread = w->thread, .say = yc_work_word(w, NULL, ask->person), .card = YC_CARD_MORE };
         w->untold = 0;
         w->told = w->nsaid;
@@ -244,7 +282,7 @@ static int change(const yc_msg *m, int64_t *first) {
         const yc_change_ask ask = { .lead = l, .person_spoke = true, .person = true, .u = &a, .over = over, .said = said, .where = where, .who = who };
         yb_buf no = { 0 };
         const bool full = l->nworks + (int)yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "add")) > YC_WORKS_MAX;
-        if (!yc_lead_change(l, yyjson_doc_get_root(d), &ask, YC_BY_PERSON, first, &no)) why = a.nobody ? a.nobody : full ? YC_LEADNO_FULL : YC_LEADNO_BAD;
+        if (!yc_lead_change(l, yyjson_doc_get_root(d), &ask, YC_BY_PERSON, first, &no, NULL)) why = a.nobody ? a.nobody : full ? YC_LEADNO_FULL : YC_LEADNO_BAD;
         yb_buf_free(&no);   /* (in an agent's words: the window says it in its own) */
     }
     yyjson_doc_free(d);

@@ -111,10 +111,13 @@ static void group_text(void) {
         free(f);
         CHECK(!yc_group_mentions_text("@api alone, @src/main.c", g, 4) && !yc_group_mentions_text("", g, 4) && !yc_group_mentions_text("@api/a", g, 0));
     }
-    char *with = yc_group_brief_text("Shop", "/d/groups/group-1", m, 3, true), *without = yc_group_brief_text("Shop", "/d/groups/group-1", m, 3, false);
+    char *with = yc_group_brief_text("Shop", "/d/groups/group-1", m, 3, true, false), *without = yc_group_brief_text("Shop", "/d/groups/group-1", m, 3, false, false);
     CHECK(with && strstr(with, "\"Shop\"") && strstr(with, "- [7] api server") && strstr(with, "look_into") && strlen(with) < 4096);
     CHECK(without && !strstr(without, "look_into"));
     free(with); free(without);
+    char *keeps = yc_group_brief_text("Shop", "/d/groups/group-1", m, 3, true, true);   /* plan 30: it keeps the group's list of work: others change the code */
+    CHECK(keeps && strstr(keeps, "- [7] api server") && strstr(keeps, "## Across members") && strstr(keeps, "## Ask the person first") && !strstr(keeps, "## Working") && !strstr(keeps, "Make the changes yourself"));
+    free(keeps);
 }
 
 void test_intro(void) { readmes(); answers(); lists(); kept(); group_text(); }

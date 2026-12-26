@@ -852,7 +852,7 @@ static void named_set(yc_thread *t, const char *lines) {
     if (t->nnamed) {
         const char *ids[YC_MENTIONS_MAX];
         for (int i = 0; i < t->nnamed; i++) ids[i] = t->named[i];
-        t->named_note = yc_role_named_note(ids, t->nnamed);
+        t->named_note = yc_role_named_note(ids, t->nnamed, yc_lead_keeps(t));
     }
 }
 
@@ -1523,6 +1523,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     const char *from_key = from_owned, *to_key = to_owned;
     if (t->drv) yc_agent_stop(t);   /* (its background sub-agents go with it: their rows settled) */
     yc_tree_set_at(t, 0);   /* plan 25: a new session is in the thread's own folder till it says otherwise */
+    yc_lead_unseen(t);      /* plan 30: the one that comes has not seen the list as it is */
     int last = t->next_seq - 1;   /* the item it saw last */
     bool same = from_key && !strcmp(from_key, to_key) && t->session;
     if (!same && t->session && from_key) park(t, from_key, t->agent, t->session, last);
@@ -1827,13 +1828,16 @@ static void prompt_to_agent(int64_t thread, void *u) {
             yc_set_status(t, TH_IDLE);
             return;
         }
-        if (!t->drv) yc_config_keep(t);   /* J59: an agent to start: what was in effect (a crash saw it not go) */
+        if (!t->drv) { yc_config_keep(t); t->keeps = yc_lead_keeps(t); }   /* J59: an agent to start: what was in effect (a crash saw it not go). Plan 30: as it is told its part */
         char *full = yc_group_mentions(t, p->text);   /* plan 26: "@<member>/a file" by its folder */
         if (full) { free(p->text); p->text = full; }
         /* a bot's home: its MEMORY.md changed since its running session saw it: the change before the message (a session
          * to start gets it whole with its instructions) */
-        char *delta = t->drv ? yc_bot_memory_delta(t) : NULL;
-        if (!delta && t->drv) delta = yc_group_delta(t);   /* plan 26: a project group's members, as they are now */
+        const bool command = p->text && *p->text == '/';   /* (one of the CLI's own: with something before it, it is none. The next message says what changed) */
+        char *list = command ? NULL : yc_lead_delta(t);   /* plan 30: the list of work it keeps, when it is other than it saw */
+        if (list) { char *with = yb_printf("%s%s", list, p->text ? p->text : ""); free(p->text); p->text = with; free(list); }
+        char *delta = t->drv && !command ? yc_bot_memory_delta(t) : NULL;
+        if (!delta && t->drv && !command) delta = yc_group_delta(t);   /* plan 26: a project group's members, as they are now */
         if (delta) { char *with = yb_printf("%s%s", delta, p->text ? p->text : ""); free(p->text); p->text = with; free(delta); }
         char *sk = yc_botskill_delta(t);   /* its skills: those it has now that its session did not start with, what was not taken */
         if (sk) { char *with = yb_printf("%s%s", sk, p->text ? p->text : ""); free(p->text); p->text = with; free(sk); }
@@ -1943,6 +1947,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
         return;
     }
     agent_next_apply(t);   /* G20: a switch chosen happens now */
+    yc_lead_restart(t);    /* plan 30: it keeps the list of work now, or not any more */
     if (t->wt_state == YC_WT_FAILED || ((t->wt_state == YC_WT_PREPARING || t->wt_state == YC_WT_MISSING || t->wt_state == YC_WT_SETUP_FAILED) && t->wt_wait)) { yc_toast(YC_T("core-worktree-not-ready"), 0); return; }
     yc_item *u = yc_item_new(t, IT_USER);
     yb_buf_puts(&u->text, text);
@@ -2118,6 +2123,7 @@ static void revert_apply(yc_thread *t, int turn, bool keep_files) {
         yc_emit_truncate(t, seq);
     }
     t->turn = turn;
+    yc_lead_unseen(t);   /* plan 30: its agent is back where it had not seen the list as it is */
     t->counts_dirty = true;
     yc_emit_summary(t);
     if (!yc_turns_back(t, turn, keep_files) && !keep_files) yc_job_restore(t, turn);   /* kept: only the conversation went back */
@@ -2790,7 +2796,7 @@ void yc_queue_hold(yc_thread *t) { if (!t->queue_held) { t->queue_held = true; q
  * left out (it helps with the usual ways, it stops nothing written on purpose) */
 #define YC_STILL_ASK_LINES 32
 #define YC_STILL_ASK_BYTES (YC_STILL_ASK_LINES * 201)
-static bool still_ask_listed(const char *words) {
+bool yc_still_ask(const char *words) {
     char list[YC_STILL_ASK_BYTES];
     if (!words || !yc_setting_str("agents.stillAsk", list, sizeof list)) return false;
     int lines = 0;
@@ -2845,7 +2851,7 @@ bool yc_tree_enter_asked(yc_thread *t, yc_item *it) {
     yyjson_doc_free(d);
     if (!w || !w->fresh || w->state != YC_WT_READY || yc_tree_how(w, t->id) != YC_TREE_TOOL) return false;
     char *words = asked_words(it), *option = allow_once(it);
-    bool ask = !option || still_ask_listed(words);   /* (the person's own list goes first) */
+    bool ask = !option || yc_still_ask(words);   /* (the person's own list goes first) */
     free(words);
     if (ask) { free(option); return false; }
     w->fresh = false;
@@ -2866,7 +2872,7 @@ bool yc_permission_auto(yc_thread *t, yc_item *it) {
     char *option = allow_once(it);
     if (!option) return false;
     char *words = asked_words(it);
-    bool ask = chain ? yc_bot_still_ask(bot, words) : still_ask_listed(words);
+    bool ask = chain ? yc_bot_still_ask(bot, words) : yc_still_ask(words);
     free(words);
     if (ask) { free(option); return false; }
     int seq = it->seq;
