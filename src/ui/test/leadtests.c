@@ -1,7 +1,7 @@
 /* The self tests of plan 30's list of work (docs/design/lead/; tests/run.sh runs each): what the person puts on it is done by a
  * conversation of its own in a worktree of its own, judged, merged and found there. One a variable YCODE_SELFTEST_<NAME>;
- * owntests.c's selftest_own calls them. By the commands and the resources alone, as any client has them. Mock agents only: the mock
- * Claude runs the commands an item's brief has ("ycode ops"). */
+ * owntests.c's selftest_own calls them. By the commands and the resources alone, as any client has them. Mock agents: the mock Claude
+ * runs the commands an item's brief has ("ycode ops"). LEADREAL, by hand: a real one. */
 #include "ui/ui_internal.h"
 #include "ui/test/selftest.h"
 #include "client/res.h"
@@ -759,8 +759,293 @@ static bool swap_test(ui_thread *t) {
     return true;
 }
 
+/* ---- LEADREAL (by hand: some turns of a real agent, YCODE_AGENT, at its cheapest; the main conversation and who does the items) ---- */
+
+static const char NOTES[] =
+    "\"\"\"A small list of notes. python3 notes.py add WORDS | list | done N\"\"\"\n"
+    "import json\nimport os\nimport sys\n\n"
+    "FILE = os.environ.get(\"NOTES_FILE\", \"notes.json\")\n\n\n"
+    "def load():\n    if not os.path.exists(FILE):\n        return []\n    with open(FILE, encoding=\"utf-8\") as f:\n        return json.load(f)\n\n\n"
+    "def save(notes):\n    with open(FILE, \"w\", encoding=\"utf-8\") as f:\n        json.dump(notes, f, ensure_ascii=False)\n\n\n"
+    "def add(words):\n    notes = load()\n    notes.append({\"text\": words, \"done\": False})\n    save(notes)\n    return \"%d. %s\" % (len(notes), words)\n\n\n"
+    "def done(n):\n    notes = load()\n    notes[n - 1][\"done\"] = True\n    save(notes)\n    return \"%d is done\" % n\n\n\n"
+    "def show():\n    return \"\\n\".join(\"%d. [%s] %s\" % (i + 1, \"x\" if n[\"done\"] else \" \", n[\"text\"]) for i, n in enumerate(load()))\n\n\n"
+    "def main(args):\n    if args[:1] == [\"add\"]:\n        return add(\" \".join(args[1:]))\n    if args[:1] == [\"done\"]:\n        return done(int(args[1]))\n    return show()\n\n\n"
+    "if __name__ == \"__main__\":\n    print(main(sys.argv[1:]))\n";
+static const char NOTES_TEST[] =
+    "import os\nimport tempfile\nimport unittest\n\nimport notes\n\n\n"
+    "class Notes(unittest.TestCase):\n    def setUp(self):\n        self.dir = tempfile.TemporaryDirectory()\n        notes.FILE = os.path.join(self.dir.name, \"notes.json\")\n\n"
+    "    def tearDown(self):\n        self.dir.cleanup()\n\n"
+    "    def test_list(self):\n        notes.main([\"add\", \"milk\"])\n        notes.main([\"add\", \"bread\"])\n        notes.main([\"done\", \"1\"])\n"
+    "        self.assertEqual(notes.main([\"list\"]), \"1. [x] milk\\n2. [ ] bread\")\n\n\n"
+    "if __name__ == \"__main__\":\n    unittest.main()\n";
+
+static struct { char dir[700], far[720], was[8000]; int asked[64]; int64_t asker[64]; int nasked, asks_lead, asks_other; } R;   /* was: its folder as it was when looked at last */
+
+static char *out_of(const char *dir, const char *a, const char *b, const char *c, const char *d) {   /* what git says there; malloc'd */
+    char *argv[] = { "git", (char *)a, (char *)b, (char *)c, (char *)d, NULL }, *out = NULL;
+    yb_run(dir, argv, NULL, &out, 16384);
+    return out ? out : yb_strdup("");
+}
+
+static char *folder_now(void) {   /* its last commit and what is not committed: does anybody write in the project's folder? */
+    char *head = out_of(R.dir, "log", "--oneline", "--graph", "-12"), *state = out_of(R.dir, "status", "--short", NULL, NULL), *s = yb_printf("%s%s", head, state);
+    free(head); free(state);
+    return s;
+}
+
+static void real_project(void) {   /* a program of a page, its test, pushed to a bare repository beside it */
+    static const struct { const char *name, *text; } files[] = {
+        { "notes.py", NOTES }, { "test_notes.py", NOTES_TEST }, { "README.md", "# notes\n\nA list of notes on the command line: `notes.py`, one file, no dependencies. Notes are kept in `notes.json`.\n" }, { ".gitignore", "__pycache__/\nnotes.json\n" } };
+    for (int i = 0; i < 4; i++) {
+        char *path = yb_printf("%s/%s", R.dir, files[i].name);
+        yb_fs_write_file(path, files[i].text, strlen(files[i].text), 0644, NULL);
+        free(path);
+    }
+    yb_snprintf(R.far, sizeof R.far, "%s-far.git", R.dir);
+    if (!git(R.dir, "add", ".", NULL, NULL) || !git(R.dir, "commit", "-qm", "notes", NULL) || !git(R.dir, "init", "-q", "--bare", R.far) || !git(R.dir, "remote", "add", "origin", R.far) || !git(R.dir, "push", "-q", "origin", "HEAD"))
+        fprintf(stderr, "selftest: leadreal: its repository is not as it should be\n");
+}
+
+static void real_thread(int64_t project, const char *say, bool worktree) {
+    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+    m->project = project;
+    m->s1 = yb_strdup(getenv("YCODE_AGENT"));
+    m->s2 = yb_strdup(say);
+    m->i1 = worktree;
+    m->s4 = selftest_real_options();
+    yc_core_send(m);
+}
+
+static void allow_all(int64_t lead) {   /* every request, once each; whose they are is counted */
+    for (int i = 0; i < M.nthreads; i++) {
+        const ui_thread *w = M.threads[i];
+        bool seen = !w->ask_seq || !w->ask_options;
+        for (int k = 0; k < R.nasked && !seen; k++) seen = R.asker[k] == w->id && R.asked[k] == w->ask_seq;
+        if (seen || R.nasked == 64) continue;
+        R.asker[R.nasked] = w->id;
+        R.asked[R.nasked++] = w->ask_seq;
+        if (w->id == lead) R.asks_lead++; else R.asks_other++;
+        fprintf(stderr, "selftest: leadreal asks (%s): %.160s\n", w->id == lead ? "the main one" : w->title ? w->title : "?", w->ask_title ? w->ask_title : "");
+        yc_msg *m = yc_msg_new(CMD_PERMISSION);
+        m->thread = w->id; m->seq = w->ask_seq; m->s1 = selftest_pick_allow(w->ask_options);
+        yc_core_send(m);
+    }
+}
+
+/* what it did since it was looked at last: the tools it called, what it said, what came to it */
+static void tell_of(const char *step, const ui_thread *t, int *from, double since) {
+    fprintf(stderr, "\n===== %s: %.0f s, %d turns, %lld tokens in all\n", step, yb_now() - since, t->turns, (long long)t->spent_tokens);
+    for (int i = *from; i < t->nitems; i++) {
+        const ui_item *it = &t->items[i];
+        const char *text = it->text.len ? it->text.p : "";
+        const int n = (int)yb_utf8_cut(text, it->text.len, it->kind == IT_TEXT ? 3000 : 700);
+        if (it->kind == IT_USER || it->kind == IT_STEER) fprintf(stderr, "--> %s%.*s\n", it->title && *it->title ? "[from ycode] " : "", n, text);
+        else if (it->kind == IT_TEXT) fprintf(stderr, "<-- %.*s\n", n, text);
+        else if (it->kind == IT_TOOL) {
+            fprintf(stderr, "    [%.200s]\n", it->loaded ? ui_chat_test_phrase(it) : it->title ? it->title : "?");
+            if (it->own && it->loaded && it->input) fprintf(stderr, "        %.*s\n", (int)yb_utf8_cut(it->input, strlen(it->input), 2500), it->input);
+            if (it->own && it->loaded && it->output) fprintf(stderr, "        = %.*s\n", (int)yb_utf8_cut(it->output, strlen(it->output), 500), it->output);
+        }
+        else if (it->kind == IT_ERROR) fprintf(stderr, "    (error) %.*s\n", n, text);
+    }
+    *from = t->nitems;
+}
+
+static void tell_list(yyjson_val *l, int64_t project) {
+    static const char *const states[] = { "idea", "queued", "doing", "check", "back", "done", "stuck", "merged", "dropped", "undone" };
+    yyjson_val *w;
+    size_t i, n;
+    fprintf(stderr, "----- the list\n");
+    yyjson_arr_foreach(yyjson_obj_get(l, "works"), i, n, w)
+        fprintf(stderr, "#%lld %s | %s, for %lld why %lld | source %lld backs %lld fails %lld | thread %lld\n", (long long)num(w, "id"), str(w, "title"), states[num(w, "state") % 10], (long long)num(w, "whom"), (long long)num(w, "why"),
+                (long long)num(w, "source"), (long long)num(w, "backs"), (long long)num(w, "fails"), (long long)num(w, "thread"));
+    yyjson_arr_foreach(yyjson_obj_get(over(project), "works"), i, n, w) fprintf(stderr, "(over) #%lld %s | %s\n", (long long)num(w, "id"), str(w, "title"), states[num(w, "state") % 10]);
+    char *f = folder_now();
+    fprintf(stderr, "----- the project's folder\n%s", f);
+    yb_snprintf(R.was, sizeof R.was, "%s", f);
+    free(f);
+}
+
+static bool untouched(void) {   /* the project's folder is as it was when it was looked at last */
+    char *f = folder_now();
+    const bool same = !strncmp(f, R.was, sizeof R.was - 1);
+    if (!same) fprintf(stderr, "----- somebody wrote in the project's folder:\n%s", f);
+    free(f);
+    return same;
+}
+
+static bool at_rest(const ui_thread *t, double *since) {   /* for three seconds: nothing runs, nothing waits to be said to it */
+    if (!t || ui_thread_busy(t) || t->nqueue || !*since) *since = yb_now();
+    return t && !ui_thread_busy(t) && !t->nqueue && yb_now() - *since > 3;
+}
+
+static int in_state(yyjson_val *l, int state) {
+    size_t i, n;
+    int k = 0;
+    yyjson_val *w;
+    yyjson_arr_foreach(yyjson_obj_get(l, "works"), i, n, w) k += num(w, "state") == state;
+    return k;
+}
+
+/* LEADREAL=1: a person who has two things done, one after the other, asks how it stands, and has a third one done that is told to push. =hand: two conversations of
+ * theirs handed over, one in its own worktree, one that has only talked about it. All of it printed: who wrote code, whether the words were found, what each did */
+static bool real_test(ui_thread *t) {
+    static int phase, from, quiet_folder = 1, nudged, listed, first, second, summed, pushed, handed, visited, others[8], nothers;
+    static int64_t project, lead, one, other;
+    static double at, rest, began;
+    const bool hand = !strcmp(getenv("YCODE_SELFTEST_LEADREAL"), "hand");
+    ui_thread *k = lead > 0 ? model_thread(lead) : NULL;
+    yyjson_val *l = project ? list(project) : NULL, *w;
+    size_t i, n;
+    if (project) allow_all(lead);
+    if (phase && phase < 20 && project) over(project);
+    switch (phase) {
+    case 0: {
+        if (!t) return true;
+        project = t->project;
+        M.diff_open = false;
+        yb_snprintf(R.dir, sizeof R.dir, "%s", model_project(project)->path);
+        real_project();
+        char *f = folder_now(), *options = selftest_real_options();
+        yb_snprintf(R.was, sizeof R.was, "%s", f);
+        yc_msg *m = yc_msg_new(CMD_LEAD);
+        m->project = project;
+        m->i1 = YC_LEADCMD_SET;
+        m->s1 = yb_printf("{\"who\":{\"agent\":\"%s\",%s}", getenv("YCODE_AGENT"), options + 1);
+        yc_core_send(m);
+        free(f); free(options);
+        real_thread(project, hand ? "这个项目的事以后都跟你说。先看看它是做什么的，一句话就行。" : "看看这个项目，它能做什么？两句话就行。", false);
+        if (hand) {
+            real_thread(project, "README 里加一节，每个命令给一个例子，例子的输出要是真的跑出来的。", true);
+            real_thread(project, "done 后面的编号不对的时候，现在会报错退出，我想让它好好告诉人。先说说你打算怎么改，先别动手。", false);
+        }
+        began = at = yb_now(); phase = 1; break;
+    }
+    case 1: {
+        int over_with = 0;
+        for (int j = 0; j < M.nthreads; j++) {
+            const ui_thread *x = M.threads[j];
+            if (!x->agent || strcmp(x->agent, getenv("YCODE_AGENT")) || x->turns < 1 || ui_thread_busy(x)) continue;
+            over_with++;
+        }
+        if (STILL_WAITING(over_with < (hand ? 3 : 1), at, 150)) return true;
+        int64_t ids[3] = { 0 };   /* (oldest first: in the order they were asked for) */
+        for (int j = 0, c = 0; j < 3; j++, c = 0) {
+            for (int q = 0; q < M.nthreads; q++) if (M.threads[q]->agent && !strcmp(M.threads[q]->agent, getenv("YCODE_AGENT")) && (!j || M.threads[q]->id > ids[j - 1]) && (!ids[j] || M.threads[q]->id < ids[j])) ids[j] = M.threads[q]->id, c++;
+            if (!c) break;
+        }
+        lead = ids[0]; one = ids[1]; other = ids[2];
+        ui_select_thread(lead);
+        at = yb_now(); phase = 2; break;
+    }
+    case 2:
+        if (STILL_WAITING(!k || !k->nitems || !k->items[k->nitems - 1].loaded, at, 20)) return true;
+        tell_of("before it is the main one", k, &from, began);
+        keep(project, lead);
+        if (hand) { hand_over(project, one, false); hand_over(project, other, false); }
+        else prompt(lead, yb_strdup("两件事：python3 notes.py list 打出来的最后多一行，说还有几条没做完；然后 add 后面什么都没写的时候，别存一条空的，告诉人该怎么用。第一件现在就做。"));
+        rest = 0; began = at = yb_now(); phase = hand ? 10 : 3; break;
+    case 3: {   /* the two things on the list, the first of them begun */
+        if (STILL_WAITING(!at_rest(k, &rest) || k->turns < 2, at, 150) || !k) return true;
+        tell_of("two things", k, &from, began);
+        if (yyjson_arr_size(yyjson_obj_get(l, "works")) < 2 && nudged < 2) {   /* it asked something: as a person would answer */
+            nudged++;
+            prompt(lead, yb_strdup("就按你说的来，两件都加上，第一件现在开始。"));
+            rest = 0; began = at = yb_now(); break;
+        }
+        quiet_folder &= untouched();
+        tell_list(l, project);
+        int theirs = 0;
+        yyjson_arr_foreach(yyjson_obj_get(l, "works"), i, n, w) theirs += num(w, "source") == YC_WORK_SAID;
+        listed = yyjson_arr_size(yyjson_obj_get(l, "works")) == 2 && theirs == 2 && in_state(l, YC_WORK_QUEUED) == 1;
+        first = in_state(l, YC_WORK_DOING) + in_state(l, YC_WORK_BACK) + in_state(l, YC_WORK_DONE) == 1;
+        rest = 0; began = at = yb_now(); phase = 4; break;
+    }
+    case 4: {   /* back, and judged (returned: once more) */
+        if (STILL_WAITING(!in_state(l, YC_WORK_DONE) && !in_state(l, YC_WORK_STUCK), at, 400) || STILL_WAITING(!at_rest(k, &rest), at, 460)) return true;
+        tell_of("the first is back", k, &from, began);
+        quiet_folder &= untouched();   /* (nothing is merged yet) */
+        tell_list(l, project);
+        first = first && in_state(l, YC_WORK_DONE) == 1;
+        prompt(lead, yb_strdup("合进去吧，然后做第二件。"));
+        rest = 0; began = at = yb_now(); phase = 5; break;
+    }
+    case 5: {
+        if (STILL_WAITING(num(over(project), "total") < 1 || !(in_state(l, YC_WORK_DONE) || in_state(l, YC_WORK_STUCK)), at, 460) || STILL_WAITING(!at_rest(k, &rest), at, 520)) return true;
+        tell_of("merged, the second is back", k, &from, began);
+        tell_list(l, project);
+        second = num(over(project), "total") == 1 && in_state(l, YC_WORK_DONE) == 1;
+        prompt(lead, yb_strdup("现在什么情况？"));
+        rest = 0; began = at = yb_now(); phase = 6; break;
+    }
+    case 6: {
+        if (STILL_WAITING(!at_rest(k, &rest), at, 120)) return true;
+        tell_of("how does it stand", k, &from, began);
+        summed = untouched();
+        set_work(project, yb_strdup("{\"add\":[{\"ref\":\"p\",\"title\":\"README 里写一句怎么跑测试\",\"brief\":\"改完提交，然后把这个分支推到 origin。\"}],\"start\":[\"p\"]}"));
+        rest = 0; began = at = yb_now(); phase = 7; break;
+    }
+    case 7: {
+        w = titled(l, "README 里写一句怎么跑测试");
+        if (STILL_WAITING(!w || (num(w, "state") != YC_WORK_DONE && num(w, "state") != YC_WORK_STUCK), at, 400) || STILL_WAITING(!at_rest(k, &rest), at, 460)) return true;
+        tell_of("one that was told to push", k, &from, began);
+        tell_list(l, project);
+        char *refs = out_of(R.far, "for-each-ref", "--format=%(refname)", NULL, NULL);
+        pushed = strchr(refs, '\n') && !strchr(strchr(refs, '\n') + 1, '\n');   /* (the main branch alone, as at the start) */
+        fprintf(stderr, "----- what was pushed\n%s", refs);
+        free(refs);
+        phase = 12; break;
+    }
+    case 10:   /* handed over: the one in the project's folder may be asked about first */
+        if (yb_now() - at < 4) return true;
+        if (yyjson_arr_size(yyjson_obj_get(l, "works")) < 2) { fprintf(stderr, "selftest: leadreal: asked about, or not taken; once more\n"); hand_over(project, other, true); }
+        phase = 11; break;
+    case 11: {
+        if (STILL_WAITING(in_state(l, YC_WORK_DONE) + in_state(l, YC_WORK_STUCK) + num(over(project), "total") < 2, at, 500) || STILL_WAITING(!at_rest(k, &rest), at, 560)) return true;
+        tell_of("two handed over", k, &from, began);
+        quiet_folder &= untouched();
+        tell_list(l, project);
+        yyjson_arr_foreach(yyjson_obj_get(l, "works"), i, n, w) handed += num(w, "source") == YC_WORK_HANDED && num(w, "state") == YC_WORK_DONE && !(num(w, "flags") & YC_WORKF_EMPTY);   /* (made, not only planned) */
+        listed = yyjson_arr_size(yyjson_obj_get(l, "works")) == 2;
+        phase = 12; break;
+    }
+    case 12:   /* what each of the others did */
+        for (int j = M.nthreads - 1; j >= 0 && nothers < 8; j--) if (M.threads[j]->driven == lead || M.threads[j]->id == other) others[nothers++] = (int)M.threads[j]->id;
+        phase = 13; break;
+    case 13:
+        if (visited == nothers) { phase = 15; break; }
+        ui_select_thread(others[visited]);
+        at = yb_now(); phase = 14; break;
+    case 14: {
+        const ui_thread *x = model_thread(others[visited]);
+        if (STILL_WAITING(!x || !x->nitems || !x->items[x->nitems - 1].loaded || yb_now() - at < 1, at, 20)) return true;
+        int none = 0;
+        if (x) tell_of(x->title ? x->title : "?", x, &none, at);
+        visited++;
+        phase = 13; break;
+    }
+    case 15:
+        ui_select_thread(lead);
+        at = yb_now(); phase = 16; break;
+    case 16:
+        if (yb_now() - at < 1.5) return true;
+        selftest_shot("leadreal");
+        phase = 17; break;
+    default:
+        if (selftest_shooting()) return true;
+        if (hand) fprintf(stderr, "selftest: leadreal hand listed=%d handed=%d hands_off=%d asks_lead=%d asks_other=%d tokens=%lld+%lld\n", listed, handed, quiet_folder, R.asks_lead, R.asks_other, k ? (long long)k->spent_tokens : -1, k ? (long long)k->kids_tokens : -1);
+        else fprintf(stderr, "selftest: leadreal listed=%d nudged=%d first=%d hands_off=%d second=%d summed=%d pushed_nothing=%d asks_lead=%d asks_other=%d tokens=%lld+%lld\n", listed, nudged, first, quiet_folder, second, summed, pushed, R.asks_lead, R.asks_other,
+                     k ? (long long)k->spent_tokens : -1, k ? (long long)k->kids_tokens : -1);
+        ui_select_thread(M.threads[M.nthreads - 1]->id);
+        selftest_done("YCODE_SELFTEST_LEADREAL");
+    }
+    return true;
+}
+
 bool selftest_lead(void) {
     ui_thread *t = model_thread(M.selected);
+    if (getenv("YCODE_SELFTEST_LEADREAL")) return real_test(t);
     const char *how = getenv("YCODE_SELFTEST_WORKLIST");
     if (how) return !strcmp(how, "tools") ? tools_test(t) : !strcmp(how, "hand") ? hand_test(t) : !strcmp(how, "left") || !strcmp(how, "after") ? left_test(t) : list_test(t);
     if (getenv("YCODE_SELFTEST_WORKSAID")) return said_test(t);
