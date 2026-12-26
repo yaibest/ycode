@@ -22,6 +22,7 @@
 #define GIT_SECS 30             /* git at one item, at most */
 #define FIND_SECS 60            /* ... at all of a list's */
 #define GIT_LIST (4u << 20)     /* bytes of a list of git's read; past it what is there of it is taken */
+#define GIT_DIFF (1u << 20)     /* bytes of what would be merged read; what is past them is told to be there */
 #define NEW_COUNTED 100         /* files git does not know yet whose lines are counted ... */
 #define NEW_MOST (1u << 20)     /* ... and of what size at most; the others are named without */
 
@@ -72,7 +73,7 @@ typedef struct {
     char *said, *error;
     bool failed;
     int dirty, ahead, nfiles;              /* -1 not known */
-    char *files, *tip;
+    char *files, *tip, *change;
 } gathered;
 
 static int new_lines(void *u, const char *path) {   /* a file git does not know yet: its lines, 0 one of bytes or too large */
@@ -121,6 +122,12 @@ static void gather_work(void *u) {
     }
     free(stat);
     free(others);
+    if (j->ahead <= 0) return;
+    char *dd[] = { "git", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--submodule=short", "-U3", "--src-prefix=a/", "--dst-prefix=b/", j->base, j->tip, "--", NULL }, *diff = NULL;
+    size_t ndiff = 0;
+    cut = false;
+    if (yb_run_bytes_head(j->tree, dd, &diff, &ndiff, GIT_DIFF, &cut) == 0) j->change = yc_work_change(diff, ndiff, cut, j->base, j->tip);
+    free(diff);
 }
 
 /* the main conversation is told of one that is back or held up (t: who did it, NULL it is gone; j: what was found, NULL nothing was looked at) */
@@ -128,7 +135,7 @@ static void report(yc_lead *l, const yc_work *w, yc_thread *t, const gathered *j
     yc_thread *k = l->thread ? yc_thread_get(l->thread) : NULL;
     if (!k) return;
     char *facts = t ? yc_thread_facts(t) : NULL, *why = w->state == YC_WORK_STUCK ? yc_treetool_said(w->report) : NULL;
-    const yc_back b = { .project = member_name(l, w), .facts = facts, .why = why, .said = t ? t->said : NULL, .dirty = j ? j->dirty : -1, .ahead = j ? j->ahead : -1, .files = j && j->nfiles > 0 ? j->nfiles : 0 };
+    const yc_back b = { .project = member_name(l, w), .facts = facts, .why = why, .said = t ? t->said : NULL, .dirty = j ? j->dirty : -1, .ahead = j ? j->ahead : -1, .files = j && j->nfiles > 0 ? j->nfiles : 0, .change = j ? j->change : NULL };
     size_t at = 0, len = 0;
     char *text = yc_work_back(w, &b, &at, &len);
     yc_queue_report(k, text, &(yc_card){ .kind = YC_CARD_REPORT, .from = t, .end = w->state == YC_WORK_STUCK ? YC_END_ERROR : YC_END_DONE, .files = j ? j->nfiles : -1, .body_at = at, .body_len = len });
@@ -197,14 +204,15 @@ static void settle(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
     report(l, w, t, j);
 }
 
-/* one that is back with nothing committed: somebody has seen to it since */
-static bool no_more_loose(yc_lead *l, yc_work *w, gathered *j) {
+/* one that is back with nothing committed: somebody has seen to it since. The main conversation was told that it cannot pass: told anew */
+static bool no_more_loose(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
     if (w->state != YC_WORK_BACK || !(w->flags & YC_WORKF_LOOSE) || j->ahead < 0 || j->dirty < 0 || loose(j)) return false;
     found(w, j);
     l->now->find = true;
     w->flags &= ~(unsigned)YC_WORKF_LOOSE;
     if (!j->ahead) w->flags |= YC_WORKF_EMPTY;
     w->changed = true;
+    report(l, w, t, j);
     return true;
 }
 
@@ -219,12 +227,12 @@ static void gather_after(void *u, bool ran) {   /* (not run: the app ends, or it
             settle(l, w, t, j);   /* (the main conversation has it in its queue before the item is written: killed between them, it is told twice, not never) */
             yc_lead_save(l);
             yc_lead_due(l);       /* there is room for the next one */
-        } else if (ran && no_more_loose(l, w, j)) {
+        } else if (ran && no_more_loose(l, w, t, j)) {
             yc_lead_save(l);
             yc_lead_due(l);
         }
     }
-    free(j->tree); free(j->base); free(j->said); free(j->error); free(j->files); free(j->tip);
+    free(j->tree); free(j->base); free(j->said); free(j->error); free(j->files); free(j->tip); free(j->change);
     free(j);
 }
 

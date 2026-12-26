@@ -665,6 +665,11 @@ static void texts(void) {
     free(s);
     free(longer);
     w->state = YC_WORK_BACK;
+    w->report = yb_strdup("It is there.");
+    s = yc_work_back(w, &(yc_back){ .dirty = 0, .ahead = 1, .change = "Its change:\n\n```diff\n+x\n```" }, &at, &n);
+    CHECK(strstr(s, "It is there.\n\nIts change:\n\n```diff\n+x\n```\n\nJudge it with set_work: ") && n == 12 && !memcmp(s + at, "It is there.", n));
+    free(s);
+    yb_replace(&w->report, NULL);
     w->flags |= YC_WORKF_LOOSE;
     s = yc_work_back(w, &(yc_back){ .dirty = 3, .ahead = 0 }, &at, &n);
     CHECK(strstr(s, "Commits: 0. Files changed and not committed: 3.") && strstr(s, "it cannot pass") && !strstr(s, "pass, or return"));
@@ -768,6 +773,44 @@ static void files(void) {
     CHECK(!u.its && lines == YC_LEAD_UNSAVED && u.nmaybe == 2 * YC_LEAD_UNSAVED);
     free(u.maybe);
     yb_buf_free(&lot);
+
+    /* the change itself, for the one who judges it: whole files, between fences longer than any in it; the others named, with how to see them */
+#define PART(name, body) "diff --git a/" name " b/" name "\nindex 1..2 100644\n--- a/" name "\n+++ b/" name "\n@@ -1 +1 @@\n" body
+#define A_B "0123456789abcdef", "fedcba9876543210"
+    s = yc_work_change(GIT(PART("a b.c", "-one\n+two\n") PART("c.md", " ```\n+diff --git a/x b/x\n")), false, A_B);
+    CHECK(s && !strcmp(s, "Its change:\n\n````diff\n" PART("a b.c", "-one\n+two\n") PART("c.md", " ```\n+diff --git a/x b/x\n") "````"));
+    free(s);
+    yb_buf big = { 0 };
+    yb_buf_puts(&big, PART("a.c", "+a\n") PART("lock.json", ""));
+    while (big.len < YC_LEAD_DIFF) yb_buf_puts(&big, "+\xe5\xad\x97 0123456789\n");
+    const size_t two = big.len;
+    yb_buf_puts(&big, PART("z.c", "+z\n"));
+    s = yc_work_change(big.p, big.len, false, A_B);
+    CHECK(s && !strcmp(s, "Its change:\n\n```diff\n" PART("a.c", "+a\n") PART("z.c", "+z\n") "```\n\nToo long for here: lock.json. Read it in its worktree before you judge it (git diff 0123456789 fedcba9876)."));
+    free(s);
+    s = yc_work_change(big.p, two, true, A_B);   /* (cut: the last one there is not whole, however short; others may come after it) */
+    CHECK(s && strstr(s, "+a\n```\n\nToo long for here: lock.json and more. Read them in"));
+    free(s);
+    const size_t first = sizeof PART("a.c", "+a\n") - 1;
+    s = yc_work_change(big.p + first, two - first, false, A_B);
+    CHECK(s && !strcmp(s, "Its change is too long for here: read it in its worktree before you judge it (git diff 0123456789 fedcba9876)."));
+    free(s);
+    s = yc_work_change(GIT(PART("a.c", "+a\n")), true, A_B);
+    CHECK(s && !strncmp(s, "Its change is too long for here", 31));
+    free(s);
+    big.len = 0;
+    for (int i = 0; i < 40; i++) {   /* many: some there, some named, the rest counted; bytes that are no text, one that ends a text */
+        char head[80];
+        snprintf(head, sizeof head, "diff --git \"a/f\\303%02d\" \"b/f\\303%02d\"\n+", i, i);
+        yb_buf_puts(&big, head);
+        for (int k = 0; k < 990; k++) yb_buf_append(&big, k == 500 ? "\0" : "\xff", 1);
+        yb_buf_puts(&big, "\n");
+    }
+    s = yc_work_change(big.p, big.len, false, A_B);
+    CHECK(s && strlen(s) <= YC_LEAD_DIFF && yb_utf8_valid(s, strlen(s)) && strstr(s, "\"b/f\\30300\"\n+???") && strstr(s, "Too long for here: f\\303") && strstr(s, " more. Read them in"));
+    free(s);
+    yb_buf_free(&big);
+    CHECK(!yc_work_change(NULL, 0, false, A_B) && !yc_work_change("", 0, false, A_B));
 
     s = yc_lead_clean(GIT("a\xff" "b\0cd"), 100);
     CHECK(s && !strcmp(s, "a?b"));

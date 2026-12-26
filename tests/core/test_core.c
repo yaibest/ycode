@@ -1194,6 +1194,8 @@ static void test_uncommitted(const char *dir) {
     /* somebody else commits it: what is asked for next is looked at anew */
     run_git(tree, "git add -A && git commit -qm blue");
     CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_BAD && w_loose() && loop_until(w_whole) && lw->tip && strcmp(lw->tip, lw->base) && !(lw->flags & YC_WORKF_EMPTY));
+    /* ... and the main conversation told of it anew, with the change itself: it was told that it cannot pass */
+    CHECK(k->queue[0].reports == 3 && strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 0.") && strstr(k->queue[0].text, "I still may not.\n\nIts change:\n\n```diff\ndiff --git a/a.txt b/a.txt\n") && strstr(k->queue[0].text, " one\n+blue\n") && strstr(k->queue[0].text, "+new\n```\n\nJudge it with"));
     CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_OK && lw->state == YC_WORK_DONE);
     /* changed once more, and not committed: there is something of it that could be merged; whoever judges it sees both numbers */
     yb_replace(&given, NULL);
@@ -1201,7 +1203,7 @@ static void test_uncommitted(const char *dir) {
     CHECK(loop_until(was_given) && lw->state == YC_WORK_DOING);
     run_git(tree, "echo bluer >> a.txt");
     ends(t, "Bluer.");
-    CHECK(loop_until(w_whole) && !given && !strcmp(lw->report, "Bluer.") && strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 1."));
+    CHECK(loop_until(w_whole) && !given && !strcmp(lw->report, "Bluer.") && strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 1.") && !strstr(k->queue[0].text, "+bluer\n"));   /* (what would be merged: its commits) */
 
     /* told, it does commit: back as any other, with both of its accounts */
     t = does_one(l, k, &keeps_it, "green", root, other, "ycode/green");

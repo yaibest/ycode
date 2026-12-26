@@ -3,6 +3,7 @@
  * In English, as every word of ycode's to an agent. The wording was tried on real agents before it was built (LD6's trial:
  * without "where the code is" both looked in the project's folder and took what was done for not done). Pure. */
 #include "core/lead/lead.h"
+#include "core/core_internal.h"   /* yc_fence_len */
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -525,6 +526,7 @@ char *yc_work_back(const yc_work *w, const yc_back *k, size_t *at, size_t *len) 
         *len = 0;
         yb_buf_puts(&b, "It ended without a word.");
     }
+    if (k->change && !stuck && !(w->flags & YC_WORKF_LOOSE)) { yb_buf_puts(&b, "\n\n"); yb_buf_puts(&b, k->change); }
     yb_buf_puts(&b, tail);
     return yb_buf_take(&b);
 }
@@ -589,6 +591,83 @@ char *yc_work_files(const char *stat, size_t nstat, const char *others, size_t n
         at = (size_t)(end - others) + 1;
     }
     return b.len ? yb_buf_take(&b) : NULL;
+}
+
+/* ---- its change, for the one who judges it ---- */
+
+#define CHANGE_NAMED 10        /* files too long to be there: named; the rest counted */
+#define CHANGE_WORDS 1024      /* kept for those names and what is said around */
+#define DIFF_OF "diff --git "
+
+static bool begins_part(const char *p, const char *end) { return (size_t)(end - p) >= sizeof DIFF_OF - 1 && !memcmp(p, DIFF_OF, sizeof DIFF_OF - 1); }
+
+static const char *part_end(const char *p, const char *end) {   /* where the next file's begins. (A line of a file has a sign or a space before it) */
+    while ((p = memchr(p, '\n', (size_t)(end - p)))) if (begins_part(++p, end)) return p;
+    return end;
+}
+
+static void part_name(yb_buf *b, const char *p, const char *end) {   /* "diff --git a/X b/X", in quotes where git had to: X */
+    if (!begins_part(p, end)) return;
+    p += sizeof DIFF_OF - 1;
+    const char *nl = memchr(p, '\n', (size_t)(end - p));
+    const size_t all = (size_t)((nl ? nl : end) - p);
+    const char *half = p + all / 2 + 1;   /* (both are as long, a space between them) */
+    if (all < 5 || !(all & 1)) return;
+    size_t len = all / 2;
+    if (*half == '"' && len > 4) { half++; len -= 2; }
+    char *name = path_name(half + 2, len - 2);
+    if (name && b->len + strlen(name) + 2 < CHANGE_WORDS - 300) { if (b->len) yb_buf_puts(b, ", "); yb_buf_puts(b, name); }   /* (no room for it: counted) */
+    free(name);
+}
+
+static void as_text(yb_buf *b, const char *s, size_t n) {   /* a byte that is no text as '?': as long as it was */
+    for (size_t at = 0; at < n;) {
+        size_t len = 1;
+        bool good = s[at] && (unsigned char)s[at] < 0x80;
+        for (; !good && len < 4 && at + len < n && s[at];) good = yb_utf8_valid(s + at, ++len);
+        if (!good) len = 1;
+        yb_buf_append(b, good ? s + at : "?", len);
+        at += len;
+    }
+}
+
+/* Why it is there: told to look for itself, in seven ways, the cheapest model caught 8 of 26 that were wrong while their account said all is done (it did not
+ * look, or saw its tests pass); asked to say in its verdict what it saw, it made that up. With the change before it: 12 of 12; with a file named that it is to
+ * read, and the command: 6 of 6 (gpt-6-luna, low, 2026-12-27) */
+char *yc_work_change(const char *diff, size_t n, bool cut, const char *base, const char *tip) {
+    if (!diff || !n) return NULL;
+    yb_buf in = { 0 }, names = { 0 }, b = { 0 };
+    int left = 0, named = 0;
+    for (const char *p = diff, *end = diff + n, *next; p < end; p = next) {
+        next = part_end(p, end);
+        if (!(cut && next == end) && in.len + (size_t)(next - p) <= YC_LEAD_DIFF - CHANGE_WORDS) { as_text(&in, p, (size_t)(next - p)); continue; }
+        const size_t was = names.len;
+        if (left++ < CHANGE_NAMED) part_name(&names, p, next);
+        named += names.len > was;
+    }
+    if (in.len) {
+        char fence[64];
+        const int run = yc_fence_len(in.p, in.len, '`', 3), k = run < 60 ? run : 60;
+        memset(fence, '`', (size_t)k);
+        fence[k] = 0;
+        put(&b, yb_printf("Its change:\n\n%sdiff\n", fence));
+        yb_buf_append(&b, in.p, in.len);
+        if (in.p[in.len - 1] != '\n') yb_buf_puts(&b, "\n");
+        yb_buf_puts(&b, fence);
+    }
+    if (left) {
+        yb_buf_puts(&b, in.len ? "\n\nToo long for here: " : "Its change is too long for here: read it");
+        if (in.len) {
+            if (named) yb_buf_append(&b, names.p, names.len);
+            if (cut) yb_buf_puts(&b, named ? " and more" : "the rest of it");
+            else if (left > named) put(&b, yb_printf(named ? " and %d more" : "%d files", left - named));
+            yb_buf_puts(&b, cut || left > 1 ? ". Read them" : ". Read it");
+        }
+        put(&b, yb_printf(" in its worktree before you judge it (git diff %.10s %.10s).", base ? base : "", tip ? tip : ""));
+    }
+    yb_buf_free(&in);
+    yb_buf_free(&names);
+    return yb_buf_take(&b);
 }
 
 /* ---- what a conversation leaves uncommitted ---- */

@@ -132,6 +132,20 @@ static void of_git(const char *in, size_t n) {   /* its first byte: how much of 
     }
     s = yc_lead_clean(in, n, 100);
     if (s) text(s, 100);
+    /* a diff: the bytes as they are, and as the part of a file between two of it */
+    s = yc_work_change(in, n, in[0] & 1, "0123456789abcdef", NULL);
+    if (!s != !n) abort();
+    if (s) text(s, YC_LEAD_DIFF);
+    yb_buf diff = { 0 };
+    for (int k = 0; k < 3; k++) {
+        yb_buf_puts(&diff, k == 1 ? "diff --git \"a/" : "diff --git a/b.c b/b.c\n+x\n ```\n");
+        if (k == 1) yb_buf_append(&diff, in, n);
+        yb_buf_puts(&diff, "\n");
+    }
+    s = yc_work_change(diff.p, diff.len, in[0] & 1, NULL, "0123456789abcdef");
+    if (!s || strncmp(s, "Its change:\n\n````", 17)) abort();
+    text(s, YC_LEAD_DIFF);
+    yb_buf_free(&diff);
     char *before = yc_lead_clean(in + 1, first, 2 * YC_WORK_REPORT), *after = yc_lead_clean(in + 1 + first, all - first, 2 * YC_WORK_REPORT);
     s = yc_work_account(before, after);
     if (!s != (!before && !after)) abort();

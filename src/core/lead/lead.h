@@ -187,6 +187,7 @@ void yc_work_show(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_work *w, bool w
 #define YC_LEAD_TEXT (8u << 10)        /* the list as text: past it the titles are cut, then the last ones left out, said so */
 #define YC_LEAD_BACK (6u << 10)        /* one that is back: its own account is what is cut */
 #define YC_LEAD_ACCOUNT (3u << 10)     /* ... at least this much of it is there */
+#define YC_LEAD_DIFF (8u << 10)        /* ... and its change besides: the files there is no room for are named, not cut */
 #define YC_LEAD_FILES 40               /* files named in it; the rest counted */
 typedef struct {
     bool keeper;                       /* the reader keeps the list: "you" */
@@ -232,6 +233,7 @@ typedef struct {
     const char *said;                  /* what the person said to its conversation itself, NULL */
     int dirty, ahead;                  /* files not committed, commits; -1 not known */
     int files;                         /* files changed in all, where w->files has not all of them; 0: it has */
+    const char *change;                /* what would be merged (yc_work_change), NULL not known, or none */
 } yc_back;
 /* to the main conversation, one that is back or stuck; where the account is in it: *at, *len (what is there of it) */
 char *yc_work_back(const yc_work *w, const yc_back *b, size_t *at, size_t *len);
@@ -240,6 +242,10 @@ char *yc_work_back(const yc_work *w, const yc_back *b, size_t *at, size_t *len);
 /* yc_work.files from git's words: diff --numstat -z --no-renames, and ls-files --others -z (those it does not know yet: lines(u, path) says how many
  * lines one has). *n: how many files in all. NULL: none */
 char *yc_work_files(const char *stat, size_t nstat, const char *others, size_t nothers, int (*lines)(void *u, const char *path), void *u, int *n);
+/* what would be merged, for the one who judges it: diff is git's (n bytes; cut: there was more), between the commits base and tip, with a/ and b/ before
+ * the names and no renames. A file is there whole while there is room, YC_LEAD_DIFF bytes in all; the others are named, with the command that
+ * shows them. malloc'd; NULL nothing */
+char *yc_work_change(const char *diff, size_t n, bool cut, const char *base, const char *tip);
 /* What is not committed in a folder that a conversation had a part in; lists of paths, a NUL after each: dirty, those not committed (git's: a folder that is
  * a repository of its own is named whole); wrote, those its agent's edits went to; changed, those that changed while it was at work, by whomever. its: those
  * it wrote; maybe: the others of them that changed then. A path a line, YC_LEAD_UNSAVED of each at most; NULL none; and how many in all */
