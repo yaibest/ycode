@@ -43,16 +43,34 @@ static void words(yb_buf *b, const yc_work *w, size_t max) {   /* the person's, 
     }
 }
 
-/* the last word on one handed over: with "tell me first how you would do it" among their words there, Claude and Codex both held to that, and the item
- * ended with a plan (2026-12-27) */
-#define GO_AHEAD "Handing it over is their go-ahead: where they said before to wait, or to show a plan first, it is to be done now."
+/* The last word on one handed over. With "tell me first how you would do it, do not start yet" among their words there Claude and Codex both held to that, and
+ * the item ended with a plan (2026-12-27). They are asked about it as they hand it over (yc_said_held); and where that was not noticed, it still holds: its
+ * conversation sees that and waits */
+#define GO_AHEAD "They have said since that it is to be done now: where they said before to wait, or to show a plan first, that is over."
+#define AWAITS "Waiting for the person:"
+/* Told as two cases (gpt-6-luna and haiku, low, 2026-12-28; the numbers are in docs/design/lead/lead.md). To the one they said it to: with "go on until it is done. Where they had said to
+ * wait, ..." it went on, its plan being shown, luna 5 times of 6 and haiku 2; as this one time of 10 and none of 5. The plan stands above in that conversation: told to repeat it, luna
+ * waited no more than 8 times of 15 */
+#define TO_WAIT(it) "- They wanted to see how it would be done, to choose, or to say when, before anything is changed, and have not answered since: the files stay as they are until they do. " \
+                    "Handing " it " over is not their answer. End your turn with an answer that begins with \"" AWAITS "\" and "
+#define GO_ON "Go on with what the person asked for here until it is done: what you have done already counts. " GO_AHEAD " If all of it is done, say so in your account.\n\n"
+#define GO_ON_OR_WAIT "What comes next depends on what they said here:\n\n" TO_WAIT("this") "says what they are to decide.\n" \
+                      "- Anything else: go on with what they asked for here until it is done; what you have done already counts. Where all of it is done, say so in your account.\n\n"
+/* To another one: a sentence for both had luna wait where nobody had said so, 5 times of 10: a question of the one before was open. As this 5 times of 30, and 19 of 20 where they had; what
+ * they are to choose from is in that answer (it was not, 4 times of 5). FAR stands behind the conversation before, which comes last and ends with words such as "I will look at it first":
+ * without it luna often left it at such words too, and did nothing. With it, it waited 20 times of 20 where it had to and did the work 13 of 20 where not (14 of 30 without); told to go
+ * ahead, 19 of 20 (5 of 10). "Now do it, in this turn" there: waited no more than 12 of 15 */
+#define FAR "\nThat is how far it had come. What comes next is said at the top of this message"
+#define DO_OR_WAIT "What comes next depends on what they said there:\n\n" \
+                   "- They asked for it, and said nothing of waiting: do it in this turn. A question of yours that they left open does not hold it up: read the code, and decide.\n" \
+                   TO_WAIT("it") "has the plan or the choices in full: it is all they read.\n\n"
 /* Codex, as it is without being told more, may not write in .git: what it is then to do, in its own word for it. "Ask for the command to be run outside it"
  * had it ask in words, at the end of its turn, and nothing was committed: 4 times of 5; so 0 of 14 (gpt-6-luna, low, 2026-12-27) */
 #define SANDBOX "Where a sandbox keeps git from writing, rerun the command escalated"
 
 /* one handed over in the middle of it: whose it was, before the words in it */
 static void began(yb_buf *b, const yc_work *w) {
-    put(b, yb_printf("The person began it in a conversation of their own (thread %lld: read_thread has all of it) and handed that over. " GO_AHEAD " Of what they said there, the first and the last:\n", (long long)w->said[0].thread));
+    put(b, yb_printf("The person began it in a conversation of their own (thread %lld: read_thread has all of it) and handed that over.%s Of what they said there, the first and the last:\n", (long long)w->said[0].thread, w->flags & YC_WORKF_GOAHEAD ? " " GO_AHEAD : ""));
 }
 
 /* ---- the main conversation's part ---- */
@@ -125,6 +143,10 @@ static void waits(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_v
     case YC_WAIT_TAKEN: yb_buf_puts(b, "the person took its conversation over"); break;
     case YC_WAIT_PERMIT: yb_buf_puts(b, "its conversation waits for the person to allow something"); break;
     case YC_WAIT_STOPPED: yb_buf_puts(b, "the person stopped it"); break;
+    case YC_WAIT_HELD:
+        yb_buf_puts(b, "the person had told its conversation to wait with it: begins when they say so");
+        if (w->report && *w->report) { yb_buf_puts(b, "; it waits for: "); line(b, w->report, 200); }
+        break;
     case YC_WAIT_YES: yb_buf_puts(b, "nobody asked for it yet: waits for the person's yes"); break;
     case YC_WAIT_LATER: yb_buf_puts(b, "put off by the person"); break;
     case YC_WAIT_GONE:
@@ -392,6 +414,35 @@ static void changed(yb_buf *b, const yc_work *w, int all) {
     }
 }
 
+char *yc_work_begin(const yc_work *w) {
+    yb_buf b = { 0 };
+    put(&b, yb_printf("[From ycode: the person says that item #%lld begins now. This is not a message of theirs.]\n\n", (long long)w->id));
+    if (w->untold) { yb_buf_puts(&b, "What is asked of it has changed as well:\n\n"); anew(&b, w); }
+    yb_buf_puts(&b, "What they said before of waiting, or of a plan first, is over: do it, and end your turn as you were told to.");
+    return yb_buf_take(&b);
+}
+
+const char *yc_work_awaits(const char *said) {
+    if (!said) return NULL;
+    said += strspn(said, " \t\r\n#*_>`");
+    if (strncasecmp(said, AWAITS, sizeof AWAITS - 2)) return NULL;   /* (but its colon) */
+    said += sizeof AWAITS - 2;
+    said += strspn(said, " *_`");
+    if (*said == ':') said++;
+    else if (!strncmp(said, "\xef\xbc\x9a", 3)) said += 3;
+    else return NULL;
+    said += strspn(said, " \t\r\n*_");
+    static const char *const nothing[] = { "no", "none", "nothing", "nobody", "n/a", "无", "没有", "不需要", "不用" }, *const ends[] = { "。", "，", "；", "！", "—", "–" };
+    for (size_t i = 0; i < sizeof nothing / sizeof *nothing; i++) {   /* that word and no more: filled in like a form, by one that did it all */
+        const size_t n = strlen(nothing[i]);
+        if (strncasecmp(said, nothing[i], n)) continue;
+        const char *next = said + n + strspn(said + n, " ");
+        if (!*next || strchr(next > said + n ? "-(" : ".,;:!*_\r\n", *next)) return NULL;
+        for (size_t k = 0; k < sizeof ends / sizeof *ends; k++) if (!strncmp(next, ends[k], strlen(ends[k]))) return NULL;
+    }
+    return said;
+}
+
 /* of those not committed, the reasons, a line each; what does not fit is counted */
 static void reasons(yb_buf *b, const char *left, int n) {
     size_t used = 0;
@@ -430,15 +481,16 @@ char *yc_work_account(const char *first, const char *then) {
 }
 
 /* the first words to the conversation that takes one over from the person's own */
-static void from_theirs(yb_buf *b, const yc_order *o) {
+static void from_theirs(yb_buf *b, const yc_work *w, const yc_order *o) {
     if (o->was) put(b, yb_printf("The person began it in another conversation (thread %lld: read_thread) and handed it over, to be finished here.", (long long)o->was));
     else yb_buf_puts(b, "The person began it in another conversation, which is deleted; it is to be finished here.");
-    yb_buf_puts(b, " " GO_AHEAD);
+    if (w->flags & YC_WORKF_GOAHEAD) yb_buf_puts(b, " " GO_AHEAD);
     if (o->here) yb_buf_puts(b, " Its commits and changes are in this folder: look at them first.");
     else if (o->gone) put(b, yb_printf(" The folder it worked in is gone%s%s.", *o->gone ? "; what it committed may still be on the branch " : "", o->gone));
     else if (o->git && o->was) yb_buf_puts(b, " That one worked in the project's own folder; you are in a worktree of its own, which has what is committed there and nothing else.");
     if (o->told) yb_buf_puts(b, " What was said and done in it is at the end of this message: go on from there.");
     yb_buf_puts(b, "\n\n");
+    if (!(w->flags & YC_WORKF_GOAHEAD)) yb_buf_puts(b, DO_OR_WAIT);
     if (!o->left) return;
     yb_buf_puts(b, "Not committed in the project's folder, and so not here (that conversation's doing, or another's):\n\n");
     int n = 1;
@@ -466,11 +518,12 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
     line(&b, w->title, YC_WORK_TITLE);
     yb_buf_puts(&b, "\n\n");
     if (o->same) {
-        yb_buf_puts(&b, "Go on with what the person asked for here until it is done: what you have done already counts. " GO_AHEAD " If all of it is done, say so in your account.\n\n");
+        yb_buf_puts(&b, w->flags & YC_WORKF_GOAHEAD ? GO_ON : GO_ON_OR_WAIT);
         said_besides(&b, w);
     } else {
-        if (o->theirs) from_theirs(&b, o);
+        if (o->theirs) from_theirs(&b, w, o);
         if (w->nsaid) { yb_buf_puts(&b, o->theirs ? "What the person said, of that conversation the first and the last:\n\n" : "What the person said:\n\n"); words(&b, w, YC_WORK_SAID_MAX); yb_buf_puts(&b, "\n"); }
+        if (w->nsaid && !o->theirs && w->source == YC_WORK_HANDED) yb_buf_puts(&b, w->flags & YC_WORKF_GOAHEAD ? GO_AHEAD "\n\n" : DO_OR_WAIT);   /* (the one that was told so has not finished it) */
     }
     if (w->done || !(o->same || o->theirs)) {   /* (nobody said it of a conversation handed over: its words are what there is) */
         yb_buf_puts(&b, "It is done when:\n\n");
@@ -504,7 +557,11 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
                     "End your turn when it is done, with an account for the one who judges it: what you did, what you did not do or did not try, what you decided for the "
                     "person and how that is changed back, what else you saw. In the language of the person's words.\n");
     if (o->git) yb_buf_puts(&b, "\nWhenever you end a turn and have changed files, the message to commit them with stands at the very end, after a line \"Commit message:\". Write it as this repository's own are written (git log).\n");
-    if (o->theirs && o->told) { yb_buf_puts(&b, "\n## What was said and done in the conversation before\n\n"); yb_buf_puts(&b, o->told); }
+    if (o->theirs && o->told) {
+        yb_buf_puts(&b, "\n## What was said and done in the conversation before\n\n");
+        yb_buf_puts(&b, o->told);
+        yb_buf_puts(&b, w->flags & YC_WORKF_GOAHEAD ? FAR ".\n" : FAR ": one of the two, by what they said here.\n");
+    }
     return yb_buf_take(&b);
 }
 

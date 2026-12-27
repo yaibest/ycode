@@ -91,25 +91,35 @@ static void let_go(yc_lead *l, const yc_work *of, bool gone) {
 
 static void now_is(yc_work *w, int state) { w->state = state; w->making = w->permit = false; w->until = 0; ask_anew(w); }
 
+/* the person has one begin that they had put off, or told to wait: what they said there of waiting is over (nobody else can: yc_work_stays) */
+static void said_go(yc_work *w) { if (w->source == YC_WORK_HANDED && (w->flags & (YC_WORKF_LATER | YC_WORKF_WAITS))) w->flags |= YC_WORKF_GOAHEAD; }
+
 bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     const int s = w->state;
     const bool begun = s == YC_WORK_DOING || s == YC_WORK_CHECK || s == YC_WORK_BACK || s == YC_WORK_STUCK || s == YC_WORK_DONE;
-    const bool taken = w->flags & YC_WORKF_TAKEN, halted = w->flags & YC_WORKF_HALT, untold = w->flags & YC_WORKF_TELL;
+    const bool taken = w->flags & YC_WORKF_TAKEN, halted = w->flags & YC_WORKF_HALT, untold = w->flags & YC_WORKF_TELL, waits = w->flags & YC_WORKF_WAITS;
     switch (event) {
     case YC_WE_YES:
     case YC_WE_GO:
         if (s != YC_WORK_IDEA && (event == YC_WE_YES || s != YC_WORK_QUEUED)) return false;
         if (w->source == YC_WORK_ADDED) w->source = YC_WORK_AGREED;
         w->state = YC_WORK_QUEUED;
-        if (event == YC_WE_GO) w->flags = (w->flags | YC_WORKF_GO) & ~(unsigned)YC_WORKF_LATER;
+        if (event == YC_WE_GO) { said_go(w); w->flags = (w->flags | YC_WORKF_GO) & ~(unsigned)YC_WORKF_LATER; }
         break;
-    case YC_WE_LATER:
-        if (s != YC_WORK_QUEUED) return false;
+    case YC_WE_LATER:   /* (one that waits for their word: they know, and it is not to be asked about) */
+        if (s != YC_WORK_QUEUED && !(waits && halted)) return false;
         w->flags = (w->flags | YC_WORKF_LATER) & ~(unsigned)YC_WORKF_GO;
         break;
     case YC_WE_READY:
-        if (s != YC_WORK_QUEUED || !(w->flags & YC_WORKF_LATER)) return false;
-        w->flags &= ~(unsigned)YC_WORKF_LATER;
+        if (s == YC_WORK_QUEUED ? !(w->flags & YC_WORKF_LATER) : !(waits && halted)) return false;
+        said_go(w);
+        if (s == YC_WORK_QUEUED && w->source == YC_WORK_HANDED) w->flags |= YC_WORKF_GO;   /* (as it was when they handed it over) */
+        w->flags &= ~(unsigned)(YC_WORKF_LATER | YC_WORKF_HALT | YC_WORKF_WAITS);
+        break;
+    case YC_WE_WAIT:
+        if (s != YC_WORK_DOING || w->source != YC_WORK_HANDED || w->making || taken || halted) return false;
+        now_is(w, YC_WORK_DOING);
+        w->flags |= YC_WORKF_HALT | YC_WORKF_WAITS;
         break;
     case YC_WE_OPEN:
         if (yc_work_waits(l, w).why != YC_WAIT_NOW) return false;
@@ -128,7 +138,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     case YC_WE_TURN:   /* (passed: what was passed is changed now, so it comes back) */
         if (!begun || !w->thread || w->making) return false;
         now_is(w, YC_WORK_DOING);
-        w->flags &= ~(unsigned)(YC_WORKF_HALT | YC_WORKF_SEEN | YC_WORKF_EMPTY);
+        w->flags &= ~(unsigned)(YC_WORKF_HALT | YC_WORKF_WAITS | YC_WORKF_LATER | YC_WORKF_SEEN | YC_WORKF_EMPTY);
         break;
     case YC_WE_END:
         if (s != YC_WORK_DOING || w->making || taken || halted || untold) return false;
@@ -154,15 +164,17 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         if (!begun || !w->thread || w->making || taken) return false;
         w->flags = (w->flags | YC_WORKF_TAKEN) & ~(unsigned)YC_WORKF_HALT;
         break;
-    case YC_WE_GIVE:   /* (nobody works on it and no turn is to end: it is back. Not told what it is to do: it is now) */
+    case YC_WE_GIVE:   /* (nobody works on it and no turn is to end: it is back. Not told what it is to do: it is now. Waiting for their word, and they said nothing in it: as before) */
         if (!taken) return false;
-        if (s == YC_WORK_DOING && !untold) now_is(w, YC_WORK_BACK);
+        if (s == YC_WORK_DOING && !untold && !waits) now_is(w, YC_WORK_BACK);
         w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_URGED);
+        if (waits) w->flags |= YC_WORKF_HALT;
         ask_anew(w);
         break;
     case YC_WE_GIVE_BUSY:
         if (!taken || s != YC_WORK_DOING) return false;
         w->flags &= ~(unsigned)YC_WORKF_TAKEN;
+        if (waits) w->flags |= YC_WORKF_HALT;
         break;
     case YC_WE_PASS:   /* (nothing changed and nothing to look at: there is nothing left to do) */
         if (s != YC_WORK_BACK || taken || (w->flags & YC_WORKF_LOOSE)) return false;
@@ -179,7 +191,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         now_is(w, YC_WORK_QUEUED);
         if (w->thread && !(untold && w->was)) w->was = w->thread;   /* (it was never told: what there is of it is in the one before) */
         w->thread = 0;
-        w->flags = (w->flags | YC_WORKF_GO) & ~(unsigned)(YC_WORKF_HALT | YC_WORKF_LOOSE | YC_WORKF_URGED);
+        w->flags = (w->flags | (waits ? YC_WORKF_LATER : YC_WORKF_GO)) & ~(unsigned)(YC_WORKF_HALT | YC_WORKF_WAITS | YC_WORKF_LOOSE | YC_WORKF_URGED);   /* (that somebody else is to do it is not yet their word that it begins) */
         break;
     case YC_WE_LOOKED:
         if (s != YC_WORK_DONE || taken) return false;
@@ -198,8 +210,9 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         if (!w->thread || yc_work_over(s)) return false;
         if (untold && !w->was) w->was = w->thread;   /* (handed over and gone: whoever does it now begins from what is known of it) */
         w->thread = 0;
-        if (s == YC_WORK_DOING || s == YC_WORK_CHECK) now_is(w, YC_WORK_STUCK);
-        w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_URGED);
+        if (waits) { now_is(w, YC_WORK_QUEUED); w->flags |= YC_WORKF_LATER; }   /* (nothing is held up by that: another one does it, once they say so) */
+        else if (s == YC_WORK_DOING || s == YC_WORK_CHECK) now_is(w, YC_WORK_STUCK);
+        w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_WAITS | YC_WORKF_URGED);
         break;
     case YC_WE_REDO:
         if (s != YC_WORK_DOING || (w->thread && !w->making)) return false;
@@ -225,7 +238,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     default: return false;
     }
     if (yc_work_over(w->state)) {
-        w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_GO | YC_WORKF_LATER | YC_WORKF_TELL | YC_WORKF_LOOSE | YC_WORKF_URGED);
+        w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_WAITS | YC_WORKF_GO | YC_WORKF_LATER | YC_WORKF_TELL | YC_WORKF_LOOSE | YC_WORKF_URGED);
         let_go(l, w, w->state == YC_WORK_DROPPED);
     }
     w->changed = true;
@@ -306,7 +319,7 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now) {
             if (x->pass) yb_replace(&w->watch, x->why);
             if (yc_work_on(l, w, x->pass ? YC_WE_PASS : YC_WE_RETURN) && yc_work_over(w->state)) w->ended = now;
             break;
-        case YC_WC_START: if (!yc_work_on(l, w, YC_WE_GO)) yc_work_on(l, w, YC_WE_AGAIN); break;
+        case YC_WC_START: if (!yc_work_on(l, w, YC_WE_GO) && !yc_work_on(l, w, YC_WE_READY)) yc_work_on(l, w, YC_WE_AGAIN); break;   /* (READY: one that waits for their word goes on itself) */
         case YC_WC_DROP: if (yc_work_on(l, w, YC_WE_DROP)) w->ended = now; break;
         default: break;
         }

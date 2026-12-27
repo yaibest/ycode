@@ -89,6 +89,11 @@ yc_work *yc_lead_work(const yc_lead *l, int64_t id);   /* NULL: none such among 
  * characters are left. malloc'd, at most n bytes and a NUL */
 char *yc_said_fold(const char *s, size_t n, size_t *len, int *chars);
 bool yc_said_in(const char *folded, size_t nfolded, const char *message, size_t n);   /* those words are in this message */
+/* The person's messages in a conversation, the newest first (n): the sentence of theirs that has it wait with the work, or show a plan first, when they have
+ * not said since to go on. A line, at most YC_SAID_HELD bytes, malloc'd; NULL none. By the words that people use for it, in Chinese and English: one in
+ * other words is for the agent to notice (yc_work_awaits) */
+#define YC_SAID_HELD 200
+char *yc_said_held(const char *const *said, int n);
 const char *yc_said_find(const char *all, size_t n, const char *folded, size_t nfolded);   /* where, both folded; NULL nowhere */
 
 /* ---- pushrule.c, pure ---- */
@@ -132,6 +137,7 @@ typedef struct {
     char *(*who)(void *u, const char *name, char **no);       /* a role or agent as yc_work's who; NULL and why not */
 } yc_change_ask;
 
+const char *yc_work_stays(const yc_work *w);   /* only the person has it go on: why, in a line for an agent. NULL: not so */
 typedef struct { yc_change c[YC_WORK_CHANGES]; int n; } yc_changes;
 /* set_work's arguments: all of it can be done as the list is, or false and every mistake, a line each, in *no */
 bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out, yb_buf *no);
@@ -141,7 +147,7 @@ void yc_changes_free(yc_changes *c);
 enum {                                 /* what happens to an item */
     YC_WE_YES = 1,                     /* an idea: the person wants it */
     YC_WE_GO,                          /* the person starts it (an idea, one put off: and wants it) */
-    YC_WE_LATER, YC_WE_READY,          /* put off; not any more */
+    YC_WE_LATER, YC_WE_READY,          /* put off (also one that WAITs for their word); not any more, and one of those begins */
     YC_WE_OPEN,                        /* the program starts it: only the one that waits for nothing (YC_WAIT_NOW) */
     YC_WE_HELD,                        /* it could not yet: its setup is not agreed to (command) */
     YC_WE_OPENED,                      /* its conversation is there (thread) */
@@ -163,6 +169,7 @@ enum {                                 /* what happens to an item */
                                         * to judge it. Once: not one that was back like that, or was told so since it was last back */
     YC_WE_NUDGE,                       /* it is the main conversation's to decide, and that has long been at rest and said nothing of it: it is told once more */
     YC_WE_SILENT,                      /* ... nor did it then, or it reads nothing: the person's to decide. Both until it stands otherwise: then it is asked anew */
+    YC_WE_WAIT,                        /* handed over, and the person had told it to wait: it does not begin until they say so (READY; a word of theirs to it, by which it judges itself) */
     YC_WES
 };
 bool yc_work_on(yc_lead *l, yc_work *w, int event);    /* false: not to an item as this one is; nothing changed */
@@ -230,6 +237,9 @@ char *yc_work_before(const yc_work *done);                  /* one that is merge
 /* to its conversation, in the middle of it or after: what is wrong with what it did, or how to go on (wrong; NULL nothing), and what of its item is
  * other than it was told (untold, told); person: they say it themselves */
 char *yc_work_word(const yc_work *w, const char *wrong, bool person);
+char *yc_work_begin(const yc_work *w);                      /* to its conversation, that waited for the person's word: they say that it begins; and what is untold */
+/* what it wrote says that it waits for the person's word, as its order has it say that: what for (it stands in said); NULL it does not, or for nothing */
+const char *yc_work_awaits(const char *said);
 /* to its conversation: nothing of it is committed (w->files: what is changed). left: those that ycode does not commit by itself, and why; why: git's words when
  * it could not; NULL */
 char *yc_work_urge(const yc_work *w, const char *left, const char *why);

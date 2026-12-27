@@ -14,6 +14,8 @@
 #define HEARD_BYTES (1u << 20)    /* ... and so much of them, with the words the list has already: older ones are not found */
 #define HANDED_FIRST (3u << 10)   /* bytes of the first thing they said in one they hand over, at most: what it is about ... */
 #define HANDED_LAST (3u << 9)     /* ... and of each of the last: where it stands. The rest is in the conversation */
+#define HELD_MESSAGES 5           /* of the person's, the newest, that are looked at for a word to wait ... */
+#define HELD_BYTES (8u << 10)     /* ... and so much of each */
 #define FEW_CHARS 8               /* fewer ("yes", "do it") hold only for what is being talked of: the last message, and what was said since */
 
 /* ---- its part, the list ---- */
@@ -178,6 +180,21 @@ int yc_lead_their_words(const yc_thread *t, yc_said out[YC_LEAD_HANDED_SAIDS]) {
 #undef THEIRS
     for (int i = 0; i < n; i++) out[i] = kept_of(t, &t->items[at[i ? n - i : 0]], i ? HANDED_LAST : HANDED_FIRST);
     return n;
+}
+
+char *yc_lead_held(const yc_thread *t, const char *folder) {
+    char *said[HELD_MESSAGES];
+    int n = 0;
+    for (int i = t->nitems - 1; i >= 0 && n < HELD_MESSAGES; i--) {
+        const yc_item *it = &t->items[i];
+        size_t len;
+        if (it->kind == IT_TOOL && it->status != TS_FAILED && it->status != TS_SKIPPED && yc_lead_wrote(it->detail, folder)) break;   /* (whatever they said before that is over) */
+        const char *s = it->kind == IT_PERMISSION ? NULL : spoken(t, it, &len);
+        if (s && len) said[n++] = yb_strndup(s, yb_utf8_cut(s, len, HELD_BYTES));
+    }
+    char *held = yc_said_held((const char *const *)said, n);
+    while (n) free(said[--n]);
+    return held;
 }
 
 bool yc_lead_person_spoke(const yc_thread *t) {

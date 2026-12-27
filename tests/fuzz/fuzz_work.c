@@ -1,5 +1,6 @@
 /* The list of work (core/lead/, plan 30): any bytes as set_work's arguments, on a list that has an item in every state (the
- * first byte: which of the four; what is set beside); as the person's words and the message they are looked for in; as a
+ * first byte: which of the four; what is set beside); as the person's words and the message they are looked for in, and as what they
+ * said of waiting with it, or its agent; as a
  * column of an item's row, and of a list's; as what git says of its files, and of those not committed. A call is refused with a reason or done whole, and
  * after it every item says whom it waits for; what agents are told is text in its bounds; what the clients get is JSON. */
 #include "core/lead/lead.h"
@@ -71,6 +72,7 @@ static void call(uint8_t how, const char *json, size_t n) {
         if (i < YC_WORK_MERGED) continue;
         if (w->state <= YC_WORK_QUEUED) w->after[w->nafter++] = 2;
         w->flags |= w->state == YC_WORK_DOING ? YC_WORKF_HALT : w->state == YC_WORK_BACK ? YC_WORKF_TAKEN : 0;
+        if (untold && (how & 80)) w->flags |= w->state == YC_WORK_QUEUED ? YC_WORKF_LATER : how & 16 ? YC_WORKF_WAITS | YC_WORKF_LATER : YC_WORKF_WAITS;   /* the person had told it to wait */
         w->fails = YC_WORK_FAILS;
         w->backs = YC_WORK_BACKS;
     }
@@ -84,6 +86,8 @@ static void call(uint8_t how, const char *json, size_t n) {
     if (ok) {
         yc_changes_do(l, &c, &last, 5);
         for (int i = 0; i < c.n; i++) if (c.c[i].id && !yc_lead_work(l, c.c[i].id) && c.c[i].id != 90 && c.c[i].id != 91) abort();   /* (a decision may be about one that is over) */
+        for (int id = YC_WORK_MERGED + 1; id <= 2 * YC_WORK_MERGED && !(how & 160); id++)   /* (nobody but the person has one of those begin) */
+            if ((how & 80) && (id + (how >> 5) - 1) % 4 == YC_WORK_HANDED && (id - 1 - YC_WORK_MERGED == YC_WORK_QUEUED || id - 1 - YC_WORK_MERGED == YC_WORK_DOING) && !yc_work_stays(yc_lead_work(l, id))) abort();
     }
     yc_changes_free(&c);
     yc_lead_sweep(l);
@@ -106,6 +110,7 @@ static void call(uint8_t how, const char *json, size_t n) {
                                            .told = w->brief, .left = how & 64 ? w->brief : NULL, .nleft = 3, .gone = how & 128 ? "" : NULL }), 128u << 10);
         text(yc_work_word(w, how & 8 ? "wrong" : NULL, how & 16), 128u << 10);
         text(yc_work_before(w), 4096);
+        text(yc_work_begin(w), 128u << 10);
         shown(w);
     }
     size_t at, len;
@@ -213,6 +218,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (folded && !yc_said_in(f, folded, in, words)) abort();   /* they are in themselves */
         yc_said_in(f, folded, in + words, n - words);
         free(f); free(g);
+        char *const said[] = { yb_strndup(in, words), yb_strndup(in + words, (n - words) / 2), yb_strndup(in + words + (n - words) / 2, n - words - (n - words) / 2), NULL, "x" };
+        for (int k = 0; k < 3; k++) {
+            char *held = yc_said_held((const char *const *)said + k, 5 - k);
+            if (held && !*held) abort();
+            if (held) text(held, YC_SAID_HELD);
+            const char *awaits = yc_work_awaits(said[k]);
+            if (awaits && (awaits < said[k] || awaits > said[k] + strlen(said[k]))) abort();
+        }
+        for (int k = 0; k < 3; k++) free(said[k]);
         return 0;
     }
     char *json = yb_strndup(in + 1, n - 1);

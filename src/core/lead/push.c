@@ -74,6 +74,7 @@ typedef struct {
     char *tree, *base;                     /* its worktree, and the commit it began from; NULL: the project's own folder, nothing is counted */
     char *begun, *refs, *index, *title;    /* yc_work.begun; its checkpoints' names; for commit.c; the message when it wrote none */
     bool whole, commit;                    /* the worktree was made for the item; its turn ended well: what it changed is committed */
+    bool may_wait;                         /* the person may have told it to wait: then it says so, and nothing is done yet (yc_work_awaits) */
     bool read;                             /* (from here on: what was found) */
     char *said, *error;
     bool failed;
@@ -116,7 +117,7 @@ static void gather_work(void *u) {
     j->c.first = first;
     j->c.whole = j->whole;
     j->c.index = j->index;
-    j->c.message = !j->commit || j->failed ? NULL : message ? message : j->title;
+    j->c.message = !j->commit || j->failed || (j->may_wait && yc_work_awaits(j->said)) ? NULL : message ? message : j->title;
     yc_lead_commit(&j->c);
     free(first);
     free(message);
@@ -210,6 +211,13 @@ static void settle(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
         held_up(l, w, t, stopped ? YC_T("core-work-stopped") : j->error, j, !stopped);
         return;
     }
+    const char *awaits = j->may_wait ? yc_work_awaits(j->said) : NULL;
+    if (awaits && yc_work_on(l, w, YC_WE_WAIT)) {   /* they had told it to wait, and that still holds: theirs to say when */
+        free(w->report);
+        w->report = yb_strdup(awaits);
+        spent(l, w, YC_WL_HELD, YC_BY_WORKER, w->report);
+        return;
+    }
     if (urged(l, w, t, j)) return;
     char *account = w->flags & YC_WORKF_URGED ? yc_work_account(w->report, j->said) : NULL;
     if (!yc_work_on(l, w, YC_WE_END)) { free(account); return; }
@@ -274,6 +282,7 @@ static void gather(yc_lead *l, yc_work *w, yc_thread *t) {
         j->whole = w->source != YC_WORK_HANDED || w->was;
         j->commit = w->state == YC_WORK_DOING && !w->stopping && (t->ended_at <= 0 || t->last_end == YC_END_DONE);
     }
+    j->may_wait = w->source == YC_WORK_HANDED && !(w->flags & YC_WORKF_GOAHEAD);
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND, .seconds = j->commit ? COMMIT_SECS : GIT_SECS }, gather_work, gather_after, j);
 }
 
@@ -532,7 +541,7 @@ static void lost(yc_lead *l, yc_work *w) {   /* its conversation is deleted */
     w->job = 0;
     w->stopping = false;
     yc_leads_count.lost++;
-    if (!doing) return;   /* (judged, merged and dropped without it) */
+    if (!doing || w->state != YC_WORK_STUCK) return;   /* (judged, merged and dropped without it; or it had not begun) */
     yb_replace(&w->report, YC_T("core-work-lost"));
     spent(l, w, YC_WL_STUCK, YC_BY_PERSON, w->report);
     report(l, w, NULL, NULL);
@@ -562,6 +571,7 @@ static void look_at(yc_lead *l, yc_work *w, double now, bool anew) {   /* anew: 
         return;
     }
     w->permit = t->pending > 0;
+    if (w->flags & YC_WORKF_HALT) yc_limit_off(t);   /* it goes on when the person says so, not when that resets */
     w->until = t->limit_until;
     if ((w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)) || w->job || runs(t)) return;
     if (t->wt_state == YC_WT_MISSING || t->wt_state == YC_WT_DELETED) { held_up(l, w, t, YC_T("core-work-no-folder"), NULL, true); return; }
@@ -680,10 +690,10 @@ void yc_leads_tick(void) {
 
 /* ---- what is told of the conversations ---- */
 
-void yc_lead_turn_began(yc_thread *t, const char *text) {
+void yc_lead_turn_began(yc_thread *t, bool theirs, const char *text) {
     yc_lead *l = NULL;
     yc_work *w = yc_lead_work_of(t, &l);
-    if (!w) return;
+    if (!w || (!theirs && (w->flags & YC_WORKF_HALT))) return;
     w->job = 0;   /* (what was being looked at is another thing now) */
     w->stopping = false;
     if (w->making) {

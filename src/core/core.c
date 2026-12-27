@@ -406,6 +406,7 @@ void yc_chain_save(yc_thread *t) {
 static int msg_from;            /* YC_FROM_*: who the message cmd_message or cmd_prompt takes now is from (the person's by default) */
 static const char *msg_cards;   /* J60: its cards (a JSON array) when it comes from another thread, NULL the person's own */
 static bool continuing;         /* J50: the message cmd_prompt takes now is "continue" itself (no notice put before it) */
+static bool limit_reset;        /* ... is ycode's, for a turn that hit a usage limit */
 const char *yc_answer_reason;   /* J52: why ycode answered a request itself (core_internal.h) */
 /* J50: what an agent cut off when the app went is told, with "continue" or before the next message (agent-facing: English) */
 #define YC_CONTINUE_NOTICE "[From ycode: the app was restarted while you were working. Tools that were running were cut off, and " \
@@ -754,6 +755,11 @@ static bool went_as(yc_thread *t, const char *said, const char *text) {   /* wha
 /* the person's own words, or an automation of theirs: from here it may start as many threads as one may (mcp.c MCP_STARTS) */
 static void spoken_to(yc_thread *t, int from) { if ((yc_from_owner(from) && !msg_cards) || from == YC_FROM_AUTO) t->starts = 0; }
 
+static void spoken_into(yc_thread *t, const char *text) {   /* ... into its running turn */
+    spoken_to(t, msg_from);
+    if (yc_from_owner(msg_from) && !msg_cards) yc_lead_turn_began(t, true, text);   /* plan 30 */
+}
+
 /* into the running turn: shown as the person's (no turn of its own); false when the agent cannot take it now */
 static bool steer(yc_thread *t, const char *text, const char *files_json) {
     if (!t->drv || !t->driver->steer || text[0] == '/') return false;   /* a command would replace the agent's task */
@@ -764,7 +770,7 @@ static bool steer(yc_thread *t, const char *text, const char *files_json) {
         if (files_json && strcmp(files_json, "[]")) s->input = yb_strdup(files_json);
         yc_item_emit(t, s);
         yc_item_save(t, s);
-        spoken_to(t, msg_from);
+        spoken_into(t, text);
         yc_sendtr_start(t, s->seq, lang);   /* then yc_steer_item */
         return true;
     }
@@ -773,7 +779,7 @@ static bool steer(yc_thread *t, const char *text, const char *files_json) {
     bool ok = steer_agent(t, text, &f);
     files_free(&f);
     if (!ok) return false;
-    spoken_to(t, msg_from);
+    spoken_into(t, text);
     yc_item *s = yc_item_new(t, IT_STEER);
     yb_buf_puts(&s->text, text);
     if (files_json && strcmp(files_json, "[]")) s->input = yb_strdup(files_json);
@@ -1110,7 +1116,9 @@ static void check_limits(void) {
         char *files = !output && last_user >= 0 ? yb_strdup(t->items[last_user].input) : NULL;
         limit_done(t);
         msg_from = t->turn_from;   /* (going on: the turn's own) */
+        limit_reset = true;
         if (latest) cmd_message(t, again ? again : "Continue where you left off.", files, false);
+        limit_reset = false;
         msg_from = YC_FROM_OWNER;
         free(again);
         free(files);
@@ -2036,7 +2044,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     t->turn_from = prompt_is_report ? YC_FROM_AGENT : msg_from;
     spoken_to(t, t->turn_from);
     if (yc_from_owner(t->turn_from)) yc_asks_owner_spoke(t, text);   /* BT7 */
-    yc_lead_turn_began(t, yc_from_owner(t->turn_from) && !msg_cards ? text : NULL);   /* plan 30 */
+    yc_lead_turn_began(t, yc_from_owner(t->turn_from), yc_from_owner(t->turn_from) && !msg_cards && !limit_reset ? text : NULL);   /* plan 30 */
     t->counts_dirty = true;
     yc_set_status(t, TH_STARTING);
     int seq = u->seq;

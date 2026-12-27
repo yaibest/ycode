@@ -1186,6 +1186,8 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
             free(ok);
             return;
         }
+        char *stays = yc_lead_stays(t, caller);
+        if (stays) { send_tool(c, id, stays, true); free(stays); return; }
         if (!yc_driven_may_send(t)) {   /* J17: the person is asked first */
             yc_add_note(caller, IT_INFO, YC_T("core-driven-cap"));
             send_tool(c, id, "It has run 10 turns in a row on your messages: ask the person before you go on.", true);
@@ -1195,6 +1197,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         bool busy = t->status == TH_RUNNING || t->status == TH_STARTING;
         bool can_steer = steer && busy && t->driver && t->driver->steer && (t->driver != &YA_DRIVER_ACP || ya_acp_can_steer(t));
         if (!item) t->report_quiet = false;   /* (one of the list's: the list tells of it, with what it changed) */
+        else yc_lead_goes(t);
         yc_driven_send(t, msg, steer);
         char *text = yb_printf("Sent to thread %lld%s. Its report comes to you when the turn ends.", (long long)t->id,
                                !busy ? "; it starts now" : can_steer ? " into its running turn" : steer ? "; this agent cannot be steered, so it is queued after the running turn" : "; queued after its running turn");

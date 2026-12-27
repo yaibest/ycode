@@ -82,6 +82,15 @@ typedef struct { int64_t thread; char *say; const char *card; bool stop, gone; }
 /* the one at work on it is told what it is now. (One that does not know yet that it does an item: with that) */
 static bool tells(const yc_work *w) { return w->untold && w->state == YC_WORK_DOING && w->thread && !(w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_TELL)); }
 
+/* It waited for the person's word, and has it: what its conversation is told. NULL: that does not know yet that it does an item, and is told all of it next */
+static char *begun(yc_work *w) {
+    if (w->flags & YC_WORKF_TELL) return NULL;
+    char *s = yc_work_begin(w);
+    w->untold = 0;
+    w->told = w->nsaid;
+    return s;
+}
+
 /* what came of one of the changes, a line for the agent that asked for it */
 static void said_done(yb_buf *did, const yc_change *x, const yc_work *w, int was, bool held, bool stopped) {
     if (!did) return;
@@ -97,13 +106,14 @@ static void said_done(yb_buf *did, const yc_change *x, const yc_work *w, int was
         then = w->state != YC_WORK_IDEA ? "added" : x->said ? "added: the words in said are not in what the person wrote, so it waits for their yes" : "added: nobody asked for it, so it waits for the person's yes";
         break;
     case YC_WC_CHANGE:
-        then = was == YC_WORK_IDEA && w->state != YC_WORK_IDEA ? "changed: the person asked for it, so it needs no yes any more" : held && (x->has & YC_WH_WHO) && w->state == YC_WORK_QUEUED ? "changed: another conversation takes it over"
+        then = was == YC_WORK_IDEA && w->state != YC_WORK_IDEA ? "changed: the person asked for it, so it needs no yes any more"
+             : held && (x->has & YC_WH_WHO) && w->state == YC_WORK_QUEUED ? w->flags & YC_WORKF_LATER ? "changed: another conversation takes it over, once the person says that it begins" : "changed: another conversation takes it over"
              : tells(w) ? "changed: the one who does it is told" : "changed";
         break;
     case YC_WC_JUDGE:
         then = x->pass ? w->state == YC_WORK_MERGED ? "passed: nothing of it is to be merged, it is finished" : "passed" : w->state == YC_WORK_DOING ? "returned: its conversation goes on with it" : "returned";
         break;
-    case YC_WC_START: then = held ? "starts again, with another conversation" : "set to start"; break;
+    case YC_WC_START: then = held && w->state == YC_WORK_DOING ? "begins: its conversation is told so" : held ? "starts again, with another conversation" : "set to start"; break;
     case YC_WC_DROP: then = stopped ? "dropped, and its conversation is stopped" : "dropped"; break;
     default: return;
     }
@@ -156,7 +166,7 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
         case YC_WC_CHANGE:
             yc_lead_log(l, w, YC_WL_CHANGED, whose, 0, NULL);
             if (was[i].state == YC_WORK_IDEA && w->state != YC_WORK_IDEA) yc_lead_log(l, w, YC_WL_YES, whose, 0, NULL);
-            if (held && (x->has & YC_WH_WHO) && w->state == YC_WORK_QUEUED) yc_lead_log(l, w, YC_WL_AGAIN, whose, 0, NULL);
+            if (held && (x->has & YC_WH_WHO) && w->state == YC_WORK_QUEUED && !(w->flags & YC_WORKF_LATER)) yc_lead_log(l, w, YC_WL_AGAIN, whose, 0, NULL);
             break;
         case YC_WC_JUDGE:
             yc_lead_log(l, w, x->pass ? YC_WL_PASSED : YC_WL_RETURNED, whose, 0, x->why);
@@ -168,6 +178,10 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
             break;
         case YC_WC_START:
             if (w->state == YC_WORK_QUEUED) yc_lead_log(l, w, held ? YC_WL_AGAIN : YC_WL_GO, whose, 0, NULL);
+            else if (held && w->state == YC_WORK_DOING) {
+                yc_lead_log(l, w, YC_WL_GO, whose, 0, NULL);
+                todo[n++] = (deed){ .thread = w->thread, .say = begun(w), .card = YC_CARD_MORE };
+            }
             break;
         case YC_WC_DROP:
             yc_lead_log(l, w, YC_WL_DROPPED, whose, 0, x->why);
@@ -353,9 +367,14 @@ void yc_work_cmd(const yc_msg *m) {
     else if (m->i1 == YC_WORKCMD_SAY) why = say(l, w, m->s1);
     else if (m->i1 == YC_WORKCMD_AGREE) why = agree(w->project, w->command, m->s1);
     else if (m->i1 > 0 && m->i1 < (int)(sizeof plain / sizeof plain[0]) && plain[m->i1].event) {
+        const bool begins = m->i1 == YC_WORKCMD_READY && (w->flags & YC_WORKF_WAITS);
         why = yc_work_on(l, w, plain[m->i1].event) ? YC_LEADNO_OK : YC_LEADNO_NOW;
         if (why == YC_LEADNO_OK) {
-            yc_lead_log(l, w, plain[m->i1].log, YC_BY_PERSON, 0, NULL);
+            yc_lead_log(l, w, begins ? YC_WL_GO : plain[m->i1].log, YC_BY_PERSON, 0, NULL);
+            yc_thread *t = begins ? yc_thread_get(w->thread) : NULL;
+            char *say = t ? begun(w) : NULL;
+            if (say) yc_work_say(t, say, YC_CARD_MORE);
+            free(say);
             if (yc_work_over(w->state)) {
                 w->ended = (int64_t)time(NULL);
                 if (plain[m->i1].log != YC_WL_MERGED) yc_lead_log(l, w, YC_WL_MERGED, YC_BY_APP, 0, NULL);   /* (looked at, and nothing of it is to be merged) */
@@ -364,6 +383,21 @@ void yc_work_cmd(const yc_msg *m) {
     }
     if (why == YC_LEADNO_OK) { yc_lead_save(l); yc_lead_due(l); }
     answer(m, id, why);
+}
+
+char *yc_lead_stays(const yc_thread *t, const yc_thread *by) {
+    const yc_work *w = yc_lead_work_of(t, NULL);
+    const char *why = w ? yc_work_stays(w) : NULL;
+    return why && !yc_lead_person_spoke(by) ? yb_printf("Thread %lld does #%lld, and %s.", (long long)t->id, (long long)w->id, why) : NULL;
+}
+
+void yc_lead_goes(const yc_thread *t) {
+    yc_lead *l = NULL;
+    yc_work *w = yc_lead_work_of(t, &l);
+    if (!w || !yc_work_stays(w) || (!yc_work_on(l, w, YC_WE_READY) && !yc_work_on(l, w, YC_WE_TURN))) return;
+    yc_lead_log(l, w, YC_WL_GO, YC_BY_LEAD, 0, NULL);
+    yc_lead_save(l);
+    yc_lead_due(l);
 }
 
 /* ---- a conversation the person takes over ---- */

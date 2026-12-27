@@ -42,7 +42,7 @@ yc_wait yc_work_waits(const yc_lead *l, const yc_work *w) {
     if (yc_work_over(w->state)) return (yc_wait){ YC_FOR_NOBODY, YC_WAIT_NOTHING, 0 };
     if (w->flags & YC_WORKF_TAKEN) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_TAKEN, 0 };
     if (w->permit) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_PERMIT, 0 };
-    if (w->flags & YC_WORKF_HALT) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_STOPPED, 0 };
+    if (w->flags & YC_WORKF_HALT) return (yc_wait){ YC_FOR_PERSON, !(w->flags & YC_WORKF_WAITS) ? YC_WAIT_STOPPED : w->flags & YC_WORKF_LATER ? YC_WAIT_LATER : YC_WAIT_HELD, 0 };
     switch (w->state) {
     case YC_WORK_IDEA: return (yc_wait){ YC_FOR_PERSON, YC_WAIT_YES, 0 };
     case YC_WORK_QUEUED: {   /* the first that holds, in the order the person would have to undo them */

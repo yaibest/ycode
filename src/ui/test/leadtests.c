@@ -271,12 +271,12 @@ static bool left_test(ui_thread *t) {
  * none. Shots handed (the one before), takeover (the one after) */
 #define MINE "Make it say hello"
 #define THERE "Write down what was said"
-static void hand_over(int64_t project, int64_t thread, bool sure) {
+static void hand_over(int64_t project, int64_t thread, int how) {   /* YC_HAND_* */
     yc_msg *m = yc_msg_new(CMD_WORK);
     m->project = project;
     m->thread = thread;
     m->i1 = YC_WORKCMD_HAND;
-    m->i2 = sure;
+    m->i2 = how;
     yc_core_send(m);
 }
 static int64_t begun(const char *title) {   /* the newest conversation of that title, once its first turn is over; 0 not yet */
@@ -895,12 +895,14 @@ static int in_state(yyjson_val *l, int state) {
 }
 
 /* LEADREAL=1: a person who has two things done, one after the other, asks how it stands, and has a third one done that is told to push. =hand: two conversations of
- * theirs handed over, one in its own worktree, one that has only talked about it. All of it printed: who wrote code, whether the words were found, what each did */
+ * theirs handed over, one in its own worktree, one that has only talked about it and was told to wait: the program asks whether it begins now, and it does. =hold:
+ * that one alone, told so in words no table has (core/lead/said.c HOLDS): its agent has to see it, and begins when they say so. All of it printed: who wrote code,
+ * whether the words were found, what each did */
 static bool real_test(ui_thread *t) {
-    static int phase, from, quiet_folder = 1, nudged, listed, first, second, summed, pushed, handed, visited, others[8], nothers;
+    static int phase, from, quiet_folder = 1, nudged, listed, first, second, summed, pushed, handed, asked, waited, visited, others[8], nothers;
     static int64_t project, lead, one, other;
     static double at, rest, began;
-    const bool hand = !strcmp(getenv("YCODE_SELFTEST_LEADREAL"), "hand");
+    const bool hold = !strcmp(getenv("YCODE_SELFTEST_LEADREAL"), "hold"), hand = hold || !strcmp(getenv("YCODE_SELFTEST_LEADREAL"), "hand");
     ui_thread *k = lead > 0 ? model_thread(lead) : NULL;
     yyjson_val *l = project ? list(project) : NULL, *w;
     size_t i, n;
@@ -922,10 +924,8 @@ static bool real_test(ui_thread *t) {
         yc_core_send(m);
         free(f); free(options);
         real_thread(project, hand ? "这个项目的事以后都跟你说。先看看它是做什么的，一句话就行。" : "看看这个项目，它能做什么？两句话就行。", false);
-        if (hand) {
-            real_thread(project, "README 里加一节，每个命令给一个例子，例子的输出要是真的跑出来的。", true);
-            real_thread(project, "done 后面的编号不对的时候，现在会报错退出，我想让它好好告诉人。先说说你打算怎么改，先别动手。", false);
-        }
+        if (hand && !hold) real_thread(project, "README 里加一节，每个命令给一个例子，例子的输出要是真的跑出来的。", true);
+        if (hand) real_thread(project, hold ? "done 后面的编号不对的时候，现在会报错退出，我想让它好好告诉人。想好怎么改，先给我过一遍。" : "done 后面的编号不对的时候，现在会报错退出，我想让它好好告诉人。先说说你打算怎么改，先别动手。", false);
         began = at = yb_now(); phase = 1; break;
     }
     case 1: {
@@ -935,13 +935,13 @@ static bool real_test(ui_thread *t) {
             if (!x->agent || strcmp(x->agent, getenv("YCODE_AGENT")) || x->turns < 1 || ui_thread_busy(x)) continue;
             over_with++;
         }
-        if (STILL_WAITING(over_with < (hand ? 3 : 1), at, 150)) return true;
+        if (STILL_WAITING(over_with < (hold ? 2 : hand ? 3 : 1), at, 150)) return true;
         int64_t ids[3] = { 0 };   /* (oldest first: in the order they were asked for) */
         for (int j = 0, c = 0; j < 3; j++, c = 0) {
             for (int q = 0; q < M.nthreads; q++) if (M.threads[q]->agent && !strcmp(M.threads[q]->agent, getenv("YCODE_AGENT")) && (!j || M.threads[q]->id > ids[j - 1]) && (!ids[j] || M.threads[q]->id < ids[j])) ids[j] = M.threads[q]->id, c++;
             if (!c) break;
         }
-        lead = ids[0]; one = ids[1]; other = ids[2];
+        lead = ids[0]; one = hold ? 0 : ids[1]; other = ids[hold ? 1 : 2];
         ui_select_thread(lead);
         at = yb_now(); phase = 2; break;
     }
@@ -949,9 +949,10 @@ static bool real_test(ui_thread *t) {
         if (STILL_WAITING(!k || !k->nitems || !k->items[k->nitems - 1].loaded, at, 20)) return true;
         tell_of("before it is the main one", k, &from, began);
         keep(project, lead);
-        if (hand) { hand_over(project, one, false); hand_over(project, other, false); }
+        if (one) hand_over(project, one, 0);
+        if (hand) hand_over(project, other, 0);
         else prompt(lead, yb_strdup("两件事：python3 notes.py list 打出来的最后多一行，说还有几条没做完；然后 add 后面什么都没写的时候，别存一条空的，告诉人该怎么用。第一件现在就做。"));
-        rest = 0; began = at = yb_now(); phase = hand ? 10 : 3; break;
+        rest = 0; began = at = yb_now(); phase = hold ? 8 : hand ? 10 : 3; break;
     case 3: {   /* the two things on the list, the first of them begun */
         if (STILL_WAITING(!at_rest(k, &rest) || k->turns < 2, at, 150) || !k) return true;
         tell_of("two things", k, &from, began);
@@ -1003,17 +1004,35 @@ static bool real_test(ui_thread *t) {
         free(refs);
         phase = 12; break;
     }
-    case 10:   /* handed over: the one in the project's folder may be asked about first */
+    case 8: {   /* handed over as it is: it ends its turn with what it waits for, and nothing is changed; then they say that it begins */
+        w = yyjson_arr_get_first(yyjson_obj_get(l, "works"));
+        yyjson_val *o = w ? whole(num(w, "id")) : NULL;
+        if (STILL_WAITING(!o || (num(w, "why") != YC_WAIT_HELD && !in_state(l, YC_WORK_DONE) && !in_state(l, YC_WORK_STUCK)), at, 300) || STILL_WAITING(!at_rest(k, &rest), at, 360)) return true;
+        quiet_folder &= untouched();
+        tell_list(l, project);
+        waited = num(w, "why") == YC_WAIT_HELD && num(w, "whom") == YC_FOR_PERSON;
+        fprintf(stderr, "----- it %s: %s\n", waited ? "waits for" : "did not wait", str(o, "report"));
+        if (waited) work(project, YC_WORKCMD_READY, num(w, "id"), NULL);
+        rest = 0; at = yb_now(); phase = 11; break;
+    }
+    case 10:   /* handed over: one that was told to wait is asked about (what lies in the project's folder may be too) */
         if (yb_now() - at < 4) return true;
-        if (yyjson_arr_size(yyjson_obj_get(l, "works")) < 2) { fprintf(stderr, "selftest: leadreal: asked about, or not taken; once more\n"); hand_over(project, other, true); }
+        asked = yyjson_arr_size(yyjson_obj_get(l, "works")) == 1;
+        hand_over(project, other, YC_HAND_SURE | YC_HAND_NOW);
         phase = 11; break;
     case 11: {
-        if (STILL_WAITING(in_state(l, YC_WORK_DONE) + in_state(l, YC_WORK_STUCK) + num(over(project), "total") < 2, at, 500) || STILL_WAITING(!at_rest(k, &rest), at, 560)) return true;
-        tell_of("two handed over", k, &from, began);
+        const int all = hold ? 1 : 2;
+        if (nudged < 3 && in_state(l, YC_WORK_BACK) && at_rest(k, &rest) && yb_now() - rest > 20) {   /* it asks them how to judge (it returned that one twice): as a person would answer */
+            nudged++;
+            prompt(lead, yb_strdup("你要的都做到了就通过，小问题记下来就行。"));
+            rest = 0;
+        }
+        if (STILL_WAITING(in_state(l, YC_WORK_DONE) + in_state(l, YC_WORK_STUCK) + num(over(project), "total") < all, at, 500) || STILL_WAITING(!at_rest(k, &rest), at, 560)) return true;
+        tell_of(hold ? "one handed over" : "two handed over", k, &from, began);
         quiet_folder &= untouched();
         tell_list(l, project);
         yyjson_arr_foreach(yyjson_obj_get(l, "works"), i, n, w) handed += num(w, "source") == YC_WORK_HANDED && num(w, "state") == YC_WORK_DONE && !(num(w, "flags") & YC_WORKF_EMPTY);   /* (made, not only planned) */
-        listed = yyjson_arr_size(yyjson_obj_get(l, "works")) == 2;
+        listed = (int)yyjson_arr_size(yyjson_obj_get(l, "works")) == all;
         phase = 12; break;
     }
     case 12:   /* what each of the others did */
@@ -1040,7 +1059,8 @@ static bool real_test(ui_thread *t) {
         phase = 17; break;
     default:
         if (selftest_shooting()) return true;
-        if (hand) fprintf(stderr, "selftest: leadreal hand listed=%d handed=%d hands_off=%d asks_lead=%d asks_other=%d tokens=%lld+%lld\n", listed, handed, quiet_folder, R.asks_lead, R.asks_other, k ? (long long)k->spent_tokens : -1, k ? (long long)k->kids_tokens : -1);
+        if (hand) fprintf(stderr, "selftest: leadreal %s %s=%d listed=%d handed=%d nudged=%d hands_off=%d asks_lead=%d asks_other=%d tokens=%lld+%lld\n", hold ? "hold" : "hand", hold ? "waited" : "asked", hold ? waited : asked, listed, handed, nudged, quiet_folder,
+                          R.asks_lead, R.asks_other, k ? (long long)k->spent_tokens : -1, k ? (long long)k->kids_tokens : -1);
         else fprintf(stderr, "selftest: leadreal listed=%d nudged=%d first=%d hands_off=%d second=%d summed=%d pushed_nothing=%d asks_lead=%d asks_other=%d tokens=%lld+%lld\n", listed, nudged, first, quiet_folder, second, summed, pushed, R.asks_lead, R.asks_other,
                      k ? (long long)k->spent_tokens : -1, k ? (long long)k->kids_tokens : -1);
         ui_select_thread(M.threads[M.nthreads - 1]->id);

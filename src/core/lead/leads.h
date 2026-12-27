@@ -57,7 +57,9 @@ void yc_leads_start(void);                      /* conversations can be started 
 void yc_leads_tick(void);                       /* each second */
 void yc_leads_run(void);                        /* those that are due, now (tests; the loop does it by itself) */
 void yc_lead_due(yc_lead *l);
-void yc_lead_turn_began(struct ya_conv *t, const char *text);   /* text: what the person themselves said to it; NULL it was not them */
+/* A turn of it began, or words went into the one that runs. theirs: the person's doing. What waits for them waits on otherwise: a report that woke it, another
+ * conversation's message, its agent by itself when what it had left running was done. text: what they said to it themselves, NULL nothing */
+void yc_lead_turn_began(struct ya_conv *t, bool theirs, const char *text);
 void yc_lead_turn_ended(struct ya_conv *t);
 void yc_lead_changed(const struct ya_conv *t);  /* it stops at something only the person can answer, or its account's limit; or not any more */
 void yc_lead_settled(const struct ya_conv *t);  /* its worktree is there, or could not be made */
@@ -90,6 +92,7 @@ void yc_lead_commit(yc_lead_commits *c);
 void yc_lead_commits_free(yc_lead_commits *c);
 
 /* ---- handover.c: a conversation of the person's becomes an item (LD9) ---- */
+bool yc_lead_wrote(const char *detail, const char *folder);   /* a tool's row says that it changed a file in there (a plan its agent keeps elsewhere is none of the work) */
 void yc_lead_hand_cmd(const yc_msg *m);         /* CMD_WORK, HAND; its conversation's items are in */
 void yc_lead_take_over(yc_lead *l, yc_work *w, struct ya_conv *t);   /* t goes on with what w->was began: that is read, and what is not committed there; then it is told (yc_lead_order_with) */
 /* the first checkpoint of a conversation (refs: its checkpoints' names, up to the number): how the folder was before its first turn there. NULL none. On the pool */
@@ -129,8 +132,11 @@ bool yc_lead_person_spoke(const struct ya_conv *t);   /* its turn answers the pe
 /* what the person said in one they hand over, for the item it becomes: the first of it and the last, the oldest first, long ones cut. How many; malloc'd texts */
 #define YC_LEAD_HANDED_SAIDS 4                  /* (of YC_WORK_SAIDS: there is room for what they say of it later) */
 int yc_lead_their_words(const struct ya_conv *t, yc_said out[YC_LEAD_HANDED_SAIDS]);
+char *yc_lead_held(const struct ya_conv *t, const char *folder);   /* they had it wait, or show a plan first, and it has changed nothing in the folder since: their words (yc_said_held); NULL */
 
 /* ---- lead.c: what is asked for ---- */
+char *yc_lead_stays(const struct ya_conv *t, const struct ya_conv *by);   /* the main conversation (by) would write to t: the item that does goes on when the person says so, and it is not them it answers. A line for its agent; NULL: it may */
+void yc_lead_goes(const struct ya_conv *t);     /* ... and does: one that waited for the person's word has it by that */
 void yc_lead_answer(int seq, int64_t project, int64_t item, int why, const char *files, int n);   /* EV_LEAD_DONE, to the client that asked; files: of DIRTY, MAYBE, n in all */
 void yc_lead_cmd(const yc_msg *m);              /* CMD_LEAD */
 void yc_work_cmd(const yc_msg *m);              /* CMD_WORK */

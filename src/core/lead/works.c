@@ -86,7 +86,7 @@ void yc_lead_log(yc_lead *l, const yc_work *w, int kind, int whose, int64_t n, c
     r->text = text && *text ? yb_strdup(text) : NULL;
     today(l);
     if (kind == YC_WL_MERGED) x->done++;
-    if (kind == YC_WL_BACK || kind == YC_WL_STUCK || kind == YC_WL_STOPPED || kind == YC_WL_TURN) x->tokens += n;
+    if (kind == YC_WL_BACK || kind == YC_WL_STUCK || kind == YC_WL_STOPPED || kind == YC_WL_HELD || kind == YC_WL_TURN) x->tokens += n;
 }
 
 /* since when each goes no further without the person; how long that was, once it does again */
@@ -193,7 +193,7 @@ static void found(yc_lead *l, yc_work *w) {
     yc_thread *t = w->thread ? yc_thread_get(w->thread) : NULL;
     const bool doing = w->state == YC_WORK_DOING || w->state == YC_WORK_CHECK;
     if (w->thread && !t) {
-        if (!yc_work_on(l, w, YC_WE_LOST) || !doing) return;
+        if (!yc_work_on(l, w, YC_WE_LOST) || !doing || w->state != YC_WORK_STUCK) return;
         yb_replace(&w->report, YC_T("core-work-lost"));
         yc_lead_log(l, w, YC_WL_STUCK, YC_BY_APP, 0, w->report);
         yc_leads_count.lost++;

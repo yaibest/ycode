@@ -54,11 +54,11 @@ static bool listed(const char *folder, char **argv, yb_buf *to) {   /* paths of 
     return ok;
 }
 
-typedef struct { const char *folder, *real; yb_buf all; } written;   /* real: the folder with no links on the way, as an agent may say it */
-static bool one_wrote(void *u, int64_t thread, int seq, const char *title, const char *output, const char *detail) {   /* a tool's row that names files it changed */
+#define NAMES_FILES "\"files\":["   /* in the row of a tool that changed files */
+
+/* those of them in the folder, to all, a NUL after each. real: the folder with no links on the way, as an agent may say it; NULL */
+static void wrote_in(const char *detail, const char *folder, const char *real, yb_buf *all) {
     static const char *const names[] = { "path", "from" };
-    written *w = u;
-    (void)thread; (void)seq; (void)title; (void)output;
     yyjson_doc *d = detail ? yyjson_read(detail, strlen(detail), 0) : NULL;
     yyjson_val *files = yyjson_obj_get(yyjson_doc_get_root(d), "files"), *f;
     size_t i, n;
@@ -67,13 +67,29 @@ static bool one_wrote(void *u, int64_t thread, int seq, const char *title, const
             char in[4096];
             const char *path = yyjson_get_str(yyjson_obj_get(f, names[k]));
             if (path && yb_path_absolute(path)) {
-                const char *here = yb_path_under(w->folder, path, in, sizeof in);
-                path = here ? here : yb_path_under(w->real, path, in, sizeof in);
+                const char *here = yb_path_under(folder, path, in, sizeof in);
+                path = here ? here : yb_path_under(real, path, in, sizeof in);
             }
-            if (path && *path) yb_buf_append(&w->all, path, strlen(path) + 1);
+            if (path && *path) yb_buf_append(all, path, strlen(path) + 1);
         }
     yyjson_doc_free(d);
+}
+
+typedef struct { const char *folder, *real; yb_buf all; } written;
+static bool one_wrote(void *u, int64_t thread, int seq, const char *title, const char *output, const char *detail) {
+    written *w = u;
+    (void)thread; (void)seq; (void)title; (void)output;
+    wrote_in(detail, w->folder, w->real, &w->all);
     return w->all.len >= HAND_LIST;
+}
+
+bool yc_lead_wrote(const char *detail, const char *folder) {
+    if (!detail || !strstr(detail, NAMES_FILES)) return false;
+    yb_buf all = { 0 };
+    wrote_in(detail, folder, NULL, &all);
+    const bool yes = all.len > 0;
+    yb_buf_free(&all);
+    return yes;
 }
 
 /* the first and the last of a conversation's checkpoints; refs: their names, up to the number. -1 each: there are none, or git did not say */
@@ -126,7 +142,7 @@ static bool unsaved(const char *folder, int64_t thread, const char *refs, yc_uns
     if (ok && dirty.len) {
         uv_fs_t at;
         written w = { .folder = folder, .real = uv_fs_realpath(NULL, &at, folder, NULL) == 0 ? at.ptr : NULL };
-        yc_store_find_row(thread, "\"files\":[", NULL, one_wrote, &w);
+        yc_store_find_row(thread, NAMES_FILES, NULL, one_wrote, &w);
         uv_fs_req_cleanup(&at);
         const yb_buf *then = while_at_work(folder, refs, &changed) ? &changed : &dirty;
         yc_work_unsaved(dirty.p, dirty.len, w.all.p, w.all.len, then->p, then->len, out);
@@ -141,8 +157,8 @@ static bool unsaved(const char *folder, int64_t thread, const char *refs, yc_uns
 
 typedef struct {
     int64_t project, thread;
-    int seq;
-    bool sure;                      /* they were told of the files that may be its doing */
+    int seq, how;                   /* how: YC_HAND_*, what they answered to MAYBE and HELD */
+    char *held;                     /* what they had said there of waiting with it, and not taken back; NULL nothing */
     char *root, *refs;              /* its project's folder; its checkpoints' names there */
     char *tree, *branch, *base;     /* the worktree it works in, NULL that folder: as ycode has them, then as git says */
     yc_said said[YC_LEAD_HANDED_SAIDS];
@@ -223,8 +239,9 @@ static int hand(handing *j, yc_lead *l, yc_thread *t, int64_t *item) {
         for (int i = 0; i < t->nsubs; i++) busy |= !t->subs[i].ended_ms;
         if (busy) return YC_LEADNO_NOW;
         if (j->left.nits) return YC_LEADNO_DIRTY;
-        if (j->left.nmaybe && !j->sure) return YC_LEADNO_MAYBE;
+        if (j->left.nmaybe && !(j->how & YC_HAND_SURE)) return YC_LEADNO_MAYBE;
     }
+    if (j->held && !(j->how & (YC_HAND_NOW | YC_HAND_LATER))) return YC_LEADNO_HELD;
     yc_work *w = yc_lead_hand(l, ++*yc_works_last(), t->id, stays);
     if (!w) return YC_LEADNO_FULL;
     w->project = t->project;
@@ -248,6 +265,15 @@ static int hand(handing *j, yc_lead *l, yc_thread *t, int64_t *item) {
     } else w->who = who_did(t);
     *item = w->id;
     yc_lead_log(l, w, YC_WL_HANDED, YC_BY_PERSON, t->id, NULL);
+    if (j->how & YC_HAND_LATER) {   /* its conversation waits for their word; another one is not made before that */
+        if (stays) {
+            yc_work_on(l, w, YC_WE_WAIT);
+            yc_limit_off(t);   /* (nor does it go on by itself, or with what they had queued there before) */
+            if (t->nqueue) yc_queue_hold(t);
+        }
+        yc_work_on(l, w, YC_WE_LATER);
+        yc_lead_log(l, w, YC_WL_LATER, YC_BY_PERSON, 0, j->held);
+    } else if (j->how & YC_HAND_NOW) w->flags |= YC_WORKF_GOAHEAD;
     yc_lead_save(l);   /* the list first: should the app go now, its next start goes on from here (works.c found) */
     if (stays) yc_thread_handed(t, l->thread);
     else {
@@ -270,9 +296,9 @@ static void hand_after(void *u, bool ran) {
     int why = ran ? may(l, t, &item) : YC_LEADNO_NOW;
     if (why == YC_LEADNO_OK && !item) why = hand(j, l, t, &item);
     const bool its = why == YC_LEADNO_DIRTY, maybe = why == YC_LEADNO_MAYBE;
-    if (!CORE.quitting) yc_lead_answer(j->seq, j->project, item, why, its ? j->left.its : maybe ? j->left.maybe : NULL, its ? j->left.nits : maybe ? j->left.nmaybe : 0);
+    if (!CORE.quitting) yc_lead_answer(j->seq, j->project, item, why, its ? j->left.its : maybe ? j->left.maybe : why == YC_LEADNO_HELD ? j->held : NULL, its ? j->left.nits : maybe ? j->left.nmaybe : 0);
     for (int i = 0; i < j->nsaid; i++) free(j->said[i].text);
-    free(j->root); free(j->refs); free(j->tree); free(j->branch); free(j->base); free(j->left.its); free(j->left.maybe);
+    free(j->root); free(j->refs); free(j->tree); free(j->branch); free(j->base); free(j->left.its); free(j->left.maybe); free(j->held);
     free(j);
 }
 
@@ -287,7 +313,8 @@ void yc_lead_hand_cmd(const yc_msg *m) {
     j->project = m->project;
     j->thread = t->id;
     j->seq = m->seq;
-    j->sure = m->i2 == 1;
+    j->how = m->i2;
+    j->held = yc_lead_held(t, tree ? tree : p->path);
     j->root = yb_strdup(p->path);
     j->refs = yc_checkpoint_prefix(t);
     j->tree = yb_strdup(tree);

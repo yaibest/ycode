@@ -66,6 +66,63 @@ static void words(void) {
     free(f);
 }
 
+/* ---- told to wait ---- */
+
+/* what they said, the newest first: the words that have it wait (NULL none) */
+static bool held(const char *want, const char *newest, const char *before) {
+    const char *const said[] = { newest, before };
+    char *s = yc_said_held(said, before ? 2 : 1);
+    const bool ok = want ? s && !strcmp(s, want) : !s;
+    if (!ok) printf("  held: %s, by \"%s\"\n", s ? s : "(no)", newest);
+    free(s);
+    return ok;
+}
+
+static void to_wait(void) {
+    static const char *const waits_[] = {
+        "先说说你打算怎么改，先别动手。", "先别改", "这个先不做，以后再说", "先别动……我再想想", "登录页要改一下（先别动），我先看看", "数据库那边等我确认了再动", "先放着", "只分析，不要改代码。",
+        "Don't start yet", "Hold off for now, I'll be back", "Show me the plan first!", "wait until I say so", "Tell me first how you would do it", "Do not change anything: I only want to know", "hold on",
+    }, *const does[] = {
+        "先别改测试", "先改登录页", "把登录页改成新样子", "不要改代码风格", "请分析一下为什么慢", "The tests are not yet green, fix them", "wait until it is done, then run the tests", "Start with the login page", "", "。，！", "?",
+    }, *const go[] = { "可以", "好的。", "行，就按这个来", "没问题，开始吧", "继续", "OK", "Go ahead.", "Looks good. Do it.", "yes", "用第二种。那就这么做" },
+      *const no_go[] = { "那数据库怎么改？", "如果要改，要动哪些文件", "好，我看看", "不用继续", "可以改吗", "How would you do it?", "tell me how you would do it", "Two days ago only the first one was slow", "第二种的按钮用蓝色", "Can we go on?" };
+    for (size_t i = 0; i < sizeof waits_ / sizeof *waits_; i++) CHECK(held(waits_[i], waits_[i], NULL));
+    for (size_t i = 0; i < sizeof does / sizeof *does; i++) CHECK(held(NULL, does[i], NULL) && held("先别动", does[i], "先别动"));   /* (nothing of it: what they said before that counts) */
+    for (size_t i = 0; i < sizeof go / sizeof *go; i++) CHECK(held(NULL, go[i], "先别动手") && held("先别改", "先别改", go[i]));
+    for (size_t i = 0; i < sizeof no_go / sizeof *no_go; i++) CHECK(held("Don't start yet.", no_go[i], "Do the login page. Don't start yet. It is slow."));
+    CHECK(held("先别动手。", "登录页太慢了！\n  先别动手。\n好了告诉我", NULL) && held("??先别改?", "\xff\xe5先别改\xe5", NULL) && held("先别 改", "先别\t改", NULL));
+    /* a long sentence: from where it says so, a line, no more than there is room for */
+    yb_buf b = { 0 };
+    while (b.len < 2 * YC_SAID_HELD) yb_buf_puts(&b, "登录页太慢了，");
+    yb_buf_puts(&b, "先别动手，\t等我看完");
+    static const char tail[] = "登录页太慢了，先别动手， 等我看完";
+    char *s = yb_buf_take(&b), *cut = yc_said_held((const char *const[]){ s }, 1);
+    CHECK(cut && strlen(cut) <= YC_SAID_HELD && strlen(cut) > YC_SAID_HELD / 2 && !strncmp(cut, "登录页", 9) && !strcmp(cut + strlen(cut) - (sizeof tail - 1), tail));
+    free(cut);
+    free(s);
+    while (b.len < 2 * YC_SAID_HELD) yb_buf_puts(&b, "登录页太慢了");
+    yb_buf_puts(&b, "先别动手");
+    s = yb_buf_take(&b);
+    cut = yc_said_held((const char *const[]){ s }, 1);
+    CHECK(cut && strlen(cut) <= YC_SAID_HELD && yb_utf8_valid(cut, strlen(cut)) && !strncmp(cut, "登录页", 9));   /* (no comma in it: its beginning) */
+    free(cut);
+    free(s);
+    CHECK(!yc_said_held(NULL, 0));
+
+    /* the agent says itself that it waits: at the beginning, however it is set */
+    static const struct { const char *said, *what; } SAYS[] = {
+        { "Waiting for the person: which of the two?", "which of the two?" }, { "**Waiting for the person:** your yes", "your yes" }, { "\n## waiting for the person:\n\nthe plan", "the plan" },
+        { "Waiting for the person：等你点头", "等你点头" }, { "Waiting for the person:", "" }, { "It is done. Waiting for the person: x", NULL }, { "Waiting for the person", NULL }, { "Waiting for the persons: x", NULL }, { "", NULL }, { NULL, NULL },
+        /* one that did it all fills it in like a form */
+        { "Waiting for the person: no.\n\nI went ahead and made the change", NULL }, { "Waiting for the person: None", NULL }, { "Waiting for the person: nothing\n\nDone.", NULL }, { "Waiting for the person: no — it is done", NULL },
+        { "Waiting for the person: n/a (nobody said so)", NULL }, { "Waiting for the person: 没有。都做完了", NULL }, { "**Waiting for the person: 无**", NULL }, { "Waiting for the person: nothing has changed yet. Which one?", "nothing has changed yet. Which one?" },
+        { "Waiting for the person: 没有改文件，选哪个？", "没有改文件，选哪个？" }, { "Waiting for the person: no-op or an error?", "no-op or an error?" }, { "Waiting for the person: not decided: a or b", "not decided: a or b" } };
+    for (size_t i = 0; i < sizeof SAYS / sizeof *SAYS; i++) {
+        const char *w = yc_work_awaits(SAYS[i].said);
+        CHECK(SAYS[i].what ? w && !strcmp(w, SAYS[i].what) : !w);
+    }
+}
+
 /* ---- whom each waits for ---- */
 
 static void waiting(void) {
@@ -413,6 +470,56 @@ static void the_person(void) {
     c->thread = 62;
     CHECK(yc_work_on(l, c, YC_WE_OPENED) && yc_work_on(l, c, YC_WE_END) && yc_work_on(l, c, YC_WE_PASS) && yc_work_on(l, c, YC_WE_MERGED) && !b->nafter && b->non == 1 && b->on[0] == 3);
     yc_lead_free(l);
+}
+
+/* handed over, and the person had told it there to wait: it begins when they say so, whatever else becomes of it -- not when the main conversation would have it, nor by itself */
+static void their_word(void) {
+#define DO(w, event) yc_work_on(l, w, YC_WE_##event)
+#define HAS(w, all) ((w)->flags == (unsigned)(all))
+    enum { WAITS = YC_WORKF_HALT | YC_WORKF_WAITS };
+    yc_lead *l = list_new(YC_LEAD_AUTO, 7);
+    int64_t last = 90;
+    yc_work *h = yc_lead_hand(l, 1, 60, true);
+    CHECK(DO(h, WAIT) && HAS(h, YC_WORKF_TELL | WAITS) && waits(l, h, YC_FOR_PERSON, YC_WAIT_HELD, 0) && yc_work_asks(l, h) && !yc_lead_running(l));
+    CHECK(!DO(h, WAIT) && !DO(h, END) && !DO(h, FAIL) && !DO(h, HALT) && !DO(h, URGE) && !DO(h, OPEN) && !DO(h, NUDGE) && !DO(h, GO) && !DO(h, REDO) && !DO(h, PASS));
+    CHECK(refused(l, "{\"start\":[1]}", NULL, false, "start #1: the person had told its conversation to wait: it begins when they say so"));
+    CHECK(refused(l, "{\"change\":[{\"id\":1,\"who\":\"cheap\"}]}", NULL, false, "who: the person had told its conversation to wait: it begins when they say so"));
+    CHECK(taken(l, "{\"change\":[{\"id\":1,\"done\":\"it is blue\"}]}", NULL, false, &last) && HAS(h, YC_WORKF_TELL | WAITS) && h->untold);
+    /* not yet: they need not be asked about it again */
+    CHECK(DO(h, LATER) && HAS(h, YC_WORKF_TELL | WAITS | YC_WORKF_LATER) && waits(l, h, YC_FOR_PERSON, YC_WAIT_LATER, 0) && !yc_work_asks(l, h) && refused(l, "{\"start\":[1]}", NULL, false, "the person put it off: it begins when they say so"));
+    /* taken over by them, and given back with nothing said in it: as it was */
+    CHECK(DO(h, TAKE) && waits(l, h, YC_FOR_PERSON, YC_WAIT_TAKEN, 0) && !DO(h, READY) && !DO(h, LATER) && DO(h, GIVE_BUSY) && HAS(h, YC_WORKF_TELL | WAITS | YC_WORKF_LATER));
+    /* they say so, to the main conversation: it goes on itself, and what it was told of waiting is over */
+    CHECK(taken(l, "{\"start\":[1]}", NULL, true, &last) && h->state == YC_WORK_DOING && h->thread == 60 && HAS(h, YC_WORKF_TELL | YC_WORKF_GOAHEAD) && waits(l, h, YC_FOR_WORKER, YC_WAIT_WORK, 0) && !DO(h, READY));
+    CHECK(DO(h, TOLD) && DO(h, END) && DO(h, RETURN) && HAS(h, YC_WORKF_GOAHEAD) && DO(h, END) && DO(h, PASS) && DO(h, MERGED));
+    yc_lead_sweep(l);
+    /* it was told that it does an item, and says itself that it waits. Taken over, given back: not back; they speak to it: it goes on, by what they said */
+    h = yc_lead_hand(l, 2, 61, true);
+    CHECK(DO(h, TOLD) && DO(h, WAIT) && HAS(h, WAITS) && DO(h, TAKE) && DO(h, GIVE) && h->state == YC_WORK_DOING && waits(l, h, YC_FOR_PERSON, YC_WAIT_HELD, 0));
+    CHECK(DO(h, LATER) && DO(h, TURN) && HAS(h, 0) && waits(l, h, YC_FOR_WORKER, YC_WAIT_WORK, 0) && DO(h, WAIT) && DO(h, READY) && HAS(h, YC_WORKF_GOAHEAD) && h->thread == 61);
+    CHECK(DO(h, WAIT) && DO(h, TAKE) && DO(h, TURN) && HAS(h, YC_WORKF_TAKEN | YC_WORKF_GOAHEAD) && DO(h, GIVE) && h->state == YC_WORK_BACK && DO(h, DROP));
+    yc_lead_sweep(l);
+    /* another one is to do it: once they say so, that too. So when it is deleted */
+    for (int gone = 0; gone < 2; gone++) {
+        h = yc_lead_hand(l, 3 + gone, 62, true);
+        CHECK(DO(h, WAIT) && (gone ? DO(h, LOST) : taken(l, "{\"change\":[{\"id\":3,\"who\":\"cheap\"}]}", NULL, true, &last)) && h->state == YC_WORK_QUEUED && HAS(h, YC_WORKF_TELL | YC_WORKF_LATER) && h->was == 62 && !h->thread && !yc_lead_next(l));
+        CHECK(refused(l, gone ? "{\"start\":[4]}" : "{\"start\":[3]}", NULL, false, "the person put it off") && (gone ? DO(h, READY) : DO(h, GO)) && HAS(h, YC_WORKF_TELL | YC_WORKF_GO | YC_WORKF_GOAHEAD) && yc_lead_next(l) == h && DO(h, DROP));
+        yc_lead_sweep(l);
+    }
+    /* one that another takes over: not made before they say so, also where they start each by hand */
+    l->mode = YC_LEAD_HAND;
+    h = yc_lead_hand(l, 5, 63, false);
+    CHECK(DO(h, LATER) && !yc_lead_next(l) && waits(l, h, YC_FOR_PERSON, YC_WAIT_LATER, 0) && DO(h, READY) && HAS(h, YC_WORKF_TELL | YC_WORKF_GO | YC_WORKF_GOAHEAD) && yc_lead_next(l) == h && DO(h, DROP));
+    /* put off by them as any other: the main conversation does not start it by itself either; and that says nothing of waiting */
+    l->mode = YC_LEAD_AUTO;
+    yc_work *o = put(l, 6, YC_WORK_QUEUED, "o"), *s = put(l, 7, YC_WORK_DOING, "s");
+    s->thread = 64;
+    CHECK(DO(o, LATER) && refused(l, "{\"start\":[6]}", NULL, false, "the person put it off") && DO(o, READY) && HAS(o, 0) && DO(o, LATER) && taken(l, "{\"start\":[6]}", NULL, true, &last) && HAS(o, YC_WORKF_GO));
+    CHECK(!DO(s, WAIT) && DO(s, HALT) && !DO(s, LATER) && !DO(s, READY) && refused(l, "{\"start\":[7]}", NULL, false, "the person stopped it: it goes on when they say so") && refused(l, "{\"change\":[{\"id\":7,\"who\":\"cheap\"}]}", NULL, false, "who: the person stopped it"));
+    CHECK(taken(l, "{\"change\":[{\"id\":7,\"who\":\"cheap\"}]}", NULL, true, &last) && HAS(s, YC_WORKF_GO) && s->state == YC_WORK_QUEUED);   /* (one that they stopped had begun: with another it begins again) */
+    yc_lead_free(l);
+#undef HAS
+#undef DO
 }
 
 /* what waits for the main conversation, and that says nothing of it: it is told once more, then it is the person's; asked of it anew when the item stands anew */
@@ -849,7 +956,8 @@ static void texts(void) {
     w->branch = yb_strdup("ycode/login");
     s = yc_work_order(w, &(yc_order){ .git = true, .driver = true, .same = true });
     CHECK(strstr(s, "handed this conversation over") && strstr(s, "it is item #13") && strstr(s, "# 登录页 改版\n") && strstr(s, "what you have done already counts") && !strstr(s, "把登录页改成新样子") && !strstr(s, "besides:") &&
-          !strstr(s, "It is done when") && strstr(s, "- Its code is in /p/.worktrees/login, branch ycode/login. Leave your changes in the files and do not commit them") && strstr(s, "is their go-ahead") && strstr(s, "tell_driver"));
+          !strstr(s, "It is done when") && strstr(s, "- Its code is in /p/.worktrees/login, branch ycode/login. Leave your changes in the files and do not commit them") && strstr(s, "tell_driver"));
+    CHECK(strstr(s, "What comes next depends on what they said here:\n\n- They wanted to see how") && strstr(s, "Handing this over is not their answer. End your turn with an answer that begins with \"Waiting for the person:\" and says") && strstr(s, "\n- Anything else: go on with what they asked for here until it is done;"));
     free(s);
     w->said[w->nsaid++] = (yc_said){ yb_strdup("加上记住我"), 7, 9 };   /* (to the main conversation, before it was told) */
     w->done = yb_strdup("记住我能用");
@@ -858,28 +966,74 @@ static void texts(void) {
     free(s);
     yc_lead_view v13 = { .keeper = true };
     s = yc_work_text(l, w, &v13);
-    CHECK(strstr(s, "in a conversation of their own (thread 70") && strstr(s, "is their go-ahead") && strstr(s, "the first and the last:\n") && strstr(s, "把登录页改成新样子"));
+    CHECK(strstr(s, "in a conversation of their own (thread 70") && strstr(s, "handed that over. Of what they said there, the first and the last:\n") && strstr(s, "把登录页改成新样子"));
     free(s);
     s = yc_work_back(w, &(yc_back){ .dirty = 0, .ahead = 1 }, &at, &n);
-    CHECK(strstr(s, "in a conversation of their own (thread 70") && strstr(s, "is their go-ahead") && strstr(s, "按钮再大一点"));
+    CHECK(strstr(s, "in a conversation of their own (thread 70") && !strstr(s, "to be done now") && strstr(s, "按钮再大一点"));
+    free(s);
+    /* they were asked about their word to wait, and said that it begins: whoever reads it is told so, the one that does it first */
+    w->flags |= YC_WORKF_GOAHEAD;
+    s = yc_work_order(w, &(yc_order){ .git = true, .same = true });
+    CHECK(strstr(s, "already counts. They have said since that it is to be done now: where they said before to wait, or to show a plan first, that is over. If all of it is done") && !strstr(s, "Waiting for the person:"));
+    free(s);
+    s = yc_work_back(w, &(yc_back){ .dirty = 0, .ahead = 1 }, &at, &n);
+    CHECK(strstr(s, "handed that over. They have said since that it is to be done now"));
+    free(s);
+    w->flags &= ~(unsigned)YC_WORKF_GOAHEAD;
+    /* it waits for their word: the line says so, and what for when it said that itself; and what it is told when they say it */
+    w->state = YC_WORK_DOING;
+    w->thread = 70;
+    w->flags |= YC_WORKF_HALT | YC_WORKF_WAITS;
+    s = yc_lead_text(l, &v13);
+    CHECK(strstr(s, "#13 登录页 改版 | the person had told its conversation to wait with it: begins when they say so (thread 70)\n"));
+    free(s);
+    yb_replace(&w->report, "your yes\nto the plan");
+    s = yc_lead_text(l, &v13);
+    CHECK(strstr(s, "begins when they say so; it waits for: your yes to the plan (thread 70)\n"));
+    free(s);
+    w->flags |= YC_WORKF_LATER;
+    s = yc_lead_text(l, &v13);
+    CHECK(strstr(s, "#13 登录页 改版 | put off by the person (thread 70)\n"));
+    free(s);
+    w->untold = 0;
+    s = yc_work_begin(w);
+    CHECK(!strcmp(s, "[From ycode: the person says that item #13 begins now. This is not a message of theirs.]\n\nWhat they said before of waiting, or of a plan first, is over: do it, and end your turn as you were told to."));
+    free(s);
+    w->untold = YC_WH_DONE;
+    s = yc_work_begin(w);
+    CHECK(strstr(s, "of theirs.]\n\nWhat is asked of it has changed as well:\n\nIt is done when:\n\n记住我能用\n\nWhat they said before of waiting"));
+    free(s);
+    w->untold = 0;
+    w->flags &= ~(unsigned)(YC_WORKF_HALT | YC_WORKF_WAITS | YC_WORKF_LATER);
+    yb_replace(&w->report, NULL);
+    w->thread = 0;
+    /* one that takes it over from another that had been told so: their words are the same, and so is what holds of them */
+    s = yc_work_order(w, &(yc_order){ .git = true, .was = 71, .here = true });
+    CHECK(strstr(s, "> 把登录页改成新样子\n") && strstr(s, "\n\nWhat comes next depends on what they said there:\n\n- They asked for it, and said nothing of waiting: do it") && strstr(s, "Another conversation (thread 71"));
     free(s);
     /* ... or another one takes over from it: where that worked, what is not here, what was said and done */
     w->nsaid = 2;
     free(w->said[2].text);
     yb_replace(&w->done, NULL);
     s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true, .was = 70, .told = "WHAT WAS SAID\n", .left = "a b.c\nnew/", .nleft = 5 });
-    CHECK(strstr(s, "item #13 of this project's list of work. This conversation is for it alone.") && strstr(s, "in another conversation (thread 70: read_thread)") && strstr(s, "is their go-ahead") && strstr(s, "worked in the project's own folder; you are in a worktree") && !strstr(s, "worked on it before you") &&
+    CHECK(strstr(s, "item #13 of this project's list of work. This conversation is for it alone.") && strstr(s, "in another conversation (thread 70: read_thread)") && strstr(s, "go on from there.\n\nWhat comes next depends on what they said there:\n\n- They asked for it") && strstr(s, "in full: it is all they read.\n\nNot committed in the project's folder") && strstr(s, "to be finished here. That one worked in the project's own folder; you are in a worktree") && !strstr(s, "worked on it before you") &&
           strstr(s, "(that conversation's doing, or another's):\n\n- a b.c\n- new/\n- (and 3 more)\n\n") && strstr(s, "of that conversation the first and the last:\n\n") && strstr(s, "> 按钮再大一点\n") && !strstr(s, "It is done when") && strstr(s, "ycode commits them to this worktree's branch"));
-    CHECK(strstr(s, "\n## What was said and done in the conversation before\n\nWHAT WAS SAID\n") && !strcmp(s + strlen(s) - 14, "WHAT WAS SAID\n"));
+    const char *last = strstr(s, "\n## What was said and done in the conversation before\n\nWHAT WAS SAID\n");
+    CHECK(last && !strcmp(strstr(last, "SAID\n"), "SAID\n\nThat is how far it had come. What comes next is said at the top of this message: one of the two, by what they said here.\n"));
+    free(s);
+    w->flags |= YC_WORKF_GOAHEAD;
+    s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true, .was = 70, .told = "WHAT WAS SAID\n" });
+    CHECK((last = strstr(s, "WHAT WAS SAID\n")) && !strcmp(last, "WHAT WAS SAID\n\nThat is how far it had come. What comes next is said at the top of this message.\n") && !strstr(s, "depends on"));
     free(s);
     s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true, .was = 70, .here = true });
-    CHECK(strstr(s, "Its commits and changes are in this folder") && !strstr(s, "own folder") && !strstr(s, "Not committed") && !strstr(s, "end of this message"));
+    w->flags &= ~(unsigned)YC_WORKF_GOAHEAD;
+    CHECK(strstr(s, "to be finished here. They have said since that it is to be done now") && !strstr(s, "What comes next depends") && strstr(s, "Its commits and changes are in this folder") && !strstr(s, "own folder") && !strstr(s, "Not committed") && !strstr(s, "end of this message"));
     free(s);
     s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true, .was = 70, .gone = "ycode/login" });
     CHECK(strstr(s, "The folder it worked in is gone; what it committed may still be on the branch ycode/login.") && !strstr(s, "own folder"));
     free(s);
     s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true });
-    CHECK(strstr(s, "which is deleted") && strstr(s, "is their go-ahead") && !strstr(s, "read_thread") && !strstr(s, "own folder") && strstr(s, "> 把登录页改成新样子\n"));
+    CHECK(strstr(s, "which is deleted") && strstr(s, "to be finished here.\n\nWhat comes next depends on what they said there:") && !strstr(s, "read_thread") && !strstr(s, "own folder") && strstr(s, "> 把登录页改成新样子\n"));
     free(s);
     yc_lead_free(l);
 }
@@ -1001,7 +1155,8 @@ typedef struct {
     talk *t;                                 /* by thread */
     int64_t nt, ct;
     bool agreed;                             /* to the repository's setup */
-    int over[YC_WORK_STATES], started, calls, refusals, handed, told, urged, nudged, silent;
+    int over[YC_WORK_STATES], started, calls, refusals, handed, told, urged, nudged, silent, waited, began;
+    bool they;                               /* this step is the person's doing, or answers them */
 } world;
 
 static talk *of(world *x, const yc_work *w) { return w->thread ? &x->t[w->thread] : NULL; }
@@ -1024,6 +1179,17 @@ static void hand(world *x) {
     yc_work_name(w, "handed over");
     HOLDS(stays ? w->state == YC_WORK_DOING && w->thread == thread : w->state == YC_WORK_QUEUED && w->was == thread && !w->thread);
     x->handed++;
+    if (odds(75)) return;
+    if (stays) HOLDS(yc_work_on(x->l, w, YC_WE_WAIT));   /* they had told it to wait, and that is so still */
+    HOLDS(yc_work_on(x->l, w, YC_WE_LATER));
+}
+
+/* the person has one go on that they had told to wait: it is told so, unless it does not know yet what it does */
+static bool begin(world *x, yc_work *w) {
+    const bool waited = w->flags & YC_WORKF_WAITS;
+    if (!yc_work_on(x->l, w, YC_WE_READY)) return false;
+    if (waited) { x->began++; if (!(w->flags & YC_WORKF_TELL)) speak(x, w); }
+    return true;
 }
 
 /* the program: one handed over is told what it does, at its next rest -- not at once: what it takes over is read first */
@@ -1105,6 +1271,7 @@ static void agent_call(world *x) {
     person p = { "These are my words." };
     const bool spoke = odds(60);
     const yc_change_ask ask = { .lead = x->l, .person_spoke = spoke, .person = odds(25), .u = &p, .over = ask_over, .said = ask_said, .where = ask_where, .who = ask_who };
+    x->they = spoke || ask.person;
     yyjson_doc *d = yyjson_read(json, strlen(json), 0);
     yc_changes c;
     yb_buf no = { 0 };
@@ -1126,7 +1293,10 @@ static void agent_call(world *x) {
             HOLDS(k->pass ? w->state == YC_WORK_DONE || w->state == YC_WORK_MERGED : w->state == YC_WORK_DOING && was[i] != YC_WORK_DOING);
             if (!k->pass) speak(x, w);
             break;
-        case YC_WC_START: HOLDS(w->state == YC_WORK_QUEUED && (w->flags & YC_WORKF_GO)); break;
+        case YC_WC_START:
+            HOLDS((w->state == YC_WORK_QUEUED && (w->flags & YC_WORKF_GO)) || (w->state == YC_WORK_DOING && (w->flags & YC_WORKF_GOAHEAD)));
+            if (w->state == YC_WORK_DOING && !(w->flags & YC_WORKF_TELL)) speak(x, w);
+            break;
         case YC_WC_DROP:
             HOLDS(w->state == YC_WORK_DROPPED);
             if (of(x, w)) of(x, w)->busy = false;
@@ -1144,12 +1314,12 @@ static void click(world *x, yc_work *w) {
     switch (pick(13)) {
     case 0: yc_work_on(x->l, w, YC_WE_YES); break;
     case 1: case 2: yc_work_on(x->l, w, YC_WE_GO); break;
-    case 3: yc_work_on(x->l, w, odds(50) ? YC_WE_LATER : YC_WE_READY); break;
+    case 3: if (odds(50)) yc_work_on(x->l, w, YC_WE_LATER); else begin(x, w); break;
     case 4: if (odds(30)) { if (t) t->busy = false; HOLDS(yc_work_on(x->l, w, YC_WE_DROP)); } break;
     case 5: if (t && t->busy && yc_work_on(x->l, w, YC_WE_HALT)) t->busy = false; break;
     case 6: yc_work_on(x->l, w, YC_WE_TAKE); break;
     case 7: if (t) yc_work_on(x->l, w, t->busy ? YC_WE_GIVE_BUSY : YC_WE_GIVE); break;
-    case 8: if (t && t->there && !t->busy) speak(x, w); break;   /* says something to its conversation */
+    case 8: if (t && t->there) speak(x, w); break;   /* says something to its conversation, into its turn where one runs */
     case 9: yc_work_on(x->l, w, YC_WE_LOOKED); break;
     case 10: if (!t || !t->busy) yc_work_on(x->l, w, YC_WE_MERGED); break;
     case 11: if (odds(10) && t && !t->busy) { t->there = false; if (w->state == YC_WORK_DOING) yb_replace(&w->report, "deleted"); yc_work_on(x->l, w, YC_WE_LOST); } break;
@@ -1161,8 +1331,10 @@ static void click(world *x, yc_work *w) {
 static void happens(world *x, yc_work *w) {
     if (w->making) { made(x, w); return; }
     talk *t = of(x, w);
+    const bool halted = w->flags & YC_WORKF_HALT;
     if (!t || !t->busy) {
-        if (w->until && odds(50)) speak(x, w);   /* its limit reset */
+        if (t && halted && odds(20)) t->busy = true;   /* a report of one it had sent out wakes it: it waits for the person still */
+        else if (w->until && odds(50)) speak(x, w);    /* its limit reset */
         else if (odds(15)) {   /* the main conversation has been at rest for long; now and then it reads nothing at all */
             if (odds(90) && yc_work_on(x->l, w, YC_WE_NUDGE)) x->nudged++;
             else if (yc_work_on(x->l, w, YC_WE_SILENT)) x->silent++;
@@ -1173,11 +1345,12 @@ static void happens(world *x, yc_work *w) {
     case 0: w->permit = true; break;
     case 1: if (w->permit) w->permit = false; break;
     case 2: t->busy = false; yb_replace(&w->report, "an error"); w->permit = false; yc_work_on(x->l, w, YC_WE_FAIL); break;
-    case 3: if (!(w->flags & YC_WORKF_TAKEN)) { t->busy = false; w->permit = false; w->until = 9; } break;
+    case 3: if (!(w->flags & YC_WORKF_TAKEN)) { t->busy = false; w->permit = false; w->until = halted ? 0 : 9; } break;   /* (one that waits for the person does not go on when that resets) */
     default:
         if (w->permit) break;   /* (it waits for the answer) */
         t->busy = false;
         yb_replace(&w->report, "did it");
+        if (w->source == YC_WORK_HANDED && !(w->flags & YC_WORKF_GOAHEAD) && odds(40) && yc_work_on(x->l, w, YC_WE_WAIT)) { x->waited++; break; }   /* it says that it is to wait for the person */
         const bool loose = odds(25);   /* files changed, nothing committed */
         if (loose && yc_work_on(x->l, w, YC_WE_URGE)) { x->urged++; speak(x, w); break; }
         if (odds(20) && !loose) w->flags |= YC_WORKF_EMPTY;
@@ -1221,6 +1394,11 @@ static void truth(world *x, long step) {
         HOLDS(!w->thread || t->there);
         HOLDS(!(w->flags & YC_WORKF_LOOSE) || (w->state != YC_WORK_DONE && w->state != YC_WORK_QUEUED));   /* what could not be merged is not said to be ready for it */
         HOLDS(!(w->flags & YC_WORKF_URGED) || w->state == YC_WORK_DOING);
+        const bool put_off = w->flags & YC_WORKF_LATER, told_wait = w->flags & YC_WORKF_WAITS, halt = w->flags & YC_WORKF_HALT, theirs = w->flags & YC_WORKF_TAKEN;
+        HOLDS(!told_wait || (w->state == YC_WORK_DOING && w->source == YC_WORK_HANDED && !w->making && halt != theirs));
+        HOLDS(!put_off || w->state == YC_WORK_QUEUED || told_wait);
+        HOLDS(!(w->flags & YC_WORKF_GOAHEAD) || w->source == YC_WORK_HANDED);
+        HOLDS((q.why == YC_WAIT_HELD) == (told_wait && !theirs && !put_off && !w->permit));
         HOLDS(!(w->flags & (YC_WORKF_NUDGED | YC_WORKF_SILENT)) || w->state == YC_WORK_BACK || w->state == YC_WORK_STUCK || w->gone);   /* only what is to be decided is left lying */
         HOLDS(!(w->flags & YC_WORKF_SILENT) || (q.whom != YC_FOR_LEAD && !(w->flags & YC_WORKF_NUDGED)));
         if (q.why == YC_WAIT_ROOM) HOLDS(yc_lead_running(l) >= l->together);
@@ -1262,7 +1440,9 @@ static void to_the_end(world *x) {
             talk *t = of(x, w);
             const yc_wait q = yc_work_waits(x->l, w);
             switch (q.why) {
-            case YC_WAIT_YES: case YC_WAIT_LATER: case YC_WAIT_START: HOLDS(yc_work_on(x->l, w, YC_WE_GO)); break;
+            case YC_WAIT_YES: case YC_WAIT_START: HOLDS(yc_work_on(x->l, w, YC_WE_GO)); break;
+            case YC_WAIT_LATER: HOLDS(yc_work_on(x->l, w, YC_WE_GO) || begin(x, w)); break;
+            case YC_WAIT_HELD: HOLDS(begin(x, w)); break;
             case YC_WAIT_TAKEN: HOLDS(yc_work_on(x->l, w, t->busy ? YC_WE_GIVE_BUSY : YC_WE_GIVE)); break;
             case YC_WAIT_PERMIT: w->permit = false; break;
             case YC_WAIT_STOPPED: case YC_WAIT_LIMIT: speak(x, w); break;
@@ -1295,6 +1475,10 @@ static void at_random(long steps_, int mode, int together, int64_t keeper) {
     for (long i = 0; i < steps_ && unit_failures < before + 20; i++) {
         yc_work *w = x.l->nworks ? x.l->works[pick((unsigned)x.l->nworks)] : NULL;
         const unsigned what = pick(100);
+        int64_t stays[YC_WORKS_MAX];   /* those that only the person has go on */
+        int nstays = 0;
+        for (int k = 0; k < x.l->nworks; k++) if (x.l->works[k]->flags & (YC_WORKF_LATER | YC_WORKF_WAITS)) stays[nstays++] = x.l->works[k]->id;
+        x.they = what >= 20 && what < 47;
         if (what < 20) agent_call(&x);
         else if (what < 45) { if (w) click(&x, w); }
         else if (what < 47) { if (x.l->nworks < 20) hand(&x); }
@@ -1304,21 +1488,24 @@ static void at_random(long steps_, int mode, int together, int64_t keeper) {
         sweep(&x);
         push(&x);
         truth(&x, i);
+        for (int k = 0; k < nstays && !x.they; k++) { const yc_work *s = yc_lead_work(x.l, stays[k]); HOLDS(s && (s->flags & (YC_WORKF_LATER | YC_WORKF_WAITS))); }
         if (i % 5000 == 4999) to_the_end(&x);
     }
     to_the_end(&x);
-    CHECK(x.started > 0 && x.over[YC_WORK_MERGED] > 0 && x.over[YC_WORK_DROPPED] > 0 && x.refusals < x.calls && x.refusals > 0 && x.handed > 0 && x.told > 0 && x.urged > 0 && (x.nudged > 0) == (keeper > 0) && (x.silent > 0) == (keeper > 0));
-    if (getenv("YCODE_LEAD_STEPS")) printf("  %ld steps, mode %d, %d at once: %d started, %d merged, %d dropped, %d of %d calls refused, %d handed over, %d told, %d urged, %d nudged, %d left to the person\n", steps_, mode, together, x.started, x.over[YC_WORK_MERGED], x.over[YC_WORK_DROPPED], x.refusals, x.calls, x.handed, x.told, x.urged, x.nudged, x.silent);
+    CHECK(x.started > 0 && x.over[YC_WORK_MERGED] > 0 && x.over[YC_WORK_DROPPED] > 0 && x.refusals < x.calls && x.refusals > 0 && x.handed > 0 && x.told > 0 && x.urged > 0 && x.waited > 0 && x.began > 0 && (x.nudged > 0) == (keeper > 0) && (x.silent > 0) == (keeper > 0));
+    if (getenv("YCODE_LEAD_STEPS")) printf("  %ld steps, mode %d, %d at once: %d started, %d merged, %d dropped, %d of %d calls refused, %d handed over, %d told, %d urged, %d nudged, %d left to the person, %d waited for their word, %d began by it\n", steps_, mode, together, x.started, x.over[YC_WORK_MERGED], x.over[YC_WORK_DROPPED], x.refusals, x.calls, x.handed, x.told, x.urged, x.nudged, x.silent, x.waited, x.began);
     yc_lead_free(x.l);
     free(x.t);
 }
 
 void test_lead(void) {
     words();
+    to_wait();
     waiting();
     steps();
     asking();
     the_person();
+    their_word();
     silence();
     committing();
     bounds();

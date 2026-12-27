@@ -24,6 +24,12 @@ static void wrong(reader *r, char *what) {   /* (taken) */
 /* the person says so: it is their own change, or their message is what is being answered */
 static bool spoke(const reader *r) { return r->ask->person || r->ask->person_spoke; }
 
+const char *yc_work_stays(const yc_work *w) {
+    if (w->flags & YC_WORKF_LATER) return "the person put it off: it begins when they say so";
+    if (w->flags & YC_WORKF_WAITS) return "the person had told its conversation to wait: it begins when they say so";
+    return w->flags & YC_WORKF_HALT ? "the person stopped it: it goes on when they say so" : NULL;
+}
+
 /* only these keys ("a b c"): one that would be passed over in silence is said */
 static void only(reader *r, yyjson_val *o, const char *keys) {
     size_t i, n;
@@ -183,7 +189,7 @@ static void read_change(reader *r, yyjson_val *o, int64_t id) {
     if ((c->has & YC_WH_WHO) && !waiting) {   /* (another conversation takes it over: yc_changes_do) */
         if (w->flags & YC_WORKF_TAKEN) wrong(r, yb_strdup("who: the person took its conversation over: it is theirs until they give it back"));
         else if (w->state != YC_WORK_STUCK && !halted) wrong(r, yb_strdup("who: it has been started: that is for one that is held up"));
-        else if (halted && !spoke(r)) wrong(r, yb_strdup("who: the person stopped it: it goes on when they say so"));
+        else if (halted && !spoke(r)) wrong(r, yb_printf("who: %s", yc_work_stays(w)));
         else if (w->fails >= YC_WORK_FAILS && !spoke(r)) wrong(r, yb_printf("who: it was held up %d times: ask the person", w->fails));
     }
     yyjson_val *place = yyjson_obj_get(o, "place");
@@ -290,7 +296,7 @@ static void read_start(reader *r, yyjson_val *x) {
         if (w->state == YC_WORK_BACK && !again) { wrong(r, yb_strdup("it is back: judge it")); return; }
         if (!again && w->state != YC_WORK_IDEA && w->state != YC_WORK_QUEUED) { wrong(r, yb_strdup(w->state == YC_WORK_DONE ? "it is finished" : "it has been started")); return; }
         if (again && w->fails >= YC_WORK_FAILS && !spoke(r)) { wrong(r, yb_printf("it was held up %d times: ask the person", w->fails)); return; }
-        if (again && (w->flags & YC_WORKF_HALT) && !spoke(r)) { wrong(r, yb_strdup("the person stopped it: it goes on when they say so")); return; }
+        if (yc_work_stays(w) && !spoke(r)) { wrong(r, yb_strdup(yc_work_stays(w))); return; }
     }
     if (idea && !ask->person) wrong(r, yb_strdup("nobody asked for it yet: give the person's own words for it (said), or it waits for their yes"));
     else if (!again && ask->lead->mode == YC_LEAD_HAND && !spoke(r)) wrong(r, yb_strdup("this list is started by hand: only when the person says so"));

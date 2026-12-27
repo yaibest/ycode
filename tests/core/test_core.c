@@ -443,7 +443,7 @@ static void test_leads(const char *dir) {
     CHECK(list_says("\"whom\":2,\"why\":17") && list_says("\"today\":{\"done\":0,\"tokens\":1234}"));
 
     /* the person says what is wrong, to it itself: it goes on. (Nobody runs it here: only what is told of it) */
-    yc_lead_turn_began(t, "no, faster");
+    yc_lead_turn_began(t, true, "no, faster");
     CHECK(lw->state == YC_WORK_DOING && !(lw->flags & YC_WORKF_EMPTY));
     t->last_end = YC_END_ERROR;
     says(t, IT_USER, "no, faster"); says(t, IT_ERROR, "the network is down");
@@ -809,25 +809,25 @@ static bool hand_answered(void) {
     }
     return handed.seq == lead_seq;
 }
-static void hand_ask(int64_t thread, bool sure) {
+static void hand_ask(int64_t thread, int how) {   /* YC_HAND_* */
     yc_msg *m = yc_msg_new(CMD_WORK);
-    m->project = lp; m->i1 = YC_WORKCMD_HAND; m->thread = thread; m->i2 = sure; m->seq = ++lead_seq;
+    m->project = lp; m->i1 = YC_WORKCMD_HAND; m->thread = thread; m->i2 = how; m->seq = ++lead_seq;
     yc_core_handle(m);
     yc_msg_free(m);
 }
-static int hand_over(int64_t thread, bool sure) {   /* the answer (YC_LEADNO_*); handed has the rest of it */
+static int hand_over(int64_t thread, int how) {   /* the answer (YC_LEADNO_*); handed has the rest of it */
     memset(&handed, 0, sizeof handed);
-    hand_ask(thread, sure);
+    hand_ask(thread, how);
     CHECK(loop_until(hand_answered));
     return handed.why;
 }
-static bool stopped_by(int64_t thread, bool sure, int why, const char *files, int n) {
-    const bool ok = hand_over(thread, sure) == why && !handed.item && !strcmp(handed.files, files) && handed.n == n;
+static bool stopped_by(int64_t thread, int how, int why, const char *files, int n) {
+    const bool ok = hand_over(thread, how) == why && !handed.item && !strcmp(handed.files, files) && handed.n == n;
     if (!ok) printf("  (why %d, item %d, %d files: %s)\n", handed.why, (int)handed.item, handed.n, handed.files);
     return ok;
 }
-static bool taken_as(int64_t thread, bool sure, int64_t item) {   /* it is that item now: lw */
-    const bool ok = hand_over(thread, sure) == YC_LEADNO_OK && handed.item == item && (lw = yc_lead_work(yc_lead_of(lp), item));
+static bool taken_as(int64_t thread, int how, int64_t item) {   /* it is that item now: lw */
+    const bool ok = hand_over(thread, how) == YC_LEADNO_OK && handed.item == item && (lw = yc_lead_work(yc_lead_of(lp), item));
     if (!ok) printf("  (why %d, item %d, %d files: %s)\n", handed.why, (int)handed.item, handed.n, handed.files);
     return ok;
 }
@@ -988,6 +988,32 @@ static void test_handover(const char *dir) {
     t6->loaded = true;
     t6->loading = false;
 
+    /* they had told it to wait, and it has changed nothing since -- a plan is written elsewhere, a change that failed is none: asked about, in their words. Another one is
+     * to take over from it: only once they say so. Told in the call that it begins now, it does; so without a question, when it had begun */
+    static const char *const WAITS[] = { "Slow lists", "Slow pages", "Slow starts" };
+    yc_item *change = NULL;
+    for (int i = 0; i < 3; i++) {
+        yc_thread *w = a_thread(lp, WAITS[i]);
+        says(w, IT_USER, "It is slow.\nTell me first how you would do it. It is the one of notes.");
+        says(w, IT_TEXT, "With an index.");
+        change = yc_item_get(w, wrote(w, IT_TOOL, "Write plan.md", NULL));
+        change->detail = yb_strdup("{\"files\":[{\"path\":\"/elsewhere/plans/plan.md\",\"op\":\"add\"}]}");
+        yc_item_save(w, change);
+        change = yc_item_get(w, wrote(w, IT_TOOL, "Edit src/a.c", NULL));
+        change->detail = yb_strdup("{\"files\":[{\"path\":\"src/a.c\",\"op\":\"edit\"}]}");
+        change->status = TS_FAILED;
+        yc_item_save(w, change);
+        says(w, IT_USER, "What does an index cost?");
+        CHECK(stopped_by(w->id, 0, YC_LEADNO_MAYBE, "b.txt\nc.txt", 2) && stopped_by(w->id, YC_HAND_SURE, YC_LEADNO_HELD, "Tell me first how you would do it.", 0) && l->nworks == 5 + i);
+        if (i == 2) { change = yc_item_get(w, change->seq); change->status = TS_DONE; yc_item_save(w, change); }
+        CHECK(taken_as(w->id, YC_HAND_SURE | (i == 0 ? YC_HAND_LATER : i == 1 ? YC_HAND_NOW : 0), 6 + i) && lw->state == YC_WORK_QUEUED && lw->was == w->id);
+        CHECK(lw && lw->flags == (unsigned)(YC_WORKF_TELL | (i == 0 ? YC_WORKF_LATER : i == 1 ? YC_WORKF_GO | YC_WORKF_GOAHEAD : YC_WORKF_GO)));
+    }
+    lw = yc_lead_work(l, 6);
+    log = yc_store_lead_log_json(lp, 0, &n);
+    snprintf(text, sizeof text, "\"kind\":%d,\"whose\":%d,\"text\":\"Tell me first how you would do it.\"", YC_WL_LATER, YC_BY_PERSON);
+    CHECK(tells(log, text, NULL) && yc_lead_next(l) != lw && WORK(YC_WORKCMD_READY, 6, NULL) == YC_LEADNO_OK && lw->flags == (YC_WORKF_TELL | YC_WORKF_GO | YC_WORKF_GOAHEAD));
+
     /* as many as a list holds */
     while (l->nworks < YC_WORKS_MAX && WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"title\":\"More\",\"said\":\"more\"}]}") == YC_LEADNO_OK) {}
     CHECK(l->nworks == YC_WORKS_MAX && stopped_by(t6->id, true, YC_LEADNO_FULL, "", 0));
@@ -1014,13 +1040,16 @@ static char *given;
 static void keep_prompt(ya_conv *t, const char *text, const ya_files *files) { (void)t; (void)files; yb_replace(&given, text); }
 static bool keep_steer(ya_conv *t, const char *text, const ya_files *files) { (void)t; (void)files; yb_replace(&given, text); return true; }
 static bool was_given(void) { return given != NULL; }
-static void send_to(yc_thread *t, const char *text, const char *named) {   /* the person's: a turn of its own, or put into the one that runs */
-    const bool in_turn = t->status == TH_RUNNING;
+static void they_say(yc_thread *t, const char *text, const char *named, bool into) {   /* the person, there; into: the turn that runs. It is only sent */
     yb_replace(&given, NULL);
     yc_msg *m = yc_msg_new(CMD_PROMPT);
-    m->thread = t->id; m->s1 = yb_strdup(text); m->s3 = yb_strdup(named); m->i1 = in_turn;
+    m->thread = t->id; m->s1 = yb_strdup(text); m->s3 = yb_strdup(named); m->i1 = into;
     yc_core_handle(m);
     yc_msg_free(m);
+}
+static void send_to(yc_thread *t, const char *text, const char *named) {   /* ... a turn of its own, or put into the one that runs */
+    const bool in_turn = t->status == TH_RUNNING;
+    they_say(t, text, named, in_turn);
     CHECK(loop_until(was_given));
     if (!in_turn) yc_ev_turn_ended(t, "end_turn", NULL);
 }
@@ -1303,8 +1332,6 @@ static void test_uncommitted(const char *dir) {
     yc_store_close();
 }
 
-/* plan 30: what is left to the main conversation, and that says nothing of it though it is at rest: it is told once more, then it is the person's to decide.
- * One that reads nothing now is not told: the person's at once. Whoever keeps the list next is asked anew */
 static bool at_work(const yc_thread *t) { return t->status == TH_STARTING || t->status == TH_RUNNING; }
 static void none_wait(yc_thread *t) { while (t->nqueue) { t->nqueue--; free(t->queue[t->nqueue].text); free(t->queue[t->nqueue].cards); } }
 static bool quiet(yc_lead *l, yc_thread *k, double secs) {   /* so many seconds later: the list looked at; whether nobody was told anything */
@@ -1315,6 +1342,186 @@ static bool quiet(yc_lead *l, yc_thread *k, double secs) {   /* so many seconds 
     yc_leads_run();
     return !given && !k->nqueue && !k->queue_due;
 }
+/* plan 30 LD9: a conversation of theirs that they had told to wait, handed over. It begins when they say so: not by the main conversation, not by what comes to it, nor when
+ * its account's limit resets. Where that was not seen as they handed it over, it says itself that it waits: nothing of it is committed then, nobody has it to judge */
+static yc_thread *theirs(ya_driver *d, const char *title, const char *root, const char *tree, const char *branch, const char *said) {
+    char cmds[1500];
+    snprintf(cmds, sizeof cmds, "git worktree add -q -b %s '%s'", branch, tree);
+    run_git(root, cmds);
+    yc_thread *t = a_thread(lp, title);
+    t->driver = d;
+    t->worktree = yb_strdup(tree);
+    t->wt_state = YC_WT_READY;
+    t->branch = yb_strdup(branch);
+    t->turn = 1;
+    says(t, IT_USER, said);
+    says(t, IT_TEXT, "I would write it in a.txt.");
+    return t;
+}
+static bool w_held(void) { return lw->flags & YC_WORKF_WAITS; }
+static bool no_limit(void) { return !new_one->limit_until; }
+static bool waits_why(yc_lead *l, int whom, int why) { const yc_wait q = yc_work_waits(l, lw); if (q.whom != whom || q.why != why) printf("  (whom %d, why %d)\n", q.whom, q.why); return q.whom == whom && q.why == why; }
+
+/* one of ycode's own tools, called as an agent's client calls it: over HTTP, with the token of its conversation */
+static struct { uv_tcp_t tcp; uv_connect_t con; char *req; yb_buf in; bool closed; } call;
+static void call_room(uv_handle_t *h, size_t want, uv_buf_t *b) { static char room[16384]; (void)h; (void)want; *b = uv_buf_init(room, sizeof room); }
+static void call_reads(uv_stream_t *s, ssize_t n, const uv_buf_t *b) { (void)s; if (n > 0) yb_buf_append(&call.in, b->base, (size_t)n); }
+static void call_open(uv_connect_t *c, int status) {
+    uv_buf_t b = uv_buf_init(call.req, (unsigned)strlen(call.req));
+    if (status || uv_try_write(c->handle, &b, 1) != (int)b.len || uv_read_start(c->handle, call_room, call_reads)) printf("  (the tool could not be called)\n");
+}
+static void call_closes(uv_handle_t *h) { (void)h; call.closed = true; }
+static bool call_closed(void) { return call.closed; }
+static bool call_answered(void) {
+    const char *body = call.in.p ? strstr(call.in.p, "\r\n\r\n") : NULL, *len = body ? strstr(call.in.p, "Content-Length: ") : NULL;
+    return len && strlen(body + 4) >= (size_t)atoi(len + 16);
+}
+static char *tool(yc_thread *t, const char *name, const char *args, bool *no) {   /* what it says (and the rest of its answer), malloc'd; no: it is refused */
+    struct sockaddr_in to;
+    char *body = yb_printf("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"%s\",\"arguments\":%s}}", name, args);
+    memset(&call, 0, sizeof call);
+    call.req = yb_printf("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", yc_mcp_token(t->id), (int)strlen(body), body);
+    uv_ip4_addr("127.0.0.1", yc_mcp_port(), &to);
+    uv_tcp_init(&CORE.loop, &call.tcp);
+    uv_tcp_connect(&call.con, &call.tcp, (const struct sockaddr *)&to, call_open);
+    CHECK(loop_until(call_answered));
+    uv_close((uv_handle_t *)&call.tcp, call_closes);
+    CHECK(loop_until(call_closed));
+    free(body);
+    free(call.req);
+    char *said = yb_buf_take(&call.in);
+    *no = strstr(said, "\"isError\":true") != NULL;
+    return said;
+}
+
+static void test_waits(const char *dir) {
+    char path[1100], root[1100], tree[1200], other[1200], third[1200];
+    snprintf(path, sizeof path, "%s/waits.db", dir);
+    snprintf(root, sizeof root, "%s/waits", dir);
+    snprintf(tree, sizeof tree, "%s/waits-blue", dir);
+    snprintf(other, sizeof other, "%s/waits-green", dir);
+    snprintf(third, sizeof third, "%s/waits-teal", dir);
+    stage(dir);
+    CORE.threads = NULL;
+    CORE.projects = NULL;
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    run_git(root, "git init -q -b main && git config user.name t && git config user.email t@t && echo one > a.txt && git add -A && git commit -qm one");
+    yc_settings_set("intros.auto", "false", 0);
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    lp = p->id;
+    yc_leads_init(&CORE.loop);
+    yc_queues_init(&CORE.loop);
+    ya_driver keeps_it = YA_DRIVER_CLAUDE;
+    keeps_it.prompt = keep_prompt;
+    keeps_it.steer = keep_steer;
+    yc_thread *k = a_thread(lp, "main");
+    CHECK(KEEP(k->id) == YC_LEADNO_OK);
+    yc_lead *l = yc_lead_of(lp);
+    k->turn = 1; k->status = TH_RUNNING;   /* (its reports wait in its queue) */
+    yc_leads_start();
+
+    /* put off as it is handed over, with a turn of it running and a message of theirs in its queue: neither that nor the limit that turn meets has it go on */
+    yc_thread *t = new_one = theirs(&keeps_it, "blue", root, tree, "ycode/blue", "Make it blue. Tell me first how you would do it.");
+    t->turn_open = 1; t->status = TH_RUNNING;
+    they_say(t, "And b.txt.", NULL, false);
+    CHECK(t->nqueue == 1 && !given && stopped_by(t->id, 0, YC_LEADNO_HELD, "Tell me first how you would do it.", 0) && !l->nworks);
+    enum { PUT_OFF = YC_WORKF_TELL | YC_WORKF_LATER | YC_WORKF_HALT | YC_WORKF_WAITS };
+    CHECK(taken_as(t->id, YC_HAND_LATER, 1) && lw->flags == PUT_OFF && lw->state == YC_WORK_DOING && lw->thread == t->id && t->driven == k->id && t->queue_held && log_has(YC_WL_LATER, YC_BY_PERSON, 1) && waits_why(l, YC_FOR_PERSON, YC_WAIT_LATER) && !yc_lead_for_person(l));
+    t->limit_until = (int64_t)yb_now() + 5000;
+    ends(t, "I looked.");   /* (that one went well) */
+    t->status = TH_RUNNING;
+    t->limit_until = (int64_t)yb_now() + 5000;
+    yc_ev_turn_ended(t, "error", "You have hit your limit.");
+    CHECK(t->limit_until && loop_until(no_limit) && t->items[t->nitems - 1].kind == IT_ERROR && !strcmp(t->items[t->nitems - 1].input, "{\"continue_at\":0}"));
+    CHECK(quiet(l, k, 5000) && t->nqueue == 1 && lw->flags == PUT_OFF && !yc_lead_goes_on(t));
+    /* the main conversation would have it go on: that is not its to say. Nor does it by itself, or by what comes to it */
+    CHECK(tool_says(k, "set_work", "{\"start\":[1]}", true, "", "the person put it off: it begins when they say so") && tells(yc_lead_stays(t, k), "Thread ", NULL) && lw->flags == PUT_OFF);
+    yc_ev_turn_unasked(t);
+    ends(t, "What I had left running is done.");
+    yc_queue_report(t, "[A report from ycode: x]", &(yc_card){ .kind = YC_CARD_REPORT, .end = -1, .files = -1 });
+    CHECK(quiet(l, k, 5000) && t->nqueue == 2 && lw->flags == PUT_OFF && !lw->job);
+    /* over an end of the app */
+    yc_lead_save(l);
+    yc_leads_free();
+    yc_leads_load(0);
+    l = yc_lead_of(lp);
+    lw = yc_lead_work(l, 1);
+    CHECK(lw && lw->flags == PUT_OFF && lw->thread == t->id && quiet(l, k, 0));
+    /* they say so: now it is told what it does, and that they said so; then what they had in its queue */
+    CHECK(WORK(YC_WORKCMD_READY, 1, NULL) == YC_LEADNO_OK && lw->flags == (YC_WORKF_TELL | YC_WORKF_GOAHEAD) && log_has(YC_WL_GO, YC_BY_PERSON, 1) && loop_until(was_given));
+    CHECK(strstr(given, "item #1 of ") && strstr(given, "They have said since that it is to be done now") && !strstr(given, "Waiting for the person") && lw->flags == YC_WORKF_GOAHEAD && waits_why(l, YC_FOR_WORKER, YC_WAIT_WORK));
+    run_git(tree, "echo blue >> a.txt");
+    ends(t, "It is blue.\n\nCommit message:\n\nMake it blue");
+    CHECK(loop_until(was_given) && given_as("And b.txt.", NULL));
+    run_git(tree, "echo blue > b.txt");
+    ends(t, "Both are.\n\nCommit message:\n\nMake both blue");
+    CHECK(loop_until(was_given) && strstr(given, "[A report from ycode: x]"));
+    ends(t, "Waiting for the person: no, that is over");   /* (they had said so: whatever it says) */
+    CHECK(loop_until(w_whole) && says_git(tree, "status --porcelain", "") && says_git(tree, "log -1 --format=%an", "t") && k->nqueue == 1);
+
+    /* they had said it in other words: it was not seen, and it is told that this holds. It says itself that it waits: nothing of it is committed, nobody is told */
+    t = theirs(&keeps_it, "green", root, other, "ycode/green", "Make it green. Walk me through it before you touch a file.");
+    CHECK(taken_as(t->id, 0, 2) && loop_until(was_given) && strstr(given, "item #2 of ") && strstr(given, "the files stay as they are until they do. Handing this over is not their answer.") && !strstr(given, "They have said since"));
+    run_git(other, "echo half >> a.txt");
+    ends(t, "**Waiting for the person:** your yes to this: a line in a.txt.");
+    CHECK(loop_until(w_held) && lw->flags == (YC_WORKF_HALT | YC_WORKF_WAITS) && lw->state == YC_WORK_DOING && !strcmp(lw->report, "your yes to this: a line in a.txt.") && log_has(YC_WL_HELD, YC_BY_WORKER, 1) && log_has(YC_WL_BACK, YC_BY_WORKER, 1));
+    CHECK(waits_why(l, YC_FOR_PERSON, YC_WAIT_HELD) && yc_lead_for_person(l) == 1 && lw->asked > 0 && k->nqueue == 1 && says_git(other, "status --porcelain", " M a.txt") && !given);
+    CHECK(tool_says(k, "set_work", "{\"start\":[2]}", true, "", "the person had told its conversation to wait") && tells(yc_lead_stays(t, k), "the person had told its conversation to wait", NULL));
+    /* what is asked of it changes meanwhile: told with their word */
+#define LATER_ON(secs) (quiet(l, k, secs), !given)   /* so many seconds later: nobody who does one was told anything */
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"change\":[{\"id\":2,\"done\":\"Both are green.\"}]}") == YC_LEADNO_OK && LATER_ON(5000) && lw->untold && w_held());
+    CHECK(WORK(YC_WORKCMD_READY, 2, NULL) == YC_LEADNO_OK && loop_until(was_given) && given_as("[From ycode: the person says that item #2 begins now.", "end your turn as you were told to.") && strstr(given, "Both are green."));
+    CHECK(lw->flags == YC_WORKF_GOAHEAD && !lw->untold && log_has(YC_WL_GO, YC_BY_PERSON, 2) && at_work(t));
+    ends(t, "It is green.");
+    CHECK(loop_until(w_whole) && says_git(other, "log -1 --format=%B", "green") && k->nqueue == 1 && strstr(k->queue[0].text, "item #2 of the list is back"));
+
+    /* they say so in it themselves; it may have to ask once more. Or to the main conversation, which writes to it */
+    t = theirs(&keeps_it, "teal", root, third, "ycode/teal", "Make it teal. Walk me through it before you touch a file.");
+    CHECK(taken_as(t->id, 0, 3) && loop_until(was_given));
+    ends(t, "Waiting for the person: which teal?");
+    CHECK(loop_until(w_held));
+    they_say(t, "The dark one.", NULL, false);
+    CHECK(loop_until(was_given) && given_as("The dark one.", NULL) && !lw->flags && log_has(YC_WL_SPOKE, YC_BY_PERSON, 2));
+    ends(t, "Waiting for the person: this dark?");
+    CHECK(loop_until(w_held) && !strcmp(lw->report, "this dark?") && log_has(YC_WL_HELD, YC_BY_WORKER, 3));
+    char to[96];
+    bool no = false;
+    snprintf(to, sizeof to, "{\"thread_id\":%d,\"message\":\"They say: that dark.\"}", (int)t->id);
+    yc_mcp_start();
+    CHECK(tells(tool(k, "send_to_thread", to, &no), "#3, and the person had told its conversation to wait", NULL) && no && w_held() && LATER_ON(0));
+    says(k, IT_USER, "Yes, that dark.");
+    CHECK(tells(tool(k, "send_to_thread", to, &no), "Sent to thread", NULL) && !no && lw->flags == YC_WORKF_GOAHEAD);
+    CHECK(loop_until(was_given) && given_as("They say: that dark.", NULL) && lw->flags == YC_WORKF_GOAHEAD && waits_why(l, YC_FOR_WORKER, YC_WAIT_WORK) && log_has(YC_WL_GO, YC_BY_LEAD, 1));
+
+    /* stopped by them: what wakes it does not have the item go on, nor does the main conversation by itself; what they put into that turn does */
+    yc_ev_turn_ended(t, "cancelled", NULL);
+    CHECK(LATER_ON(0) && lw->flags == (YC_WORKF_HALT | YC_WORKF_GOAHEAD) && waits_why(l, YC_FOR_PERSON, YC_WAIT_STOPPED));
+    k->turn_from = YC_FROM_AGENT;   /* (what it answers now is not them) */
+    CHECK(tells(tool(k, "send_to_thread", to, &no), "#3, and the person stopped it: it goes on when they say so", NULL) && no && LATER_ON(0) && waits_why(l, YC_FOR_PERSON, YC_WAIT_STOPPED));
+    yc_ev_turn_unasked(t);
+    CHECK(LATER_ON(0) && lw->flags == (YC_WORKF_HALT | YC_WORKF_GOAHEAD));
+    t->drv = &keeps_it;   /* (there is a process it can be put into) */
+    they_say(t, "Go on.", NULL, true);
+    CHECK(given_as("Go on.", NULL) && lw->flags == YC_WORKF_GOAHEAD && LATER_ON(0) && log_has(YC_WL_SPOKE, YC_BY_PERSON, 3) && waits_why(l, YC_FOR_WORKER, YC_WAIT_WORK));
+    t->drv = NULL;
+    run_git(third, "echo teal >> a.txt");
+    ends(t, "It is teal.");
+    CHECK(loop_until(w_whole) && says_git(third, "log -1 --format=%B", "teal"));
+#undef LATER_ON
+
+    yb_replace(&given, NULL);
+    yc_mcp_stop();
+    yc_leads_close();
+    yc_leads_free();
+    yc_queues_close();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    yc_store_close();
+}
+
+/* plan 30: what is left to the main conversation, and that says nothing of it though it is at rest: it is told once more, then it is the person's to decide.
+ * One that reads nothing now is not told: the person's at once. Whoever keeps the list next is asked anew */
 static void test_silent(const char *dir) {
     char path[1100], root[1100], tree[1200], other[1200];
     snprintf(path, sizeof path, "%s/silent.db", dir);
@@ -1700,7 +1907,7 @@ int main(void) {
     const char *only = getenv("YCODE_CORE_ONLY");   /* the names of those to be run, all without it */
     static const struct { const char *name; void (*run)(const char *dir); } EACH[] = {
         { "output", test_tool_output }, { "spaces", test_spaces }, { "picture", test_picture }, { "lanes", test_lanes }, { "unload", test_unload }, { "leads", test_leads }, { "keeper", test_keeper },
-        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "silent", test_silent }, { "knows", test_knows }, { "words", test_search_words },
+        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "waits", test_waits }, { "silent", test_silent }, { "knows", test_knows }, { "words", test_search_words },
     };
     for (size_t i = 0; i < sizeof EACH / sizeof *EACH; i++)   /* (the lanes always: the loop of the others is made there) */
         if (!only || strstr(only, EACH[i].name) || EACH[i].run == test_lanes) EACH[i].run(dir);

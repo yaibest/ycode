@@ -1750,7 +1750,7 @@ void yc_ev_turn_unasked(yc_thread *t) {
     if (!t->parent && t->id > 0) { t->turn_open = t->turn > 0 ? t->turn : 1; yc_store_set_turn_open(t->id, t->turn_open); }   /* J50 */
     t->turn_spent = YC_SPENT_NONE;   /* J54: from here */
     yc_autos_turn_began(t);   /* J51 */
-    yc_lead_turn_began(t, NULL);   /* plan 30 */
+    yc_lead_turn_began(t, false, NULL);   /* plan 30 */
 }
 
 void yc_agent_stop(yc_thread *t) {

@@ -105,7 +105,7 @@ CREATE TABLE command_consents(               -- 你同意过的、来自仓库�
 | 不做 | 你放下的，或者主会话放下它自己加的 | — | | |
 | 撤回了 | 合进去以后又不要了（MG4） | — | | |
 
-有问题要你答的，不管在哪个状态，都另外标“等你”。你接管了的、你按了停的也在等你，直到你还给它、让它接着做。做它的账号到了额度，还算“在做”，写明到点自己接着，位子留着。
+有问题要你答的，不管在哪个状态，都另外标“等你”。你接管了的、你按了停的也在等你，直到你还给它、让它接着做；交过来时你说过先等的，也等到你说开始（LD9），你选了“先放着”的不算在“等你”里。做它的账号到了额度，还算“在做”，写明到点自己接着，位子留着；等着你说话的那种不自己接着。
 
 **每一件没做完的事，任何时候都说得出在等谁。说不出就是 bug。** 这一条是整个设计的底：“清单没做完、没人在做、也没人告诉你”就是它不成立的样子。它写成一个纯函数 `yc_work_waits`，面板上显示的就是它的结果，测试里拿它当断言（见“怎么测”）。
 
@@ -150,7 +150,7 @@ CREATE TABLE command_consents(               -- 你同意过的、来自仓库�
 - 一次调用里，同一件只能出现在 `change`、`judge`、`drop` 其中一样里。
 - 做完的、放下的不能再改、再表态、再放下：拒绝，写明“想要不一样的，加一件新的”。
 - 开了工的不能再改“等哪几件”“给谁做”，停住的除外。
-- 你接管了的、你按了停的，它不能退回、不能重新开，要你说了才行。
+- 你接管了的、按了停的、先放着的、说过先等的，它不能退回、不能重新开、不能换人做，也不能发消息过去让它走（`send_to_thread` 拒绝，写明是哪一件、为什么）。在回答你的那一轮才行：你说了开始，它转过去就算。
 - `who` 写角色或 agent 的编号或名字都行。关掉了“agent 可以自己派给它”的，你点了名才行；bot 不行。
 - 这两个工具不每次问你批准：它们只改清单，真的动手的是程序，按清单的规则来。设置里“仍要问”写了的照问；ACP 的 agent 照它自己的来。
 - 带着 `anthropic/alwaysLoad`，Claude 不用先去找工具就能用。
@@ -437,7 +437,7 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 | `EV_LEAD` | 项目、主会话、哪一档、在做的、等你的、没做完的、要你看的各几件。侧栏和 Dock 用，不用订资源 |
 | `CMD_LEAD` | 设主会话（`KEEPER`）、改设置（`SET`：同时几件、默认给谁做）。以后加换档、停和继续、合到主分支 |
 | `CMD_WORK` | `SET` 和 `set_work` 同样的参数：加、改、挪、现在就做、放下、表态；`YES` 点头，`LATER` / `READY` 先不做、又要做了，`LOOKED` 看过了，`SAY` 对做它的会话说话，`AGREE` 同意 setup 的命令，`MERGED` 已经在主分支里了，`HAND` 交给主会话 |
-| `EV_LEAD_DONE` | 上面两个的结果：哪一件，或者为什么没做成；没提交的改动挡着时带上文件 |
+| `EV_LEAD_DONE` | 上面两个的结果：哪一件，或者为什么没做成。`HAND` 有三种要你看一眼再来的：自己写的没提交（带上文件）；可能是它的、没提交（带上文件，`i2` 加 `YC_HAND_SURE` 照样交）；你说过先别动手（带上那句话，`YC_HAND_NOW` 现在开始，`YC_HAND_LATER` 先放着） |
 
 命令都带请求号，结果回给发起的窗口。文字用 `YC_T`。不放指针，远程和手机直接能用。每一栏的意思在 `proto/msg.h`。
 
@@ -457,7 +457,7 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 | `core/lead/check.c` | 跑检查、记结果、同意 |
 | `core/lead/land.c` | 合并、撤回、子模块（[merge.md](merge.md)） |
 | `core/mcp/leadtool.c` | `worklist`、`set_work`；以后加 `hand_in` |
-| `core/lead/workargs.c`、`said.c`、`leadtext.c`、`workjson.c` | 读参数、核对原话、拼任务书和叫醒的消息、存成 JSON 的那几栏。纯函数 |
+| `core/lead/workargs.c`、`said.c`、`leadtext.c`、`workjson.c` | 读参数、核对原话（和认出“先别动手”）、拼任务书和叫醒的消息、存成 JSON 的那几栏。纯函数 |
 | `ui/leads.c`，`ui/views/leadpanel.c`、`leadlist.c`、`workview.c`、`workcards.c` | 副本、面板、清单、一件的详情、对话里的卡片 |
 
 改到的：`core/state.c`（`yc_ev_turn_ended` 先问推进）、`core/mcp/mcp.c`（工具表；一个会话能开几个会话改了算法，见 `docs/agents-mcp.md`，清单派出去的不算）、`core/bot/asks.c`（带上主会话和哪一件）、`core/git/worktree.c`（setup、子模块）、`core/term/runconfig.c`（`check`）、`core/lanes.c`（`CHECK`）、`core/group/grouptext.c`（主会话的说明）、`proto/msg.h`、`proto/route.c`。
@@ -473,6 +473,7 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 - 没查过的代码没有进过清单分支；
 - 合并开关关着时主分支没有动过；
 - 停着的清单没有开过新的；
+- 交过来、你说过先等的，和你先放着的，没有你的动作就没有开始过：额度重置、报告、别的会话的消息、程序重启都不算；
 - 全自动时，没有撤得回的问题留着等你；
 - 在任何一步杀掉再起来，走到的结果一样。
 
@@ -492,7 +493,7 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 | LEADASK | 问你、当场答、在对话里答；只算第一个 |
 | LEADPANEL | 100 件没做完、500 件做完，1100×600 和 900×700，三种布局，看截图 |
 
-合并的场景在 [merge.md](merge.md)。不用界面的部分另在 `tests/core/test_core.c`（`test_leads`、`test_keeper`、`test_handover`、`test_reminder`、`test_uncommitted`、`test_silent`）：命令和答复、存库再读回来、谁有哪些工具、什么能交什么不能、每条消息前面加什么、程序提交哪些、说明从哪来、提交不了怎么走、主会话不表态怎么走。
+合并的场景在 [merge.md](merge.md)。不用界面的部分另在 `tests/core/test_core.c`（`test_leads`、`test_keeper`、`test_handover`、`test_reminder`、`test_uncommitted`、`test_silent`、`test_waits`）：命令和答复、存库再读回来、谁有哪些工具、什么能交什么不能、每条消息前面加什么、程序提交哪些、说明从哪来、提交不了怎么走、主会话不表态怎么走、等着你说开始的什么能让它走什么不能。
 
 **fuzz**：`fuzz_work`（工具的参数、库里读回来的 JSON、原话的核对、git 给的文件名和改动，1b 写好）；`fuzz_runconfig` 的语料加 `check`。
 
