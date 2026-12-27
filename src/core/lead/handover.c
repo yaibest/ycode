@@ -76,13 +76,13 @@ static bool one_wrote(void *u, int64_t thread, int seq, const char *title, const
     return w->all.len >= HAND_LIST;
 }
 
-/* the files that are other at the last of its checkpoints than at the first; refs: their names, up to the number. False: there are not two, or git did not say */
-static bool while_at_work(const char *folder, const char *refs, yb_buf *to) {
+/* the first and the last of a conversation's checkpoints; refs: their names, up to the number. -1 each: there are none, or git did not say */
+static void looks_of(const char *folder, const char *refs, long *first, long *last) {
     char *of = yb_printf("%s/", refs), *each[] = { "git", "for-each-ref", "--format=%(refname)", of, NULL }, *out = NULL;
     const size_t head = strlen(of);
     size_t n = 0;
-    bool cut = false, ok = false;
-    long first = -1, last = -1;
+    bool cut = false;
+    *first = *last = -1;
     if (yb_run_bytes_head(folder, each, &out, &n, HAND_LIST, &cut) == 0 && out)
         for (const char *p = out, *end; (end = memchr(p, '\n', (size_t)(out + n - p))); p = end + 1) {
             if ((size_t)(end - p) <= head || strncmp(p, of, head)) continue;
@@ -90,18 +90,29 @@ static bool while_at_work(const char *folder, const char *refs, yb_buf *to) {
             long turn = 0;
             while (c < end && *c >= '0' && *c <= '9' && turn < 100000000) turn = turn * 10 + (*c++ - '0');
             if (c < end && *c != '\r') continue;   /* (none of its turns') */
-            if (first < 0 || turn < first) first = turn;
-            if (turn > last) last = turn;
+            if (*first < 0 || turn < *first) *first = turn;
+            if (turn > *last) *last = turn;
         }
-    if (last > first) {
-        char *a = yb_printf("%s%ld", of, first), *b = yb_printf("%s%ld", of, last);
-        char *df[] = { "git", "diff", "--name-only", "--relative", "--no-renames", "-z", a, b, "--", ".", NULL };
-        ok = listed(folder, df, to);
-        free(a);
-        free(b);
-    }
     free(out);
     free(of);
+}
+
+char *yc_lead_first_look(const char *folder, const char *refs) {
+    long first, last;
+    looks_of(folder, refs, &first, &last);
+    return first < 0 ? NULL : yb_printf("%s/%ld", refs, first);
+}
+
+/* the files that are other at the last of its checkpoints than at the first. False: there are not two, or git did not say */
+static bool while_at_work(const char *folder, const char *refs, yb_buf *to) {
+    long first, last;
+    looks_of(folder, refs, &first, &last);
+    if (last <= first) return false;
+    char *a = yb_printf("%s/%ld", refs, first), *b = yb_printf("%s/%ld", refs, last);
+    char *df[] = { "git", "diff", "--name-only", "--relative", "--no-renames", "-z", a, b, "--", ".", NULL };
+    const bool ok = listed(folder, df, to);
+    free(a);
+    free(b);
     return ok;
 }
 

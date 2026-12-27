@@ -118,9 +118,9 @@ static bool list_test(ui_thread *t) {
         yb_snprintf(folder, sizeof folder, "%s", model_project(project)->path);
         M.diff_open = false;
         set_work(project, yb_strdup("{\"add\":[{\"ref\":\"one\",\"title\":\"" HELLO "\",\"said\":\"I want it to say hello\",\"done\":\"hello.txt says hello\",\"who\":\"mock-claude\","
-            "\"brief\":\"ycode ops: worklist-a.json [{\\\"run\\\":\\\"echo hello > hello.txt && echo more >> README.md && git add . && git commit -qm hello\\\"},{\\\"sleep\\\":0.5}]\"},"
+            "\"brief\":\"ycode ops: worklist-a.json [{\\\"run\\\":\\\"echo hello > hello.txt && echo more >> README.md\\\"},{\\\"message\\\":\\\"Say hello, and more\\\"},{\\\"sleep\\\":0.5}]\"},"
             "{\"title\":\"" AFTER "\",\"after\":[\"one\"],\"who\":\"mock-claude\","
-            "\"brief\":\"ycode ops: worklist-b.json [{\\\"run\\\":\\\"cat hello.txt >> hello.txt.new\\\"},{\\\"sleep\\\":0.5}]\"}]}"));
+            "\"brief\":\"ycode ops: worklist-b.json [{\\\"run\\\":\\\"cat hello.txt > .env\\\"},{\\\"sleep\\\":0.5}]\"}]}"));
         at = yb_now(); phase = 1; break;
     case 1:
         if (STILL_WAITING(!wa || !wb, at, 10)) return true;
@@ -143,14 +143,17 @@ static bool list_test(ui_thread *t) {
         back = !strcmp(str(o, "report"), "Ran them.") && !num(o, "backs") && !(num(o, "flags") & YC_WORKF_EMPTY) && is(wb, YC_WORK_QUEUED, YC_FOR_ITEM, YC_WAIT_AFTER);
         files = !strcmp(str(o, "files"), "README.md +1 -0\nhello.txt +1 -0") && !strcmp(str(o, "branch"), branch) && !strcmp(str(o, "tree"), tree);
         if (!files) fprintf(stderr, "selftest: worklist files \"%s\" branch %s tree %s\n", str(o, "files"), str(o, "branch"), str(o, "tree"));
-        order = says(first, "> I want it to say hello") && says(first, "hello.txt says hello") && says(first, HELLO) && says(first, "commit it to this worktree's branch");
+        order = says(first, "> I want it to say hello") && says(first, "hello.txt says hello") && says(first, HELLO) && says(first, "ycode commits them to this worktree's branch");
+        char *subject = NULL, *ask[] = { "git", "log", "-1", "--format=%s", NULL };   /* (it did not commit it: the program did, with its message) */
+        back = back && yb_run(tree, ask, NULL, &subject, 400) == 0 && subject && !strcmp(subject, "Say hello, and more\n");
+        free(subject);
         selftest_shot("worklist");
         phase = 4; break;
     }
     case 4:
         if (selftest_shooting()) return true;
         set_work(project, yb_printf("{\"judge\":[{\"id\":%lld,\"verdict\":\"return\",\"wrong\":\"It is to say hello to all. ycode ops: worklist-c.json "
-                                    "[{\\\"run\\\":\\\"echo hello all > hello.txt && git commit -qam all\\\"},{\\\"sleep\\\":0.5}]\"}]}", (long long)a));
+                                    "[{\\\"run\\\":\\\"echo hello all > hello.txt\\\"},{\\\"sleep\\\":0.5}]\"}]}", (long long)a));
         at = yb_now(); phase = 5; break;
     case 5: {
         const ui_item *last = user_item(w, -1);
@@ -183,7 +186,8 @@ static bool list_test(ui_thread *t) {
         const ui_item *last = user_item(k, -1);
         const bool urged = was(project, YC_WL_URGED, YC_BY_APP, AFTER);
         if (STILL_WAITING(!urged || !is(wb, YC_WORK_BACK, YC_FOR_LEAD, YC_WAIT_JUDGE) || !last || !last->title || strcmp(last->title, "report") || ui_thread_busy(k), at, 40)) return true;
-        told = says(last, AFTER) && says(last, "hello.txt.new +1 -0") && says(last, "Commits: 1. Files changed and not committed: 0.") && says(last, "Ran them.\n\n---\n\nCommitted.") &&   /* (it left it uncommitted: ycode had it commit first) */
+        told = says(last, AFTER) && says(last, ".env +1 -0") && says(last, "Commits: 1. Files changed and not committed: 0.") && says(last, "Ran them.\n\n---\n\nCommitted.") &&   /* (ycode does not commit a file of that name
+                                                                                                                 * by itself: it was told to see to it, and did) */
                urged && x && x->driven == lead && x->origin == lead && x->turns == 2;
         set_work(project, yb_printf("{\"drop\":[{\"id\":%lld,\"why\":\"once is enough\"}]}", (long long)b));
         at = yb_now(); phase = 10; break;
@@ -314,7 +318,7 @@ static bool hand_test(ui_thread *t) {
         if (STILL_WAITING(!handed || !is(wa, YC_WORK_BACK, YC_FOR_LEAD, YC_WAIT_JUDGE) || num(o, "state") != YC_WORK_BACK || !last || last == user_item(m, 0) || !k || k->turns < 2 || ui_thread_busy(k), at, 40)) return true;
         goes_on = num(wa, "thread") == mine && num(wa, "source") == YC_WORK_HANDED && m && m->driven == lead && m->turns == 2;
         yb_snprintf(text, sizeof text, "it is item #%lld of this project's list of work from now on", (long long)num(wa, "id"));
-        told = says(last, text) && says(last, "commit it there");
+        told = says(last, text) && says(last, "do not commit them");
         back = !strcmp(str(o, "files"), "hello.txt +1 -0") && m && m->worktree && !strcmp(str(o, "tree"), m->worktree) && !strcmp(str(o, "report"), "Done.");
         if (!back) fprintf(stderr, "selftest: worklist hand files \"%s\" tree %s report %s\n", str(o, "files"), str(o, "tree"), str(o, "report"));
         refused = handed && yyjson_arr_size(yyjson_obj_get(l, "works")) == 1;   /* (the main one is none, and said.txt is not committed) */

@@ -17,6 +17,7 @@
 #define YC_WORK_DONE_MAX (2u << 10)    /* refused */
 #define YC_WORK_BRIEF_MAX (16u << 10)  /* refused: into a file, and its path here */
 #define YC_WORK_REPORT (8u << 10)      /* its own account, kept that far; its conversation has the rest */
+#define YC_WORK_MESSAGE 4000           /* bytes of the commit message at its end */
 #define YC_WORK_SAIDS 8                /* times the person's words were added to one; past it refused */
 #define YC_WORK_AFTER 16               /* others one waits for; refused */
 #define YC_WORK_TOUCHES 40             /* folders and files it names; refused */
@@ -48,6 +49,7 @@ typedef struct yc_work {
     char *watch;                       /* passed: the small things to keep in mind */
     char *files;                       /* back: what it changed, "path +12 -3" a line */
     char *branch, *tree, *base, *tip;  /* its worktree's: branch, folder, the commit it started from, the one it was at when it was last back */
+    char *begun;                       /* ... all that was in it when the item was begun there (a tree's name in git): what is otherwise is the item's. NULL not known (yet) */
     int64_t created, started, ended;
     int64_t tokens;                    /* what its conversations spent on it */
     int64_t asked;                     /* since when it goes no further without the person (yc_work_asks), 0 it does */
@@ -228,7 +230,9 @@ char *yc_work_before(const yc_work *done);                  /* one that is merge
 /* to its conversation, in the middle of it or after: what is wrong with what it did, or how to go on (wrong; NULL nothing), and what of its item is
  * other than it was told (untold, told); person: they say it themselves */
 char *yc_work_word(const yc_work *w, const char *wrong, bool person);
-char *yc_work_urge(const yc_work *w);                       /* to its conversation: nothing of it is committed (w->files: what is changed) */
+/* to its conversation: nothing of it is committed (w->files: what is changed). left: those that ycode does not commit by itself, and why; why: git's words when
+ * it could not; NULL */
+char *yc_work_urge(const yc_work *w, const char *left, const char *why);
 /* its account when it was told that in between: what it wrote before, and after; at most YC_WORK_REPORT bytes. malloc'd; NULL neither */
 char *yc_work_account(const char *first, const char *then);
 typedef struct {
@@ -236,6 +240,9 @@ typedef struct {
     const char *why;                   /* stuck: its report in an agent's words; NULL: as it is */
     const char *said;                  /* what the person said to its conversation itself, NULL */
     int dirty, ahead;                  /* files not committed, commits; -1 not known */
+    const char *left, *cannot;         /* of its files, those that ycode did not commit by itself, and why; what git said when it could not. NULL */
+    int nleft, before;                 /* how many of those; and of others, not committed either, that were so before the item was begun */
+    bool hooks;                        /* ycode committed it, and the repository's hooks did not look at that */
     int files;                         /* files changed in all, where w->files has not all of them; 0: it has */
     const char *change;                /* what would be merged (yc_work_change), NULL not known, or none */
 } yc_back;
@@ -248,6 +255,7 @@ char *yc_lead_nudge(const yc_lead *l, yc_work *const *w, int n, const yc_lead_vi
 /* yc_work.files from git's words: diff --numstat -z --no-renames, and ls-files --others -z (those it does not know yet: lines(u, path) says how many
  * lines one has). *n: how many files in all. NULL: none */
 char *yc_work_files(const char *stat, size_t nstat, const char *others, size_t nothers, int (*lines)(void *u, const char *path), void *u, int *n);
+char *yc_lead_path(const char *path, size_t len);   /* on one line, whatever is in it; NULL nothing */
 /* what would be merged, for the one who judges it: diff is git's (n bytes; cut: there was more), between the commits base and tip, with a/ and b/ before
  * the names and no renames. A file is there whole while there is room, YC_LEAD_DIFF bytes in all; the others are named, with the command that
  * shows them. malloc'd; NULL nothing */
@@ -257,6 +265,27 @@ char *yc_work_change(const char *diff, size_t n, bool cut, const char *base, con
  * it wrote; maybe: the others of them that changed then. A path a line, YC_LEAD_UNSAVED of each at most; NULL none; and how many in all */
 typedef struct { char *its, *maybe; int nits, nmaybe; } yc_unsaved;
 void yc_work_unsaved(const char *dirty, size_t ndirty, const char *wrote, size_t nwrote, const char *changed, size_t nchanged, yc_unsaved *out);
+/* ---- uncommitted.c: what an item's conversation changed and did not commit ---- */
+#define YC_LEAD_TAKE_NEW 2000          /* files new to git that are committed for it, at most: more are what some tool made */
+#define YC_LEAD_TAKE_SIZE (10 << 20)   /* bytes of one of them */
+/* Which of a worktree's files are committed for the one that does the item, from git's words (status --porcelain=v2 -z --untracked-files=all --no-renames).
+ * since: the paths that are otherwise than when the item was begun there, a NUL after each; known false: that is not known, all of them are. size: bytes
+ * of a file (NULL: not asked) */
+typedef struct {
+    char *take;                        /* paths, a NUL after each; ntaken bytes in all, ntake of them. NULL none */
+    size_t ntaken;
+    int ntake;
+    char *left;                        /* the item's, but not to be committed unasked: a line each, the path and why; YC_LEAD_UNSAVED at most, nleft in all */
+    int nleft;
+    int before;                        /* not committed, and just so when the item was begun: its setup's, the person's */
+    bool merging;                      /* there are conflicts not settled: nothing is to be committed there */
+} yc_picked;
+void yc_work_pick(const char *status, size_t n, const char *since, size_t nsince, bool known, int64_t (*size)(void *u, const char *path), void *u, yc_picked *out);
+/* of rows, a NUL after each, those whose path (what stands after so many tabs) is among since: *n bytes are left of them */
+void yc_work_own(char *rows, size_t *n, int tabs, const char *since, size_t nsince);
+/* the message at the end of what it wrote ("Commit message:", then the message), at most YC_WORK_MESSAGE bytes; NULL there is none. *account: the rest of
+ * it, NULL nothing. Both malloc'd */
+char *yc_work_message(const char *said, char **account);
 /* s, n bytes of it, as text that can be kept and shown: at most max bytes, what is no UTF-8 a question mark, a NUL its end. malloc'd; NULL: nothing is left */
 char *yc_lead_clean(const char *s, size_t n, size_t max);
 #endif

@@ -100,7 +100,7 @@ static void call(uint8_t how, const char *json, size_t n) {
         if (w->state == YC_WORK_DONE && (w->flags & YC_WORKF_LOOSE)) abort();   /* (nothing of it is committed) */
         text(yc_work_text(l, w, &v), 256u << 10);
         size_t at, len;
-        text(yc_work_back(w, &(yc_back){ .said = w->brief }, &at, &len), YC_LEAD_BACK + YC_LEAD_ACCOUNT);
+        text(yc_work_back(w, &(yc_back){ .said = w->brief, .left = how & 16 ? w->brief : NULL, .cannot = how & 128 ? w->brief : NULL, .nleft = 3, .before = how & 4, .hooks = how & 8 }, &at, &len), YC_LEAD_BACK + YC_LEAD_ACCOUNT);
         const bool tell = w->flags & YC_WORKF_TELL;
         text(yc_work_order(w, &(yc_order){ .git = how & 4, .driver = how & 8, .was = w->was, .here = how & 16, .why = w->report, .same = tell && !w->was, .theirs = tell && w->was,
                                            .told = w->brief, .left = how & 64 ? w->brief : NULL, .nleft = 3, .gone = how & 128 ? "" : NULL }), 128u << 10);
@@ -140,6 +140,29 @@ static void of_git(const char *in, size_t n) {   /* its first byte: how much of 
         if (named > n_of || named > YC_LEAD_UNSAVED) abort();
         if (these) text(these, YC_LEAD_TEXT);
     }
+    /* which of a worktree's files are committed: the bytes as git's status, and as rows of its own with them for the names */
+    yb_buf rows = { 0 };
+    for (int k = 0; k < 2; k++) {
+        yc_picked p;
+        if (k) for (size_t at = 0; at < all; at += 7) {
+            static const char *const kinds[] = { "? ", "1 .M N... 1 1 1 0 0 ", "1 .M S.M. 1 1 1 0 0 ", "2 R. N... 1 1 1 0 0 R1 ", "u UU N... 1 1 1 1 0 0 0 ", "1 .M S... 1 " };
+            yb_buf_puts(&rows, kinds[(uint8_t)in[1 + at] % 6]);
+            yb_buf_append(&rows, in + 1 + at, all - at < 7 ? all - at : 7);
+            yb_buf_append(&rows, "", 1);
+        }
+        yc_work_pick(k ? rows.p : in + 1, k ? rows.len : first, in + 1 + first, all - first, in[0] & 2, NULL, NULL, &p);
+        int took = 0;
+        for (const char *at = p.take; at && at < p.take + p.ntaken; at += strlen(at) + 1) { if (!*at) abort(); took++; }
+        if (took != p.ntake || (p.ntaken && p.take[p.ntaken - 1]) || !p.left != !p.nleft) { if (took != p.ntake || p.left) abort(); }
+        if (p.left) text(p.left, YC_LEAD_TEXT);
+        free(p.take);
+    }
+    char *own = yb_strndup(in + 1, all);
+    size_t nown = all;
+    yc_work_own(own, &nown, in[0] & 2, in + 1 + first, all - first);
+    if (nown > all || (nown && own[nown - 1])) abort();
+    free(own);
+    yb_buf_free(&rows);
     s = yc_lead_clean(in, n, 100);
     if (s) text(s, 100);
     /* a diff: the bytes as they are, and as the part of a file between two of it */
@@ -160,6 +183,16 @@ static void of_git(const char *in, size_t n) {   /* its first byte: how much of 
     s = yc_work_account(before, after);
     if (!s != (!before && !after)) abort();
     if (s) text(s, before && after ? YC_WORK_REPORT : 2 * YC_WORK_REPORT);
+    /* the message at the end of what it wrote: the bytes as they are, and with the words before them that say so */
+    for (int k = 0; k < 3; k++) {
+        char *said = !k ? yb_strdup(before) : yb_printf("%s\n%s%s", before ? before : "", k == 1 ? "Commit message:\n" : "**Commit message:** ```\n", after ? after : ""), *account = NULL;
+        char *m = said ? yc_work_message(said, &account) : NULL;
+        if (account && strlen(account) > strlen(said)) abort();
+        if (m && (!*m || strchr(" \t\r\n", *m))) abort();
+        if (m) text(m, YC_WORK_MESSAGE);
+        if (account) text(account, 8 * YC_WORK_REPORT);
+        free(said);
+    }
     free(before);
     free(after);
 }
@@ -194,7 +227,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     free(once); free(twice);
     yb_replace(&a->who, json);
     shown(a);
-    text(yc_work_urge(a), (size_t)512 << 10);
+    char *words = yc_lead_clean(json, strlen(json), YC_LEAD_TEXT);   /* (as what git says of it comes) */
+    text(yc_work_urge(a, words, NULL), (size_t)512 << 10);
+    text(yc_work_urge(a, NULL, words), (size_t)512 << 10);
+    free(words);
     yc_lead_from_json(l, json);
     if (l->together < 1 || l->together > YC_LEAD_TOGETHER) abort();
     once = yc_lead_json(l);

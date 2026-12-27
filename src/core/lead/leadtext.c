@@ -11,6 +11,7 @@
 #define LINE_TITLE 60          /* a title in the list when it is too long whole */
 #define BACK_WORDS 1024        /* the person's words, and what done is, in what comes back: the whole is in worklist */
 #define BACK_FILES 1536        /* the files' lines there */
+#define BACK_LEFT 1024         /* ... and those of what is not committed, and why */
 
 static void put(yb_buf *b, char *s) { yb_buf_puts(b, s); free(s); }   /* (taken) */
 
@@ -368,7 +369,7 @@ char *yc_work_word(const yc_work *w, const char *wrong, bool person) {
         yb_buf_puts(&b, "\n\n");
     }
     anew(&b, w);
-    yb_buf_puts(&b, wrong ? "See to all of it, commit, and end your turn with an account as before." : "Bring what you have done in line with it.");
+    yb_buf_puts(&b, wrong ? w->tree ? "See to all of it, and end your turn as before: an account, then \"Commit message:\" and the message." : "See to all of it, and end your turn with an account as before." : "Bring what you have done in line with it.");
     return yb_buf_take(&b);
 }
 
@@ -391,12 +392,30 @@ static void changed(yb_buf *b, const yc_work *w, int all) {
     }
 }
 
+/* of those not committed, the reasons, a line each; what does not fit is counted */
+static void reasons(yb_buf *b, const char *left, int n) {
+    size_t used = 0;
+    int k = 0;
+    for (const char *p = left; p && *p; k++) {
+        const size_t e = strcspn(p, "\n");
+        if (used + e > BACK_LEFT) break;
+        yb_buf_puts(b, "  ");
+        yb_buf_append(b, p, e);
+        yb_buf_puts(b, "\n");
+        used += e;
+        p += e + (p[e] == '\n');
+    }
+    if (n > k) put(b, yb_printf("  (and %d more)\n", n - k));
+}
+
 /* gpt-6-luna, low, told so after a turn that ended with nothing committed: committed it 7 times of 7 (2026-12-27) */
-char *yc_work_urge(const yc_work *w) {
+char *yc_work_urge(const yc_work *w, const char *left, const char *why) {
     yb_buf b = { 0 };
     put(&b, yb_printf("[From ycode: nothing of item #%lld is committed. This is not a message of the person.]\n\n", (long long)w->id));
     if (w->tree) put(&b, yb_printf("Changed in %s%s%s, and not committed:\n", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
     changed(&b, w, 0);
+    if (why) { yb_buf_puts(&b, "\nycode could not commit it: "); line(&b, why, 400); yb_buf_puts(&b, "\n"); }
+    else if (left) { yb_buf_puts(&b, "\nycode does not commit this by itself:\n"); reasons(&b, left, 0); }
     yb_buf_puts(&b, "\nWhat is not committed cannot be merged: commit what belongs to the item there now. " SANDBOX ": that is what asks the person, words at the end of a turn do "
                     "not. Leave what does not belong to it, and name it in your account. What you wrote before is passed on with it: add only what is new.");
     return yb_buf_take(&b);
@@ -473,10 +492,10 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
         yb_buf_puts(&b, "\", one of the repositories of a product. The others are for others to change: what is needed there goes into your account.\n");
     }
     yb_buf_puts(&b, "- Do this one item. What else you see that should be changed goes into your account, not into the code.\n");
-    if (o->git && o->same && w->tree) put(&b, yb_printf("- Its code is in %s%s%s: when it is done, commit it there. Merging and pushing are the person's to say.\n", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
-    else yb_buf_puts(&b, o->git ? "- When it is done, commit it to this worktree's branch. Merging and pushing are the person's to say.\n"
-                                : "- You work in the project's own folder, with no copy to go back to: change only what the item needs.\n");
-    if (o->git) yb_buf_puts(&b, "- What is not committed cannot be merged. " SANDBOX ".\n");
+    if (o->git && o->same && w->tree) put(&b, yb_printf("- Its code is in %s%s%s. ", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
+    else yb_buf_puts(&b, o->git ? "- " : "- You work in the project's own folder, with no copy to go back to: change only what the item needs.\n");
+    if (o->git) yb_buf_puts(&b, "Leave your changes in the files and do not commit them: when your turn ends, ycode commits them to this worktree's branch, with the message you give it. It runs "
+                                "none of the repository's git hooks: what those check, check yourself. Merging and pushing are the person's to say.\n");
     yb_buf_puts(&b, "- What is left open and can be changed back later, decide yourself and say so in your account. ");
     yb_buf_puts(&b, o->driver ? "What cannot be changed back (data deleted, something published, a shared database changed), ask with tell_driver, wait true, before you do it.\n"
                               : "What cannot be changed back (data deleted, something published, a shared database changed), end your turn with the question before you do it.\n");
@@ -484,6 +503,7 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
                     "- Start services on ports that are free, send requests only to those you started, and stop yours when you are done.\n\n"
                     "End your turn when it is done, with an account for the one who judges it: what you did, what you did not do or did not try, what you decided for the "
                     "person and how that is changed back, what else you saw. In the language of the person's words.\n");
+    if (o->git) yb_buf_puts(&b, "\nWhenever you end a turn and have changed files, the message to commit them with stands at the very end, after a line \"Commit message:\". Write it as this repository's own are written (git log).\n");
     if (o->theirs && o->told) { yb_buf_puts(&b, "\n## What was said and done in the conversation before\n\n"); yb_buf_puts(&b, o->told); }
     return yb_buf_take(&b);
 }
@@ -509,6 +529,10 @@ char *yc_work_back(const yc_work *w, const yc_back *k, size_t *at, size_t *len) 
         put(&b, yb_printf("Files changed and not committed: %d.\n", k->dirty > 0 ? k->dirty : 0));
     } else if (k->ahead == 0) yb_buf_puts(&b, "Nothing was changed in its files.\n");
     changed(&b, w, k->files);
+    if (k->cannot) { yb_buf_puts(&b, "ycode could not commit it: "); line(&b, k->cannot, 400); yb_buf_puts(&b, "\n"); }
+    else if (k->left) { yb_buf_puts(&b, "Not committed, and so not part of what would be merged:\n"); reasons(&b, k->left, k->nleft); }
+    if (k->before > 0) put(&b, yb_printf("Not counted: %d not committed either, and just so before it was begun (its setup's, most likely).\n", k->before));
+    if (k->hooks) yb_buf_puts(&b, "Committed by ycode, with none of the repository's git hooks run: what those check may not have been checked.\n");
     if (k->said) { yb_buf_puts(&b, "The person said to it directly:\n"); quote(&b, k->said, "> ", BACK_WORDS); }
     const char *tail = !stuck && (w->flags & YC_WORKF_LOOSE) ? "\n\nNothing of it is committed, though it was told to: nothing could be merged, so it cannot pass. Its account may say why. Return it with "
                                                                 "set_work, with how to go on: to be committed, or, where those files are not its work, to be put back. When it cannot commit, ask the person."
@@ -580,7 +604,7 @@ char *yc_lead_clean(const char *s, size_t n, size_t max) {
     return b.len ? yb_buf_take(&b) : NULL;
 }
 
-static char *path_name(const char *path, size_t len) {   /* on one line, whatever is in it; NULL nothing */
+char *yc_lead_path(const char *path, size_t len) {   /* on one line, whatever is in it; NULL nothing */
     char *name = yc_lead_clean(path, len, 4096);
     for (char *p = name; p && *p; p++) if ((unsigned char)*p < 0x20 || *p == 0x7f) *p = ' ';
     return name;
@@ -589,7 +613,7 @@ static char *path_name(const char *path, size_t len) {   /* on one line, whateve
 /* one more: named while there is room */
 static void file(yb_buf *b, const char *path, size_t len, int added, int removed, int *n) {
     if (!len || (*n)++ >= YC_WORK_FILES) return;
-    char *name = path_name(path, len), counts[40];
+    char *name = yc_lead_path(path, len), counts[40];
     if (!name) return;
     yb_snprintf(counts, sizeof counts, " +%d -%d", added, removed);
     if (b->len + strlen(name) + strlen(counts) + 1 <= YC_WORK_FILES_MAX) {
@@ -648,7 +672,7 @@ static void part_name(yb_buf *b, const char *p, const char *end) {   /* "diff --
     if (all < 5 || !(all & 1)) return;
     size_t len = all / 2;
     if (*half == '"' && len > 4) { half++; len -= 2; }
-    char *name = path_name(half + 2, len - 2);
+    char *name = yc_lead_path(half + 2, len - 2);
     if (name && b->len + strlen(name) + 2 < CHANGE_WORDS - 300) { if (b->len) yb_buf_puts(b, ", "); yb_buf_puts(b, name); }   /* (no room for it: counted) */
     free(name);
 }
@@ -701,66 +725,4 @@ char *yc_work_change(const char *diff, size_t n, bool cut, const char *base, con
     yb_buf_free(&in);
     yb_buf_free(&names);
     return yb_buf_take(&b);
-}
-
-/* ---- what a conversation leaves uncommitted ---- */
-
-typedef struct { const char **at; size_t n; } paths;
-
-static int by_path(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
-
-static paths paths_of(const char *list, size_t n) {   /* sorted; they stand in the list */
-    paths p = { 0 };
-    size_t cap = 0;
-    for (size_t at = 0; list && at < n;) {
-        const char *row = list + at, *end = memchr(row, 0, n - at);
-        if (!end) break;   /* (cut short: no whole path) */
-        if (end > row) {
-            if (p.n == cap) { cap = cap ? 2 * cap : 64; p.at = yb_realloc(p.at, cap * sizeof *p.at); }
-            p.at[p.n++] = row;
-        }
-        at = (size_t)(end - list) + 1;
-    }
-    if (p.n > 1) yb_qsort(p.at, p.n, sizeof *p.at, by_path);
-    return p;
-}
-
-/* one of them is path, or (in) is in the folder path */
-static bool path_there(const paths *p, const char *path, bool in) {
-    size_t len = strlen(path), lo = 0, hi = p->n;
-    while (len && path[len - 1] == '/') len--;
-    while (lo < hi) {
-        const size_t mid = lo + (hi - lo) / 2;
-        const char *at = p->at[mid];
-        int c = strncmp(at, path, len);
-        if (!c) { const int next = (unsigned char)at[len], want = in ? '/' : 0; c = next - want; }
-        if (!c) return true;
-        if (c < 0) lo = mid + 1; else hi = mid;
-    }
-    return false;
-}
-
-static void one_unsaved(yb_buf *b, const char *path, int *n) {
-    if ((*n)++ >= YC_LEAD_UNSAVED) return;
-    char *name = path_name(path, strlen(path));
-    if (name && b->len + strlen(name) < YC_LEAD_TEXT) { if (b->len) yb_buf_puts(b, "\n"); yb_buf_puts(b, name); }   /* (no room for it: counted) */
-    free(name);
-}
-
-void yc_work_unsaved(const char *dirty, size_t ndirty, const char *wrote, size_t nwrote, const char *changed, size_t nchanged, yc_unsaved *out) {
-    const paths w = paths_of(wrote, nwrote), c = paths_of(changed, nchanged);
-    yb_buf its = { 0 }, maybe = { 0 };
-    memset(out, 0, sizeof *out);
-    for (size_t at = 0; dirty && at < ndirty;) {
-        const char *row = dirty + at, *end = memchr(row, 0, ndirty - at);
-        if (!end) break;
-        if (end == row) {}
-        else if (path_there(&w, row, false) || path_there(&w, row, true)) one_unsaved(&its, row, &out->nits);
-        else if (path_there(&c, row, false) || path_there(&c, row, true)) one_unsaved(&maybe, row, &out->nmaybe);
-        at = (size_t)(end - dirty) + 1;
-    }
-    out->its = its.len ? yb_buf_take(&its) : NULL;
-    out->maybe = maybe.len ? yb_buf_take(&maybe) : NULL;
-    free(w.at);
-    free(c.at);
 }

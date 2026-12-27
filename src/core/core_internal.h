@@ -109,6 +109,7 @@
  *     lead.c          what is asked of a list: CMD_LEAD, CMD_WORK, set_work done; a conversation taken over and given back
  *     handover.c      a conversation of the person's handed over: an item it goes on with itself, or that another one takes over from it
  *     keeper.c        the conversation that keeps a list: its part and the list told to its agent, what the person said in it
+ *     commit.c        what an item's conversation changed, committed for it (the pool); uncommitted.c which of it, and the message it wrote (pure: fuzz_work)
  *     pushrule.c      whom each item waits for, and so which one is started next (pure)
  *     workstep.c      what becomes of an item: everything that changes where one stands (pure)
  *     workargs.c      set_work's arguments read against the list, every mistake named (pure: fuzz_work); said.c whose words they are

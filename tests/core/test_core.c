@@ -15,6 +15,7 @@
 #include "base/util.h"
 #include "os/env.h"
 #include "os/fs.h"
+#include "os/proc.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -379,7 +380,7 @@ static void test_leads(const char *dir) {
     CORE.projects = NULL;
     CHECK(yc_store_open(path));
     CHECK(yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
-    run_git(root, "git init -q -b main && echo one > a.txt && git add -A && git commit -qm one");
+    run_git(root, "git init -q -b main && git config user.name t && git config user.email t@t && echo one > a.txt && git add -A && git commit -qm one");
     yc_project *p = yc_add_project_named(root, "api");
     CHECK(p != NULL);
     if (!p) return;
@@ -438,7 +439,7 @@ static void test_leads(const char *dir) {
     yc_lead_turn_ended(t);
     CHECK(loop_until(w_back));
     CHECK(lw->tokens == 1234 && lw->report && !strcmp(lw->report, "Done: it is fast now.") && lw->files && !strcmp(lw->files, "a.txt +1 -0\nnew file.txt +2 -0") && lw->tip && base && strcmp(lw->tip, base));
-    CHECK(k->nqueue == 1 && k->queue[0].reports == 1 && strstr(k->queue[0].text, "item #1 of the list is back") && strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 1."));
+    CHECK(k->nqueue == 1 && k->queue[0].reports == 1 && strstr(k->queue[0].text, "item #1 of the list is back") && strstr(k->queue[0].text, "Commits: 2. Files changed and not committed: 0."));   /* (what it left is committed for it) */
     CHECK(list_says("\"whom\":2,\"why\":17") && list_says("\"today\":{\"done\":0,\"tokens\":1234}"));
 
     /* the person says what is wrong, to it itself: it goes on. (Nobody runs it here: only what is told of it) */
@@ -1122,8 +1123,9 @@ static void test_reminder(const char *dir) {
     yc_store_close();
 }
 
-/* plan 30: what was done and is not committed could not be merged. The one who did it is told, once, before anyone is asked to judge it; and as long as it
- * is so it does not pass, whoever says so. Seen to by somebody else: found by the next look */
+/* plan 30: what was done and is not committed could not be merged. The program commits it at the end of its turn, with the message the one who did it wrote; what is no work of its own,
+ * or not to be committed unasked, it leaves. When nothing is committed then, that one is told, once, before anyone is asked to judge it; and as long as it is so it does not pass, whoever
+ * says so. Seen to by somebody else: found by the next look */
 static bool w_loose(void) { return lw->state == YC_WORK_BACK && (lw->flags & YC_WORKF_LOOSE); }
 static bool w_whole(void) { return lw->state == YC_WORK_BACK && !(lw->flags & YC_WORKF_LOOSE); }
 static void ends(yc_thread *t, const char *words) {   /* the turn that runs, with these; what is given to it after that is new */
@@ -1131,6 +1133,7 @@ static void ends(yc_thread *t, const char *words) {   /* the turn that runs, wit
     yb_replace(&given, NULL);
     yc_ev_turn_ended(t, "end_turn", NULL);
 }
+static const char *setup;   /* what a worktree's setup does there before the work begins, NULL nothing */
 static yc_thread *does_one(yc_lead *l, yc_thread *k, ya_driver *d, const char *title, const char *root, const char *tree, const char *branch) {   /* an item of that title, being done in that worktree: lw */
     char cmds[1500], *add = yb_printf("{\"add\":[{\"title\":\"%s\",\"said\":\"make it %s\"}]}", title, title);
     snprintf(cmds, sizeof cmds, "git worktree add -q -b %s '%s'", branch, tree);
@@ -1150,10 +1153,22 @@ static yc_thread *does_one(yc_lead *l, yc_thread *k, ya_driver *d, const char *t
     lw->untold = 0;
     lw->told = lw->nsaid;
     yc_lead_save(l);
+    if (setup) run_git(tree, setup);
     yb_replace(&given, NULL);
     yc_work_say(t, "Do it.", YC_CARD_TASK);
     CHECK(loop_until(was_given) && !strcmp(given, "Do it."));
     return t;
+}
+static bool says_git(const char *dir, const char *cmd, const char *what) {   /* git, asked that there, says so */
+    char *line = yb_printf("git -C '%s' %s", dir, cmd), *out = NULL, *argv[] = { "sh", "-c", line, NULL };
+    yb_run(dir, argv, NULL, &out, 1 << 16);
+    size_t n = out ? strlen(out) : 0;
+    while (n && out[n - 1] == '\n') out[--n] = 0;
+    const bool ok = out ? !strcmp(out, what) : !*what;
+    if (!ok) printf("  (git %s: %s)\n", cmd, out ? out : "nothing");
+    free(out);
+    free(line);
+    return ok;
 }
 static bool log_has(int kind, int whose, int times) {   /* the list's record has so many of these */
     size_t n = 0;
@@ -1176,7 +1191,7 @@ static void test_uncommitted(const char *dir) {
     CORE.threads = NULL;
     CORE.projects = NULL;
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
-    run_git(root, "git init -q -b main && echo one > a.txt && git add -A && git commit -qm one");
+    run_git(root, "git init -q -b main && git config user.name t && git config user.email t@t && echo one > a.txt && echo 1 > lock.txt && git add -A && git commit -qm one");
     yc_settings_set("intros.auto", "false", 0);
     yc_project *p = yc_add_project_named(root, "api");
     CHECK(p != NULL);
@@ -1191,53 +1206,95 @@ static void test_uncommitted(const char *dir) {
     k->turn = 1; k->status = TH_RUNNING;   /* (its reports wait in its queue) */
     yc_leads_start();
 
-    /* it cannot commit: told to, once; then it is back, and does not pass */
+    /* its turn ends with files changed: committed for it, with the message it wrote, which is no part of its account */
     yc_thread *t = does_one(l, k, &keeps_it, "blue", root, tree, "ycode/blue");
     run_git(tree, "echo blue >> a.txt && echo new > b.txt");
-    ends(t, "It is blue.");
-    CHECK(loop_until(was_given) && given_as("[From ycode: nothing of item #1 is committed.", "add only what is new.") && strstr(given, "\n  a.txt +1 -0\n  b.txt +1 -0\n") && strstr(given, ", branch ycode/blue, and"));
-    CHECK(lw->state == YC_WORK_DOING && (lw->flags & YC_WORKF_URGED) && !k->nqueue && log_has(YC_WL_URGED, YC_BY_APP, 1) && log_has(YC_WL_BACK, YC_BY_WORKER, 0) && list_says("\"flags\":512"));
-    ends(t, "I may not write there.");
-    CHECK(loop_until(w_loose) && !(lw->flags & YC_WORKF_URGED) && lw->report && !strcmp(lw->report, "It is blue.\n\n---\n\nI may not write there.") && !given && log_has(YC_WL_URGED, YC_BY_APP, 1));
-    CHECK(k->nqueue == 1 && strstr(k->queue[0].text, "item #1 of the list is back") && strstr(k->queue[0].text, "Commits: 0. Files changed and not committed: 2.") && strstr(k->queue[0].text, "it cannot pass"));
-    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_BAD && w_loose() && list_says("\"flags\":256"));
+    ends(t, "It is blue.\n\nCommit message:\n\nMake it blue\n\nIt was one before.");
+    CHECK(loop_until(w_whole) && !given && says_git(tree, "log -1 --format=%an/%B", "t/Make it blue\n\nIt was one before.") && says_git(tree, "status --porcelain", "") && says_git(tree, "show --name-only --format= HEAD", "a.txt\nb.txt"));
+    CHECK(lw->report && !strcmp(lw->report, "It is blue.") && lw->begun && strlen(lw->begun) == 40 && log_has(YC_WL_URGED, YC_BY_APP, 0) && log_has(YC_WL_BACK, YC_BY_WORKER, 1) && !strcmp(lw->files, "a.txt +1 -0\nb.txt +1 -0"));
+    CHECK(k->nqueue == 1 && strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 0.") && strstr(k->queue[0].text, " one\n+blue\n") && !strstr(k->queue[0].text, "Commit message") && !strstr(k->queue[0].text, "hooks"));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"return\",\"wrong\":\"Bluer.\"}]}") == YC_LEADNO_OK && loop_until(was_given) && given_as("Bluer.", NULL));   /* (the person's own words) */
+    /* without a message: the item's title. The repository's hooks are not run: said */
+    run_git(root, "printf '#!/bin/sh\\necho ran > \"$(git rev-parse --show-toplevel)/hook-ran\"\\nexit 1\\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit");
+    run_git(tree, "echo bluer >> a.txt && git add a.txt");
+    ends(t, "Bluer.");
+    CHECK(loop_until(w_whole) && says_git(tree, "log -1 --format=%B", "blue") && says_git(tree, "status --porcelain", "") && says_git(tree, "rev-list --count main..HEAD", "2") && strstr(k->queue[0].text, "Commits: 2. ") && strstr(k->queue[0].text, "none of the repository's git hooks run"));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_OK && lw->state == YC_WORK_DONE);
+    run_git(root, "rm .git/hooks/pre-commit");
+
+    /* what its setup changed is not its own, and what may be a key is not committed unasked: named, for the one who judges it */
+    setup = "echo locked >> lock.txt && echo made > made.txt";
+    t = does_one(l, k, &keeps_it, "green", root, other, "ycode/green");
+    setup = NULL;
+    run_git(other, "echo green >> a.txt && echo KEY=1 > .env");
+    ends(t, "It is green.");
+    CHECK(loop_until(w_whole) && !given && says_git(other, "show --name-only --format= HEAD", "a.txt") && says_git(other, "status --porcelain", " M lock.txt\n?? .env\n?? made.txt"));
+    CHECK(strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 1.\n  a.txt +1 -0\nNot committed, and so not part of what would be merged:\n  .env: by its name, a key or a password is in it\nNot counted: 2 not committed either"));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":2}]}") == YC_LEADNO_OK);
+
+    /* nothing of it can be committed (a signature nobody gives): told to see to it, once; then it is back, and does not pass */
+    snprintf(tree, sizeof tree, "%s/loose-teal", dir);
+    run_git(root, "git config commit.gpgsign true && git config gpg.program false");
+    t = does_one(l, k, &keeps_it, "teal", root, tree, "ycode/teal");
+    run_git(tree, "echo teal >> a.txt && echo new > b.txt");
+    ends(t, "It is teal.");
+    CHECK(loop_until(was_given) && given_as("[From ycode: nothing of item #3 is committed.", "add only what is new.") && strstr(given, "\n  a.txt +1 -0\n  b.txt +1 -0\n\nycode could not commit it: error: gpg failed to sign") && strstr(given, ", branch ycode/teal, and"));
+    CHECK(lw->state == YC_WORK_DOING && (lw->flags & YC_WORKF_URGED) && log_has(YC_WL_URGED, YC_BY_APP, 1) && list_says("\"flags\":512") && says_git(tree, "status --porcelain", " M a.txt\n?? b.txt"));
+    ends(t, "I may not either.");
+    CHECK(loop_until(w_loose) && !(lw->flags & YC_WORKF_URGED) && lw->report && !strcmp(lw->report, "It is teal.\n\n---\n\nI may not either.") && !given && log_has(YC_WL_URGED, YC_BY_APP, 1));
+    CHECK(strstr(k->queue[0].text, "Commits: 0. Files changed and not committed: 2.") && strstr(k->queue[0].text, "it cannot pass"));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":3,\"verdict\":\"pass\"}]}") == YC_LEADNO_BAD && w_loose() && list_says("\"flags\":256"));
     /* returned, and still not: the main conversation's to deal with, not told by ycode again */
-    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"return\",\"wrong\":\"Commit it.\"}]}") == YC_LEADNO_OK && loop_until(was_given) && given_as("Commit it.", NULL));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":3,\"verdict\":\"return\",\"wrong\":\"Commit it.\"}]}") == YC_LEADNO_OK && loop_until(was_given) && strstr(given, "Commit it."));
     ends(t, "I still may not.");
-    CHECK(loop_until(w_loose) && !lw->job && !strcmp(lw->report, "I still may not.") && !given && log_has(YC_WL_URGED, YC_BY_APP, 1) && k->queue[0].reports == 2);
+    CHECK(loop_until(w_loose) && !lw->job && !strcmp(lw->report, "I still may not.") && !given && log_has(YC_WL_URGED, YC_BY_APP, 1));
     /* somebody else commits it: what is asked for next is looked at anew (the main conversation had said nothing of it: it is another thing now) */
     lw->flags |= YC_WORKF_SILENT;
-    run_git(tree, "git add -A && git commit -qm blue");
-    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_BAD && w_loose() && loop_until(w_whole) && lw->tip && strcmp(lw->tip, lw->base) && !(lw->flags & (YC_WORKF_EMPTY | YC_WORKF_SILENT)));
+    run_git(tree, "git add -A && git -c commit.gpgsign=false commit -qm teal");
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":3,\"verdict\":\"pass\"}]}") == YC_LEADNO_BAD && w_loose() && loop_until(w_whole) && lw->tip && strcmp(lw->tip, lw->base) && !(lw->flags & (YC_WORKF_EMPTY | YC_WORKF_SILENT)));
     /* ... and the main conversation told of it anew, with the change itself: it was told that it cannot pass */
-    CHECK(k->queue[0].reports == 3 && strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 0.") && strstr(k->queue[0].text, "I still may not.\n\nIts change:\n\n```diff\ndiff --git a/a.txt b/a.txt\n") && strstr(k->queue[0].text, " one\n+blue\n") && strstr(k->queue[0].text, "+new\n```\n\nJudge it with"));
-    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}") == YC_LEADNO_OK && lw->state == YC_WORK_DONE);
-    /* changed once more, and not committed: there is something of it that could be merged; whoever judges it sees both numbers */
+    CHECK(strstr(k->queue[0].text, "I still may not.\n\nIts change:\n\n```diff\ndiff --git a/a.txt b/a.txt\n") && strstr(k->queue[0].text, "+new\n```\n\nJudge it with"));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":3,\"verdict\":\"pass\"}]}") == YC_LEADNO_OK && lw->state == YC_WORK_DONE);
+    /* changed once more, and it still cannot be committed: there is something of it that could be merged; whoever judges it is told why the rest is not in it */
     yb_replace(&given, NULL);
-    yc_work_say(t, "And bluer.", NULL);
+    yc_work_say(t, "And more teal.", NULL);
     CHECK(loop_until(was_given) && lw->state == YC_WORK_DOING);
-    run_git(tree, "echo bluer >> a.txt");
-    ends(t, "Bluer.");
-    CHECK(loop_until(w_whole) && !given && !strcmp(lw->report, "Bluer.") && strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 1.") && !strstr(k->queue[0].text, "+bluer\n"));   /* (what would be merged: its commits) */
+    run_git(tree, "echo tealer >> a.txt");
+    ends(t, "Tealer.");
+    CHECK(loop_until(w_whole) && !given && !strcmp(lw->report, "Tealer.") && strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 1.") && strstr(k->queue[0].text, "ycode could not commit it: ") && !strstr(k->queue[0].text, "+tealer\n"));   /* (what would be merged: its commits) */
+    run_git(root, "git config commit.gpgsign false");
 
-    /* told, it does commit: back as any other, with both of its accounts */
-    t = does_one(l, k, &keeps_it, "green", root, other, "ycode/green");
-    run_git(other, "echo green >> a.txt");
-    ends(t, "It is green.");
-    CHECK(loop_until(was_given) && given_as("[From ycode: nothing of item #2 is committed.", "add only what is new.") && lw->state == YC_WORK_DOING);
-    run_git(other, "git commit -qam green");
-    ends(t, "Committed.");
-    CHECK(loop_until(w_whole) && lw->report && !strcmp(lw->report, "It is green.\n\n---\n\nCommitted.") && !strcmp(lw->files, "a.txt +1 -0") && log_has(YC_WL_URGED, YC_BY_APP, 2) && log_has(YC_WL_RETURNED, YC_BY_PERSON, 1));
+    /* asked of the pool's side alone: how it was is not known, and the worktree was not made for the item; in the middle of a merge */
+    yc_lead_commits c = { .tree = tree, .index = path, .message = "x" };
+    snprintf(path, sizeof path, "%s/loose.idx", dir);
+    yc_lead_commit(&c);
+    CHECK(c.dirty == 1 && !c.took && c.why && strstr(c.why, "not known which of these") && !c.began && !c.since && !yb_fs_exists(path));
+    yc_lead_commits_free(&c);
+    run_git(tree, "echo tealer | git hash-object -w --stdin > $(git rev-parse --absolute-git-dir)/MERGE_HEAD");
+    c = (yc_lead_commits){ .tree = tree, .index = path, .message = "x", .whole = true };
+    yc_lead_commit(&c);
+    CHECK(c.dirty == 1 && !c.took && c.why && strstr(c.why, "a merge") && says_git(tree, "status --porcelain", " M a.txt"));
+    yc_lead_commits_free(&c);
+    run_git(tree, "rm $(git rev-parse --absolute-git-dir)/MERGE_HEAD");
+    /* only looked at: how many are its own. Then committed; and nothing is left to be */
+    c = (yc_lead_commits){ .tree = tree, .index = path, .whole = true };
+    yc_lead_commit(&c);
+    CHECK(c.dirty == 1 && !c.took && !c.why);
+    yc_lead_commits_free(&c);
+    c = (yc_lead_commits){ .tree = tree, .index = path, .message = "# tealer\n\nwith \"quotes\"", .whole = true };
+    yc_lead_commit(&c);
+    CHECK(!c.dirty && c.took == 1 && !c.why && !c.hooks && says_git(tree, "log -1 --format=%B", "# tealer\n\nwith \"quotes\""));
+    yc_lead_commits_free(&c);
+
     /* it only changed what is not its own, and puts it back: nothing of it is to be merged */
-    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":2}]}") == YC_LEADNO_OK);
     snprintf(other, sizeof other, "%s/loose-red", dir);
     t = does_one(l, k, &keeps_it, "red", root, other, "ycode/red");
-    run_git(other, "echo leftover > c.txt");
+    run_git(other, "echo TOKEN=1 > .env");
     ends(t, "It is red already.");
-    CHECK(loop_until(was_given));
-    run_git(other, "rm c.txt");
+    CHECK(loop_until(was_given) && strstr(given, "\nycode does not commit this by itself:\n  .env: by its name, a key or a password is in it\n"));
+    run_git(other, "rm .env");
     ends(t, "Put back.");
-    CHECK(loop_until(w_whole) && (lw->flags & YC_WORKF_EMPTY) && WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":3,\"verdict\":\"pass\"}]}") == YC_LEADNO_OK && !yc_lead_work(l, 3) && log_has(YC_WL_MERGED, YC_BY_APP, 1));
+    CHECK(loop_until(w_whole) && (lw->flags & YC_WORKF_EMPTY) && WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":4,\"verdict\":\"pass\"}]}") == YC_LEADNO_OK && !yc_lead_work(l, 4) && log_has(YC_WL_MERGED, YC_BY_APP, 1));
 
     yb_replace(&given, NULL);
     yc_leads_close();

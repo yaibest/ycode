@@ -21,7 +21,9 @@
 #include <time.h>
 
 #define GIT_SECS 30             /* git at one item, at most */
+#define COMMIT_SECS 90          /* ... where it commits as well: a signature may be asked for */
 #define FIND_SECS 60            /* ... at all of a list's */
+#define SAID_MOST (64u << 10)   /* bytes of its last words read: the commit message is at their end; of its account YC_WORK_REPORT are kept */
 #define GIT_LIST (4u << 20)     /* bytes of a list of git's read; past it what is there of it is taken */
 #define GIT_DIFF (1u << 20)     /* bytes of what would be merged read; what is past them is told to be there */
 #define NEW_COUNTED 100         /* files git does not know yet whose lines are counted ... */
@@ -70,11 +72,14 @@ typedef struct {
     int64_t lead, work, thread;
     unsigned job;
     char *tree, *base;                     /* its worktree, and the commit it began from; NULL: the project's own folder, nothing is counted */
+    char *begun, *refs, *index, *title;    /* yc_work.begun; its checkpoints' names; for commit.c; the message when it wrote none */
+    bool whole, commit;                    /* the worktree was made for the item; its turn ended well: what it changed is committed */
     bool read;                             /* (from here on: what was found) */
     char *said, *error;
     bool failed;
-    int dirty, ahead, nfiles;              /* -1 not known */
+    int ahead, nfiles;                     /* -1 not known */
     char *files, *tip, *change;
+    yc_lead_commits c;
 } gathered;
 
 static int new_lines(void *u, const char *path) {   /* a file git does not know yet: its lines, 0 one of bytes or too large */
@@ -97,28 +102,39 @@ static int new_file(void *u, const char *path) { counting *c = u; return c->left
 
 static void gather_work(void *u) {
     gathered *j = u;
-    j->dirty = j->ahead = j->nfiles = -1;
-    j->read = yc_store_last_words(j->thread, YC_WORK_REPORT, &j->said, &j->error, &j->failed);
-    if (!j->tree || !j->read) return;
-    char *st[] = { "git", "status", "--porcelain", NULL }, *out = NULL;
-    size_t n = 0;
-    bool cut = false;
-    if (yb_run_bytes_head(j->tree, st, &out, &n, GIT_LIST, &cut) == 0 && out) {
-        j->dirty = 0;
-        for (size_t i = 0; i < n; i++) j->dirty += out[i] == '\n';
-    }
-    free(out);
-    j->tip = yc_git_head_oid(j->tree, NULL);   /* (after the status, and the commits counted up to it: one made meanwhile is either not seen at all, or whole) */
+    j->c.dirty = j->ahead = j->nfiles = -1;
+    char *said = NULL, *account = NULL;
+    j->read = yc_store_last_words(j->thread, SAID_MOST, &said, &j->error, &j->failed);
+    char *message = yc_work_message(said, &account);
+    j->said = account ? yc_lead_clean(account, strlen(account), YC_WORK_REPORT) : NULL;
+    free(account);
+    free(said);
+    if (!j->tree || !j->read) { free(message); return; }
+    char *first = yc_lead_first_look(j->tree, j->refs);
+    j->c.tree = j->tree;
+    j->c.start = j->begun;
+    j->c.first = first;
+    j->c.whole = j->whole;
+    j->c.index = j->index;
+    j->c.message = !j->commit || j->failed ? NULL : message ? message : j->title;
+    yc_lead_commit(&j->c);
+    free(first);
+    free(message);
+    j->tip = yc_git_head_oid(j->tree, NULL);   /* (after that, and the commits counted up to it: one made meanwhile is either not seen at all, or whole) */
     if (!j->base || !j->tip) return;
     char *range = yb_printf("%s..%s", j->base, j->tip), *rl[] = { "git", "rev-list", "--count", range, NULL }, *count = NULL;
     if (yb_run(j->tree, rl, NULL, &count, 64) == 0 && count) j->ahead = atoi(count);
     free(count);
     free(range);
-    char *df[] = { "git", "diff", "--numstat", "-z", "--no-renames", j->base, "--", NULL }, *ls[] = { "git", "ls-files", "--others", "--exclude-standard", "-z", NULL };
+    /* what would be merged; as long as nothing would be, what there is of its own */
+    const bool some = j->ahead > 0;
+    char *df[] = { "git", "diff", "--numstat", "-z", "--no-renames", j->base, some ? j->tip : "--", some ? "--" : NULL, NULL }, *ls[] = { "git", "ls-files", "--others", "--exclude-standard", "-z", NULL };
     char *stat = NULL, *others = NULL;
     size_t nstat = 0, nothers = 0;
-    if (yb_run_bytes_head(j->tree, df, &stat, &nstat, GIT_LIST, &cut) == 0 && yb_run_bytes_head(j->tree, ls, &others, &nothers, GIT_LIST, &cut) == 0) {
+    bool cut = false;
+    if (yb_run_bytes_head(j->tree, df, &stat, &nstat, GIT_LIST, &cut) == 0 && (some || yb_run_bytes_head(j->tree, ls, &others, &nothers, GIT_LIST, &cut) == 0)) {
         counting c = { j->tree, NEW_COUNTED };
+        if (!some && j->c.since) { yc_work_own(stat, &nstat, 2, j->c.since, j->c.nsince); yc_work_own(others, &nothers, 0, j->c.since, j->c.nsince); }
         j->files = yc_work_files(stat, nstat, others, nothers, new_file, &c, &j->nfiles);
     }
     free(stat);
@@ -136,7 +152,8 @@ static void report(yc_lead *l, const yc_work *w, yc_thread *t, const gathered *j
     yc_thread *k = l->thread ? yc_thread_get(l->thread) : NULL;
     if (!k) return;
     char *facts = t ? yc_thread_facts(t) : NULL, *why = w->state == YC_WORK_STUCK ? yc_treetool_said(w->report) : NULL;
-    const yc_back b = { .project = member_name(l, w), .facts = facts, .why = why, .said = t ? t->said : NULL, .dirty = j ? j->dirty : -1, .ahead = j ? j->ahead : -1, .files = j && j->nfiles > 0 ? j->nfiles : 0, .change = j ? j->change : NULL };
+    const yc_back b = { .project = member_name(l, w), .facts = facts, .why = why, .said = t ? t->said : NULL, .dirty = j ? j->c.dirty : -1, .ahead = j ? j->ahead : -1, .files = j && j->nfiles > 0 ? j->nfiles : 0, .change = j ? j->change : NULL,
+                        .left = j ? j->c.left : NULL, .cannot = j ? j->c.why : NULL, .nleft = j ? j->c.nleft : 0, .before = j ? j->c.before : 0, .hooks = j && j->c.took && j->c.hooks };
     size_t at = 0, len = 0;
     char *text = yc_work_back(w, &b, &at, &len);
     yc_queue_report(k, text, &(yc_card){ .kind = YC_CARD_REPORT, .from = t, .end = w->state == YC_WORK_STUCK ? YC_END_ERROR : YC_END_DONE, .files = j ? j->nfiles : -1, .body_at = at, .body_len = len });
@@ -163,21 +180,23 @@ static void found(yc_work *w, gathered *j) {   /* what it is like now, kept */
     if (j->tree) {
         if (j->nfiles >= 0) { free(w->files); w->files = j->files; j->files = NULL; }
         if (j->tip) yb_replace(&w->tip, j->tip);
+        if (j->c.began && !w->begun) w->begun = yb_strdup(j->c.began);
     }
     yb_replace(&w->head, NULL);   /* (... has not been looked for in the main branch) */
 }
 
-static bool loose(const gathered *j) { return j->tree && j->ahead == 0 && j->dirty > 0; }   /* files changed, nothing committed: nothing could be merged */
+static bool loose(const gathered *j) { return j->tree && j->ahead == 0 && j->c.dirty > 0; }   /* files changed, nothing committed: nothing could be merged */
 
-/* It ended so. Codex did, 2 times of 5, where its sandbox kept git from writing (2026-12-27): passed, merged with "Already up to date", and the person was told
- * that it is in. So the one who did it is told to commit first, once, before anyone is asked to judge it */
+/* It ended so, and the program could not commit it, or would not unasked (commit.c). When it was left to those who do the items, Codex ended so 2 times of 5, where its
+ * sandbox kept git from writing (2026-12-27): passed, merged with "Already up to date", and the person was told that it is in. So the one who did it is told to commit
+ * first, once, before anyone is asked to judge it */
 static bool urged(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
     if (!loose(j) || !yc_work_on(l, w, YC_WE_URGE)) return false;
     free(w->report);
     w->report = j->said;
     j->said = NULL;
     spent(l, w, YC_WL_URGED, YC_BY_APP, NULL);
-    char *text = yc_work_urge(w);
+    char *text = yc_work_urge(w, j->c.left, j->c.why);
     yc_work_say(t, text, YC_CARD_MORE);
     free(text);
     return true;
@@ -197,7 +216,7 @@ static void settle(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
     free(w->report);
     w->report = account ? account : j->said;
     if (!account) j->said = NULL;
-    if (w->plain || (j->ahead == 0 && j->dirty == 0)) w->flags |= YC_WORKF_EMPTY;   /* nothing of it is to be merged */
+    if (w->plain || (j->ahead == 0 && j->c.dirty == 0)) w->flags |= YC_WORKF_EMPTY;   /* nothing of it is to be merged */
     if (loose(j)) w->flags |= YC_WORKF_LOOSE;
     else l->now->find = true;
     spent(l, w, YC_WL_BACK, YC_BY_WORKER, NULL);
@@ -207,7 +226,7 @@ static void settle(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
 
 /* one that is back with nothing committed: somebody has seen to it since. The main conversation was told that it cannot pass: told anew */
 static bool no_more_loose(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
-    if (w->state != YC_WORK_BACK || !(w->flags & YC_WORKF_LOOSE) || j->ahead < 0 || j->dirty < 0 || loose(j)) return false;
+    if (w->state != YC_WORK_BACK || !(w->flags & YC_WORKF_LOOSE) || j->ahead < 0 || j->c.dirty < 0 || loose(j)) return false;
     found(w, j);
     l->now->find = true;
     w->flags &= ~(unsigned)(YC_WORKF_LOOSE | YC_WORKF_NUDGED | YC_WORKF_SILENT);   /* (it is asked about another thing now) */
@@ -234,7 +253,8 @@ static void gather_after(void *u, bool ran) {   /* (not run: the app ends, or it
             yc_lead_due(l);
         }
     }
-    free(j->tree); free(j->base); free(j->said); free(j->error); free(j->files); free(j->tip); free(j->change);
+    free(j->tree); free(j->base); free(j->said); free(j->error); free(j->files); free(j->tip); free(j->change); free(j->begun); free(j->refs); free(j->index); free(j->title);
+    yc_lead_commits_free(&j->c);
     free(j);
 }
 
@@ -244,8 +264,17 @@ static void gather(yc_lead *l, yc_work *w, yc_thread *t) {
     j->work = w->id;
     j->thread = t->id;
     j->job = yc_lead_job(w);
-    if (!w->plain && w->tree) { j->tree = yb_strdup(w->tree); j->base = yb_strdup(w->base); }
-    yb_sched(&(yb_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND, .seconds = GIT_SECS }, gather_work, gather_after, j);
+    if (!w->plain && w->tree) {
+        j->tree = yb_strdup(w->tree);
+        j->base = yb_strdup(w->base);
+        j->begun = yb_strdup(w->begun);
+        j->refs = yc_checkpoint_prefix(t);
+        j->index = yb_printf("%s/lead-%lld.idx", CORE.data_dir, (long long)w->id);
+        j->title = yb_strdup(w->title);
+        j->whole = w->source != YC_WORK_HANDED || w->was;
+        j->commit = w->state == YC_WORK_DOING && !w->stopping && (t->ended_at <= 0 || t->last_end == YC_END_DONE);
+    }
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND, .seconds = j->commit ? COMMIT_SECS : GIT_SECS }, gather_work, gather_after, j);
 }
 
 /* ---- one is started ---- */
@@ -326,6 +355,7 @@ static void opened(yc_lead *l, yc_work *w, const yc_thread *t) {   /* its conver
         yb_replace(&w->branch, t->branch);
         yb_replace(&w->tree, t->worktree);
         yb_replace(&w->base, t->wt_base);
+        yb_replace(&w->begun, NULL);
     }
     w->plain = !t->worktree;
     if (!w->started) w->started = (int64_t)time(NULL);

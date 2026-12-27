@@ -71,9 +71,29 @@ unsigned yc_lead_job(yc_work *w);               /* something about it is looked 
 yyjson_val *yc_lead_option(yyjson_val *options, const char *part);   /* of an agent's options (configOptions) the one for "model" and the like: its category, or its id; NULL none */
 bool yc_lead_stop(struct ya_conv *t);           /* the main conversation is to stop its turn (the caller does): its item is held up then, not halted by the person. false: it does none */
 
+/* ---- commit.c: what an item's conversation changed, committed for it (WL7); on the pool ---- */
+typedef struct {
+    const char *tree;               /* its worktree */
+    const char *start, *first;      /* how that was when the item was begun there: a tree (yc_work.begun); or the first checkpoint of the conversation that does it (NULL not known) */
+    bool whole;                     /* where neither is there: all of it is the item's (the worktree was made for it); false: then nothing is committed */
+    const char *index;              /* a file for git's index, in the data folder; gone afterwards */
+    const char *message;            /* NULL: only looked at */
+    char *began;                    /* (from here on: what was found) that tree's name, NULL not known */
+    char *since; size_t nsince;     /* what is otherwise than then, a NUL after each path; NULL not known */
+    int took;                       /* files committed */
+    int dirty;                      /* of its own, not committed (after that); -1 git did not say */
+    int before, nleft;              /* not its own; its own, and not committed for a reason: left (yc_picked) */
+    char *left, *why;               /* why: nothing could be committed, git's words */
+    bool hooks;                     /* the repository has hooks that look at a commit: they did not run */
+} yc_lead_commits;
+void yc_lead_commit(yc_lead_commits *c);
+void yc_lead_commits_free(yc_lead_commits *c);
+
 /* ---- handover.c: a conversation of the person's becomes an item (LD9) ---- */
 void yc_lead_hand_cmd(const yc_msg *m);         /* CMD_WORK, HAND; its conversation's items are in */
 void yc_lead_take_over(yc_lead *l, yc_work *w, struct ya_conv *t);   /* t goes on with what w->was began: that is read, and what is not committed there; then it is told (yc_lead_order_with) */
+/* the first checkpoint of a conversation (refs: its checkpoints' names, up to the number): how the folder was before its first turn there. NULL none. On the pool */
+char *yc_lead_first_look(const char *folder, const char *refs);
 /* where a conversation works: a worktree (its branch, the commit it began from: as ycode has them, NULL not known), NULL its project's own folder */
 const char *yc_lead_works_in(const struct ya_conv *t, const char **branch, const char **base);
 

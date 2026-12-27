@@ -495,6 +495,73 @@ static void silence(void) {
 #undef ASKED
 }
 
+/* what the one that does an item changed and did not commit: which of it is committed for it, and with which message */
+static int64_t sizes(void *u, const char *path) { (void)u; return !strcmp(path, "film.mov") ? YC_LEAD_TAKE_SIZE + 1 : 10; }
+static bool has_path(const yc_picked *p, const char *path) { for (const char *at = p->take; at && at < p->take + p->ntaken; at += strlen(at) + 1) if (!strcmp(at, path)) return true; return false; }
+#define GITS(s) (s), sizeof(s) - 1
+static void committing(void) {
+#define O " N... 100644 100644 100644 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 "
+#define SUB(how) "1 .M S" how " 160000 160000 160000 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 "
+    yc_picked p;
+    /* all that is otherwise than when it began, new ones too; not what was so then; and with a reason: a key, a film, a repository in it, a submodule with changes of its own */
+    yc_work_pick(GITS("1 .M" O "src/a b.c\0" "1 .D" O "gone.c\0" "1 M." O "package-lock.json\0" "1 .M" O ".env\0" SUB(".M.") "sub\0" SUB("C..") "moved\0"
+                      "? new.c\0" "? notes/left.txt\0" "? .env.local\0" "? .env.example\0" "? keys/server.pem\0" "? film.mov\0" "? nested/\0" "# branch.oid 1\0" "! ignored\0" "? cut"),
+                 GITS("src/a b.c\0gone.c\0.env\0sub\0moved\0new.c\0.env.local\0.env.example\0keys/server.pem\0film.mov\0nested/x\0"), true, sizes, NULL, &p);
+    CHECK(p.ntake == 6 && has_path(&p, "src/a b.c") && has_path(&p, "gone.c") && has_path(&p, ".env") && has_path(&p, "moved") && has_path(&p, "new.c") && has_path(&p, ".env.example") && !p.merging && p.before == 2);
+    CHECK(p.nleft == 5 && !strcmp(p.left, "sub: a submodule, with changes in it that are not committed there\n.env.local: by its name, a key or a password is in it\nkeys/server.pem: by its name, a key or a password is in it\n"
+                                          "film.mov: larger than 10 MB\nnested/: a repository of its own"));
+    free(p.take); free(p.left);
+    /* not known how it was: all of it. A rename, as another git may say it: both names. In the middle of a merge: said */
+    yc_work_pick(GITS("2 R. N... 100644 100644 100644 0 0 R100 to.c\0from.c\0" "u UU N... 100644 100644 100644 100644 0 0 0 both.c\0" "? x\0"), NULL, 0, false, NULL, NULL, &p);
+    CHECK(p.ntake == 3 && has_path(&p, "to.c") && has_path(&p, "from.c") && has_path(&p, "x") && p.merging && p.nleft == 1 && !strcmp(p.left, "both.c: a conflict that is not settled") && !p.before);
+    free(p.take); free(p.left);
+    /* what a tool made and nobody ignores: none of the new ones; what was there before and is changed, all the same */
+    yb_buf lot = { 0 };
+    yb_buf_append(&lot, GITS("1 .M" O "a.c\0"));
+    for (int i = 0; i <= YC_LEAD_TAKE_NEW; i++) { char *row = yb_printf("? node_modules/%d.js", i); yb_buf_append(&lot, row, strlen(row) + 1); free(row); }
+    yc_work_pick(lot.p, lot.len, NULL, 0, false, sizes, NULL, &p);
+    CHECK(p.ntake == 1 && has_path(&p, "a.c") && p.nleft == YC_LEAD_TAKE_NEW + 1 && strstr(p.left, "node_modules/0.js: one of 2001 new files, too many to be committed unasked") && strlen(p.left) < YC_LEAD_TEXT);
+    free(p.take); free(p.left);
+    yb_buf_free(&lot);
+    yc_work_pick(GITS("1 .M broken\0" "\0" "1\0" "?x\0" "? \0" "u \0"), NULL, 0, false, NULL, NULL, &p);
+    CHECK(!p.ntake && !p.nleft && !p.take && !p.left);
+    yc_work_pick(NULL, 0, NULL, 0, true, NULL, NULL, &p);
+    CHECK(!p.ntake && !p.take);
+    /* ... of git's other lists, its own */
+    char rows[] = "1\t2\tmine.c\0" "3\t4\tits.c\0" "-\t-\tnew/x.png\0" "cut";
+    size_t n = sizeof rows - 1;
+    yc_work_own(rows, &n, 2, GITS("mine.c\0new/x.png\0"));
+    CHECK(n == strlen("1\t2\tmine.c") + strlen("-\t-\tnew/x.png") + 2 && !memcmp(rows, "1\t2\tmine.c\0-\t-\tnew/x.png\0", n));
+
+    /* the message, at the end of the account: as it is asked for, and as models write that */
+    static const struct { const char *said, *message, *account; } EACH[] = {
+        { "Did it.\n\nCommit message:\n\nMake it blue\n\nIt was red.\n", "Make it blue\n\nIt was red.", "Did it." },
+        { "Did it.\n\n**Commit message:**\n```\nMake it blue\n```\n", "Make it blue", "Did it." },
+        { "Did it.\n\n### Commit message\n\n```text\nMake it blue\n\n- all of it\n```\n\nNot tried: Windows.", "Make it blue\n\n- all of it", "Did it.\n\nNot tried: Windows." },
+        { "\xe5\x81\x9a\xe5\xae\x8c\xe4\xba\x86\xe3\x80\x82\n\n\xe6\x8f\x90\xe4\xba\xa4\xe8\xaf\xb4\xe6\x98\x8e\xef\xbc\x9a\n\xe6\x94\xb9\xe6\x88\x90\xe8\x93\x9d\xe8\x89\xb2", "\xe6\x94\xb9\xe6\x88\x90\xe8\x93\x9d\xe8\x89\xb2", "\xe5\x81\x9a\xe5\xae\x8c\xe4\xba\x86\xe3\x80\x82" },
+        { "Did it.\nCommit message: Make it blue", "Make it blue", "Did it." },
+        { "Did it.\n\nCommit message: `Make it blue`", "Make it blue", "Did it." },
+        { "Did it.\n\n**Commit message:** **Make `x` blue**\n", "Make `x` blue", "Did it." },
+        { "Did it.\n\nCommit message:\n\"Make it blue\"\n", "Make it blue", "Did it." },
+        { "Did it.\n\nCommit message:\n\n`x` is blue now\n\nNot `y`", "`x` is blue now\n\nNot `y`", "Did it." },
+        { "Commit message: one\n\nDid more.\n\nCommit Message:\ntwo", "two", "Commit message: one\n\nDid more." },   /* (the last) */
+        { "Did it. The commit message is at the end.\nCommit messages here are short.", NULL, "Did it. The commit message is at the end.\nCommit messages here are short." },
+        { "Did it.\n\nCommit message:\n", NULL, "Did it." },
+        { "Commit message:\n```\nMake it", "Make it", NULL },
+        { "Committed as 38dd1d7.\nCommit: 38dd1d7", NULL, "Committed as 38dd1d7.\nCommit: 38dd1d7" },
+        { "", NULL, NULL }, { NULL, NULL, NULL },
+    };
+    for (size_t i = 0; i < sizeof EACH / sizeof *EACH; i++) {
+        char *account, *m = yc_work_message(EACH[i].said, &account);
+        const bool ok = (EACH[i].message ? m && !strcmp(m, EACH[i].message) : !m) && (EACH[i].account ? account && !strcmp(account, EACH[i].account) : !account || !*account);
+        if (!ok) printf("  (%zu: message \"%s\", account \"%s\")\n", i, m ? m : "none", account ? account : "none");
+        CHECK(ok);
+        free(m); free(account);
+    }
+#undef O
+#undef SUB
+}
+
 /* the limits, each at it and past it */
 static void bounds(void) {
     yc_lead *l = list_new(YC_LEAD_HAND, 7);
@@ -683,7 +750,7 @@ static void texts(void) {
     w->brief = yb_strdup("Start at list.ts.");
     yc_order o = { .git = true, .driver = true, .project = "record-web", .was = 44, .before = "- #11 Tags (thread 40)\n", .intro = "A page to\nwatch recordings." };
     s = yc_work_order(w, &o);
-    CHECK(strstr(s, "item #12") && strstr(s, "> 加个标签筛选\n> 点一下就行\n") && strstr(s, "Start at list.ts.") && strstr(s, "tell_driver") && strstr(s, "commit it to this worktree") && strstr(s, "a sandbox keeps git from writing") && strstr(s, "thread 44") &&
+    CHECK(strstr(s, "item #12") && strstr(s, "> 加个标签筛选\n> 点一下就行\n") && strstr(s, "Start at list.ts.") && strstr(s, "tell_driver") && strstr(s, "- Leave your changes in the files and do not commit them: when your turn ends, ycode commits them to this worktree's branch") && strstr(s, "after a line \"Commit message:\"") && !strstr(s, "sandbox") && strstr(s, "thread 44") &&
           strstr(s, "#11 Tags") && strstr(s, "  watch recordings.") && strstr(s, "\"record-web\""));
     free(s);
     s = yc_work_order(w, &(yc_order){ .git = false });
@@ -722,8 +789,14 @@ static void texts(void) {
     free(s);
     /* files changed, nothing committed: the one who does it is told, what it wrote until then is kept; still nothing: whoever judges it is told what that means */
     w->tree = yb_strdup("/p/.worktrees/tags");
-    s = yc_work_urge(w);
+    s = yc_work_urge(w, NULL, NULL);
     CHECK(strstr(s, "nothing of item #12 is committed") && strstr(s, "not a message of the person") && strstr(s, "  src/a b.c +12 -3\n  src/two.c +1 -0\n  img.png\n") && strstr(s, "/p/.worktrees/tags, branch ycode/filter-44") && strstr(s, "a sandbox keeps git from writing"));
+    free(s);
+    s = yc_work_urge(w, ".env: by its name, a key or a password is in it", NULL);
+    CHECK(strstr(s, "  img.png\n\nycode does not commit this by itself:\n  .env: by its name, a key or a password is in it\n\nWhat is not committed cannot be merged"));
+    free(s);
+    s = yc_work_urge(w, "a: b", "error: gpg failed to sign the data\nfatal: failed to write commit object");
+    CHECK(strstr(s, "\nycode could not commit it: error: gpg failed to sign the data fatal: failed to write commit object\n") && !strstr(s, "a: b"));
     free(s);
     s = yc_work_account("Did it.", "Committed.");
     CHECK(!strcmp(s, "Did it.\n\n---\n\nCommitted."));
@@ -749,6 +822,13 @@ static void texts(void) {
     s = yc_work_back(w, &(yc_back){ .dirty = 0, .ahead = 1, .change = "Its change:\n\n```diff\n+x\n```" }, &at, &n);
     CHECK(strstr(s, "It is there.\n\nIts change:\n\n```diff\n+x\n```\n\nJudge it with set_work: ") && n == 12 && !memcmp(s + at, "It is there.", n));
     free(s);
+    s = yc_work_back(w, &(yc_back){ .dirty = 2, .ahead = 1, .left = ".env: by its name, a key or a password is in it\nsub: a submodule", .nleft = 4, .before = 1, .hooks = true }, &at, &n);
+    CHECK(strstr(s, "Commits: 1. Files changed and not committed: 2.\n") && strstr(s, "\nNot committed, and so not part of what would be merged:\n  .env: by its name, a key or a password is in it\n  sub: a submodule\n  (and 2 more)\n") &&
+          strstr(s, "Not counted: 1 not committed either, and just so before it was begun") && strstr(s, "none of the repository's git hooks run"));
+    free(s);
+    s = yc_work_back(w, &(yc_back){ .dirty = 2, .ahead = 1, .left = "a: b", .nleft = 1, .cannot = "index.lock is there" }, &at, &n);
+    CHECK(strstr(s, "ycode could not commit it: index.lock is there\n") && !strstr(s, "a: b") && !strstr(s, "Not counted") && !strstr(s, "hooks"));
+    free(s);
     yb_replace(&w->report, NULL);
     w->flags |= YC_WORKF_LOOSE;
     s = yc_work_back(w, &(yc_back){ .dirty = 3, .ahead = 0 }, &at, &n);
@@ -769,7 +849,7 @@ static void texts(void) {
     w->branch = yb_strdup("ycode/login");
     s = yc_work_order(w, &(yc_order){ .git = true, .driver = true, .same = true });
     CHECK(strstr(s, "handed this conversation over") && strstr(s, "it is item #13") && strstr(s, "# 登录页 改版\n") && strstr(s, "what you have done already counts") && !strstr(s, "把登录页改成新样子") && !strstr(s, "besides:") &&
-          !strstr(s, "It is done when") && strstr(s, "Its code is in /p/.worktrees/login, branch ycode/login: when it is done, commit it there.") && strstr(s, "a sandbox keeps git from writing") && strstr(s, "is their go-ahead") && strstr(s, "tell_driver"));
+          !strstr(s, "It is done when") && strstr(s, "- Its code is in /p/.worktrees/login, branch ycode/login. Leave your changes in the files and do not commit them") && strstr(s, "is their go-ahead") && strstr(s, "tell_driver"));
     free(s);
     w->said[w->nsaid++] = (yc_said){ yb_strdup("加上记住我"), 7, 9 };   /* (to the main conversation, before it was told) */
     w->done = yb_strdup("记住我能用");
@@ -789,7 +869,7 @@ static void texts(void) {
     yb_replace(&w->done, NULL);
     s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true, .was = 70, .told = "WHAT WAS SAID\n", .left = "a b.c\nnew/", .nleft = 5 });
     CHECK(strstr(s, "item #13 of this project's list of work. This conversation is for it alone.") && strstr(s, "in another conversation (thread 70: read_thread)") && strstr(s, "is their go-ahead") && strstr(s, "worked in the project's own folder; you are in a worktree") && !strstr(s, "worked on it before you") &&
-          strstr(s, "(that conversation's doing, or another's):\n\n- a b.c\n- new/\n- (and 3 more)\n\n") && strstr(s, "of that conversation the first and the last:\n\n") && strstr(s, "> 按钮再大一点\n") && !strstr(s, "It is done when") && strstr(s, "commit it to this worktree's branch"));
+          strstr(s, "(that conversation's doing, or another's):\n\n- a b.c\n- new/\n- (and 3 more)\n\n") && strstr(s, "of that conversation the first and the last:\n\n") && strstr(s, "> 按钮再大一点\n") && !strstr(s, "It is done when") && strstr(s, "ycode commits them to this worktree's branch"));
     CHECK(strstr(s, "\n## What was said and done in the conversation before\n\nWHAT WAS SAID\n") && !strcmp(s + strlen(s) - 14, "WHAT WAS SAID\n"));
     free(s);
     s = yc_work_order(w, &(yc_order){ .git = true, .theirs = true, .was = 70, .here = true });
@@ -1240,6 +1320,7 @@ void test_lead(void) {
     asking();
     the_person();
     silence();
+    committing();
     bounds();
     moving();
     kept();

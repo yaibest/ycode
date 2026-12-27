@@ -33,7 +33,7 @@ char *yc_work_json(const yc_work *w, int part) {
         break;
     case YC_WJ_RESULT: add(d, o, "report", w->report); add(d, o, "watch", w->watch); add(d, o, "files", w->files); break;
     case YC_WJ_GIT:
-        add(d, o, "branch", w->branch); add(d, o, "tree", w->tree); add(d, o, "base", w->base); add(d, o, "tip", w->tip);
+        add(d, o, "branch", w->branch); add(d, o, "tree", w->tree); add(d, o, "base", w->base); add(d, o, "tip", w->tip); add(d, o, "begun", w->begun);
         if (w->was) yyjson_mut_obj_add_int(d, o, "was", w->was);
         break;
     }
@@ -75,7 +75,7 @@ void yc_work_from_json(yc_work *w, int part, const char *json) {
         break;
     case YC_WJ_RESULT: take(&w->report, o, "report"); take(&w->watch, o, "watch"); take(&w->files, o, "files"); break;
     case YC_WJ_GIT:
-        take(&w->branch, o, "branch"); take(&w->tree, o, "tree"); take(&w->base, o, "base"); take(&w->tip, o, "tip");
+        take(&w->branch, o, "branch"); take(&w->tree, o, "tree"); take(&w->base, o, "base"); take(&w->tip, o, "tip"); take(&w->begun, o, "begun");
         w->was = above(yyjson_obj_get(o, "was"));
         break;
     }
