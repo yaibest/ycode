@@ -445,6 +445,13 @@ for line in sys.stdin:
         how = open(how).read().strip() if os.path.exists(how) else ""
         if how == "exit": os._exit(3)
         if how != "never": send({"id": rid, "result": {}})
+    elif method == "thread/inject_items" and os.environ.get("YCODE_DATA_DIR"):   # as 0.178: into the thread, the model sees them (written down). The data folder's mock-codex-old: one from
+        if os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-old")):   # before it had that
+            send({"id": rid, "error": {"code": -32600, "message": "Invalid request: unknown variant `thread/inject_items`"}})
+            continue
+        with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-injected"), "a", encoding="utf-8") as f:
+            for it in (msg.get("params") or {}).get("items") or []: f.write("%s: %s\n" % (it.get("role"), "".join(c.get("text", "") for c in it.get("content") or [])))
+        send({"id": rid, "result": {}})
     elif method == "turn/start":
         if not msg.get("params", {}).get("threadId"):   # (as codex says it)
             send({"id": rid, "error": {"code": -32600, "message": "Invalid request: missing field `threadId`"}})
@@ -453,6 +460,8 @@ for line in sys.stdin:
         text = " ".join(x.get("text", "") for x in inp if isinstance(x, dict) and x.get("type") == "text")
         skills = [x.get("name") for x in inp if isinstance(x, dict) and x.get("type") == "skill"]
         if skills: text = "skill:%s:%s" % (skills[0], text)
+        if os.environ.get("YCODE_DATA_DIR"):   # the message, as it came
+            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-prompt.txt"), "w", encoding="utf-8") as f: f.write(text)
         tid = "turn-" + uuid.uuid4().hex[:6]   # the turn's id in the answer, as codex gives it
         send({"id": rid, "result": {"turn": {"id": tid, "status": "inProgress"}}})
         turn(text, tid)

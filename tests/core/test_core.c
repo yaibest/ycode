@@ -112,7 +112,8 @@ static void reads(uv_timer_t *t) {   /* 10 at once, each 50 ms: a folder's tree 
     if (nwaited >= 80) uv_close((uv_handle_t *)t, NULL);
 }
 /* plan 29 BR1: what search_threads is asked with */
-static void test_search_words(void) {
+static void test_search_words(const char *dir) {
+    (void)dir;
     const char *w[YC_SEARCH_TERMS + 1];
     char a[] = "  \xe9\x83\xa8\xe7\xbd\xb2\xe3\x80\x80token expired\n", b[] = "a b c d e f g h", c[] = "a b c d e f g h i", d[] = " \xe3\x80\x80 ";
     CHECK(yc_search_words(a, w) == 3 && !strcmp(w[0], "\xe9\x83\xa8\xe7\xbd\xb2") && !strcmp(w[1], "token") && !strcmp(w[2], "expired"));
@@ -125,7 +126,8 @@ static void test_search_words(void) {
     CHECK(yc_search_since("2026-12-01 09:00") > 0 && yc_search_since("2026-13-01") == -1 && yc_search_since("last week") == -1 && yc_search_since("2026-12-01x") == -1);
 }
 
-static void test_lanes(void) {
+static void test_lanes(const char *dir) {
+    (void)dir;
     uv_loop_init(&CORE.loop);
     yb_sched_set_loop_thread();
     yc_core_sched_init(&CORE.loop);
@@ -360,14 +362,21 @@ static bool w_asks(void) { return lw->command != NULL; }
 static bool none_left(void) { return !yc_lead_of(lp)->nworks; }
 static bool w_failed(void) { return lw->state == YC_WORK_STUCK; }
 
+static void stage(const char *dir) {   /* what those from here on need of the core, once */
+    if (!yc_core_out) yc_core_out = yc_queue_new();
+    if (!yb_env_ready()) { yb_env_prepare(); yb_env_init(); }   /* (git is found through PATH, as the core's) */
+    if (CORE.data_dir) return;
+    CORE.data_dir = yb_strdup(dir);
+    yc_agents_load();   /* (which there are to be: none of them is started) */
+}
 static void test_leads(const char *dir) {
     char path[1100], root[1100], tree[1200], text[1400];
     snprintf(path, sizeof path, "%s/leads.db", dir);
     snprintf(root, sizeof root, "%s/repo", dir);
     snprintf(tree, sizeof tree, "%s/tree", dir);
+    stage(dir);
     CORE.threads = NULL;
     CORE.projects = NULL;
-    if (!yc_core_out) yc_core_out = yc_queue_new();
     CHECK(yc_store_open(path));
     CHECK(yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
     run_git(root, "git init -q -b main && echo one > a.txt && git add -A && git commit -qm one");
@@ -375,9 +384,6 @@ static void test_leads(const char *dir) {
     CHECK(p != NULL);
     if (!p) return;
     lp = p->id;
-    if (!yb_env_ready()) { yb_env_prepare(); yb_env_init(); }   /* (git is found through PATH, as the core's) */
-    if (!CORE.data_dir) CORE.data_dir = yb_strdup(dir);
-    yc_agents_load();   /* (which there are to be: none of them is started) */
     yc_leads_init(&CORE.loop);
 
     /* none yet; the person's first item makes it */
@@ -602,6 +608,7 @@ static void test_keeper(const char *dir) {
     char path[1100], root[1100], text[400];
     snprintf(path, sizeof path, "%s/keeper.db", dir);
     snprintf(root, sizeof root, "%s/kept", dir);
+    stage(dir);
     CORE.threads = NULL;
     CORE.projects = NULL;
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
@@ -776,7 +783,7 @@ static void test_keeper(const char *dir) {
         CHECK(tells(yc_group_brief(gk), "## Across members", "## Working") && tells(yc_group_brief(go), "## Working", "## Across members"));
         CHECK(tells(yc_session_instructions(gk), "its member's folder, with git", NULL));
         gk->session = yb_strdup("g1");   /* (it began as any other of the group's: "Make the changes yourself") */
-        CHECK(IN_ORDER(yc_lead_delta(gk), "in place of", "# This project group", "## Across members", "# You keep this project's list of work", "#9 A") && !yc_lead_delta(gk) && !yc_group_delta(gk));
+        CHECK(IN_ORDER(yc_lead_delta(gk), "in place of", "# This project group", "## Across members", "# You keep this project's list of work", "#9 A") && !yc_lead_delta(gk) && !yc_knows_news(gk));
         CHECK(lead_cmd(CMD_LEAD, g->id, YC_LEADCMD_KEEPER, 0, 0, NULL) == YC_LEADNO_OK && IN_ORDER(yc_lead_delta(gk), "you no longer keep", "# This project group", "## Working") && !yc_lead_delta(gk));
         snprintf(text, sizeof text, "%s/.worktrees/one/src/a.c", root);
         CHECK(begins_in(gk, text, does, "src/a.c") && !yc_group_has(lp, g->id));   /* (a member's) */
@@ -834,6 +841,7 @@ static void test_handover(const char *dir) {
     snprintf(plain, sizeof plain, "%s/notes", dir);
     snprintf(tree, sizeof tree, "%s/theirs-two", dir);
     snprintf(other, sizeof other, "%s/theirs-three", dir);
+    stage(dir);
     CORE.threads = NULL;
     CORE.projects = NULL;
     CHECK(yc_store_open(path) && yb_fs_mkdirs(real, YB_FS_SHARED, NULL) && yb_fs_mkdirs(plain, YB_FS_SHARED, NULL));
@@ -1027,6 +1035,7 @@ static void test_reminder(const char *dir) {
     char path[1100], root[1100];
     snprintf(path, sizeof path, "%s/reminder.db", dir);
     snprintf(root, sizeof root, "%s/reminded", dir);
+    stage(dir);
     CORE.threads = NULL;
     CORE.projects = NULL;
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
@@ -1163,6 +1172,7 @@ static void test_uncommitted(const char *dir) {
     snprintf(root, sizeof root, "%s/loose", dir);
     snprintf(tree, sizeof tree, "%s/loose-blue", dir);
     snprintf(other, sizeof other, "%s/loose-green", dir);
+    stage(dir);
     CORE.threads = NULL;
     CORE.projects = NULL;
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
@@ -1254,6 +1264,7 @@ static void test_silent(const char *dir) {
     snprintf(root, sizeof root, "%s/silent", dir);
     snprintf(tree, sizeof tree, "%s/silent-blue", dir);
     snprintf(other, sizeof other, "%s/silent-green", dir);
+    stage(dir);
     CORE.threads = NULL;
     CORE.projects = NULL;
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
@@ -1377,6 +1388,247 @@ static void test_silent(const char *dir) {
     yc_store_close();
 }
 
+/* agent/knows.h: what a conversation's session was told of itself, and what goes before the next message when that is otherwise now. The driver here is as Claude Code's:
+ * a process is started with the instructions as they are (begun), and the session it goes on with has those it began with */
+static char *begun;
+static int starts;
+static const char *session_is;
+static void goes_in(ya_conv *t, const char *text, const ya_files *files) {
+    (void)files;
+    if (!t->drv) {
+        free(begun);
+        begun = yc_session_instructions(t);
+        starts++;
+        t->drv = &starts;
+        yc_ev_session(t, session_is);
+    }
+    yb_replace(&given, text);
+}
+static void goes_out(ya_conv *t) { t->drv = NULL; }
+static void part_is(const char *background) {   /* the role's, saved with that */
+    char *json = yb_printf("{\"id\":\"rev\",\"name\":\"Rev\",\"agent\":\"claude-code\",\"background\":\"%s\"}", background);
+    yc_role_command(YC_ROLE_SET, NULL, NULL, NULL, NULL, 0, json, strlen(json));
+    free(json);
+}
+static void ends_badly(yc_thread *t, const char *text, const char *said) {   /* sent, and the turn fails: after the agent said that, NULL nothing at all */
+    yb_replace(&given, NULL);
+    yc_msg *m = yc_msg_new(CMD_PROMPT);
+    m->thread = t->id; m->s1 = yb_strdup(text);
+    yc_core_handle(m);
+    yc_msg_free(m);
+    CHECK(loop_until(was_given));
+    if (said) says(t, IT_TEXT, said);
+    yc_ev_turn_ended(t, NULL, "the network is down");
+}
+static bool kept_of(const yc_thread *t, const char *has) {   /* its row has that in it; NULL: there is none */
+    char *s = yc_store_told(t->id);
+    const bool ok = has ? s && strstr(s, has) : !s;
+    if (!ok) printf("  (kept: %s)\n", s ? s : "no row");
+    free(s);
+    return ok;
+}
+#define CHANGED "[From ycode: your part in this conversation was changed. It is not a message of the person. From here on it is this, in place of what you were told before:\n\n"
+#define STANDS "[From ycode: your part in this conversation, as it stands now. It is not a message of the person:\n\n"
+static void test_knows(const char *dir) {
+    char path[1100], root[1100];
+    snprintf(path, sizeof path, "%s/knows.db", dir);
+    snprintf(root, sizeof root, "%s/knows", dir);
+    stage(dir);
+    CORE.threads = NULL;
+    CORE.projects = NULL;
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    run_git(root, "git init -q -b main && echo one > a.txt && git add -A && git commit -qm one");
+    yc_settings_set("intros.auto", "false", 0);
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    lp = p->id;
+    ya_driver claude = YA_DRIVER_CLAUDE, pi = YA_DRIVER_PI, acp = YA_DRIVER_ACP;
+    claude.prompt = pi.prompt = goes_in;
+    claude.shutdown = pi.shutdown = acp.shutdown = goes_out;
+    acp.prompt = keep_prompt;
+    yc_knows_stats was = yc_knows_count;
+    yc_thread *t = a_thread(lp, "reviews"), *plain = a_thread(lp, "plain");
+    t->driver = plain->driver = &claude;
+    t->role = yb_strdup("rev");
+
+    /* a session that begins has it with its instructions; while it runs, what is changed goes before the next message, once */
+    part_is("Be A.");
+    session_is = "s1";
+    CHECK(GIVES(t, "One.", "One.") && starts == 1 && begun && strstr(begun, "Be A.") && kept_of(t, "\"part\":\"") && GIVES(t, "Two.", "Two."));
+    part_is("Be B.");
+    CHECK(GIVES(t, "Three.", CHANGED "Be B.]\n\nThree.") && GIVES(t, "Four.", "Four.") && starts == 1);
+    /* changed while it sleeps, over an end of the app: the process that goes on with it is given the new one, but the session does not have it from that */
+    goes_out(t);
+    yc_knows_free(t);
+    part_is("Be C.");
+    CHECK(GIVES(t, "Five.", CHANGED "Be C.]\n\nFive.") && starts == 2 && strstr(begun, "Be C.") && GIVES(t, "Six.", "Six."));
+    goes_out(t);
+    yc_knows_free(t);
+    CHECK(GIVES(t, "Seven.", "Seven.") && starts == 3);
+    /* one of the CLI's own commands: nothing before it, it waits for the next */
+    part_is("Be D.");
+    CHECK(GIVES(t, "/context", "/context") && GIVES(t, "Eight.", CHANGED "Be D.]\n\nEight."));
+    /* it failed before the agent said anything: told again; after it did: not */
+    part_is("Be E.");
+    ends_badly(t, "Nine.", NULL);
+    CHECK(given_as(CHANGED "Be E.]\n\nNine.", NULL) && GIVES(t, "Ten.", CHANGED "Be E.]\n\nTen."));
+    part_is("Be F.");
+    ends_badly(t, "Eleven.", "Hm.");
+    CHECK(given_as(CHANGED "Be F.]\n\nEleven.", NULL) && GIVES(t, "Twelve.", "Twelve."));
+    /* compacted: it has what this process was started with (C), and what was said since is gone; the next process is started with the new one */
+    yc_ev_compact(t, 1, "auto", 100, 10);
+    CHECK(GIVES(t, "Thirteen.", CHANGED "Be F.]\n\nThirteen."));
+    goes_out(t);
+    CHECK(GIVES(t, "Fourteen.", "Fourteen.") && strstr(begun, "Be F."));
+    yc_ev_compact(t, 1, "auto", 100, 10);
+    CHECK(GIVES(t, "Fifteen.", "Fifteen."));
+    /* the conversation goes back: only what came with a message may be gone, and which of it is not known: all of it then */
+    yc_knows_back(t);
+    CHECK(GIVES(t, "Sixteen.", "Sixteen."));
+    part_is("Be G.");
+    CHECK(GIVES(t, "Seventeen.", CHANGED "Be G.]\n\nSeventeen."));
+    yc_knows_back(t);
+    CHECK(kept_of(t, NULL) && GIVES(t, "Eighteen.", STANDS "Be G.]\n\nEighteen.") && kept_of(t, "\"said\":true"));
+    /* it goes on in a copy of the session (a new name as the process starts): it has all the other had; and in a new one in the same process: what that was started with (G) */
+    goes_out(t);
+    session_is = "s2";
+    CHECK(GIVES(t, "Nineteen.", "Nineteen.") && !strcmp(t->session, "s2") && kept_of(t, "\"said\":true"));
+    part_is("Be H.");
+    CHECK(GIVES(t, "Twenty.", CHANGED "Be H.]\n\nTwenty."));
+    yc_ev_session(t, "s3");
+    CHECK(GIVES(t, "Twenty-one.", CHANGED "Be H.]\n\nTwenty-one."));
+    /* the app went in the middle of a turn: not known what it got */
+    yc_knows_free(t);
+    t->cut_off = true;
+    CHECK(GIVES(t, "Again.", STANDS "Be H.]\n\nAgain."));
+    yc_knows_free(t);
+    CHECK(GIVES(t, "And on.", "And on."));
+    /* taken away; and given one again */
+    part_is("");
+    CHECK(GIVES(t, "Now?", "[From ycode: the part you were given in this conversation holds no more: the person took it away. This is not a message of the person.]\n\nNow?") && GIVES(t, "Yes.", "Yes."));
+    part_is("Be I.");
+    CHECK(GIVES(t, "And now?", STANDS "Be I.]\n\nAnd now?"));
+
+    /* pi takes the new instructions as it goes on; one that is running is told */
+    yc_thread *q = a_thread(lp, "pi's");
+    q->driver = &pi;
+    q->role = yb_strdup("rev");
+    session_is = "p1";
+    CHECK(GIVES(q, "One.", "One.") && strstr(begun, "Be I."));
+    part_is("Be J.");
+    CHECK(GIVES(q, "Two.", CHANGED "Be J.]\n\nTwo."));
+    goes_out(q);
+    part_is("Be K.");
+    CHECK(GIVES(q, "Three.", "Three.") && strstr(begun, "Be K.") && GIVES(q, "Four.", "Four."));
+
+    /* an ACP agent is given nothing as it starts: its first message has it, and later ones what changed; compacted, that is gone */
+    yc_thread *a = a_thread(lp, "acp's");
+    a->driver = &acp;
+    a->role = yb_strdup("rev");
+    CHECK(GIVES(a, "One.", "One."));
+    char *first = yc_role_preamble(a, "One.");
+    CHECK(first && strstr(first, "Be K.") && kept_of(a, "\"part\":\""));
+    free(first);
+    yc_ev_session(a, "a1");
+    CHECK(GIVES(a, "Two.", "Two."));
+    yc_knows_free(a);
+    part_is("Be L.");
+    CHECK(GIVES(a, "Three.", CHANGED "Be L.]\n\nThree.") && GIVES(a, "Four.", "Four."));
+    yc_ev_compact(a, 1, "auto", 100, 10);
+    CHECK(GIVES(a, "Five.", STANDS "Be L.]\n\nFive."));
+
+    /* one whose driver puts it among the agent's instructions (Codex): not in front of the message, asked for by it, once, and in words nobody says */
+    yc_thread *x = a_thread(lp, "codex's");
+    ya_driver codex = YA_DRIVER_CODEX;
+    codex.prompt = goes_in;
+    codex.shutdown = goes_out;
+    x->driver = &codex;
+    x->role = yb_strdup("rev");
+    session_is = "c1";
+    CHECK(GIVES(x, "One.", "One.") && !YA_HOST.instructed(x));
+    part_is("Be M.");
+    CHECK(GIVES(x, "Two.", "Two."));
+    char *told = YA_HOST.instructed(x);
+    CHECK(told && !strcmp(told, "Your instructions for this conversation were changed. The earlier ones hold no more, whatever was answered by them so far. These hold now:\n\nBe M.") && !YA_HOST.instructed(x));
+    free(told);
+    CHECK(GIVES(x, "Three.", "Three.") && !YA_HOST.instructed(x));
+    part_is("");
+    CHECK(GIVES(x, "Four.", "Four."));
+    told = YA_HOST.instructed(x);
+    CHECK(told && !strcmp(told, "The instructions you were given for this conversation hold no more: the person took them away."));
+    free(told);
+    part_is("Be L.");
+    CHECK(GIVES(x, "Five.", "Five."));   /* (not asked for: the session was gone, and the new one began with it) */
+    x->session = NULL;
+    goes_out(x);
+    session_is = "c2";
+    CHECK(GIVES(x, "Six.", "Six.") && strstr(begun, "Be L.") && !YA_HOST.instructed(x));
+
+    /* another agent, or the same as another role: whatever one it goes back to was told, it is told all of it */
+    yc_knows_lost(a);
+    CHECK(GIVES(a, "Six.", STANDS "Be L.]\n\nSix."));
+    /* one with nothing of the kind has no row, and is told nothing */
+    session_is = "x1";
+    CHECK(GIVES(plain, "One.", "One.") && GIVES(plain, "Two.", "Two.") && kept_of(plain, NULL));
+    CHECK(yc_knows_count.told > was.told && yc_knows_count.whole > was.whole && yc_knows_count.lost > was.lost);
+
+    /* a project group's conversation: its members, changed while it slept */
+    snprintf(root + strlen(root), sizeof root - strlen(root), "-web");
+    CHECK(yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    const yc_project *web = yc_add_project_named(root, "web");
+    yc_msg *m = yc_msg_new(CMD_GROUP);
+    m->i1 = YC_GROUP_NEW;
+    m->s1 = yb_strdup("shop");
+    m->s2 = yb_printf("[%lld]", (long long)lp);
+    yc_core_handle(m);
+    yc_msg_free(m);
+    CHECK(loop_until(group_made) && web);
+    yc_thread *g = grouped() && web ? a_thread(grouped()->id, "the shop") : NULL;
+    if (g) {
+        g->driver = &claude;
+        session_is = "g1";
+        CHECK(GIVES(g, "One.", "One.") && begun && strstr(begun, "# This project group") && !strstr(begun, "] web"));
+        goes_out(g);
+        yc_knows_free(g);
+        m = yc_msg_new(CMD_GROUP);
+        m->i1 = YC_GROUP_SET;
+        m->project = g->project;
+        m->s2 = yb_printf("[%lld,%lld]", (long long)lp, (long long)web->id);
+        yc_core_handle(m);
+        yc_msg_free(m);
+        send_to(g, "Two.", NULL);
+        CHECK(given_as("[ycode: the members of this project group changed. They are now:\n- [", "]\n\nTwo.") && strstr(given, "] web  ") && GIVES(g, "Three.", "Three."));
+        yc_knows_lost(g);
+        send_to(g, "Four.", NULL);
+        CHECK(given_as("[ycode: this conversation works on a project group, as it is now:\n\n# This project group", "]\n\nFour.") && strstr(given, "] web  "));
+        g->driver = &codex;
+        m = yc_msg_new(CMD_GROUP);
+        m->i1 = YC_GROUP_SET;
+        m->project = g->project;
+        m->s2 = yb_printf("[%lld]", (long long)lp);
+        yc_core_handle(m);
+        yc_msg_free(m);
+        CHECK(GIVES(g, "Five.", "Five."));
+        told = YA_HOST.instructed(g);
+        CHECK(told && !strncmp(told, "The members of this project group changed. They are now:\n- [", 60) && !strstr(told, "] web") && told[strlen(told) - 1] != ']' && told[strlen(told) - 1] != '\n');
+        free(told);
+    }
+
+    /* its row goes with it */
+    const int64_t id = t->id;
+    yc_thread_delete(t);
+    while (yc_store_purge_step()) {}
+    char *left = yc_store_told(id);
+    CHECK(!left);
+    free(left);
+
+    yb_replace(&given, NULL);
+    yb_replace(&begun, NULL);
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    yc_store_close();
+}
+
 int main(void) {
     char tpl[1024], dir[1024];
     size_t n = sizeof tpl - 32;
@@ -1388,18 +1640,13 @@ int main(void) {
     uv_fs_req_cleanup(&r);
     uv_os_setenv("YCODE_DATA_DIR", dir);   /* never the person's */
     yc_yahost_install();
-    test_tool_output(dir);
-    test_spaces(dir);
-    test_picture(dir);
-    test_lanes();
-    test_unload(dir);
-    test_leads(dir);
-    test_keeper(dir);
-    test_handover(dir);
-    test_reminder(dir);
-    test_uncommitted(dir);
-    test_silent(dir);
-    test_search_words();
+    const char *only = getenv("YCODE_CORE_ONLY");   /* the names of those to be run, all without it */
+    static const struct { const char *name; void (*run)(const char *dir); } EACH[] = {
+        { "output", test_tool_output }, { "spaces", test_spaces }, { "picture", test_picture }, { "lanes", test_lanes }, { "unload", test_unload }, { "leads", test_leads }, { "keeper", test_keeper },
+        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "silent", test_silent }, { "knows", test_knows }, { "words", test_search_words },
+    };
+    for (size_t i = 0; i < sizeof EACH / sizeof *EACH; i++)   /* (the lanes always: the loop of the others is made there) */
+        if (!only || strstr(only, EACH[i].name) || EACH[i].run == test_lanes) EACH[i].run(dir);
     free(answered);
     yb_fs_rmtree(dir, 8, NULL);
     printf("core unit: %d checks, %d failed\n", checks, failed);

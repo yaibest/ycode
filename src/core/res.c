@@ -907,6 +907,9 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yc_group_get_stats(&gs);
     yb_snprintf(line, sizeof line, "group\t%lu\t%lu\t%lu\t%lu\t%d\t%d\n", gs.made, gs.failed, gs.refused, gs.told, gs.groups, gs.members);
     yb_buf_puts(&b, line);
+    yb_snprintf(line, sizeof line, "knows\t%lu\t%lu\t%lu\n", yc_knows_count.told, yc_knows_count.whole, yc_knows_count.lost);   /* knows.h: messages that began with what is otherwise now; kinds
+                                                                                                                              * told whole, as it was not known; sessions of which it was not */
+    yb_buf_puts(&b, line);
     yc_leads_stats ls;   /* plan 30: the lists looked at (for the time's sake, and those where something had been missed), items started, back, held up, merged, their
                           * conversation lost; writes that failed, records given up; those the main conversation was told of once more, that then went to the person; lists and
                           * items in memory */

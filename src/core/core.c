@@ -1579,6 +1579,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     if (t->drv) yc_agent_stop(t);   /* (its background sub-agents go with it: their rows settled) */
     yc_tree_set_at(t, 0);   /* plan 25: a new session is in the thread's own folder till it says otherwise */
     yc_lead_unseen(t);      /* plan 30: the one that comes has not seen the list as it is */
+    yc_knows_lost(t);       /* (nor is it known what one it goes back to was told) */
     int last = t->next_seq - 1;   /* the item it saw last */
     bool same = from_key && !strcmp(from_key, to_key) && t->session;
     if (!same && t->session && from_key) park(t, from_key, t->agent, t->session, last);
@@ -1890,14 +1891,11 @@ static void prompt_to_agent(int64_t thread, void *u) {
         if (part) { char *with = yb_printf("%.*s%s%s", (int)p->words, p->text, part, p->text + p->words); free(p->text); p->text = with; }
         char *full = yc_group_mentions(t, p->text);   /* plan 26: "@<member>/a file" by its folder */
         if (full) { free(p->text); p->text = full; }
-        /* a bot's home: its MEMORY.md changed since its running session saw it: the change before the message (a session
-         * to start gets it whole with its instructions) */
         char *list = command ? NULL : yc_lead_delta(t);   /* plan 30: the list of work it keeps, when it is other than it saw */
         if (list) { char *with = yb_printf("%s%s", list, p->text ? p->text : ""); free(p->text); p->text = with; free(list); }
-        char *delta = t->drv && !command ? yc_bot_memory_delta(t) : NULL;
-        if (!delta && t->drv && !command) delta = yc_group_delta(t);   /* plan 26: a project group's members, as they are now */
-        if (delta) { char *with = yb_printf("%s%s", delta, p->text ? p->text : ""); free(p->text); p->text = with; free(delta); }
-        char *sk = yc_botskill_delta(t);   /* its skills: those it has now that its session did not start with, what was not taken */
+        char *news = command ? NULL : yc_knows_news(t);   /* what is otherwise than its session was told: its part, a bot's memory, its group ... (knows.h) */
+        if (news) { char *with = yb_printf("%s%s", news, p->text ? p->text : ""); free(p->text); p->text = with; free(news); }
+        char *sk = command ? NULL : yc_botskill_untaken(t);   /* of the skills it wrote: what was not taken */
         if (sk) { char *with = yb_printf("%s%s", sk, p->text ? p->text : ""); free(p->text); p->text = with; free(sk); }
         if (!CORE.quitting) t->driver->prompt(t, p->text, p->files.n ? &p->files : NULL);
     }
@@ -2186,6 +2184,7 @@ static void revert_apply(yc_thread *t, int turn, bool keep_files) {
     }
     t->turn = turn;
     yc_lead_unseen(t);   /* plan 30: its agent is back where it had not seen the list as it is */
+    yc_knows_back(t);
     t->counts_dirty = true;
     yc_emit_summary(t);
     if (!yc_turns_back(t, turn, keep_files) && !keep_files) yc_job_restore(t, turn);   /* kept: only the conversation went back */
@@ -3134,6 +3133,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->at_tree = r->at_worktree;
     t->account_ok = r->account_ok;
     t->part_told = r->part_told && r->turn_open ? YC_PART_LOST : r->part_told;   /* (cut off when the app went: the message with it may never have got there) */
+    t->cut_off = r->turn_open;
     if (r->want_config && *r->want_config == '{' && strlen(r->want_config) < 4096) t->want_config = yb_strdup(r->want_config);
     if (r->config_now && *r->config_now == '{' && strlen(r->config_now) < 4096) t->config_now = yb_strdup(r->config_now);
     t->loaded = false;

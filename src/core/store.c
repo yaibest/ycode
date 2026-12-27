@@ -78,7 +78,7 @@ void yc_db_step_done(sqlite3_stmt *st) {
 
 /* The statements written often (an item a second, threads, the window's state): prepared once and
  * kept, by the SQL text's address (each is a literal at one place). */
-#define CACHED_MAX 32   /* K7: 23 places keep theirs; full (a debug build asserts): prepared and finalized each time */
+#define CACHED_MAX 64   /* K7: about 45 places keep theirs; full (a debug build asserts): prepared and finalized each time */
 static struct { const char *sql; sqlite3_stmt *st; } cached[CACHED_MAX];
 
 sqlite3_stmt *yc_db_prep_kept(const char *sql) {
@@ -546,7 +546,8 @@ static void migrate(void) {
     };
     if (user_version() < 48 && !migrate_to(48, to48, sizeof to48 / sizeof to48[0])) return;
     /* 49 (plan 30 WL1; storelead.c): a project's list of work, at most one; its items; what happened to them, and the numbers (n: tokens, seconds);
-     * what a conversation's agent was told last of keeping it (YC_PART_*, lead/leads.h) */
+     * what a conversation's agent was told last of keeping it (YC_PART_*, lead/leads.h); and what it was told of itself (agent/knows.c: only those that were told
+     * something; read when one is first sent a message) */
     static const char *const to49[] = {
         ("CREATE TABLE IF NOT EXISTS leads(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,"
          " thread_id INTEGER NOT NULL DEFAULT 0, mode INTEGER NOT NULL DEFAULT 0, opts TEXT)"),
@@ -561,6 +562,7 @@ static void migrate(void) {
         "CREATE INDEX IF NOT EXISTS work_log_lead ON work_log(lead_id, id)",
         "CREATE INDEX IF NOT EXISTS work_log_work ON work_log(work_id)",
         "ALTER TABLE threads ADD COLUMN part_told INTEGER NOT NULL DEFAULT 0",
+        "CREATE TABLE IF NOT EXISTS told(thread_id INTEGER PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE, what TEXT NOT NULL)",
         "PRAGMA user_version = 49",
     };
     if (user_version() < 49) migrate_to(49, to49, sizeof to49 / sizeof to49[0]);
@@ -1849,6 +1851,21 @@ void yc_store_set_part_told(int64_t thread, int part) {
     sqlite3_stmt *st = prep_kept("UPDATE threads SET part_told = ? WHERE id = ?");
     sqlite3_bind_int(st, 1, part); sqlite3_bind_int64(st, 2, thread);
     step_kept(st);
+}
+
+char *yc_store_told(int64_t thread) {
+    sqlite3_stmt *st = prep("SELECT what FROM told WHERE thread_id = ?");
+    sqlite3_bind_int64(st, 1, thread);
+    char *s = sqlite3_step(st) == SQLITE_ROW ? yb_strdup(col(st, 0)) : NULL;
+    sqlite3_finalize(st);
+    return s;
+}
+
+void yc_store_set_told(int64_t thread, const char *what) {
+    sqlite3_stmt *st = prep(what ? "INSERT INTO told(thread_id, what) VALUES(?, ?) ON CONFLICT(thread_id) DO UPDATE SET what = excluded.what" : "DELETE FROM told WHERE thread_id = ?");
+    sqlite3_bind_int64(st, 1, thread);
+    if (what) bind_text(st, 2, what);
+    step_done(st);
 }
 
 void yc_store_set_parked(int64_t thread, int handoff_from, const char *parked) {

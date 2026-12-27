@@ -258,6 +258,8 @@ void yc_store_set_queue(int64_t thread, const char *queue);   /* NULL: none */
 void yc_store_set_handoff(int64_t thread, int turn);
 void yc_store_set_account_ok(int64_t thread, bool ok);
 void yc_store_set_part_told(int64_t thread, int part);
+char *yc_store_told(int64_t thread);            /* what it was told of itself (agent/knows.c, JSON), NULL nothing known; malloc'd */
+void yc_store_set_told(int64_t thread, const char *what);   /* NULL: no row */
 void yc_store_set_parked(int64_t thread, int handoff_from, const char *parked);   /* the switch's sessions left, the handoff to come */
 void yc_store_set_want(int64_t thread, const char *want_config);   /* NULL: none */
 void yc_store_set_config_now(int64_t thread, const char *config_now);   /* J59; NULL: none */

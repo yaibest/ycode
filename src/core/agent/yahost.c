@@ -135,6 +135,7 @@ void yc_yahost_install(void) {
         .save_resume = yc_save_resume,
         .save_thread = yc_save_thread,
         .session_instructions = yc_session_instructions,
+        .instructed = yc_knows_instructed,
         .session_lost = yc_session_lost,
         .setting_bool = yc_setting_bool,
         .skill_report_add = yc_skill_report_add,

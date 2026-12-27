@@ -52,6 +52,7 @@ static void part_told(yc_thread *t, int part) {
 static char *its_part(yc_thread *t) {
     char *group = yc_group_brief(t), *part = yc_lead_brief(t);
     char *s = yb_printf("%s%s%s", group ? group : "", group ? "\n" : "", part);
+    if (group) yc_knows_group(t);
     free(group);
     free(part);
     return s;
@@ -61,6 +62,7 @@ static char *no_part(yc_thread *t) {
     char *group = yc_group_brief(t);
     char *s = yb_printf("[From ycode: you no longer keep this project's list of work; the person changed that. What you were told about keeping it holds no more: "
                         "what the person asks for here, you do yourself%s%s]\n\n", group ? ", in this way.\n\n" : ".", group ? group : "");
+    if (group) yc_knows_group(t);
     free(group);
     return s;
 }
@@ -104,12 +106,6 @@ const char *yc_lead_unreminded(const char *text) { return strncmp(text, REMINDER
 void yc_lead_unseen(yc_thread *t) {
     yb_replace(&t->list_seen, NULL);
     if (t->part_told) part_told(t, YC_PART_LOST);
-}
-
-void yc_lead_unheard(yc_thread *t) {
-    int i = t->nitems - 1;
-    while (i >= 0 && t->items[i].kind == IT_INFO) i--;
-    if (i >= 0 && t->items[i].kind == IT_USER) yc_lead_unseen(t);
 }
 
 /* the person made it the main conversation, or no longer has it be that; or they took over one that did an item, and it may push now: its agent, which

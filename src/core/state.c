@@ -586,7 +586,8 @@ void yc_thread_free(yc_thread *t) {
     yc_bg_free(t);
     for (int i = 0; i < t->nitems; i++) item_free(&t->items[i]);
     free(t->items);
-    free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree); free(t->mem_seen); free(t->skills_seen); free(t->group_seen); free(t->list_seen);
+    free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree); free(t->list_seen);
+    yc_knows_free(t);
     free(t->config_json);
     free(t->parked);
     free(t->want_config);
@@ -840,8 +841,7 @@ void yc_flush_all(void) {
             t->items = NULL;
             t->nitems = t->cap = 0;
             t->loaded = false;
-            yc_bot_memory_seen(t, NULL);   /* (no session: the next one is given its memory whole) */
-            yb_replace(&t->skills_seen, NULL);
+            yc_knows_free(t);
             /* the index and the pages come from the database now, whose items' versions are 0: a UI that holds the index
              * of memory (versions above 0) must not be told RES_SAME, or every page it asks the database for is older
              * than its entries (model.c page_fill) and never fills in */
@@ -855,7 +855,9 @@ static void close_streams(yc_thread *t) { t->text_seq = t->thought_seq = -1; }
 
 void yc_ev_session(yc_thread *t, const char *session_id) {
     if (!session_id) return;
-    if (t->session && strcmp(t->session, session_id)) yc_lead_unseen(t);   /* (another one: Claude Code's /clear) */
+    const bool other = t->session && strcmp(t->session, session_id);
+    if (other) yc_lead_unseen(t);   /* (Claude Code's /clear) */
+    yc_knows_session(t, other);
     yb_replace(&t->session, session_id);
     yc_save_thread(t);
 }
@@ -1721,7 +1723,7 @@ void yc_ev_compact(yc_thread *t, int state, const char *trigger, int before, int
     it->text.len = 0;
     yb_buf_puts(&it->text, line);
     it->status = state == 0 ? TS_RUNNING : state == 1 ? TS_DONE : TS_FAILED;
-    if (state == 1) yc_lead_unseen(t);   /* plan 30: told the list again, whole, with its next message */
+    if (state == 1) { yc_lead_unseen(t); yc_knows_compacted(t); }   /* told again with its next message: the list, whole; what its instructions do not say */
     yc_item_emit(t, it);
 }
 
@@ -1816,9 +1818,16 @@ void yc_ev_account_stop(yc_thread *t, const char *why) {
     }
 }
 
+/* nothing came from the agent since the last message: it may never have got that, nor what went before it */
+static bool never_heard(const yc_thread *t) {
+    int i = t->nitems - 1;
+    while (i >= 0 && t->items[i].kind == IT_INFO) i--;
+    return i >= 0 && t->items[i].kind == IT_USER;
+}
+
 void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     if (t->errand) { yc_errand_ended(t, stop, error); return; }
-    if (error || (stop && !strcmp(stop, "cancelled"))) yc_lead_unheard(t);   /* plan 30 */
+    if ((error || (stop && !strcmp(stop, "cancelled"))) && never_heard(t)) { yc_lead_unseen(t); yc_knows_unheard(t); }
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     if (t->nnamed) yc_named_turn_ended(t);   /* J12: a named role it did not send work to: said */
     yc_autos_turn_ended(t, stop, error);   /* an automation's run: done or failed */

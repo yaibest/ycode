@@ -34,6 +34,8 @@
  *     modes.c         the agents' permission modes compared: rank, which ask for nothing, the widest an agent has (G45, BT3)
  *     handoff.c       a thread's conversation as text for the agent it is switched to
  *     roles.c         batch 8: roles (roles.json, RK_ROLES, CMD_ROLE), what a session gets of its role
+ *     knows.c         what a conversation's session was told of itself (its role, a bot's rules, skills and memory, its group), and before a message what
+ *                     is otherwise now (knows.h; its row: `told`)
  *     sessfiles.c     the files a Claude session starts with (MCP configs, its role), written on the pool before it (SC21)
  *     roles_json.c    roles.json parsed and written (pure: fuzz_roles)
  *     skills.c        batch 8 step 4: RK_SKILLS, the skills on disk and who sees them
@@ -341,15 +343,14 @@ typedef struct ya_conv {
     char *agent_next_config;               /* the choices for that agent (JSON {id: value}), its session's start takes them; NULL none */
     char *pref_pending;                    /* the person's picks its agent has not taken yet (catalog.c), JSON {id: value}; not kept */
     char *role;                            /* batch 8: the role it runs as (roles.c), NULL the agent's own */
-    char *group_seen;                      /* plan 26 step 3: a project group's members as its session was told them last (group/group.c) */
-    char *skills_seen;                     /* ... and its skills (botskill.c): what its session has, NULL not known */
+    struct yc_knows *knows;                /* what its session was told of itself (agent/knows.h): its role's background, a bot's rules, skills and memory, its
+                                            * group's members; read from its row when it is first asked for */
+    bool cut_off;                          /* ... its turn was cut off when the app went, and that row not written since */
     char *list_seen;                       /* plan 30: it keeps its project's list of work: the list as its session was told it last
                                             * (lead/keeper.c), NULL not at all, or lost from its context; at most YC_LEAD_TEXT */
     int part_told;                         /* ... and what its agent was told last of keeping one: YC_PART_* (lead/leads.h), in its row */
     bool keeps;                            /* ... and its agent began knowing that it keeps one (its instructions, its tools) */
     bool no_push;                          /* plan 30: its agent began with what it pushes going nowhere (yc_lead_no_push) */
-    char *mem_seen;                        /* a bot's home: the memory view its session was given last (its instructions, a
-                                              change told, its own turn's writes), NULL not known; at most a view's size */
     int turn_from;                         /* YC_FROM_*: who started its current (or last) turn (bot memory M1) */
     int64_t driven;                        /* J15: the thread that drives it (sent out by start_thread): no prompt of the person's */
     int driven_turns;                      /* J17: turns that thread sent it since the person last spoke there (in memory) */
@@ -580,9 +581,9 @@ void yc_botskill_free(void);
 int yc_botskill_pack(int64_t bot, struct yc_botpack *p);   /* botmove.c, on the pool: its live ones into p; how many could not be taken */
 void yc_botskill_taken(int64_t bot);             /* it came from another computer: what is in its folder goes live */
 int yc_botskill_waiting(int64_t bot);            /* waiting for the owner */
-void yc_botskill_seen(yc_thread *t);             /* t's session starts with what is live now */
+const char *yc_botskill_view(const yc_thread *t);   /* what is live now (skillrule.h's view), NULL not read yet, or it is not the bot */
 char *yc_botskill_list(yc_thread *t);            /* a line a skill of its own, for its system prompt; NULL none */
-char *yc_botskill_delta(yc_thread *t);           /* before a message: what changed since, what was not taken; NULL nothing */
+char *yc_botskill_untaken(yc_thread *t);         /* before a message: what it wrote and was not taken, told once; NULL nothing */
 struct yyjson_mut_doc; struct yyjson_mut_val;
 void yc_botskill_waiting_json(struct yyjson_mut_doc *d, struct yyjson_mut_val *arr, int64_t bot);   /* the pool: RK_BOT_HOME's "skills" */
 void yc_mcp_memory_done(int64_t thread, const char *text, bool error, bool asked);   /* mcp.c: a memory tool's answer; asked: kept for its owner to confirm */
@@ -672,6 +673,7 @@ bool yc_sess_files(yc_thread *t, void (*then)(int64_t thread, void *u), void *u)
 bool yc_sess_file(int64_t thread, int which, const char *path, const char *text, size_t n);   /* one of them: there, with this text */
 extern unsigned long yc_sess_files_late;   /* written on the loop after all: changed since */
 extern bool yc_loop_may_write;             /* (the debug builds' check, core.c loop_write: that one let through) */
+#include "core/agent/knows.h"
 /* agent/roles.c (batch 8, docs/design/roles/roles.md) */
 void yc_roles_load(void);                        /* at start: roles.json */
 void yc_role_command(int op, const char *s1, const char *s2, const char *s3, const char *s4, int i2, const char *blob, size_t nblob);   /* CMD_ROLE */
@@ -774,8 +776,7 @@ bool yc_bot_name_ok(const char *name);          /* botfiles.c: letters, digits, 
 char *yc_bot_agents_md(const char *name);       /* its AGENTS.md: the rules of its folder */
 char *yc_bot_memory_view(const char *memory, size_t memory_n);   /* botfiles.c: what a bot is given of its MEMORY.md (its first lines, cut, noted) */
 const char *yc_bot_memory_of(const yc_thread *t);   /* bot.c: the memory view a thread of a home that is the bot gets, NULL none (or not yet read) */
-char *yc_bot_memory_delta(yc_thread *t);         /* bot.c: what changed in it since t's session saw it, as a message's opening; NULL nothing */
-void yc_bot_memory_seen(yc_thread *t, char *view);   /* bot.c: t's session has this view now (taken: freed here) */
+char *yc_bot_memory_news(const char *had, const char *now);   /* bot.c: what changed in it, as a message's opening; had NULL: all of it. NULL nothing to tell */
 char *yc_session_instructions(yc_thread *t);     /* roles.c: its role's background and (a bot's home) its memory, for a system prompt; NULL none */
 enum { YC_AUTO_WAIT, YC_AUTO_RUN, YC_AUTO_MISSED, YC_AUTO_GIVEN_UP, YC_AUTO_OVER };
 struct yb_cron; struct yb_cron_clock;

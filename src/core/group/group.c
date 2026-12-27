@@ -287,23 +287,24 @@ char *yc_group_brief(yc_thread *t) {
     int n = told(g, m);
     const yc_project *p = yc_project_get(g->id);
     char *text = yc_group_brief_text(p->name, p->path, m, n, yc_errand_can(), yc_lead_keeps(t));
-    free(t->group_seen);
-    t->group_seen = yc_group_list_text(m, n, false);
     for (int i = 0; i < n; i++) if (m[i].path) yc_intro_use(m[i].id);   /* (out of date, or never written: for the next one) */
     return text;
 }
 
-char *yc_group_delta(yc_thread *t) {
+char *yc_group_told(const yc_thread *t) {
     const group *g = of_thread(t);
     if (!g) return NULL;
     yc_group_member m[YC_GROUP_MEMBERS];
-    int n = told(g, m);
-    char *now = yc_group_list_text(m, n, false);
-    if (t->group_seen && !strcmp(t->group_seen, now)) { free(now); return NULL; }
-    free(t->group_seen);
-    t->group_seen = now;
-    char *list = yc_group_list_text(m, n, true), *out = yb_printf("[ycode: the members of this project group changed. They are now:\n%s]\n\n", list);
-    free(list);
+    return yc_group_list_text(m, told(g, m), false);
+}
+
+char *yc_group_news(yc_thread *t, bool changed) {
+    const group *g = of_thread(t);
+    if (!g) return NULL;
+    yc_group_member m[YC_GROUP_MEMBERS];
+    char *what = changed ? yc_group_list_text(m, told(g, m), true) : yc_group_brief(t);
+    char *out = yb_printf(changed ? "[ycode: the members of this project group changed. They are now:\n%s]\n\n" : "[ycode: this conversation works on a project group, as it is now:\n\n%s]\n\n", what);
+    free(what);
     ST.told++;
     return out;
 }

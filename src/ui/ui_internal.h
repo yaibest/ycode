@@ -138,7 +138,8 @@
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
  *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests; bottests_chan.c: their channels'),
  *                 spacetests.c (the spaces' of batch 23), owntests.c (batch 25's: ycode's own tools), treetests.c (an agent's worktrees),
- *                 looktests.c (batch 26's: agents sent to find something out), leadtests.c (plan 30's: the list of work)
+ *                 looktests.c (batch 26's: agents sent to find something out), leadtests.c (plan 30's: the list of work),
+ *                 knowtests.c (what a session was told of itself, over its sleep)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
  * core/: it reaches the core through proto/ (msg.h, link.h) only (tools/check-deps.sh). */
