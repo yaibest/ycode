@@ -895,7 +895,7 @@ static void test_handover(const char *dir) {
     yc_item_save(t, wrote_it);
     says(t, IT_TEXT, "It is darker now.");
     says(t, IT_USER, "Now the borders.");
-    snprintf(text, sizeof text, "git update-ref refs/ycode/checkpoints/%d/0 HEAD && echo two > b.txt && cp .git/index .git/ix && GIT_INDEX_FILE=.git/ix git add b.txt &&"
+    snprintf(text, sizeof text, "git update-ref refs/ycode/checkpoints/%d/0 HEAD && echo two > b.txt && cp -p .git/index .git/ix && GIT_INDEX_FILE=.git/ix git add b.txt &&"
              " git update-ref refs/ycode/checkpoints/%d/1 $(git commit-tree -m t $(GIT_INDEX_FILE=.git/ix git write-tree)) && echo two > src/a.c && echo new > 'src/new file.c' && echo new > d.txt && echo mine > c.txt", (int)t->id, (int)t->id);
     run_git(root, text);
     CHECK(stopped_by(t->id, false, YC_LEADNO_DIRTY, "src/a.c\nd.txt\nsrc/new file.c", 3) && stopped_by(t->id, true, YC_LEADNO_DIRTY, "src/a.c\nd.txt\nsrc/new file.c", 3));
