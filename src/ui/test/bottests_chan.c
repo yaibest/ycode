@@ -60,7 +60,7 @@ static bool chan_test(void) {
     const ui_bot *bot = bot_named("Caller");
     int nch = 0, pend = 0, reqs = 0, mems = 0;
     if (bid) ui_bot_channels_test(bid, &nch, &pend, &reqs, &mems);
-    if (atoi(getenv("YCODE_SELFTEST_BOTCHAN")) == 2 && phase == 0) phase = 100;
+    if (atoi(getenv("YCODE_SELFTEST_BOTCHAN")) == 2 && phase == 0) { phase = 100; at = yb_now(); }
     char line[400], msg[64] = "";
     switch (phase) {
     case 0:
