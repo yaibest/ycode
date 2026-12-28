@@ -253,7 +253,8 @@ typedef struct {
     char *cmd;                    /* its command (a custom agent's, to edit) */
     bool disabled, builtin, installed;   /* switched off; one of the core's own; its command found */
     char *args_text;              /* the arguments a person added (a built-in's after its own; a custom one's), one line */
-    char *env_text;               /* its variables, NAME=value a line, secrets' values as hints */
+    struct { char *name, *value; bool kept; } *env;   /* its variables; kept: a secret, the value a hint (sent back it stays as it is) */
+    int nenv;
     char *driver;                 /* "claude", "codex", "acp" */
     char *cli;                    /* which CLI it is, for its accounts ("claude", "codex", "agy", "grok"), NULL: it has none here */
     char *login_cmd;              /* an account's: the line that logs it in in a terminal */

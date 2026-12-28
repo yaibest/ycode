@@ -14,6 +14,7 @@
  * ui_settings_open takes), one after another (Editor and Files) or as tabs over the body, outside
  * its scroll (Agents: CLIs, Accounts, Usage, Roles). */
 #include "ui/ui_internal.h"
+#include "proto/envname.h"
 #include "ui/servers.h"
 #include "syntax/syntax.h"
 #include "client/res.h"
@@ -1025,7 +1026,7 @@ static void account_dialog(cui_ctx *ui) {
 
 #define AGENT_ICON_W 28   /* kit_icon_button's width (CUI_SIZE_SM): a native row's empty settings column */
 
-static struct { bool open, builtin, enabled; int proto; char id[96], name[64], command[256], args[512], env[2048]; } AG;
+static struct { bool open, builtin, enabled; int proto; char id[96], name[64], command[256], args[512]; kit_pair_list env; bool env_wrong; } AG;
 
 /* the protocols a custom agent can speak (yc_agent's driver), what its command and arguments look like */
 static const char *const PROTO_DRIVER[] = { "acp", "claude", "codex" };
@@ -1051,10 +1052,21 @@ static const struct { const char *id, *env; } AGENT_HINTS[] = {
 
 static const char *env_hint(const char *id) {
     for (size_t i = 0; i < sizeof AGENT_HINTS / sizeof AGENT_HINTS[0]; i++) if (!strcmp(AGENT_HINTS[i].id, id)) return AGENT_HINTS[i].env;
-    return "NAME=value\nKEY=${KEY}";
+    return "NAME=value\nAPI_KEY=${API_KEY}";
+}
+
+/* a value is hidden (dots, an eye): a key's, by its name, unless it is only where to take it from (kit_pairs' .secret) */
+bool ui_pair_secret(const char *name, const char *value) { return yc_env_name_secret(name, strlen(name)) && value[0] != '$'; }
+
+static void env_of(const ui_agent *a, kit_pair_list *out) {
+    for (int i = 0; i < a->nenv; i++) {
+        if (a->env[i].kept) kit_pairs_add_kept(out, a->env[i].name, a->env[i].value);
+        else kit_pairs_add(out, a->env[i].name, a->env[i].value);
+    }
 }
 
 static void agent_edit(const ui_agent *a) {   /* NULL: a new one (ACP until another protocol is picked) */
+    kit_pairs_clear(&AG.env);
     memset(&AG, 0, sizeof AG);
     AG.open = true;
     AG.enabled = !a || !a->disabled;
@@ -1065,13 +1077,13 @@ static void agent_edit(const ui_agent *a) {   /* NULL: a new one (ACP until anot
     yb_snprintf(AG.name, sizeof AG.name, "%s", a->name);
     yb_snprintf(AG.command, sizeof AG.command, "%s", a->cmd ? a->cmd : "");
     yb_snprintf(AG.args, sizeof AG.args, "%s", a->args_text ? a->args_text : "");
-    yb_snprintf(AG.env, sizeof AG.env, "%s", a->env_text ? a->env_text : "");
+    env_of(a, &AG.env);
 }
 
 /* the dialog's fields (or a row's: its switch flipped) to agents.json: arguments split at spaces ("…" keeps one),
- * variables a NAME=value a line */
+ * variables by name (a kept one as the hint it came with: the core has its value) */
 static void agent_send(const char *id, bool builtin, bool enabled, const char *name, const char *command, const char *driver,
-                       const char *args, const char *env) {
+                       const char *args, const kit_pair_list *env) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
     if (id && *id) yyjson_mut_obj_add_strcpy(d, o, "id", id);
@@ -1096,20 +1108,9 @@ static void agent_send(const char *id, bool builtin, bool enabled, const char *n
     }
     yyjson_mut_obj_add_val(d, o, "args", av);
     yyjson_mut_val *ev = yyjson_mut_obj(d);
-    for (const char *c = env ? env : ""; *c; ) {
-        size_t n = strcspn(c, "\n");
-        const char *eq = memchr(c, '=', n);
-        if (eq && eq > c) {
-            char key[128], val[1024];
-            yb_snprintf(key, sizeof key, "%.*s", (int)(eq - c), c);
-            yb_snprintf(val, sizeof val, "%.*s", (int)(n - (size_t)(eq - c) - 1), eq + 1);
-            char *k = key;
-            while (*k == ' ') k++;
-            for (char *e = k + strlen(k); e > k && e[-1] == ' '; ) *--e = 0;
-            if (*k) yyjson_mut_obj_add(ev, yyjson_mut_strcpy(d, k), yyjson_mut_strcpy(d, val));
-        }
-        c += n;
-        if (*c) c++;
+    for (int i = 0; env && i < env->n; i++) {
+        const kit_pair *p = env->v[i];
+        if (p->name[0]) yyjson_mut_obj_add(ev, yyjson_mut_strcpy(d, p->name), yyjson_mut_strcpy(d, kit_pair_kept(p) ? p->hint : p->value));
     }
     yyjson_mut_obj_add_val(d, o, "env", ev);
     yyjson_mut_doc_set_root(d, o);
@@ -1121,6 +1122,8 @@ static void agent_send(const char *id, bool builtin, bool enabled, const char *n
 
 /* the agent's program chosen (ui_pick) into the field */
 static void agent_command_picked(const char *path, int64_t a, int64_t b) { (void)a; (void)b; yb_snprintf(AG.command, sizeof AG.command, "%s", path); }
+
+static bool pairs_any(const kit_pair_list *l) { for (int i = 0; i < l->n; i++) if (!kit_pair_blank(l->v[i])) return true; return false; }
 
 static void agent_dialog(cui_ctx *ui) {
     if (!AG.open) return;
@@ -1162,21 +1165,28 @@ static void agent_dialog(cui_ctx *ui) {
         }
         cui_column(ui, .width = CUI_FILL, .gap = 4) {
             kit_text(ui, TR(settings_agent_env), .small = true, .tone = KIT_TONE_DIM);
-            kit_textarea(ui, "agent-env", AG.env, sizeof AG.env, .framed = true, .height = 96, .placeholder = env_hint(AG.id));
+            kit_pairs(ui, "agent-env", &AG.env, .hints = env_hint(AG.id), .valid = yc_env_name_ok, .secret = ui_pair_secret, .most = YC_AGENT_ENV, .wrong = &AG.env_wrong);
             kit_text(ui, TR(settings_agent_env_desc), .small = true, .tone = KIT_TONE_DIM);
         }
         kit_dialog_footer(ui) {
-            if (AG.builtin && kit_button(ui, "agent-reset", TR(settings_agent_reset), KIT_BUTTON_GHOST, AG.args[0] || AG.env[0])) AG.args[0] = AG.env[0] = 0;
+            if (AG.builtin && kit_button(ui, "agent-reset", TR(settings_agent_reset), KIT_BUTTON_GHOST, AG.args[0] || pairs_any(&AG.env))) { AG.args[0] = 0; kit_pairs_clear(&AG.env); }
             cui_spacer(ui);
             if (kit_button(ui, "agent-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) AG.open = false;
-            bool ok = AG.builtin || (AG.name[0] && AG.command[0]);
+            bool ok = (AG.builtin || (AG.name[0] && AG.command[0])) && !AG.env_wrong;
             if ((kit_button(ui, "agent-save", TR(provider_save), KIT_BUTTON_PRIMARY, ok) || (f & CUI_SUBMITTED)) && ok) {
-                agent_send(AG.id, AG.builtin, AG.enabled, AG.name, AG.command, PROTO_DRIVER[AG.proto], AG.args, AG.env);
+                agent_send(AG.id, AG.builtin, AG.enabled, AG.name, AG.command, PROTO_DRIVER[AG.proto], AG.args, &AG.env);
                 AG.open = false;
             }
         }
     }
-    if (!AG.open) memset(AG.env, 0, sizeof AG.env);
+    if (!AG.open) kit_pairs_clear(&AG.env);
+}
+
+static void agent_flip(const ui_agent *a) {   /* its switch: the rest as it is */
+    kit_pair_list env = { 0 };
+    env_of(a, &env);
+    agent_send(a->id, a->builtin, a->disabled, a->name, a->cmd, a->driver, a->args_text, &env);
+    kit_pairs_clear(&env);
 }
 
 void ui_agent_test_edit(const char *id) { agent_edit(id ? model_agent(id) : NULL); }
@@ -1185,7 +1195,7 @@ void ui_agent_test_new(const char *name, const char *command, const char *driver
 }
 void ui_agent_test_switch(const char *id) {
     const ui_agent *a = model_agent(id);
-    if (a) agent_send(a->id, a->builtin, a->disabled, a->name, a->cmd, a->driver, a->args_text, a->env_text);
+    if (a) agent_flip(a);
 }
 
 /* one of the catalog's rows: its name, what it is, copy its login, its settings, remove it (a custom one), whether it
@@ -1210,7 +1220,7 @@ static void agent_row(cui_ctx *ui, int i) {
     /* the settings in a column of their own (the same place on every row; the native ones have theirs on the Accounts page) */
     if (native) cui_box(ui, .width = CUI_PX(AGENT_ICON_W), .height = CUI_PX(1)) {}
     else if (kit_icon_button(ui, CUI_ICON_SLIDERS_HORIZONTAL, TR(settings_agent_settings))) agent_edit(a);
-    if (kit_switch(ui, "agent-on", !a->disabled)) agent_send(a->id, a->builtin, a->disabled, a->name, a->cmd, a->driver, a->args_text, a->env_text);
+    if (kit_switch(ui, "agent-on", !a->disabled)) agent_flip(a);
     kit_setting_end(ui);
     cui_pop_id(ui);
 }

@@ -557,17 +557,6 @@ char *yc_agents_snapshot(void) {
 /* RK_AGENTS, on the pool: the snapshot's agents as JSON [{id, name, detail, driver, available, brand, base, home, user,
  * missing, url, wire, models_url, key_hint, models}], available when its command is on PATH (a stat in each of PATH's
  * folders, for each agent: not on the loop) and the variables it uses are set (missing: the first that is not) */
-/* a variable whose value is a secret by its name (an API key, a token): the window gets its hint, not its value */
-bool yc_env_name_secret(const char *name, size_t n) {
-    static const char *const WORDS[] = { "KEY", "TOKEN", "SECRET", "PASSWORD", "AUTH" };
-    for (size_t w = 0; w < sizeof WORDS / sizeof WORDS[0]; w++) {
-        size_t wl = strlen(WORDS[w]);
-        for (size_t i = 0; i + wl <= n; i++) if (!strncmp(name + i, WORDS[w], wl)) return true;
-    }
-    return false;
-}
-#define secret_name yc_env_name_secret
-
 char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)key; (void)err;
     yyjson_doc *in = extra ? yyjson_read(extra, strlen(extra), 0) : NULL;
@@ -603,20 +592,23 @@ char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n,
         if (yyjson_get_bool(yyjson_obj_get(a, "user"))) yyjson_mut_obj_add_bool(d, o, "user", true);
         if (yyjson_get_bool(yyjson_obj_get(a, "quota_cred_set"))) yyjson_mut_obj_add_bool(d, o, "quota_cred_set", true);
         if (yyjson_obj_get(a, "args")) yyjson_mut_obj_add_val(d, o, "args", yyjson_val_mut_copy(d, yyjson_obj_get(a, "args")));
-        if (!ya_jstr(a, "url")) {   /* its variables to edit, a value as a hint (a key stays here) */
-            yyjson_mut_val *shown = yyjson_mut_arr(d);
+        if (!ya_jstr(a, "url")) {   /* its variables to edit; a secret's value (by its name) as a hint, the name in env_kept: the key stays here */
+            yyjson_mut_val *shown = yyjson_mut_arr(d), *kept = yyjson_mut_arr(d);
             size_t q, qn;
             yyjson_val *ev;
             yyjson_arr_foreach(yyjson_obj_get(a, "env"), q, qn, ev) {
                 const char *kv = yyjson_get_str(ev);
                 if (!kv) continue;
                 size_t nl = strcspn(kv, "=");
-                char *hint = secret_name(kv, nl) ? key_hint(kv[nl] ? kv + nl + 1 : "") : yb_strdup(kv[nl] ? kv + nl + 1 : "");
+                const char *value = kv[nl] ? kv + nl + 1 : "";
+                char *hint = yc_env_name_secret(kv, nl) ? key_hint(value) : yb_strdup(value);
                 char *line = yb_printf("%.*s=%s", (int)nl, kv, hint ? hint : "");
                 yyjson_mut_arr_add_strcpy(d, shown, line);
+                if (hint && strcmp(hint, value)) yyjson_mut_arr_add_strncpy(d, kept, kv, nl);
                 free(line); free(hint);
             }
             yyjson_mut_obj_add_val(d, o, "env", shown);
+            yyjson_mut_obj_add_val(d, o, "env_kept", kept);
         }
         if (missing) yyjson_mut_obj_add_strcpy(d, o, "missing", missing);
         if (ya_jstr(a, "home") && ya_jstr(a, "driver") && !strcmp(ya_jstr(a, "driver"), "claude")) {   /* AC2: an account that does not read ~/.claude/CLAUDE.md */

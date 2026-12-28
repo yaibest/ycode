@@ -417,7 +417,9 @@ static void free_agent_list(ui_agent *list, int n) {
         ui_agent *a = &list[i];
         free(a->id); free(a->name); free(a->detail); free(a->brand); free(a->base); free(a->home); free(a->missing);
         free(a->url); free(a->wire); free(a->models_url); free(a->key_hint); free(a->models); free(a->provider); free(a->driver); free(a->quota);
-        free(a->args_text); free(a->env_text); free(a->cmd); free(a->api); free(a->direct_why); free(a->cli); free(a->login_cmd);
+        free(a->args_text);
+        for (int k = 0; k < a->nenv; k++) { free(a->env[k].name); free(a->env[k].value); }
+        free(a->env); free(a->cmd); free(a->api); free(a->direct_why); free(a->cli); free(a->login_cmd);
     }
     free(list);
 }
@@ -458,14 +460,23 @@ static void parse_agents(const char *json) {
             a->disabled = yyjson_get_bool(yyjson_obj_get(o, "disabled"));
             a->builtin = yyjson_get_bool(yyjson_obj_get(o, "builtin"));
             a->installed = yyjson_get_bool(yyjson_obj_get(o, "installed"));
-            yb_buf at = { 0 }, et = { 0 };
+            yb_buf at = { 0 };
             size_t q, qn;
             yyjson_val *x;
             yyjson_arr_foreach(yyjson_obj_get(o, "args"), q, qn, x) if (yyjson_is_str(x)) { if (at.len) yb_buf_puts(&at, " "); yb_buf_puts(&at, yyjson_get_str(x)); }
-            yyjson_arr_foreach(yyjson_obj_get(o, "env"), q, qn, x) if (yyjson_is_str(x)) { if (et.len) yb_buf_puts(&et, "\n"); yb_buf_puts(&et, yyjson_get_str(x)); }
+            yyjson_val *env = yyjson_obj_get(o, "env"), *y;
+            if (yyjson_arr_size(env) && !(a->env = calloc(yyjson_arr_size(env), sizeof *a->env))) abort();
+            yyjson_arr_foreach(env, q, qn, x) {
+                const char *kv = yyjson_get_str(x), *eq = kv ? strchr(kv, '=') : NULL;
+                if (!eq) continue;
+                a->env[a->nenv].name = yb_strndup(kv, (size_t)(eq - kv));
+                a->env[a->nenv].value = yb_strdup(eq + 1);
+                size_t w, wn;
+                yyjson_arr_foreach(yyjson_obj_get(o, "env_kept"), w, wn, y) if (yyjson_equals_str(y, a->env[a->nenv].name)) a->env[a->nenv].kept = true;
+                a->nenv++;
+            }
             a->args_text = at.len ? yb_buf_take(&at) : NULL;
-            a->env_text = et.len ? yb_buf_take(&et) : NULL;
-            yb_buf_free(&at); yb_buf_free(&et);
+            yb_buf_free(&at);
             a->driver = yb_strdup(js(o, "driver"));
             a->cli = yb_strdup(js(o, "cli"));
             a->login_cmd = yb_strdup(js(o, "login_cmd"));

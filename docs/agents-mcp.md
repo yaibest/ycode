@@ -134,7 +134,7 @@
 - **重复检测（J40）**：Claude 自己配的某一项和库里的同名、同命令同参数或同地址时，页面上不再给“导入”，写“ycode 里也有”。从 Claude 导入的那一项记 `from_claude`，**不再交给 Claude 的会话**（它自己会加载），其他 agent 照常给。
 - **注入（J41）**：Claude 另加一个 `--mcp-config <数据目录>/mcp/lib-<线程>.json`（0600，`${变量}` 用登录 shell 的环境展开）；ACP 加进 `session/new` 的 `mcpServers`（http 的只给声明了 `mcpCapabilities.http` 的）。这个文件和角色背景的文件一样在启动时于 loop 上写（很小）；以后启动挪到线程池时一起挪。
 - **按角色限定（J44）**：角色的 `mcp` 是白名单（空：全部）；`mcp_only` 时 Claude 加 `--strict-mcp-config`；Codex 在 `initialize` 之后先问 `mcpServerStatus/list`（它自己配的全局服务器），不在名单上的在这个线程里关掉（问失败就照常开线程；在哪里关见下面 J43 的 Codex）；ACP 本来就只拿到 ycode 给的。ycode 自己的服务不受影响。
-- **设置 → MCP**（`ui/views/mcpview.c`）：库的每一项可开关、编辑、删除，“添加服务器…”对话框（stdio 或 http）；Claude 自己配的可以导入；仓库的只列出来。
+- **设置 → MCP**（`ui/views/mcpview.c`）：库的每一项可开关、编辑、删除，“添加服务器…”对话框（stdio 或 http；变量和请求头一行一个，用 `kit_pairs`：存着的值显示“不变”，重新填才改，改了名字要重新填；名字重复、写错、超过 16 个当场说、不能保存；像密钥的名字值用圆点遮住，自测 PAIRS）；Claude 自己配的可以导入；仓库的只列出来。
 - **自测 MCPLIB**（假 HOME，带一份 `.claude.json`）：页面列出 Claude 的那一个；加一个带 `${HOME}` 的，`mcp.json` 是 0600、窗口拿到的资源里没有值；导入 Claude 的；mock Claude 会话拿到 echo 且变量已展开，没有重复拿到导入的 fs（截图 `mcp-page`）。
 
 **测试连接**（12-02，`core/mcp/mcptest.c`）：MCP 页上库里每个服务器一个“测试连接”（`CMD_MCP` 的 `YC_MCP_TEST`）。ycode 自己当一次 MCP 客户端：stdio 的照会话拿到的样子起它（`${VAR}` 展开、Windows 上 npm 的 `.cmd` 照样读），`initialize` → `notifications/initialized` → `tools/list`，每个回答 20 s 内，然后结束它；HTTP 的在 NET 车道经 core/net 发同样三条（`docs/network.md`；服务器的头只在内存里，令牌不进命令行和文件；http 只认本机和局域网；`Mcp-Session-Id` 带上），回答是 JSON 或 SSE，由 `mcplib.c` 的 `ya_mcp_http_reply` / `ya_mcp_session_header` 读（纯函数，`fuzz_mcpimport` 里，单元测试 `test_mcplib`）。结果当作线程 0 的“seen”状态进 `RK_MCP`（消息 id，窗口翻译）：行上写“连上了，N 个工具”或连不上和原因。自测 MCPLIB 对着 `tests/mock_mcp.py`（两个工具）断言 `tested`（截图 `mcp-test`）。

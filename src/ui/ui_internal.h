@@ -405,6 +405,7 @@ void ui_thread_list_test_running(int64_t thread);   /* that thread's row drawn a
 int ui_threadlist_test_heads_running(void);   /* the project headers drawn running (folded over a running thread), the list's last build */
 void ui_threadpage_test_fit(cui_rect *close, cui_rect *card);   /* C's panel: its close button and the card, last laid out */
 cui_rect ui_threadpage_test_page(void);   /* C's page beside the panel, last laid out */
+bool ui_pair_secret(const char *name, const char *value);   /* settingsview.c: a variable's value to hide in a form */
 void ui_agent_test_edit(const char *id);            /* the Agents page's settings dialog of that agent (NULL: a new ACP one) */
 void ui_agent_test_new(const char *name, const char *command, const char *driver, const char *args);   /* a custom agent saved ("acp", "claude", "codex") */
 void ui_agent_test_switch(const char *id);          /* its switch flipped */   /* the add-a-model dialog open with that id typed */
@@ -1294,6 +1295,7 @@ void ui_mcp_test_login_start(const char *agent, const char *name);
 bool ui_mcp_test_own_off(const char *cli, const char *name);
 void ui_mcp_test_own_set(const char *cli, const char *name, bool on);
 const char *ui_mcp_test_seen(const char *name);  /* J42: its last status seen, NULL none */
+kit_pair_list *ui_mcp_test_form(const char *name, const char *url, bool *wrong);   /* self test: the open form made an http one with these (NULL: as it is); its headers */
 void ui_mcp_test_add(const char *name, const char *command, const char *env);
 void ui_mcp_test_add_args(const char *name, const char *command, const char *args);   /* self test: a stdio server with arguments */
 bool ui_skill_test_staged(char *name, size_t cap);   /* self test: one waits for its confirmation */

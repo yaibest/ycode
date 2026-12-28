@@ -147,7 +147,7 @@ settings-agent-proto-codex = Codex
 settings-agent-args = 参数
 settings-agent-args-more = 附加参数
 settings-agent-env = 环境变量
-settings-agent-env-desc = 每行一个 NAME=value。写成 ${"{"}NAME{"}"} 就从你的 shell 里取；密钥保存在 agents.json 里，只有你能读。
+settings-agent-env-desc = 写成 ${"{"}NAME{"}"} 就从你的 shell 里取；密钥保存在 agents.json 里，只有你能读。
 settings-agent-reset = 恢复默认
 settings-agent-settings = 设置
 settings-agent-delete = 移除
@@ -613,10 +613,10 @@ mcp-add-desc = 值里可以写 ${"{"}变量{"}"}，从登录 shell 的环境里�
 mcp-name = 名字
 mcp-http = 走 HTTP（不然就是 YCode 启动的命令）
 mcp-url = 地址
-mcp-headers = 请求头（一行一个 “Name: value”）
+mcp-headers = 请求头
 mcp-command = 命令
 mcp-args = 参数
-mcp-env = 环境变量（一行一个 NAME=value）
+mcp-env = 环境变量
 mcp-claude-off-note = 关掉 Claude Code 自己的一个服务器后，YCode 里的 Claude 会话只拿到这里还开着的那几个；它从 claude.ai 来的连接器、插件的服务器、仓库的 .mcp.json 在这些会话里也没有。Claude 自己的文件不改。
 mcp-login = 登录…
 mcp-login-starting = 正在向 Codex 要登录页面…

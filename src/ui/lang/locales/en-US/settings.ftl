@@ -149,7 +149,7 @@ settings-agent-proto-codex = Codex
 settings-agent-args = Arguments
 settings-agent-args-more = More arguments
 settings-agent-env = Environment variables
-settings-agent-env-desc = One NAME=value a line. ${"{"}NAME{"}"} takes it from your shell; a key is kept in agents.json, only you can read it.
+settings-agent-env-desc = ${"{"}NAME{"}"} takes it from your shell; a key is kept in agents.json, only you can read it.
 settings-agent-reset = Reset to Defaults
 settings-agent-settings = Settings
 settings-agent-delete = Remove
@@ -621,10 +621,10 @@ mcp-add-desc = Values may use ${"{"}VARIABLE{"}"} from your login shell. Secrets
 mcp-name = Name
 mcp-http = Over HTTP (otherwise a command YCode starts)
 mcp-url = Address
-mcp-headers = Headers (one "Name: value" a line)
+mcp-headers = Headers
 mcp-command = Command
 mcp-args = Arguments
-mcp-env = Variables (one NAME=value a line)
+mcp-env = Variables
 mcp-claude-off-note = Turning one of Claude Code's servers off: YCode's Claude sessions then get only the ones still on, as listed here. Its connectors from claude.ai, plugins' servers and the repository's .mcp.json are left out of those sessions too. Claude's own files are not changed.
 mcp-login = Log in…
 mcp-login-starting = Asking Codex for the login page…

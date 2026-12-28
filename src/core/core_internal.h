@@ -184,6 +184,7 @@
 #ifndef YC_CORE_INTERNAL_H
 #define YC_CORE_INTERNAL_H
 
+#include "proto/envname.h"
 #include "proto/msg.h"
 #include "proto/items.h"   /* yc_review */
 #include "base/util.h"
@@ -950,7 +951,6 @@ void yc_yahost_install(void);
 
 /* ---- agents ---- */
 
-#define YC_AGENT_ENV 16   /* a profile's own variables; more are left out */
 
 /* An agent ycode can start: a built-in CLI, or a profile of agents.json (research/ycode-多账号与多供应商设计.html 2):
  * another of them (`base`) with a config folder of its own (an account), variables (a provider's endpoint, `${NAME}`
@@ -1238,8 +1238,7 @@ char **yc_agent_env_at(const yc_agent *a, const char *home, bool command, char *
 char **yc_agent_command(const yc_agent *a, const char *const *words, char **err);
 char **yc_agent_command_env(const yc_agent *a, bool over, char **err);
 char *yc_agent_expand(const char *raw, char **missing);
-bool yc_env_name_secret(const char *name, size_t n);
-char *yc_key_hint(const char *key);              /* "••••abcd", or a ${NAME} as written; NULL none (malloc'd) */   /* KEY, TOKEN, SECRET, PASSWORD, AUTH in it: its value is not shown */   /* ${NAME} from the login shell; NULL and *missing when unset */
+char *yc_key_hint(const char *key);              /* "••••abcd", or a ${NAME} as written; NULL none (malloc'd) */   /* ${NAME} from the login shell; NULL and *missing when unset */
 /* providers.c: a provider's models (CMD_PROVIDER_MODELS, EV_PROVIDER_MODELS) */
 void yc_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);
 void yc_provider_sweep(void);

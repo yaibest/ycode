@@ -15143,14 +15143,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yb_now(); phase = 5; break;
             }
             if (phase == 5) {
-                if (STILL_WAITING(!(k && k->env_text && strstr(k->env_text, "KIMI_MODEL=k2")), at, 10)) break;
+                if (STILL_WAITING(!(k && k->nenv == 2 && !strcmp(k->env[1].name, "KIMI_MODEL") && !strcmp(k->env[1].value, "k2")), at, 10)) break;
                 if (k) { ui_agent_test_edit(k->id); }
                 at = yb_now(); phase = 6; break;
             }
             if (phase == 6) {
                 if (yb_now() - at < 0.8) break;
                 shot("agents-edit");
-                bool hidden = k && k->env_text && !strstr(k->env_text, "sk-secret") && strstr(k->env_text, "KIMI_API_KEY=");
+                bool hidden = k && k->nenv && k->env[0].kept && !strcmp(k->env[0].name, "KIMI_API_KEY") && !strstr(k->env[0].value, "sk-secret");
                 if (k) ui_agent_test_switch(k->id);   /* sends the hint back: the key stays */
                 kept = hidden;
                 at = yb_now(); phase = 7; break;

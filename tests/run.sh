@@ -1845,6 +1845,13 @@ out=$(env YCODE_WINDOW=1100x600 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCO
 if grep -q "selftest: autowhen bad=1 next=1 words=1 kept=1 gone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
 then echo "ok    an automation on some days of a week"
 else echo "FAIL  an automation on some days of a week"; grep "selftest: autowhen\|gave up\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+# names and values in a form: an MCP server's headers ("Name:value" kept, one twice not saved, a stored value unchanged, renamed
+# asked for), an agent's variables (a key and a value of two lines kept). Shots pairs-new, pairs-twice, pairs-kept, pairs-agent
+out=$(env YCODE_WINDOW=1100x600 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PAIRS=1 "$BIN" 2>&1)
+if grep -q "selftest: pairs colon=1 twice=1 kept=1 renamed=1 agent=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
+then echo "ok    names and values in a form"
+else echo "FAIL  names and values in a form"; grep "selftest: pairs\|gave up\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
 # fifty conversations listed in a small window: the list's rows scroll in their own room, only those in view built. Shot ownmany
 out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_OWNMANY=1 "$BIN" 2>&1)

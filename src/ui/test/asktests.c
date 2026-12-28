@@ -4,6 +4,7 @@
 #include "ui/ui_internal.h"
 #include "ui/test/selftest.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -106,7 +107,97 @@ static bool when_test(void) {
     return true;
 }
 
+/* PAIRS: names and values in a form (kit_pairs). An MCP server's headers: "Name:value" without a space kept (once dropped), one
+ * twice not saved, a stored value unchanged by a save, renamed asked for; an agent's variables: saved as they are, a key and a
+ * value of two lines kept. Shots pairs-new, pairs-twice, pairs-kept, pairs-agent */
+static bool in_file(const char *file, const char *text) {
+    char *path = yb_printf("%s/%s", getenv("YCODE_DATA_DIR"), file);
+    size_t n = 0;
+    char *j = yb_fs_read(path, 1 << 20, &n);
+    bool has = j && strstr(j, text);
+    free(j); free(path);
+    return has;
+}
+static const ui_agent *paired(void) { for (int i = 0; i < M.nagents; i++) if (M.agents[i].name && !strcmp(M.agents[i].name, "Paired")) return &M.agents[i]; return NULL; }
+
+static bool pairs_test(void) {
+    static int phase, colon, twice, kept, renamed, agent;
+    static double at;
+    if (selftest_shooting()) return true;
+    double now = yb_now();
+    bool wrong = false;
+    int claude;
+    kit_pair_list *l;
+    switch (phase) {
+    case 0: ui_settings_open(SET_PAGE_MCP); at = now; phase = 1; break;
+    case 1: if (now - at < 1.0) break; kit_test_press("mcp-add", 0); at = now; phase = 2; break;
+    case 2:
+        if (now - at < 0.5) break;
+        l = ui_mcp_test_form("paired", "https://example.invalid/mcp", &wrong);
+        kit_pairs_clear(l);
+        kit_pairs_add_lines(l, "Authorization:Bearer pair-secret-1\nX-Trace: ${HOME}", ':');
+        at = now; phase = 3; break;
+    case 3: if (now - at < 0.5) break; selftest_shot("pairs-new"); phase = 4; break;
+    case 4: kit_pairs_add(ui_mcp_test_form(NULL, NULL, &wrong), "x-trace", "again"); at = now; phase = 5; break;
+    case 5:
+        if (now - at < 0.5) break;
+        ui_mcp_test_form(NULL, NULL, &wrong);
+        twice = wrong;
+        selftest_shot("pairs-twice"); phase = 6; break;
+    case 6: kit_test_press("Save", 0); at = now; phase = 7; break;
+    case 7:   /* not saved; that row taken out, it is */
+        if (now - at < 0.5) break;
+        twice = twice && ui_mcp_test(&claude) == 0 && ui_mcp_test_form(NULL, NULL, &wrong)->n == 3;
+        ui_mcp_test_form(NULL, NULL, &wrong)->v[2]->name[0] = ui_mcp_test_form(NULL, NULL, &wrong)->v[2]->value[0] = 0;
+        at = now; phase = 8; break;
+    case 8: if (now - at < 0.3) break; kit_test_press("Save", 0); at = now; phase = 9; break;
+    case 9:
+        if (STILL_WAITING(!in_file("mcp.json", "Bearer pair-secret-1"), at, 5)) break;
+        colon = in_file("mcp.json", "\"Authorization\"") && in_file("mcp.json", "Bearer pair-secret-1") && in_file("mcp.json", "X-Trace");
+        at = now; phase = 10; break;
+    case 10: if (STILL_WAITING(ui_mcp_test(&claude) < 1, at, 5) || now - at < 0.8) break; kit_test_press("edit", 0); at = now; phase = 11; break;
+    case 11:
+        if (now - at < 0.6) break;
+        l = ui_mcp_test_form(NULL, NULL, &wrong);
+        kept = l->n == 2 && kit_pair_kept(l->v[0]) && !l->v[0]->value[0] && !wrong;
+        kit_pairs_add(l, "X-Two", "second");
+        selftest_shot("pairs-kept"); phase = 12; break;
+    case 12: kit_test_press("Save", 0); at = now; phase = 13; break;
+    case 13:
+        if (STILL_WAITING(!in_file("mcp.json", "second"), at, 5)) break;
+        kept = kept && in_file("mcp.json", "second") && in_file("mcp.json", "Bearer pair-secret-1") && in_file("mcp.json", "${HOME}");
+        at = now; phase = 14; break;
+    case 14: if (now - at < 0.8) break; kit_test_press("edit", 0); at = now; phase = 15; break;
+    case 15:
+        if (now - at < 0.6) break;
+        l = ui_mcp_test_form(NULL, NULL, &wrong);
+        if (l->n) yb_snprintf(l->v[0]->name, sizeof l->v[0]->name, "Proxy-Authorization");
+        at = now; phase = 16; break;
+    case 16:
+        if (now - at < 0.4) break;
+        ui_mcp_test_form(NULL, NULL, &wrong);
+        renamed = wrong;
+        kit_test_press("Cancel", 0);
+        ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, "{\"name\":\"Paired\",\"command\":\"/usr/bin/true\",\"driver\":\"acp\",\"args\":[],\"env\":{\"PAIR_API_KEY\":\"sk-pair-123456\",\"PEM\":\"one\\ntwo\",\"MODE\":\"a=b\"}}", NULL, 3, 0);
+        ui_settings_open(SET_PAGE_AGENTS);
+        at = now; phase = 17; break;
+    case 17: if (STILL_WAITING(!paired(), at, 10) || now - at < 0.8) break; if (paired()) ui_agent_test_edit(paired()->id); at = now; phase = 18; break;
+    case 18: if (now - at < 0.6) break; agent = paired() && paired()->nenv == 3 && paired()->env[0].kept && !paired()->disabled; selftest_shot("pairs-agent"); phase = 19; break;
+    case 19: kit_test_press("agent-save", 0); at = now; phase = 20; break;
+    case 20: if (now - at < 1.0) break; if (paired()) ui_agent_test_switch(paired()->id); at = now; phase = 21; break;
+    case 21:   /* saved from the dialog, then by its switch */
+        if (STILL_WAITING(!(paired() && paired()->disabled), at, 10)) break;
+        agent = agent && paired() && paired()->disabled && in_file("agents.json", "sk-pair-123456") && in_file("agents.json", "one\\ntwo") && in_file("agents.json", "a=b");
+        fprintf(stderr, "selftest: pairs colon=%d twice=%d kept=%d renamed=%d agent=%d\n", colon, twice, kept, renamed, agent);
+        ui_settings_test_close();
+        selftest_done("YCODE_SELFTEST_PAIRS");
+        break;
+    }
+    return true;
+}
+
 bool selftest_asks(void) {
+    if (getenv("YCODE_SELFTEST_PAIRS")) return pairs_test();
     if (getenv("YCODE_SELFTEST_AUTOWHEN")) return when_test();
     if (!getenv("YCODE_SELFTEST_ASKS")) return false;
     static int k, phase, kept, gone;
