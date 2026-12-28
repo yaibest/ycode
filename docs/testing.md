@@ -22,7 +22,7 @@
 - 直连模型 API 的测试：`test_llm`（协议的样本流，`tests/unit/data/llm/`，整段和一个字节一个字节各读一遍）、`test_net` 里的 llm 部分（对着 `tests/mock_net.py` 的 `/v1/chat/completions` 和 `/v1/messages`，按请求里的模型名决定行为）、`fuzz_llm`；自测 DIRECT（假服务）。手动的 DIRECTREAL（`YCODE_SELFTEST_DIRECTREAL=<档案 id>`，真实端点，用人自己的 key：先复制到临时数据目录，测完删掉）。
 - 只跑某几组单元测试：`YCODE_UNIT_ONLY=net,proc build/ycode_unit`（名字去掉 `test_`）；`ycode_core_unit` 是 `YCODE_CORE_ONLY=knows,silent`（名字在它的 `main` 里）。网络层的测试和它在这台 Mac 上的两个坑（假 IP 的 DNS、127.0.0.1 的临时端口被 OrbStack 用光）见 `docs/network.md`；`YCODE_HTTP=curl` 让 core 用 curl 那种实现，`YCODE_TRACE_NET=1` 每个请求打一行。
 - 改到 Windows 或 Linux 代码后跑 `tools/check-cross.sh`：用 Zig 交叉做语法检查，本机没有 Windows 和 Linux；Windows 实机测试在 102windev 上（见下面“在 Windows 上跑”）。
-- 改 CUI 后，在独立构建目录里跑它的 `ctest`。`cui_test_window_state` 在这台机器上本来就失败（窗口管理器的位置问题），与改动无关。`cui_rtl_layout` 也是（2026-12-03 在 6197360 未改动的 CUI 上核实）。`cui_tests` 另有 6 条已知失败（`tests/test_main.c` 637、1494、1497、1508：下拉选择用指针打开后再用 ↓ ↵ 选，选不中），2026-11-26 核实过不是那天的改动带来的，待排查，怀疑是“用指针打开的菜单一开始没有高亮项”那项改动。
+- 改 CUI 后，在独立构建目录里跑它的 `ctest`。2026-12-28 合并上游后，已知失败只剩 `cui_test_window_state`（窗口管理器给的位置；未改动的上游在这台机器和 openbox 下同样失败）；以前记的 `cui_rtl_layout` 和 `cui_tests` 的 6 条（下拉选择）都过了，再失败就是回归。Linux 的几种后端在 docker 里构建和跑（X11 要一个窗口管理器，如 openbox）。
 
 ## 自测的等待和登记（第 1 批，2026-11-30）
 

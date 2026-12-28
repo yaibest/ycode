@@ -118,7 +118,8 @@ static void paint_win_cap(cui_ctx *ui, cui_rect r, void *user) {
 static void nav_buttons(cui_ctx *ui, const char *where);
 
 static void win_caption_bar(cui_ctx *ui) {
-    bool maxed = cui_app_window_state(NULL) == CUI_WINDOW_MAXIMIZED;
+    cui_window_state state = cui_app_window_state(NULL);
+    bool maxed = state == CUI_WINDOW_MAXIMIZED || state == CUI_WINDOW_FULLSCREEN;   /* (the middle button restores from both) */
     cui_row(ui, .id = "win-titlebar", .width = CUI_FILL, .height = CUI_PX(KIT_WIN_TITLEBAR), .align = CUI_ALIGN_CENTER) {
         cui_row(ui, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_left = 10, .gap = 4) {
             cui_canvas(ui, "win-logo", CUI_PX(22), CUI_FILL, paint_win_logo, NULL, 0);
@@ -1099,8 +1100,8 @@ void ui_frame_main_top(cui_ctx *ui) {
 void ui_window(cui_ctx *ui) {
     float frame_border = 0;
 #if !defined(__APPLE__) && !defined(_WIN32)
-    /* X11 borderless windows have no DWM frame border: keep a crisp 1px edge while unmaximized */
-    if (cui_app_window_state(NULL) != CUI_WINDOW_MAXIMIZED) frame_border = 1.0f;
+    /* X11 borderless windows have no DWM frame border: keep a crisp 1px edge while neither maximized nor fullscreen */
+    if (cui_app_window_state(NULL) == CUI_WINDOW_NORMAL) frame_border = 1.0f;
 #endif
     /* a stack: the window, and over it the bottom Dock (a layer of it, not a popover: dock.c) */
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
