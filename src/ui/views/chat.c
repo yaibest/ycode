@@ -1590,12 +1590,14 @@ static void user_message(cui_ctx *ui, ui_thread *t, const ui_item *it, const cha
     }
 }
 
-/* a message steered into a running turn: the person's, smaller, "Steered in" over it (or queued, too late) */
-static void steer_item(cui_ctx *ui, const ui_item *it) {
+/* a message steered into a running turn: the person's, smaller, "Steered in" over it (or queued, too late); another conversation's as its card is */
+static void steer_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {
     const kit_palette *p = kit_pal();
-    cui_column(ui, .width = CUI_FILL, .align = CUI_ALIGN_END, .gap = 3) {
+    const bool card = ui_msgcard_is(it);
+    cui_column(ui, .width = CUI_FILL, .align = card ? CUI_ALIGN_START : CUI_ALIGN_END, .gap = 3) {
         kit_text(ui, it->status == CUI_TASK_SKIPPED ? TR(chat_steer_queued) : TR(chat_steered), .small = true, .tone = KIT_TONE_DIM);
-        cui_box(ui, .bg = kit_c(p->group_bg), .radius = 8, .pad_x = 12, .pad_y = 8, .max_width = UI_CONTENT_WIDTH * 0.8f) {
+        if (card) ui_msgcard_item(ui, t, it);
+        else cui_box(ui, .bg = kit_c(p->group_bg), .radius = 8, .pad_x = 12, .pad_y = 8, .max_width = UI_CONTENT_WIDTH * 0.8f) {
             kit_text(ui, it->text.p ? it->text.p : "", .tone = KIT_TONE_MUTED);
         }
     }
@@ -2005,7 +2007,7 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
     case IT_PLAN: plan_item(ui, it); break;
     case IT_COMPACT: compact_item(ui, it); break;
     case IT_STEER:
-        steer_item(ui, it);
+        steer_item(ui, t, it);
         if (it->detail) ui_sent_translation(ui, t, it);
         break;
     case IT_PERMISSION: permission_item(ui, t, it); break;
@@ -2295,7 +2297,11 @@ static float est_height(const ui_item *it, float width) {
     }
     case IT_THOUGHT: return KIT_TREE_ROW;
     case IT_COMPACT: return 30;
-    case IT_STEER: return 22 + 24 + ((float)it->lines + 1 + (float)it->text_len / (per_line * 0.8f > 16 ? per_line * 0.8f : 16)) * 20;
+    case IT_STEER: {
+        float cards = it->loaded ? ui_msgcard_estimate(it, w) : 0;
+        if (cards > 0) return 22 + cards;
+    }
+        return 22 + 24 + ((float)it->lines + 1 + (float)it->text_len / (per_line * 0.8f > 16 ? per_line * 0.8f : 16)) * 20;
     case IT_PLAN: return 32 + (float)it->lines * 24;
     case IT_PERMISSION: return 120;
     case IT_ERROR: return 56 + lines * 18;

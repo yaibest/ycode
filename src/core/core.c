@@ -377,6 +377,7 @@ static void queue_emit(yc_thread *t) {
         if (t->queue[i].files) { yyjson_mut_obj_add_strcpy(d, o, "files", t->queue[i].files); yyjson_mut_obj_add_strcpy(d, k, "files", t->queue[i].files); }
         if (t->queue[i].cards) { yyjson_mut_obj_add_strcpy(d, k, "cards", t->queue[i].cards); yyjson_mut_obj_add_strcpy(d, o, "cards", t->queue[i].cards); }   /* J60: kept with it, and drawn (plan 25) */
         if (t->queue[i].reports) yyjson_mut_obj_add_int(d, k, "reports", t->queue[i].reports);
+        yyjson_mut_obj_add_int(d, k, "from", t->queue[i].from);
         yyjson_mut_arr_append(arr, o);
         yyjson_mut_arr_append(kept, k);
     }
@@ -394,6 +395,27 @@ static void queue_emit(yc_thread *t) {
     yc_chain_save(t);
 }
 
+/* its row's queue, as queue_emit writes it. A message without "from" was kept before 2026-12-28: one with cards came from another thread, and
+ * whom it was from is not known of the others (the person, as they were taken after a restart until then) */
+void yc_queue_read(yc_thread *t, const char *json) {
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    size_t i, n;
+    yyjson_val *q;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, q) {
+        if (t->nqueue == YC_QUEUE || !ya_jstr(q, "text")) continue;
+        yyjson_val *from = yyjson_obj_get(q, "from");
+        const int64_t whose = yyjson_is_int(from) ? yyjson_get_sint(from) : ya_jstr(q, "cards") ? YC_FROM_AGENT : YC_FROM_OWNER;
+        t->queue[t->nqueue].id = ++t->queue_ids;
+        t->queue[t->nqueue].text = yb_strdup(ya_jstr(q, "text"));
+        t->queue[t->nqueue].files = yb_strdup(ya_jstr(q, "files"));
+        t->queue[t->nqueue].cards = yb_strdup(ya_jstr(q, "cards"));   /* J60 */
+        t->queue[t->nqueue].reports = (int)yyjson_get_int(yyjson_obj_get(q, "reports"));
+        t->queue[t->nqueue].from = whose >= YC_FROM_OWNER && whose <= YC_FROM_OWNER_CHAT ? (int)whose : YC_FROM_AGENT;   /* (none of them: not the person's word) */
+        t->nqueue++;
+    }
+    yyjson_doc_free(d);
+}
+
 /* J56: what the dispatch chain keeps of a thread in memory, into its row when it changed (a small write) */
 void yc_chain_save(yc_thread *t) {
     if (t->id <= 0) return;
@@ -404,6 +426,7 @@ void yc_chain_save(yc_thread *t) {
 }
 
 static int msg_from;            /* YC_FROM_*: who the message cmd_message or cmd_prompt takes now is from (the person's by default) */
+static bool msg_report;         /* ... it is a report of ycode's (G41): one more kept in its queue may go with it */
 static const char *msg_cards;   /* J60: its cards (a JSON array) when it comes from another thread, NULL the person's own */
 static bool continuing;         /* J50: the message cmd_prompt takes now is "continue" itself (no notice put before it) */
 static bool limit_reset;        /* ... is ycode's, for a turn that hit a usage limit */
@@ -420,7 +443,7 @@ static bool queue_add(yc_thread *t, const char *text, const char *files, bool fr
     t->queue[k].id = ++t->queue_ids;
     t->queue[k].text = yb_strdup(text);
     t->queue[k].files = files && *files && strcmp(files, "[]") ? yb_strdup(files) : NULL;
-    t->queue[k].reports = 0;
+    t->queue[k].reports = msg_report;
     t->queue[k].from = msg_from;
     t->queue[k].cards = msg_cards ? yb_strdup(msg_cards) : NULL;
     t->nqueue++;
@@ -550,13 +573,18 @@ static void queue_report(yc_thread *t, const char *text, const char *card, bool 
         queue_emit(t);
     } else {
         char *c = card ? yb_strdup(card) : NULL, *arr = c ? yb_printf("[%s]", c) : NULL;
+        const int from = msg_from;   /* (whoever has the core say it now) */
+        const char *const cards = msg_cards;
+        msg_from = YC_FROM_AGENT;
+        msg_report = true;
         msg_cards = arr;
         bool added = queue_add(t, text, NULL, false);
-        msg_cards = NULL;
+        msg_from = from;
+        msg_report = false;
+        msg_cards = cards;
         free(arr);
         free(c);
         if (!added) return;
-        t->queue[t->nqueue - 1].reports = 1;
     }
     if (turn_runs(t) || t->queue_held) return;
     double now = yb_now(), until = t->ended_at > 0 ? t->ended_at + report_throttle() : 0;
@@ -762,16 +790,24 @@ static void spoken_into(yc_thread *t, const char *text) {   /* ... into its runn
     if (yc_from_owner(msg_from) && !msg_cards) yc_lead_turn_began(t, true, text);   /* plan 30 */
 }
 
-/* into the running turn: shown as the person's (no turn of its own); false when the agent cannot take it now */
+/* its row: with the files sent with it, or the cards of another thread's (J60), as a message of its own has them */
+static yc_item *steer_row(yc_thread *t, const char *text, const char *files_json) {
+    yc_item *s = yc_item_new(t, IT_STEER);
+    yb_buf_puts(&s->text, text);
+    if (files_json && strcmp(files_json, "[]")) s->input = yb_strdup(files_json);
+    else if (msg_cards) s->input = yb_strdup(msg_cards);
+    if (msg_from != YC_FROM_OWNER || s->seq == t->steer_seq) { t->steer_seq = s->seq; t->steer_from = msg_from; }   /* (a number comes again after a rollback) */
+    yc_item_emit(t, s);
+    yc_item_save(t, s);
+    return s;
+}
+
+/* into the running turn: no turn of its own; false when the agent cannot take it now */
 static bool steer(yc_thread *t, const char *text, const char *files_json) {
     if (!t->drv || !t->driver->steer || text[0] == '/') return false;   /* a command would replace the agent's task */
     char lang[24];
     if (msg_from == YC_FROM_OWNER && !msg_cards && yc_sendtr_wanted(t, text, lang, sizeof lang)) {   /* TS2: translated first */
-        yc_item *s = yc_item_new(t, IT_STEER);
-        yb_buf_puts(&s->text, text);
-        if (files_json && strcmp(files_json, "[]")) s->input = yb_strdup(files_json);
-        yc_item_emit(t, s);
-        yc_item_save(t, s);
+        yc_item *s = steer_row(t, text, files_json);
         spoken_into(t, text);
         yc_sendtr_start(t, s->seq, lang);   /* then yc_steer_item */
         return true;
@@ -782,16 +818,15 @@ static bool steer(yc_thread *t, const char *text, const char *files_json) {
     files_free(&f);
     if (!ok) return false;
     spoken_into(t, text);
-    yc_item *s = yc_item_new(t, IT_STEER);
-    yb_buf_puts(&s->text, text);
-    if (files_json && strcmp(files_json, "[]")) s->input = yb_strdup(files_json);
-    yc_item_emit(t, s);
-    yc_item_save(t, s);
+    steer_row(t, text, files_json);
     return true;
 }
 
 void yc_ev_steer_failed(yc_thread *t, const char *text) {
     char *as_written = NULL;   /* TS2: one translated first went as its translation: queued as the person wrote it (plan 26: one that names a member's file too) */
+    char *with = NULL;         /* its files; or its cards: then it is another thread's, in the queue too */
+    bool cards = false;
+    int whose = YC_FROM_OWNER;
     text = yc_lead_unreminded(text);
     for (int i = t->nitems - 1; i >= 0; i--) {   /* its row says where it went */
         yc_item *s = &t->items[i];
@@ -802,12 +837,22 @@ void yc_ev_steer_failed(yc_thread *t, const char *text) {
         free(sent);
         if (!mine) continue;
         if (strcmp(s->text.p, text)) as_written = yb_strndup(s->text.p, s->text.len);
+        with = yb_strdup(s->input);
+        cards = yc_item_carded(s);
+        whose = s->seq == t->steer_seq ? t->steer_from : cards ? YC_FROM_AGENT : YC_FROM_OWNER;
         s->status = TS_SKIPPED;
         yc_item_emit(t, s);
         break;
     }
-    queue_add(t, as_written ? as_written : text, NULL, true);
+    const int from = msg_from;
+    const char *const cards_now = msg_cards;
+    msg_from = whose;
+    msg_cards = cards ? with : NULL;
+    queue_add(t, as_written ? as_written : text, cards ? NULL : with, true);
+    msg_from = from;
+    msg_cards = cards_now;
     free(as_written);
+    free(with);
     if (!turn_runs(t)) { t->queue_due = true; uv_timer_start(&queue_timer, on_queue, 0, 0); }
 }
 
@@ -840,20 +885,23 @@ static void cmd_queue(yc_thread *t, int op, int id, const char *text) {
     switch (op) {
     case YC_QUEUE_REMOVE: if (i >= 0) { queue_drop(t, i); queue_emit(t); } break;
     case YC_QUEUE_EDIT: if (i >= 0 && text && *text) { yb_replace(&t->queue[i].text, text); queue_emit(t); } break;
-    case YC_QUEUE_SEND_NOW:   /* into the running turn when the agent takes it, else first; started at once when idle */
+    case YC_QUEUE_SEND_NOW: {   /* into the running turn when the agent takes it, else first; started at once when idle. Whoever it is from: that it goes now is all the person says */
         if (i < 0) break;
-        if (turn_runs(t) && steer(t, t->queue[i].text, t->queue[i].files)) { queue_drop(t, i); queue_emit(t); break; }
-        if (i > 0) {
-            char *qt = t->queue[i].text, *qf = t->queue[i].files;
-            t->queue[i].text = t->queue[i].files = NULL;
-            queue_drop(t, i);
-            queue_add(t, qt, qf, true);
-            free(qt); free(qf);
-        }
+        msg_from = t->queue[i].reports > 0 ? YC_FROM_AGENT : t->queue[i].from;
+        msg_cards = t->queue[i].cards;
+        const bool taken = turn_runs(t) && steer(t, t->queue[i].text, t->queue[i].files);
+        msg_from = YC_FROM_OWNER;
+        msg_cards = NULL;
+        if (taken) { queue_drop(t, i); queue_emit(t); break; }
+        unsigned char one[sizeof t->queue[0]];
+        memcpy(one, &t->queue[i], sizeof one);
+        memmove(&t->queue[1], &t->queue[0], sizeof one * (size_t)i);
+        memcpy(&t->queue[0], one, sizeof one);
         t->queue_held = false;
         if (!turn_runs(t)) queue_start(t);
         else queue_emit(t);
         break;
+    }
     case YC_QUEUE_RESUME:
         t->queue_held = false;
         queue_emit(t);
@@ -3095,19 +3143,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->usage = yb_strdup(r->usage);
     t->parent = r->parent;
     t->parent_seq = r->parent_seq;
-    yyjson_doc *qd = r->queue ? yyjson_read(r->queue, strlen(r->queue), 0) : NULL;   /* what waited: held after a restart */
-    size_t qi, qn;
-    yyjson_val *q;
-    yyjson_arr_foreach(yyjson_doc_get_root(qd), qi, qn, q) {
-        if (t->nqueue == YC_QUEUE || !ya_jstr(q, "text")) continue;
-        t->queue[t->nqueue].id = ++t->queue_ids;
-        t->queue[t->nqueue].text = yb_strdup(ya_jstr(q, "text"));
-        t->queue[t->nqueue].files = yb_strdup(ya_jstr(q, "files"));
-        t->queue[t->nqueue].cards = yb_strdup(ya_jstr(q, "cards"));   /* J60 */
-        t->queue[t->nqueue].reports = (int)yyjson_get_int(yyjson_obj_get(q, "reports"));
-        t->nqueue++;
-    }
-    yyjson_doc_free(qd);
+    yc_queue_read(t, r->queue);   /* what waited: held after a restart */
     t->turn_open = r->turn_open;   /* J50: not 0, cut off when the app went (restart_chain) */
     t->queue_held = t->nqueue > 0 && (r->queue_held || r->turn_open);   /* J50: only when the person stopped it, it failed, or it was cut off */
     t->report_quiet = r->report_quiet;   /* J56 */

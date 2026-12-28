@@ -304,6 +304,7 @@ typedef struct ya_conv {
     struct { int id; char *text, *files; int reports, from; char *cards; } queue[YC_QUEUE];   /* reports: G41's merged into it (0 the person's);
                                             * from: YC_FROM_*; cards: J60's, a JSON array, one per message from another thread in it */
     int nqueue, queue_ids;
+    int steer_seq, steer_from;           /* the last row put into a turn that was not from the person, YC_FROM_* (should it come too late: kept as that one's) */
     bool queue_held, queue_due;
     bool rename_pending;                   /* renamed in ycode while its agent was not running: told the agent when its session is
                                             * ready (yc_driver.rename); till then the agent's own name for it is not taken. Not kept */
@@ -1145,6 +1146,8 @@ void yc_chain_stats(unsigned *throttled, unsigned *asks, unsigned *answered, uns
 void yc_chain_answered(void);                /* J57: an ask answered (counted) */
 void yc_chain_save(yc_thread *t);   /* J56: the chain's state into its row, when it changed */
 char *yc_card_json(const yc_card *c, size_t base);
+bool yc_item_carded(const yc_item *it);   /* handoff.c: a message (IT_USER, IT_STEER) whose input is such cards: another thread's words, or ycode's; not the files a person sent with it */
+void yc_queue_read(yc_thread *t, const char *json);   /* core.c: its row's queue, into it (YC_QUEUE at most: the first ones) */
 char *yc_thread_facts(const yc_thread *t);   /* J54: its model, thinking, context, spending, last turn's time: a line for an agent */   /* J60: one card, a JSON object; base added to body_at (a merged message) */
 void yc_queue_report(yc_thread *t, const char *text, const yc_card *card);   /* card NULL: none (the text alone) */   /* core.c, G41: a report for the thread into its queue, merged, started when idle */
 enum { YC_END_DONE = 0, YC_END_ERROR, YC_END_STOPPED };

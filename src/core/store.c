@@ -1352,7 +1352,8 @@ bool yc_store_fts_backfill(void) {
     return next < last;
 }
 
-/* RK_PROMPTS: the person's messages in a project's conversations (not a sub-agent's, not a report of ycode's), newest first: its
+/* RK_PROMPTS: the person's messages in a project's conversations (not a sub-agent's, not a report of ycode's or another conversation's words: they
+ * have cards, core.c yc_card_json), newest first: its
  * threads by their last change, each one's from its last; on a connection of its own (the pool). limit messages at most, from
  * YC_PROMPT_THREADS threads at most (each one a seek on items' key); fn gets each one's thread and text */
 #define YC_PROMPT_THREADS 200
@@ -1365,6 +1366,7 @@ bool yc_store_prompts(int64_t project, int limit, void (*fn)(void *u, int64_t th
     bool ok = sqlite3_prepare_v2(rd, "SELECT id FROM threads WHERE project_id = ? AND deleted = 0 AND COALESCE(parent, 0) = 0"
                                      " ORDER BY updated DESC, id DESC LIMIT ?", -1, &th, NULL) == SQLITE_OK
            && sqlite3_prepare_v2(rd, "SELECT text FROM items WHERE thread_id = ? AND kind IN (1, 10) AND COALESCE(title, '') <> 'report'"
+                                     " AND COALESCE(input, '') NOT LIKE '[{\"kind\":%'"
                                      " AND text <> '' ORDER BY seq DESC LIMIT ?", -1, &it, NULL) == SQLITE_OK;
     int got = 0;
     if (ok) {

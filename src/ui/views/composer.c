@@ -1538,7 +1538,7 @@ static int hist_list(const ui_thread *t, hist_entry *h) {
     int k = 0;
     for (int i = t->nitems - 1; i >= 0 && k < HIST_OWN; i--) {
         const ui_item *it = &t->items[i];
-        if ((it->kind != IT_USER && it->kind != IT_STEER) || !it->loaded || !it->text.p || !it->text.p[0]) continue;
+        if ((it->kind != IT_USER && it->kind != IT_STEER) || !it->loaded || !it->text.p || !it->text.p[0] || ui_msgcard_is(it)) continue;   /* (cards: not the person's words) */
         size_t n = strlen(it->text.p);
         if (!hist_seen(h, k, it->text.p, n)) h[k++] = (hist_entry){ it->text.p, n };
     }

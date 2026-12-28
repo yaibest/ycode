@@ -953,6 +953,12 @@ def turn(text):
         say(report_cards())
     elif "pick models" in text:   # start_thread's model and effort
         say(pick_models())
+    elif "put into its turn" in text:   # a child that works on something steady: more put into that turn (send_to_thread, steer)
+        import re
+        m = re.search(r"Started thread (\d+)", ycode_call("start_thread", {"task": "a steady one", "agent": "mock-claude", "worktree": False}))
+        time.sleep(1)   # (its turn is under way)
+        sent = ycode_call("send_to_thread", {"thread_id": int(m.group(1)), "message": "And say **which line** it went to.", "steer": True}) if m else ""
+        say("put: child=%d into=%d" % (int(m.group(1)) if m else 0, "into its running turn" in sent))
     elif "drive it" in text:   # batch 8: a child driven (send_to_thread)
         say(use_ycode_tools(go=None))
     elif "[ycode: the person named" in text:   # batch 8 J10: a role named: dispatched to it

@@ -6395,7 +6395,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 8 step 2 (J15-J19): a mock Claude thread drives a child (start_thread, send_to_thread; a thread it does not
              * drive refused); the child has no row and refuses the person's message, its waiting bubbles up to the driver;
              * taken over, the driver is told (shot driven: the child's bar in place of the composer) */
-            static int phase, tools_ok, unlisted, refused, bubbled, taken, told, carded, paneled, summed;
+            static int phase, tools_ok, unlisted, refused, bubbled, taken, told, carded, paneled, summed, put_in;
             static double at;
             static int64_t parent, child, first;
             static int barred, tokened;
@@ -6493,10 +6493,35 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = 0; p && i < p->nitems; i++) if (p->items[i].kind == IT_USER && p->items[i].text.p && strstr(p->items[i].text.p, "took over")) heard = true;
                 if (STILL_WAITING(!heard, at, 20)) break;
                 told = heard;
-                phase = 6; break;
+                M.select_next_new = p ? p->project : 0;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = p ? p->project : 0;
+                m->s1 = yb_strdup("mock-claude");
+                m->s2 = yb_strdup("put into its turn");
+                yc_core_send(m);
+                at = yb_now(); phase = 56; break;
             }
-            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d heard=%d taken=%d told=%d carded=%d paneled=%d barred=%d tokens=%d summed=%d\n", tools_ok, unlisted, bubbled,
-                    refused, taken, told, carded, paneled, barred, tokened, summed);
+            if (phase == 56) {   /* more put into the turn that runs, by the one that drives it: its card there, not a message of the person's (shot driven-put-in) */
+                ui_thread *n = model_thread(M.selected);
+                const char *line = NULL;
+                for (int i = 0; n && n->id != parent && i < n->nitems && !line; i++)
+                    if (n->items[i].kind == IT_TEXT && n->items[i].text.p && strstr(n->items[i].text.p, "put: child=")) line = n->items[i].text.p;
+                if (STILL_WAITING(!line, at, 30)) break;
+                child = line && strstr(line, " into=1") ? strtoll(strstr(line, "child=") + 6, NULL, 10) : 0;
+                if (child) ui_select_thread(child);
+                at = yb_now(); phase = 57; break;
+            }
+            if (phase == 57) {
+                const ui_item *put = NULL;
+                for (int i = 0; c && i < c->nitems; i++) if (c->items[i].kind == IT_STEER && c->items[i].loaded) put = &c->items[i];
+                if (STILL_WAITING(!put, at, 15) || yb_now() - at < 1.0) break;
+                put_in = put && ui_msgcard_is(put) && put->status == 0 && ui_msgcard_test_drawn(false) == 1;
+                shot("driven-put-in");
+                phase = 58; break;
+            }
+            if (phase == 58) { if (S.shot_pending) break; phase = 6; break; }
+            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d heard=%d taken=%d told=%d carded=%d paneled=%d barred=%d tokens=%d summed=%d put_in=%d\n", tools_ok, unlisted, bubbled,
+                    refused, taken, told, carded, paneled, barred, tokened, summed, put_in);
             clear_env("YCODE_SELFTEST_DRIVEN");
             if (first) ui_select_thread(first);
             S.step_t = yb_now() - 1.0;

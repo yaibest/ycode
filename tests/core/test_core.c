@@ -1433,6 +1433,11 @@ static char *tool(yc_thread *t, const char *name, const char *args, bool *no) { 
     return said;
 }
 
+static struct { int64_t id, driven; int seen, taken; char *queue; } row;   /* what the database has of a conversation */
+static void on_row(void *u, const yc_thread_row *r) { (void)u; if (r->id == row.id) { row.driven = r->driven; row.seen = r->seen_turn; row.taken = r->taken; yb_replace(&row.queue, r->queue); } }
+#define row_of(t) (row.id = (t)->id, row.driven = row.seen = row.taken = -1, yc_store_load_project((t)->project, &(yc_store_load_cb){ on_proj, on_row }, NULL), row)
+static bool no_items(void) { return !yc_lead_of(lp)->nworks; }
+
 static void test_waits(const char *dir) {
     char path[1100], root[1100], tree[1200], other[1200], third[1200];
     snprintf(path, sizeof path, "%s/waits.db", dir);
@@ -1554,6 +1559,122 @@ static void test_waits(const char *dir) {
     yc_mcp_stop();
     yc_leads_close();
     yc_leads_free();
+    yc_queues_close();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    yc_store_close();
+}
+
+/* whose words a message is: kept over an end of the app with what waits; of one put into the turn that runs too, as it is drawn and as the list takes it */
+static struct { int n; char *text[16]; } asked_for;
+static void on_prompt(void *u, int64_t thread, const char *text) { (void)u; (void)thread; if (asked_for.n < 16) asked_for.text[asked_for.n++] = yb_strdup(text); }
+static void queue_cmd(yc_thread *t, int op, int id) {
+    yc_msg *m = yc_msg_new(CMD_QUEUE);
+    m->thread = t->id; m->i1 = op; m->seq = id;
+    yb_replace(&given, NULL);
+    yc_core_handle(m);
+    yc_msg_free(m);
+}
+static bool waits_as(const yc_thread *t, int i, const char *text, int from, bool cards) {   /* the i-th of its queue */
+    const bool ok = i < t->nqueue && !strcmp(t->queue[i].text, text) && t->queue[i].from == from && !t->queue[i].cards == !cards;
+    if (!ok) printf("  (%d of %d: from %d: %s)\n", i, t->nqueue, i < t->nqueue ? t->queue[i].from : -1, i < t->nqueue ? t->queue[i].text : "");
+    return ok;
+}
+static void test_whose(const char *dir) {
+    char path[1100], root[1100];
+    snprintf(path, sizeof path, "%s/whose.db", dir);
+    snprintf(root, sizeof root, "%s/whose", dir);
+    stage(dir);
+    CORE.threads = NULL;
+    CORE.projects = NULL;
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    yc_settings_set("intros.auto", "false", 0);
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    lp = p->id;
+    yc_queues_init(&CORE.loop);
+    ya_driver takes = YA_DRIVER_CLAUDE;   /* (it is only kept what it is given) */
+    takes.prompt = keep_prompt;
+    takes.steer = keep_steer;
+    yc_thread *o = a_thread(lp, "main"), *t = a_thread(lp, "does it");
+    o->driver = t->driver = &takes;
+    t->driven = t->origin = o->id;
+    t->turn = 1;
+    t->status = TH_RUNNING;
+
+    /* what waits: each with whom it is from, in its row too */
+    they_say(t, "Mine.", NULL, false);
+    yc_driven_send(t, "The other one's.", false);
+    yc_bot_send(t, "One on a channel.", YC_FROM_CHANNEL);
+    yc_queue_now(t, "[A report from ycode: x]", &(yc_card){ .kind = YC_CARD_REPORT, .end = -1, .files = -1 });
+    for (int k = 0; k < 2; k++) {
+        yc_thread *x = k ? a_thread(lp, "after a restart") : t;
+        if (k) yc_queue_read(x, row_of(t).queue);
+        CHECK(x->nqueue == 4 && waits_as(x, 0, "Mine.", YC_FROM_OWNER, false) && waits_as(x, 1, "The other one's.", YC_FROM_AGENT, true) && waits_as(x, 2, "One on a channel.", YC_FROM_CHANNEL, false) && x->queue[3].reports == 1);
+        if (k) none_wait(x);
+    }
+    yc_thread *old = a_thread(lp, "kept by one before");
+    yc_queue_read(old, "[{\"text\":\"a\"},{\"text\":\"b\",\"cards\":\"[{}]\"},{\"text\":\"c\",\"from\":77},{\"no\":1},{\"text\":\"d\",\"from\":\"x\",\"files\":\"[1]\"}]");
+    CHECK(old->nqueue == 4 && waits_as(old, 0, "a", YC_FROM_OWNER, false) && waits_as(old, 1, "b", YC_FROM_AGENT, true) && waits_as(old, 2, "c", YC_FROM_AGENT, false) && waits_as(old, 3, "d", YC_FROM_OWNER, false) && !strcmp(old->queue[3].files, "[1]"));
+    none_wait(old);
+    yc_queue_read(old, "{");
+    yc_queue_read(old, NULL);
+    CHECK(!old->nqueue);
+
+    /* sent now by the person: it stays the other one's, whether the turn takes it or it goes first */
+    queue_cmd(t, YC_QUEUE_SEND_NOW, t->queue[1].id);   /* (no process of it: not taken) */
+    CHECK(!given && t->nqueue == 4 && waits_as(t, 0, "The other one's.", YC_FROM_AGENT, true) && waits_as(t, 1, "Mine.", YC_FROM_OWNER, false) && waits_as(t, 2, "One on a channel.", YC_FROM_CHANNEL, false) && t->queue[3].reports == 1);
+    t->drv = &takes;
+    queue_cmd(t, YC_QUEUE_SEND_NOW, t->queue[0].id);
+#define LAST (&t->items[t->nitems - 1])
+    CHECK(given_as("The other one's.", NULL) && t->nqueue == 3 && LAST->kind == IT_STEER && yc_item_carded(LAST));
+    queue_cmd(t, YC_QUEUE_SEND_NOW, t->queue[0].id);
+    CHECK(given_as("Mine.", NULL) && t->nqueue == 2 && LAST->kind == IT_STEER && !LAST->input);
+    queue_cmd(t, YC_QUEUE_SEND_NOW, t->queue[0].id);
+    CHECK(given_as("One on a channel.", NULL) && t->nqueue == 1);
+    yc_ev_steer_failed(t, "One on a channel.");   /* (come too late: still not the person's) */
+    CHECK(t->nqueue == 2 && waits_as(t, 0, "One on a channel.", YC_FROM_CHANNEL, false));
+    none_wait(t);
+
+    /* put into the turn that runs: with its card. Come too late: first in the queue, as it was; what the person sent with their files */
+    yc_driven_send(t, "Look at b too.", true);
+    CHECK(given_as("Look at b too.", NULL) && LAST->kind == IT_STEER && yc_item_carded(LAST) && strstr(LAST->input, "\"title\":\"main\"") && !t->nqueue);
+    yc_ev_steer_failed(t, "Look at b too.");
+    CHECK(LAST->status == TS_SKIPPED && t->nqueue == 1 && waits_as(t, 0, "Look at b too.", YC_FROM_AGENT, true) && !t->queue[0].files);
+    none_wait(t);
+    yc_msg *m = yc_msg_new(CMD_PROMPT);
+    m->thread = t->id; m->s1 = yb_strdup("As in this picture."); m->s2 = yb_strdup("[{\"path\":\"/none/a.png\"}]"); m->i1 = 1;
+    yc_core_handle(m);
+    yc_msg_free(m);
+    CHECK(LAST->kind == IT_STEER && LAST->input && !yc_item_carded(LAST) && !t->nqueue);
+    yc_ev_steer_failed(t, "As in this picture.");
+    CHECK(t->nqueue == 1 && waits_as(t, 0, "As in this picture.", YC_FROM_OWNER, false) && t->queue[0].files && !strcmp(t->queue[0].files, "[{\"path\":\"/none/a.png\"}]"));
+    none_wait(t);
+#undef LAST
+
+    /* the person's words, and only those: for the item it would be, for Up in the message box */
+    yc_thread *h = a_thread(lp, "handed over later");
+    says(h, IT_USER, "Make it blue.");
+    says(h, IT_STEER, "Darker.");
+    yc_item *it = yc_item_get(h, wrote(h, IT_STEER, "Not that way.", "[{\"kind\":\"more\",\"thread\":1}]"));
+    yc_item_save(h, it);
+    yc_said said[YC_LEAD_HANDED_SAIDS];
+    int n = yc_lead_their_words(h, said);
+    CHECK(n == 2 && !strcmp(said[0].text, "Make it blue.") && !strcmp(said[1].text, "Darker."));
+    while (n) free(said[--n].text);
+    CHECK(yc_store_prompts(lp, 16, on_prompt, NULL));
+    int others = 0, theirs_too = 0;
+    for (int i = 0; i < asked_for.n; i++) {
+        others += !strcmp(asked_for.text[i], "Not that way.") || !strcmp(asked_for.text[i], "Look at b too.") || !strcmp(asked_for.text[i], "The other one's.");
+        theirs_too += !strcmp(asked_for.text[i], "Darker.") || !strcmp(asked_for.text[i], "As in this picture.") || !strcmp(asked_for.text[i], "Make it blue.");
+        free(asked_for.text[i]);
+    }
+    CHECK(!others && theirs_too == 3);
+
+    t->drv = NULL;
+    t->status = TH_IDLE;
+    yb_replace(&given, NULL);
+    yb_replace(&row.queue, NULL);
     yc_queues_close();
     uv_run(&CORE.loop, UV_RUN_NOWAIT);
     yc_store_close();
@@ -2173,7 +2294,7 @@ int main(void) {
     const char *only = getenv("YCODE_CORE_ONLY");   /* the names of those to be run, all without it */
     static const struct { const char *name; void (*run)(const char *dir); } EACH[] = {
         { "output", test_tool_output }, { "spaces", test_spaces }, { "picture", test_picture }, { "lanes", test_lanes }, { "unload", test_unload }, { "leads", test_leads }, { "keeper", test_keeper },
-        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words },
+        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose },
     };
     for (size_t i = 0; i < sizeof EACH / sizeof *EACH; i++)   /* (the lanes always: the loop of the others is made there) */
         if (!only || strstr(only, EACH[i].name) || EACH[i].run == test_lanes) EACH[i].run(dir);

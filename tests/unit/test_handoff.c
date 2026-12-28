@@ -39,6 +39,19 @@ void test_handoff(void) {
     free(s);
     drop(items, 4);
 
+    /* what was put into a running turn: the files the person sent with it, by name; another conversation's cards are no files */
+    yc_item put_in[3] = { item(IT_USER, "one", NULL, NULL, 0), item(IT_STEER, "with a picture", NULL, NULL, 0), item(IT_STEER, "from the other one", NULL, NULL, 0) };
+    put_in[1].input = (char *)"[{\"path\":\"/a.png\"}]";
+    put_in[2].input = (char *)"[{\"kind\":\"more\",\"thread\":4}]";
+    seqs(put_in, 3);
+    s = yc_handoff_text(put_in, 3, 0, NULL, "go on");
+    CHECK(strstr(s, "with a picture\n[attachments: [{\"path\":\"/a.png\"}]]") && strstr(s, "[user]\nfrom the other one\n") && !strstr(s, "\"kind\""));
+    CHECK(!yc_item_carded(&put_in[0]) && !yc_item_carded(&put_in[1]) && yc_item_carded(&put_in[2]));
+    put_in[2].input = (char *)"[{\"kind\":";
+    CHECK(!yc_item_carded(&put_in[2]));
+    free(s);
+    drop(put_in, 3);
+
     /* G22: long: 200 replies of 1 KB after the first message; the first message and the newest kept whole, the
      * middle left out and said where, within the default budget (16 KB) */
     enum { N = 201 };

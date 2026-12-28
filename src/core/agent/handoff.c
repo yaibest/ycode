@@ -38,6 +38,15 @@ static bool tool_kind(const yc_item *it, const char *kind) {
     return it->text.len >= n && !strncmp(it->text.p, kind, n) && (it->text.len == n || it->text.p[n] == '\t' || it->text.p[n] == '\n');
 }
 
+/* (a person's files are objects without a "kind") */
+bool yc_item_carded(const yc_item *it) {
+    if (!it->input || !strstr(it->input, "\"kind\"")) return false;
+    yyjson_doc *d = yyjson_read(it->input, strlen(it->input), 0);
+    const bool card = yyjson_is_str(yyjson_obj_get(yyjson_arr_get_first(yyjson_doc_get_root(d)), "kind"));
+    yyjson_doc_free(d);
+    return card;
+}
+
 /* an item as the transcript has it; false: not part of it (thoughts, permissions, notes) */
 static bool render(yb_buf *t, const yc_item *it) {
     const char *text = it->text.p ? it->text.p : "";
@@ -47,7 +56,7 @@ static bool render(yb_buf *t, const yc_item *it) {
         if (it->detail && yc_send_state(it->detail, strlen(it->detail), &sent) == YC_SEND_DONE && sent) put_cut(t, sent, strlen(sent), HANDOFF_ITEM);
         else put_cut(t, text, it->text.len, HANDOFF_ITEM);
         free(sent);
-        if (it->input && *it->input && strcmp(it->input, "[]")) {   /* G25: the files sent with it, by their paths */
+        if (it->input && *it->input && strcmp(it->input, "[]") && !yc_item_carded(it)) {   /* G25: the files sent with it, by their paths */
             yb_buf_puts(t, "\n[attachments: ");
             yb_buf_puts(t, it->input);
             yb_buf_puts(t, "]");

@@ -272,8 +272,10 @@ int ui_msgcard_queued(cui_ctx *ui, ui_thread *t, const yc_card_view *cards, int 
     return act;
 }
 
+static bool a_message(const ui_item *it) { return it->kind == IT_USER || it->kind == IT_STEER; }
+
 bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {
-    if (it->kind != IT_USER || !it->text.p) return false;
+    if (!a_message(it) || !it->text.p) return false;
     const card_cache *cc = cards_of(t, it);
     bool legacy = !cc && it->title && !strcmp(it->title, "report");
     if (!cc && !legacy) return false;
@@ -314,7 +316,7 @@ bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {
  * text up to the folded height; 0 not cards. Read here each time (only until measured once) */
 #define MSG_CARD_FRAME 24.0f + 30.0f + 8.0f + 28.0f + 8.0f   /* pads, the header, a gap, the actions row, the gap to the next */
 float ui_msgcard_estimate(const ui_item *it, float width) {
-    if (!it || it->kind != IT_USER || !it->input || it->input[0] != '[' || !it->text.p) return 0;
+    if (!it || !a_message(it) || !it->input || it->input[0] != '[' || !it->text.p) return 0;
     yc_card_view c[YC_CARDS_MAX];
     int n = yc_cards_read(it->input, strlen(it->input), it->text.len, c, YC_CARDS_MAX);
     if (!n) return 0;
@@ -339,7 +341,7 @@ const char *ui_msgcard_title(const ui_thread *t, const ui_item *it) {
 
 bool ui_msgcard_is(const ui_item *it) {
     yc_card_view one;
-    return it && it->kind == IT_USER && it->input && yc_cards_read(it->input, strlen(it->input), it->text.len, &one, 1) > 0;
+    return it && a_message(it) && it->input && yc_cards_read(it->input, strlen(it->input), it->text.len, &one, 1) > 0;
 }
 
 int ui_msgcard_test_drawn(bool legacy) {   /* self test: the cards drawn in the last item that had them; old reports drawn */

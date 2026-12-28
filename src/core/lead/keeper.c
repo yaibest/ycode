@@ -143,23 +143,16 @@ char **yc_lead_no_push_env(char **env) {
 
 /* ---- what the person said ---- */
 
-/* a message the person wrote: not a report, not another conversation's (what it has is cards: objects with a "kind"; a person's: files) */
-static bool wrote(const yc_item *it) {
-    if (it->title && !strcmp(it->title, "report")) return false;
-    if (!it->input || !strstr(it->input, "\"kind\"")) return true;
-    yyjson_doc *d = yyjson_read(it->input, strlen(it->input), 0);
-    const bool card = yyjson_is_str(yyjson_obj_get(yyjson_arr_get_first(yyjson_doc_get_root(d)), "kind"));
-    yyjson_doc_free(d);
-    return !card;
-}
+/* a message the person wrote: not a report, not another conversation's */
+static bool wrote(const yc_item *it) { return !(it->title && !strcmp(it->title, "report")) && !yc_item_carded(it); }
 
 /* what they said with it, NULL nothing: a message, one put into the running turn, their answer to a question. (Into the turn of one that another
- * conversation sent out: it may be that one's, no card is kept of those) */
+ * conversation sent out: it may be that one's, of those before 2026-12-28 no card was kept) */
 static const char *spoken(const yc_thread *t, const yc_item *it, size_t *n) {
     static const char form[] = "{\"" YC_QUESTIONS_KEY "\"";
     *n = it->text.len;
     if (it->kind == IT_USER) return wrote(it) ? it->text.p : NULL;
-    if (it->kind == IT_STEER) return it->status != TS_SKIPPED && t->driven <= 0 && t->origin <= 0 ? it->text.p : NULL;
+    if (it->kind == IT_STEER) return it->status != TS_SKIPPED && wrote(it) && t->driven <= 0 && t->origin <= 0 ? it->text.p : NULL;
     if (it->kind != IT_PERMISSION || it->resolved != 1 || !it->output || it->text.len < sizeof form - 1 || strncmp(it->text.p, form, sizeof form - 1)) return NULL;
     *n = strlen(it->output);
     return it->output;
