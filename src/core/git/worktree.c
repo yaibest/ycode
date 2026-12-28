@@ -314,14 +314,20 @@ static void agreed_setup(wt_job *j) {
     free(cmd);
 }
 
-static void create_work(void *u) {
-    wt_job *j = u;
+/* NULL, or why nothing can start there: no repository, one with no commit, or git did not get to say */
+static char *no_start(const char *src) {
+    char *argv[] = { "git", "rev-parse", "--verify", "--quiet", "HEAD", NULL }, *out = NULL, *why = NULL;
+    const int rc = yb_run(src, argv, NULL, &out, 4096);
+    free(out);
+    if (rc == 1) return yb_strdup(YC_T("core-worktree-no-commit"));
+    if (rc == YB_RUN_CANCELLED || rc == YB_RUN_TIMEOUT) return yb_strdup(YC_T("core-worktree-cancelled"));
+    if (rc && !(why = yc_git_failure(src, rc))) why = yb_strdup(YC_T("core-not-git"));
+    return why;
+}
+
+static void make_it(wt_job *j) {
     const char *src = j->from ? j->from : j->repo;   /* where the start (HEAD) and the carried changes come from */
-    if (j->tool && !yc_git_ref_exists(src, "HEAD")) {   /* said apart: no repository, or one with no commit */
-        char *argv[] = { "git", "rev-parse", "--git-dir", NULL };
-        j->err = yb_strdup(yb_run(src, argv, NULL, NULL, 0) == 0 ? YC_T("core-worktree-no-commit") : YC_T("core-not-git"));
-        return;
-    }
+    if (j->tool && (j->err = no_start(src))) return;
     if (j->base == BASE_BRANCH) {
         j->oid = yc_git_resolve_commit(j->tool ? src : j->repo, j->base_name);   /* (an agent's words: HEAD~2 is its folder's) */
         if (j->oid) j->ref = !j->tool || names_branch(j->repo, j->base_name) ? yb_strdup(j->base_name) : NULL;
@@ -368,6 +374,13 @@ static void create_work(void *u) {
     if (!j->err) copy_included(j, src);
     j->ok = !j->err;
     if (j->ok && (j->tool || j->by_agent)) agreed_setup(j);
+}
+
+static void create_work(void *u) {
+    wt_job *j = u;
+    make_it(j);
+    /* stopped on the way: every git after that fails too, and what it looks like then (no such branch, no commit) is not why */
+    if (j->err && yb_cancel_is_set(yb_run_limits_now().cancel)) yb_replace(&j->err, YC_T("core-worktree-cancelled"));
 }
 
 /* made, a thread's own (its start): the thread told, its first message let go */

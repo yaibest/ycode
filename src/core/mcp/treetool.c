@@ -75,6 +75,7 @@ char *yc_treetool_said(const char *err) {
         { "core-worktree-carry-failed", "the uncommitted changes could not be brought into it: %a" },
         { "core-git-op-failed", "git %a failed: %b" },
         { "core-git-step-failed", "git %a failed." },
+        { "core-git-failed", "git could not be run, or failed (%a)." },
         { "core-git-timeout", "git took too long." },
         { "core-git-too-large", "the uncommitted changes are too large to be taken along." },
         { "core-worktree-interrupted", "ycode ended while the worktree was being made. Nothing of it was left." },

@@ -280,6 +280,7 @@ static bool read_in(void) { return CORE.threads->loaded; }
 static void test_unload(const char *dir) {
     char path[1100];
     snprintf(path, sizeof path, "%s/unload.db", dir);
+    if (!yc_core_out) yc_core_out = yc_queue_new();   /* (run alone, by its name) */
     CORE.threads = NULL;
     CHECK(yc_store_open(path));
     const int64_t project = yc_store_add_project("p", dir);
@@ -1372,7 +1373,9 @@ static void call_open(uv_connect_t *c, int status) {
 }
 static void call_closes(uv_handle_t *h) { (void)h; call.closed = true; }
 static bool call_closed(void) { return call.closed; }
+static void (*meanwhile)(void);   /* done over and over until it is answered, NULL nothing */
 static bool call_answered(void) {
+    if (meanwhile) meanwhile();
     const char *body = call.in.p ? strstr(call.in.p, "\r\n\r\n") : NULL, *len = body ? strstr(call.in.p, "Content-Length: ") : NULL;
     return len && strlen(body + 4) >= (size_t)atoi(len + 16);
 }
@@ -1893,6 +1896,43 @@ static void test_knows(const char *dir) {
     yc_store_close();
 }
 
+/* plan 25 AW1: a worktree an agent asks for, stopped before git has said anything. That is what it hears: not what a git that was stopped looks like (there is no
+ * repository, and so it would go on without one). Where there is none, or no commit in it, it hears that */
+static yc_thread *asks_for_it;
+static void stops_it(void) { yc_tree_make_cancel_of(asks_for_it); }
+static void test_stopped(const char *dir) {
+    char path[1100], root[1100], bare[1100], empty[1100];
+    snprintf(path, sizeof path, "%s/stopped.db", dir);
+    snprintf(root, sizeof root, "%s/stopped", dir);
+    snprintf(bare, sizeof bare, "%s/no-git", dir);
+    snprintf(empty, sizeof empty, "%s/no-commit", dir);
+    stage(dir);
+    CORE.threads = NULL;
+    CORE.projects = NULL;
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL) && yb_fs_mkdirs(bare, YB_FS_SHARED, NULL) && yb_fs_mkdirs(empty, YB_FS_SHARED, NULL));
+    run_git(root, "git init -q -b main && echo one > a.txt && git add -A && git commit -qm one");
+    run_git(empty, "git init -q -b main");
+    yc_settings_set("intros.auto", "false", 0);
+    yc_mcp_start();
+    bool no = false;
+    yc_project *p = yc_add_project_named(root, "api"), *q = yc_add_project_named(bare, "notes"), *e = yc_add_project_named(empty, "new");
+    CHECK(p && q && e);
+    if (!p || !q || !e) return;
+    asks_for_it = a_thread(p->id, "one");
+    meanwhile = stops_it;
+    CHECK(tells(tool(asks_for_it, "create_worktree", "{\"name\":\"never\"}", &no), "could not be made: it was cancelled, or took too long. Nothing of it was left.", NULL) && no);
+    CHECK(tells(tool(asks_for_it, "create_worktree", "{\"name\":\"never\",\"base\":\"main\",\"carry\":true}", &no), "could not be made: it was cancelled", NULL) && no);
+    meanwhile = NULL;
+    CHECK(says_git(root, "branch --format='%(refname:short)'", "main") && says_git(root, "worktree list --porcelain | grep -c ^worktree", "1"));
+    CHECK(tells(tool(asks_for_it, "create_worktree", "{\"name\":\"blue\"}", &no), "The worktree is ready: ", NULL) && !no);
+    CHECK(tells(tool(asks_for_it, "create_worktree", "{\"base\":\"nowhere\"}", &no), "there is no branch or commit named nowhere here.", NULL) && no);
+    CHECK(tells(tool(a_thread(q->id, "two"), "create_worktree", "{}", &no), "this project is not a git repository.", NULL) && no);
+    CHECK(tells(tool(a_thread(e->id, "three"), "create_worktree", "{}", &no), "the repository has no commit yet", NULL) && no);
+    yc_mcp_stop();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    yc_store_close();
+}
+
 int main(void) {
     char tpl[1024], dir[1024];
     size_t n = sizeof tpl - 32;
@@ -1907,7 +1947,7 @@ int main(void) {
     const char *only = getenv("YCODE_CORE_ONLY");   /* the names of those to be run, all without it */
     static const struct { const char *name; void (*run)(const char *dir); } EACH[] = {
         { "output", test_tool_output }, { "spaces", test_spaces }, { "picture", test_picture }, { "lanes", test_lanes }, { "unload", test_unload }, { "leads", test_leads }, { "keeper", test_keeper },
-        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "waits", test_waits }, { "silent", test_silent }, { "knows", test_knows }, { "words", test_search_words },
+        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "waits", test_waits }, { "silent", test_silent }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words },
     };
     for (size_t i = 0; i < sizeof EACH / sizeof *EACH; i++)   /* (the lanes always: the loop of the others is made there) */
         if (!only || strstr(only, EACH[i].name) || EACH[i].run == test_lanes) EACH[i].run(dir);
