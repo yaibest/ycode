@@ -86,9 +86,6 @@ if(NOT YCODE_CLIENT_ONLY)
     set(YBASE_WUFFS_LINK ghostty_vt)
     set(YBASE_STB_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cui/third_party)
 endif()
-if(UNIX AND NOT APPLE AND NOT (CUI_PLATFORM STREQUAL "x11" OR NOT CUI_PLATFORM OR CUI_PLATFORM STREQUAL "auto"))
-    set(YBASE_X11 OFF CACHE BOOL "" FORCE)   # (wake_other.c: CUI is not on X11)
-endif()
 add_subdirectory(third_party/ybase EXCLUDE_FROM_ALL)
 # YAgent (yaibest/yagent, a submodule): the model APIs, JSON-RPC to the agents, the MCP library, tool details, the
 # models' metadata (yagent), what a client shows of a tool call (yagent_present); ya_ names. With ybase's options
@@ -345,9 +342,6 @@ if(APPLE)
     target_link_libraries(ycode PRIVATE "-framework Cocoa" "-framework CoreText" "-framework UserNotifications" "-framework Security" "-framework ApplicationServices")
 elseif(UNIX)
     target_link_libraries(ycode PRIVATE util)   # forkpty
-    if(YBASE_X11)   # ybase's wake_x11.c (it links X11 itself); ui/main.c gives it the window
-        target_compile_definitions(ycode PRIVATE YCODE_X11_WAKE)
-    endif()
 elseif(WIN32)
     target_link_libraries(ycode PRIVATE shell32 user32 gdi32 advapi32 winhttp crypt32)   # trash_win.c: the Recycle Bin, Explorer; tray_win.c, autostart_win.c
 endif()

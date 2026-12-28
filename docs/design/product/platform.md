@@ -36,8 +36,8 @@
 | L5 | Windows：agent 经 `uv_spawn` 启动后才放进 Job（`acp.c:149`），不是规定的 `STARTUPINFOEX` 加句柄列表 | agent 的启动换成 `os/proc_win.c` 里自己的 `CreateProcessW`（挂起创建 → 放进 Job → 恢复），管道交给 libuv 读写 | P1 | 中 | 已做（12-02，换了做法：libuv 本来就挂起创建 detached 的进程，给它加了 `uv_win_spawn_job`，在恢复前放进 agent 自己的 Job；见 `docs/structure.md`） |
 | L6 | Windows：通知、任务栏徽标是空的；逐字符找字体是固定表 | 通知先用 `Shell_NotifyIcon` 的气泡（WinRT toast 需要 C++ 或 COM 的 C 接口）。**和托盘是同一个图标，一起做**（[`tray-resident.md`](tray-resident.md)）。字体实机跑起来后再看 | P2 | 中 | 实跑之后 |
 | L7 | macOS：没有自动更新；菜单栏只有 CUI 的最小菜单 | 更新：先做“检查新版本并提示下载”，不做静默替换。菜单栏：把命令面板的命令表按组挂到 NSMenu（快捷键表已有）。~~Intel 的 libghostty-vt~~：不做 | P2 | 中 | 菜单栏已做（12-02，docs/ui.md）；检查更新等定下发布地址 |
-| L1 | Linux：`wake_x11.c:26` 在锁外对共享的 Display 调 `XInternAtom` | atom 在初始化时取一次存起来 | P1 | 小 | 小改动，可以先做（交叉检查能覆盖编译） |
-| L2 | Linux：非 X11 的构建没有跨线程唤醒，UI 靠轮询 | 用 eventfd（或管道）唤醒，CUI 的事件循环等它 | P2 | 中 | 推后到有 Linux 实机 |
+| L1 | Linux：`wake_x11.c:26` 在锁外对共享的 Display 调 `XInternAtom` | atom 在初始化时取一次存起来 | P1 | 小 | 不用做了（12-28）：`wake_x11.c` 去掉了，唤醒走 CUI 的 `cui_app_wake` |
+| L2 | Linux：非 X11 的构建没有跨线程唤醒，UI 靠轮询 | 用 eventfd（或管道）唤醒，CUI 的事件循环等它 | P2 | 中 | 已做（12-28）：上游 CUI 自己有（`cui_app_wake`），轮询去掉了；没有在真的 Wayland 桌面上跑过 |
 | — | Linux：没有 `os/wss`，飞书用不了 | vendored libwebsockets 加 Mbed TLS，`wss_linux.c`（[设计](../bot/channel-interface.md)） | P2 | 中 | 推后到有 Linux 实机 |
 | L3 | Linux：废纸篓不接受别的磁盘上的文件（`trash_posix.c:71`）；没有通知；目录监视非递归加 10 秒轮询；二进制 16 MB 没有 strip | 废纸篓按 XDG 规范用那个挂载点的 `.Trash-$uid`；通知先用 `notify-send`；打包时 strip | P2 | 中 | strip 现在就可以做；其余推后 |
 

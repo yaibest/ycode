@@ -23,7 +23,6 @@ check() {   # 8 files at a time (T4: the quick check in about a minute); zig's o
 }
 echo "== windows"; check x86_64-windows-gnu "${COMMON[@]}"
 ONLY_ERRORS=1 check x86_64-windows-gnu "${UNIT[@]}"
-# wake_x11.c is left out: Zig has no X11 headers
 echo "== linux";   check x86_64-linux-gnu "${COMMON[@]}"
 ONLY_ERRORS=1 check x86_64-linux-gnu "${UNIT[@]}"
 exit $status

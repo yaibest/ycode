@@ -62,12 +62,6 @@ static void drain(cui_ctx *ui) {
     }
     if (n > drained_most) drained_most = n;
     if (pending) cui_request_wakeup(ui, 0);   /* the rest next frame, at once */
-#if !defined(__APPLE__) && !defined(_WIN32) && !defined(YCODE_X11_WAKE)
-    /* no cross-thread wake on this backend: poll while an agent works */
-    for (int i = 0; i < M.nthreads; i++)
-        if (M.threads[i]->status == TH_RUNNING || M.threads[i]->status == TH_STARTING) { cui_request_wakeup(ui, cui_window_focused(ui) ? 0.05f : cui_window_visible(ui) ? 0.1f : 0.2f); break; }
-    cui_request_wakeup(ui, 0.5f);
-#endif
 }
 
 /* Making the window takes a few hundred ms (AppKit), while the core has the projects, the threads and
@@ -195,6 +189,9 @@ static void frame(cui_ctx *ui, void *user) {
     F.first = false;
 }
 
+/* any thread (yb_wake_by) */
+static void wake_app(void *app) { cui_app_wake(app); }
+
 int main(int argc, char **argv) {
     /* the resident process (plan 11): the core and, where there is a tray, the tray with it on this thread */
     if (argc > 1 && !strcmp(argv[1], "--core")) return ui_tray_wanted() ? ui_tray_resident() : yc_core_serve();
@@ -283,6 +280,7 @@ int main(int argc, char **argv) {
     double t_fonts = yb_now();
     term_install(cui_app_ui(app));
     yb_wake_init(cui_app_native_window(app));
+    yb_wake_by(wake_app, app);
     cui_app_set_live_frame(app, frame, app);
     ui_desk_init(app);   /* plan 19: the remote desktop's page (libyremote's yr_desk) */
     cui_app_set_key_hook(app, desk_key_hook, NULL);   /* (the remote picture with the keys takes them first) */
@@ -312,6 +310,7 @@ int main(int argc, char **argv) {
     if (yc_link_state() != YC_LINK_LOCAL && !M.core_bye)
         yc_core_send(yc_msg_new(M.quit_all || !kit_tray_available() ? CMD_QUIT : CMD_BYE));
     ui_desk_quit();
+    yb_wake_by(NULL, NULL);   /* (the core and the workers go on for a moment) */
     cui_app_destroy(app);
     ui_fonts_release();
     yc_core_stop();
