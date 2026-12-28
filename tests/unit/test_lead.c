@@ -190,10 +190,10 @@ static void waiting(void) {
     CHECK(waits(l, d, YC_FOR_PERSON, YC_WAIT_LOOK, 0));
     d->flags |= YC_WORKF_SEEN;
     CHECK(waits(l, d, YC_FOR_PERSON, YC_WAIT_MERGE, 0));
-    CHECK(yc_lead_for_person(l) == 1);                                     /* the one taken over: not the idea, not the one to merge */
+    CHECK(!yc_lead_for_person(l) && yc_work_asks(l, c));                  /* not the idea, not the one to merge; nor the one taken over: they know of it */
     l->thread = 0;
     CHECK(waits(l, e, YC_FOR_PERSON, YC_WAIT_STUCK, 0) && waits(l, back[0], YC_FOR_PERSON, YC_WAIT_JUDGE, 0));
-    CHECK(yc_lead_for_person(l) == 1 + 1 + YC_WORK_PILE);
+    CHECK(yc_lead_for_person(l) == 1 + YC_WORK_PILE);
     d->state = YC_WORK_MERGED;
     CHECK(waits(l, d, YC_FOR_NOBODY, YC_WAIT_NOTHING, 0));
     yc_lead_free(l);
@@ -453,6 +453,20 @@ static void going(void) {
     c->making = false;
     c->permit = true;
     CHECK(yc_lead_rests(l) && yc_lead_asked(l) == 1 && yc_lead_for_person(l) == 1);
+    yc_lead_free(l);
+
+    /* what they took over or stopped they know of: from outside the list it calls them only where another one waits for it, and that would begin by itself */
+    l = list_new(YC_LEAD_AUTO, 7);
+    a = put(l, 1, YC_WORK_DOING, "a"); b = put(l, 2, YC_WORK_DOING, "b"); c = put(l, 3, YC_WORK_QUEUED, "c");
+    a->thread = 60; b->thread = 61;
+    a->flags = YC_WORKF_TAKEN; b->flags = YC_WORKF_HALT;
+    CHECK(waits(l, a, YC_FOR_PERSON, YC_WAIT_TAKEN, 0) && waits(l, b, YC_FOR_PERSON, YC_WAIT_STOPPED, 0) && yc_work_asks(l, a) && yc_work_asks(l, b) && !yc_lead_for_person(l) && yc_lead_next(l) == c);
+    c->after[c->nafter++] = 1;
+    CHECK(yc_lead_for_person(l) == 1 && yc_lead_rests(l) && !yc_lead_next(l));
+    c->after[c->nafter++] = 2;
+    CHECK(yc_lead_for_person(l) == 2);
+    CHECK(yc_work_on(l, c, YC_WE_LATER) && !yc_lead_for_person(l) && yc_work_on(l, c, YC_WE_READY) && yc_lead_for_person(l) == 2);
+    CHECK(yc_lead_go_by(l, YC_LEAD_HAND) && !yc_lead_for_person(l));
     yc_lead_free(l);
 
     /* what set_work is asked of it: anyone who keeps it may stop it; the rest is the person's word. Put off: theirs too */

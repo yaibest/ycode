@@ -109,7 +109,7 @@ yc_work *yc_lead_next(const yc_lead *l) {
 }
 
 /* What waits for the person here is what a list that goes by itself would do next. w passed: another one would begin, if only it were in the main branch
- * (all that one waits for has passed). w is an idea: another one is to come after it */
+ * (all that one waits for has passed). w is an idea, or they have it themselves (taken over, stopped): another one is to come after it */
 static bool holds_up(const yc_lead *l, const yc_work *w) {
     if (yc_lead_by_hand(l)) return false;
     for (int i = 0; i < l->nworks; i++) {
@@ -121,7 +121,7 @@ static bool holds_up(const yc_lead *l, const yc_work *w) {
             on |= a == w;
             passed &= a && a->state == YC_WORK_DONE;
         }
-        if (on && (passed || w->state == YC_WORK_IDEA)) return true;
+        if (on && (passed || w->state != YC_WORK_DONE)) return true;
     }
     return false;
 }
@@ -138,12 +138,15 @@ bool yc_work_asks(const yc_lead *l, const yc_work *w) {
     }
 }
 
+/* what they took over or stopped they know of: it stands with what asks in the list, and calls them from outside it only where another one waits for it */
 int yc_lead_for_person(const yc_lead *l) {
     int n = 0;
     bool more = false;   /* some would have started */
     for (int i = 0; i < l->nworks; i++) {
-        n += yc_work_asks(l, l->works[i]);
-        more |= yc_work_waits(l, l->works[i]).why == YC_WAIT_PAUSE;
+        const yc_work *w = l->works[i];
+        const int why = yc_work_waits(l, w).why;
+        n += yc_work_asks(l, w) && ((why != YC_WAIT_TAKEN && why != YC_WAIT_STOPPED) || holds_up(l, w));
+        more |= why == YC_WAIT_PAUSE;
     }
     return n + (more && yc_lead_paused(l) == YC_LEAD_BROKEN);
 }

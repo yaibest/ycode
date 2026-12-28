@@ -79,7 +79,7 @@ static bool i_open(cui_ctx *ui) {   /* two at it, and one that asks */
     (void)ui;
     const ui_lead *l = ui_lead_of(T.project);
     const bool so = l && l->doing >= 2 && one(YC_WORK_DOING, YC_WAIT_PERMIT) && ui_lead_test_drew() != 'n';
-    if (so) T.came = l->yours > 6 && l->look == 2 && l->left == 100;
+    if (so) T.came = l->yours == 5 && l->look == 2 && l->left == 100;
     return so;
 }
 static void s_cards(cui_ctx *ui) { (void)ui; ui_lead_test_list(NULL, -1, -1, 440); }
@@ -216,7 +216,7 @@ static bool i_away(cui_ctx *ui) {   /* the first of those that wait, with how ma
     TRF(want, sizeof want, chat_woke_n, TN("n", 11), TS("what", ""));
     yb_snprintf(T.why, sizeof T.why, "%d wait, %d by the core; at %lld, place %d, %s; panel %d, behind %d; \"%s\"", bar.n, ui_lead_of(T.project)->yours, (long long)item, at,
                 open ? "open" : "folded", ui_lead_panel_open(), ui_chat_test_behind(), s);
-    return bar.n > 6 && bar.n == ui_lead_of(T.project)->yours && open && item > 0 && !at && !ui_lead_panel_open() && !ui_chat_test_behind() && !strncmp(s, want, strcspn(want, ":\xef")) && strstr(s, "|shut");
+    return bar.n == 7 && ui_lead_of(T.project)->yours == bar.n - 2 /* (one they took over, one they stopped: no other waits for those) */ && open && item > 0 && !at && !ui_lead_panel_open() && !ui_chat_test_behind() && !strncmp(s, want, strcspn(want, ":\xef")) && strstr(s, "|shut");
 }
 static void s_next_card(cui_ctx *ui) { (void)ui; int64_t i; bool o; ui_lead_test_bar(&i, &bar.first, &o); ui_lead_test_bar_does(1); }
 static bool i_next_card(cui_ctx *ui) { (void)ui; int64_t i; int at; bool o; ui_lead_test_bar(&i, &at, &o); return at == bar.first + 1; }

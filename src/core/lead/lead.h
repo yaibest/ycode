@@ -110,7 +110,7 @@ yc_wait yc_work_waits(const yc_lead *l, const yc_work *w);
 yc_work *yc_lead_next(const yc_lead *l);               /* the one to start now, NULL none: the first that says YC_WAIT_NOW */
 int yc_lead_running(const yc_lead *l);                 /* those being done; one that waits for the person is not */
 bool yc_work_asks(const yc_lead *l, const yc_work *w); /* it goes no further without the person */
-int yc_lead_for_person(const yc_lead *l);              /* how many do; and that it stopped by itself, one more */
+int yc_lead_for_person(const yc_lead *l);              /* how many do and call them from outside the list; and that it stopped by itself, one more */
 int yc_lead_asked(const yc_lead *l);                   /* of them, those whose conversation waits for their answer */
 bool yc_lead_rests(const yc_lead *l);                  /* nothing of it goes on by itself: neither is one being done, nor judged, nor about to start */
 

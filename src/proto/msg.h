@@ -201,7 +201,8 @@ enum {
                           taken; FAILED s1 why (a YC_T id) */
     EV_LEAD,           /* plan 30 (docs/design/lead/worklist.md; core/lead/lead.c): a project's list of work in short, for where the list itself
                           (RK_LEAD) is not looked at: project it, thread its main conversation (0 none), i1 YC_LEAD_*, i2 how many are being
-                          done, i3 how many go no further without the person, seq the unfinished in all, ver those they are to look at, base
+                          done, i3 how many go no further without the person (one they took over or halted: only where another one waits for it),
+                          seq the unfinished in all, ver those they are to look at, base
                           YC_LEADF_*, s1 the one that came to wait for them last ("since \t item \t YC_WAIT_* \t title": Unix s; item 0: the list
                           itself, that stopped), but for what they did themselves (taken over, halted) and what its conversation asks (its own
                           EV_SUMMARY says that); NULL none. One for each project that has a list, when a client is greeted and when one of these changed */
