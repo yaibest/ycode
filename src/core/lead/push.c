@@ -167,11 +167,13 @@ static void report(yc_lead *l, const yc_work *w, yc_thread *t, const gathered *j
 /* it does not go on by itself: why; told, unless the main conversation did it */
 static void held_up(yc_lead *l, yc_work *w, yc_thread *t, const char *why, const gathered *j, bool told) {
     char *text = yc_lead_clean(why, why ? strlen(why) : 0, YC_WORK_REPORT);
-    if (!yc_work_on(l, w, YC_WE_FAIL)) { free(text); return; }
+    w->stopping = !told;   /* (that is no trouble of its own: workstep.c in_a_row) */
+    const bool held = yc_work_on(l, w, YC_WE_FAIL);
+    w->stopping = false;
+    if (!held) { free(text); return; }
     free(w->report);
     w->report = text ? text : yb_strdup(YC_T("core-work-failed"));
     w->job = 0;
-    w->stopping = false;
     spent(l, w, YC_WL_STUCK, YC_BY_APP, w->report);
     yc_leads_count.stuck++;
     if (told) report(l, w, t, j);
@@ -749,7 +751,7 @@ void yc_lead_thread_gone(const yc_thread *t) {
     for (yc_lead *l = yc_leads_all(); l; l = l->next) {
         if (l->thread == t->id) {   /* what it would do is the person's; those that do the items have nobody to ask but them */
             l->thread = 0;
-            l->now->put = true;
+            l->changed = true;
             yc_lead_log(l, NULL, YC_WL_KEEPER, YC_BY_PERSON, 0, NULL);
             for (int i = 0; i < l->nworks; i++) {
                 yc_thread *x = l->works[i]->thread ? yc_thread_get(l->works[i]->thread) : NULL;

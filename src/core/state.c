@@ -66,7 +66,7 @@ bool yc_root_in_use(int64_t id) {
 
 void yc_emit(yc_msg *m) {
     switch (m->kind) {   /* batch 14 D1: a thread changed: its project's EV_PROJECT_SUMMARY counted again at the end of this turn */
-    case EV_THREAD: case EV_THREAD_GONE: yc_project_dirty(m->project); break;
+    case EV_THREAD: case EV_THREAD_GONE: case EV_LEAD: yc_project_dirty(m->project); break;
     case EV_STATUS: case EV_SUMMARY: { yc_thread *t = yc_thread_get(m->thread); if (t) yc_project_dirty(t->project); break; }
     default: break;
     }

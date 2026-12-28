@@ -18,7 +18,6 @@ struct ya_conv;                 /* a conversation (core_internal.h yc_thread) */
 struct yc_lead_now {            /* yc_lead.now */
     yc_lead_note notes[YC_LEAD_NOTES];
     int nnotes;
-    bool put;                   /* the list's own row is to be written */
     bool due;                   /* to be looked at before the loop turns again */
     bool find, finding;         /* which of its items are in the main branch, and whether one with nothing committed still has nothing: to be looked for; being
                                  * looked for, on the pool (the first of the two) */
@@ -26,7 +25,8 @@ struct yc_lead_now {            /* yc_lead.now */
     int64_t day;                /* today's midnight; from then on: */
     int done;                   /* ... finished */
     int64_t tokens;             /* ... spent */
-    struct { bool any; int64_t thread; int mode, running, asks, left, look; } sent;   /* EV_LEAD as the clients have it */
+    int pause;                  /* yc_lead_paused, as the record has it */
+    struct { bool any; int64_t thread; int mode, running, asks, asked, left, look, pause; bool rests; } sent;   /* EV_LEAD as the clients have it */
     uint64_t shown;             /* what RK_LEAD says besides the rows (yc_work_waits of each, today's): it is told when that is another */
 };
 
@@ -42,6 +42,8 @@ yc_lead *yc_lead_kept_by(const struct ya_conv *t);              /* the one whose
 yc_work *yc_lead_work_of(const struct ya_conv *t, yc_lead **l);   /* the item it does, and whose list that is in; NULL none */
 int64_t *yc_works_last(void);                   /* the highest number an item was given (yc_changes_do) */
 void yc_lead_log(yc_lead *l, const yc_work *w, int kind, int whose, int64_t n, const char *text);   /* it happened: YC_WL_*, YC_BY_*; w NULL the list itself */
+void yc_lead_log_pause(yc_lead *l, int whose);  /* it was stopped, or goes on, since the last time this was looked at: recorded (the program's doing: yc_lead_save does it) */
+int yc_lead_waiting(int64_t project, int64_t *keeper);   /* how many of its project's list wait for the person, those apart whose conversation waits for them (it is counted itself); *keeper: its main conversation, 0 none */
 /* what changed is written, with what happened, and told to the clients; those that are over are freed: no pointer to one stands after it.
  * Not between yc_store_begin and yc_store_commit */
 void yc_lead_save(yc_lead *l);

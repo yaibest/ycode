@@ -46,11 +46,11 @@ char *yc_work_json(const yc_work *w, int part) {
 static void take(char **to, yyjson_val *o, const char *key) { yb_replace(to, yyjson_get_str(yyjson_obj_get(o, key))); }
 static int64_t above(yyjson_val *v) { const int64_t n = yyjson_is_int(v) ? yyjson_get_sint(v) : 0; return n > 0 ? n : 0; }
 
-static int take_ids(yyjson_val *o, const char *key, int64_t *id, int64_t but) {
+static int take_ids(yyjson_val *o, const char *key, int64_t *id, int max, int64_t but) {
     size_t i, n;
     yyjson_val *x;
     int k = 0;
-    yyjson_arr_foreach(yyjson_obj_get(o, key), i, n, x) if (above(x) && above(x) != but && k < YC_WORK_AFTER) id[k++] = above(x);
+    yyjson_arr_foreach(yyjson_obj_get(o, key), i, n, x) if (above(x) && above(x) != but && k < max) id[k++] = above(x);
     return k;
 }
 
@@ -68,8 +68,8 @@ void yc_work_from_json(yc_work *w, int part, const char *json) {
         }
         break;
     case YC_WJ_WAITS:
-        w->nafter = take_ids(o, "after", w->after, w->id);
-        w->non = take_ids(o, "on", w->on, w->id);
+        w->nafter = take_ids(o, "after", w->after, YC_WORK_AFTER, w->id);
+        w->non = take_ids(o, "on", w->on, YC_WORK_AFTER, w->id);
         w->gone = above(yyjson_obj_get(o, "gone"));
         take(&w->gone_title, o, "gone_title");
         break;
@@ -101,6 +101,7 @@ char *yc_lead_json(const yc_lead *l) {
     yyjson_mut_doc_set_root(d, o);
     if (l->together > 1) yyjson_mut_obj_add_int(d, o, "together", l->together);
     put_json(d, o, "who", l->who);
+    ids(d, o, "stuck", l->stuck, l->nstuck);
     char *json = yyjson_mut_obj_size(o) ? yyjson_mut_write(d, 0, NULL) : NULL;
     yyjson_mut_doc_free(d);
     return json;
@@ -113,6 +114,7 @@ void yc_lead_from_json(yc_lead *l, const char *json) {
     l->together = n < 1 ? 1 : n > YC_LEAD_TOGETHER ? YC_LEAD_TOGETHER : n;
     free(l->who);
     l->who = who_of(yyjson_obj_get(o, "who"));
+    l->nstuck = take_ids(o, "stuck", l->stuck, YC_LEAD_ROW, 0);
     yyjson_doc_free(d);
 }
 

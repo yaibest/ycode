@@ -80,7 +80,7 @@ char *yc_lead_role_text(bool group, bool can_look) {
     yb_buf_puts(&b,
         "# You keep this project's list of work\n\n"
         "The person talks to you alone. What they want done goes on the list (set_work). Each item is done by a conversation of its own, in a git worktree of "
-        "its own: ycode starts it when the person says so, and writes to you when it is back or held up. Your part is four things: turn what the person says "
+        "its own: ycode starts it when its turn comes, and writes to you when it is back or held up. Your part is four things: turn what the person says "
         "into items, put them in order, judge what comes back, and tell the person where things stand. The code is written by those who do the items, a change "
         "of one line too: while you write code nobody keeps the list.\n\n"
         "Write in the person's language: what you tell them, and every title, done and decided, which they read in the list.\n\n"
@@ -100,8 +100,12 @@ char *yc_lead_role_text(bool group, bool can_look) {
     if (can_look) yb_buf_puts(&b, "- Finding out how something in the code works is for look_into; a file or two you read yourself.\n");
     yb_buf_puts(&b,
         "\n## Starting\n\n"
-        "The person starts items, in the list or by telling you (\"start\", \"the first two\", \"do it now\"): then start them with set_work, in the call that adds "
+        "The list's first line says how it goes on:\n\n"
+        "- Items start by themselves: what the person asked for begins once its turn comes, in the list's order. You start none; you see to the order (after, place), and "
+        "start puts one before all others. What the person wants noted and not begun yet has later: true, and waits until they say so (start).\n"
+        "- The person starts the items, in the list or by telling you (\"start\", \"the first two\", \"do it now\"): then start them with set_work, in the call that adds "
         "them if they said both. What they only want done is added, and waits for them.\n\n"
+        "When they want the list to stop, to go on, or to go the other way of these two, that is run in set_work.\n\n"
         "## Deciding\n\n"
         "- Where their words can be taken two ways, take the likelier one, add the item, and say in your answer how you took it. Ask first only when the wrong one "
         "could not be undone, or would be a great deal of work for nothing.\n"
@@ -123,7 +127,7 @@ char *yc_lead_role_text(bool group, bool can_look) {
         "## Telling the person\n\n"
         "- They see the list beside this conversation, with what each item waits for: do not repeat it. After you changed it, one or two lines: what you added or "
         "changed, and what you decided for them.\n"
-        "- When an item is back, one line: passed, or what was missing.\n"
+        "- When an item is back, one line: passed, or what was missing; and where another one waits for it to be merged, that it does.\n"
         "- When they ask how things stand: what is finished, what you decided for them, what is held up and by whom, what they must decide. Leave out a part that "
         "has nothing in it.\n");
     return yb_buf_take(&b);
@@ -162,6 +166,7 @@ static void waits(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_v
         break;
     case YC_WAIT_COMMAND: yb_buf_puts(b, "waits for the person to agree to its repository's setup command"); break;
     case YC_WAIT_START: yb_buf_puts(b, "waits for the person to start it"); break;
+    case YC_WAIT_PAUSE: yb_buf_puts(b, "waits: the list is stopped"); break;
     case YC_WAIT_PILE: yb_buf_puts(b, "starts when those that are back have been judged"); break;
     case YC_WAIT_ROOM: yb_buf_puts(b, "starts when one being done is finished"); break;
     case YC_WAIT_CLASH: put(b, yb_printf("starts after #%lld, which is changing the same", (long long)q.item)); break;
@@ -202,12 +207,26 @@ static void item_line(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_le
     yb_buf_puts(b, "\n");
 }
 
+/* how it goes on: the first line, by itself. What it says holds for all of them; news compares it (yc_lead_news) */
+static void goes(yb_buf *b, const yc_lead *l) {
+    if (yc_lead_mode(l) == YC_LEAD_HAND) yb_buf_puts(b, "The person starts the items: each waits until they say so.\n");
+    else if (yc_lead_paused(l) == YC_LEAD_PAUSED) yb_buf_puts(b, "The list is stopped: nothing new starts until the person says that it goes on. What is being done is finished.\n");
+    else if (yc_lead_paused(l)) put(b, yb_printf("The list stopped by itself, as %d items in a row were held up: nothing new starts until one of them is back, or the person says that it goes on.\n", YC_LEAD_ROW));
+    else if (l->together > 1) put(b, yb_printf("Items start by themselves, in this order, up to %d at once.\n", l->together));
+    else yb_buf_puts(b, "Items start by themselves, in this order, one at a time.\n");
+}
+
 char *yc_lead_text(const yc_lead *l, const yc_lead_view *v) {
-    if (!l->nworks) return yb_strdup("The list is empty: nothing is left to do.\n");
     yb_buf b = { 0 };
+    if (!l->nworks) {
+        goes(&b, l);
+        yb_buf_puts(&b, "The list is empty: nothing is left to do.\n");
+        return yb_buf_take(&b);
+    }
     for (int pass = 0; pass < 2; pass++) {   /* titles whole; too long: cut */
         b.len = 0;
-        put(&b, yb_printf("The list, in order (%d unfinished%s):\n", l->nworks, l->mode == YC_LEAD_HAND ? "; the person starts them" : ""));
+        goes(&b, l);
+        put(&b, yb_printf("The list, in order (%d unfinished):\n", l->nworks));
         for (int i = 0; i < l->nworks; i++) item_line(&b, l, l->works[i], v, pass ? LINE_TITLE : YC_WORK_TITLE);
         if (b.len <= YC_LEAD_TEXT) return yb_buf_take(&b);
     }
@@ -307,12 +326,16 @@ static int row_at(const row *r, int n, int64_t id) {
     return -1;
 }
 
+static size_t first_line(const char *text) { return *text == '#' ? 0 : strcspn(text, "\n"); }   /* how the list goes on (goes) */
+
 char *yc_lead_news(const char *was, const char *now, int (*state)(void *u, int64_t id), void *u) {
     row a[YC_WORKS_MAX], b[YC_WORKS_MAX];
     int64_t order[YC_WORKS_MAX * 2];   /* what it would be if none was moved: those that were there, then the new */
     const int na = rows_of(was, a), nb = rows_of(now, b);
     int n = 0;
     yb_buf out = { 0 };
+    const size_t how = first_line(now);
+    if (how && (how != first_line(was) || memcmp(was, now, how))) { yb_buf_append(&out, now, how); yb_buf_puts(&out, "\n"); }
     for (int i = 0; i < na; i++) {
         if (row_at(b, nb, a[i].id) >= 0) { order[n++] = a[i].id; continue; }
         const int s = state(u, a[i].id);

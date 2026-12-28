@@ -550,7 +550,7 @@ static void migrate(void) {
      * something; read when one is first sent a message) */
     static const char *const to49[] = {
         ("CREATE TABLE IF NOT EXISTS leads(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,"
-         " thread_id INTEGER NOT NULL DEFAULT 0, mode INTEGER NOT NULL DEFAULT 0, opts TEXT)"),
+         " thread_id INTEGER NOT NULL DEFAULT 0, mode INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0, opts TEXT)"),
         ("CREATE TABLE IF NOT EXISTS works(id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,"
          " place INTEGER NOT NULL, state INTEGER NOT NULL, source INTEGER NOT NULL, project_id INTEGER NOT NULL, title TEXT NOT NULL,"
          " said TEXT, done TEXT, brief TEXT, waits TEXT, touches TEXT, who TEXT, flags INTEGER NOT NULL DEFAULT 0, thread_id INTEGER NOT NULL DEFAULT 0,"

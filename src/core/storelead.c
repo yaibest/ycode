@@ -20,20 +20,20 @@
 
 /* ---- lists ---- */
 
-int64_t yc_store_lead_add(int64_t project) {
-    sqlite3_stmt *st = prep("INSERT INTO leads(project_id) VALUES(?)");
+int64_t yc_store_lead_add(int64_t project) {   /* (it goes by itself: what the person asked for is done without another word of theirs) */
+    sqlite3_stmt *st = prep("INSERT INTO leads(project_id, mode) VALUES(?, ?)");
     if (!st) return 0;
-    sqlite3_bind_int64(st, 1, project);
+    sqlite3_bind_int64(st, 1, project); sqlite3_bind_int(st, 2, YC_LEAD_AUTO);
     const bool ok = sqlite3_step(st) == SQLITE_DONE;
     sqlite3_finalize(st);
     return ok ? sqlite3_last_insert_rowid(yc_db) : 0;
 }
 
 void yc_store_lead_put(const yc_lead *l) {
-    sqlite3_stmt *st = prep_kept("UPDATE leads SET thread_id = ?, mode = ?, opts = ? WHERE id = ?");
+    sqlite3_stmt *st = prep_kept("UPDATE leads SET thread_id = ?, mode = ?, paused = ?, opts = ? WHERE id = ?");
     if (!st) return;
     char *opts = yc_lead_json(l);
-    sqlite3_bind_int64(st, 1, l->thread); sqlite3_bind_int(st, 2, l->mode); bind_text(st, 3, opts); sqlite3_bind_int64(st, 4, l->id);
+    sqlite3_bind_int64(st, 1, l->thread); sqlite3_bind_int(st, 2, l->mode); sqlite3_bind_int(st, 3, l->paused); bind_text(st, 4, opts); sqlite3_bind_int64(st, 5, l->id);
     step_kept(st);
     free(opts);
 }
@@ -65,7 +65,7 @@ static yc_work *row(sqlite3_stmt *st) {
 
 yc_lead *yc_store_leads(int64_t project) {
     yc_lead *all = NULL, **end = &all;
-    sqlite3_stmt *st = prep("SELECT l.id, l.project_id, l.thread_id, l.mode, l.opts FROM leads l JOIN projects p ON p.id = l.project_id AND p.deleted = 0"
+    sqlite3_stmt *st = prep("SELECT l.id, l.project_id, l.thread_id, l.mode, l.paused, l.opts FROM leads l JOIN projects p ON p.id = l.project_id AND p.deleted = 0"
                             " WHERE ?1 = 0 OR l.project_id = ?1 ORDER BY l.id");
     if (st) sqlite3_bind_int64(st, 1, project);
     while (st && sqlite3_step(st) == SQLITE_ROW) {
@@ -73,7 +73,8 @@ yc_lead *yc_store_leads(int64_t project) {
         l->id = sqlite3_column_int64(st, 0); l->project = sqlite3_column_int64(st, 1); l->thread = sqlite3_column_int64(st, 2);
         l->mode = sqlite3_column_int(st, 3);
         if (l->mode < YC_LEAD_HAND || l->mode > YC_LEAD_FULL) l->mode = YC_LEAD_HAND;
-        yc_lead_from_json(l, col(st, 4));
+        l->paused = sqlite3_column_int(st, 4) != 0;
+        yc_lead_from_json(l, col(st, 5));
         *end = l;
         end = &l->next;
     }
@@ -163,13 +164,16 @@ void yc_store_lead_note(int64_t lead, const yc_lead_note *r) {
 }
 
 void yc_store_lead_since(int64_t lead, int64_t at, int *done, int64_t *tokens) {
-    sqlite3_stmt *st = prep("SELECT SUM(kind = ?3), SUM(CASE WHEN kind IN (?4, ?5, ?6, ?7) THEN n END) FROM work_log WHERE lead_id = ?1 AND at >= ?2");
+    sqlite3_stmt *st = prep("SELECT kind, COUNT(*), SUM(n) FROM work_log WHERE lead_id = ? AND at >= ? GROUP BY kind");
     *done = 0;
     *tokens = 0;
     if (!st) return;
-    sqlite3_bind_int64(st, 1, lead); sqlite3_bind_int64(st, 2, at); sqlite3_bind_int(st, 3, YC_WL_MERGED); sqlite3_bind_int(st, 4, YC_WL_BACK);
-    sqlite3_bind_int(st, 5, YC_WL_STUCK); sqlite3_bind_int(st, 6, YC_WL_STOPPED); sqlite3_bind_int(st, 7, YC_WL_TURN);
-    if (sqlite3_step(st) == SQLITE_ROW) { *done = sqlite3_column_int(st, 0); *tokens = sqlite3_column_int64(st, 1); }
+    sqlite3_bind_int64(st, 1, lead); sqlite3_bind_int64(st, 2, at);
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        const int kind = sqlite3_column_int(st, 0);
+        if (kind == YC_WL_MERGED) *done = sqlite3_column_int(st, 1);
+        if (yc_wl_spent(kind)) *tokens += sqlite3_column_int64(st, 2);
+    }
     sqlite3_finalize(st);
 }
 
@@ -261,7 +265,7 @@ static void weeks(sqlite3 *rd, yyjson_mut_doc *d, yyjson_mut_val *arr, int64_t l
             said += sqlite3_column_int(st, 1) == YC_BY_PERSON && kind != YC_WL_WAITED;
             returned += kind == YC_WL_RETURNED;
             if (kind == YC_WL_TURN) lead_tokens += n;
-            if (kind == YC_WL_TURN || kind == YC_WL_BACK || kind == YC_WL_STUCK || kind == YC_WL_STOPPED || kind == YC_WL_URGED) tokens += n;
+            if (yc_wl_spent(kind)) tokens += n;
             if (kind == YC_WL_WAITED && nwaits < WAITS_MAX) waits[nwaits++] = n;
         }
         sqlite3_finalize(st);

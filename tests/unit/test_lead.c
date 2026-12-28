@@ -197,6 +197,22 @@ static void waiting(void) {
     d->state = YC_WORK_MERGED;
     CHECK(waits(l, d, YC_FOR_NOBODY, YC_WAIT_NOTHING, 0));
     yc_lead_free(l);
+    /* several in their turn: as many as there is room for begin now, no more say so; one that changes the same as one of those is after it */
+    l = list_new(YC_LEAD_AUTO, 7);
+    a = put(l, 1, YC_WORK_QUEUED, "a"); b = put(l, 2, YC_WORK_QUEUED, "b"); c = put(l, 3, YC_WORK_QUEUED, "c"); d = put(l, 4, YC_WORK_QUEUED, "d");
+    CHECK(waits(l, a, YC_FOR_APP, YC_WAIT_NOW, 0) && waits(l, b, YC_FOR_ITEM, YC_WAIT_ROOM, 0) && waits(l, d, YC_FOR_ITEM, YC_WAIT_ROOM, 0) && yc_lead_next(l) == a);
+    l->together = 2;
+    CHECK(waits(l, b, YC_FOR_ITEM, YC_WAIT_CLASH, 1) && waits(l, d, YC_FOR_ITEM, YC_WAIT_CLASH, 1));
+    a->touches = yb_strdup("api"); b->touches = yb_strdup("api/x"); c->touches = yb_strdup("web"); d->touches = yb_strdup("docs");
+    CHECK(waits(l, a, YC_FOR_APP, YC_WAIT_NOW, 0) && waits(l, b, YC_FOR_ITEM, YC_WAIT_CLASH, 1) && waits(l, c, YC_FOR_APP, YC_WAIT_NOW, 0) && waits(l, d, YC_FOR_ITEM, YC_WAIT_ROOM, 0));
+    a->flags = YC_WORKF_LATER;
+    CHECK(waits(l, b, YC_FOR_APP, YC_WAIT_NOW, 0) && waits(l, c, YC_FOR_APP, YC_WAIT_NOW, 0) && waits(l, d, YC_FOR_ITEM, YC_WAIT_ROOM, 0) && yc_lead_next(l) == b);
+    a->flags = 0;
+    a->state = YC_WORK_DOING;
+    CHECK(waits(l, b, YC_FOR_ITEM, YC_WAIT_CLASH, 1) && yc_lead_next(l) == c && waits(l, d, YC_FOR_ITEM, YC_WAIT_ROOM, 0));
+    b->state = c->state = YC_WORK_DOING;                                       /* (more than there is room for) */
+    CHECK(waits(l, d, YC_FOR_ITEM, YC_WAIT_ROOM, 0) && !yc_lead_next(l));
+    yc_lead_free(l);
 }
 
 /* ---- what becomes of one ---- */
@@ -255,7 +271,7 @@ static void steps(void) {
     m->thread = 62;
     CHECK(yc_work_on(l, m, YC_WE_OPENED) && !yc_work_on(l, m, YC_WE_END) && yc_work_on(l, m, YC_WE_FAIL) && yc_work_on(l, m, YC_WE_AGAIN) && m->was == 61 && !m->thread && yc_work_on(l, m, YC_WE_OPEN));
     m->thread = 63;
-    CHECK(yc_work_on(l, m, YC_WE_OPENED) && yc_work_on(l, m, YC_WE_TOLD) && yc_work_on(l, m, YC_WE_FAIL) && yc_work_on(l, m, YC_WE_AGAIN) && m->was == 63);
+    CHECK(yc_work_on(l, m, YC_WE_OPENED) && yc_work_on(l, m, YC_WE_TOLD) && yc_work_on(l, m, YC_WE_FAIL) && yc_work_on(l, m, YC_WE_AGAIN) && m->was == 63 && yc_work_on(l, m, YC_WE_DROP));
     /* deleted before it knew: whoever does it now begins from what is known of it */
     yc_work *g = yc_lead_hand(l, 8, 64, true);
     CHECK(yc_work_on(l, g, YC_WE_LOST) && g->state == YC_WORK_STUCK && g->was == 64 && !g->thread && yc_work_on(l, g, YC_WE_AGAIN) && g->was == 64 && (g->flags & YC_WORKF_TELL) && yc_work_on(l, g, YC_WE_DROP) && !(g->flags & YC_WORKF_TELL));
@@ -343,6 +359,147 @@ static bool taken(yc_lead *l, const char *json, const char *message, bool spoke,
     if (no) printf("  %s\n", no);
     free(no);
     return !no;
+}
+
+/* ---- how the list goes on ---- */
+
+static bool order(const yc_lead *l, const char *want) {   /* the items' numbers, a space between */
+    char is[YC_WORKS_MAX * 5] = "";
+    for (int i = 0; i < l->nworks; i++) snprintf(is + strlen(is), sizeof is - strlen(is), "%s%lld", i ? " " : "", (long long)l->works[i]->id);
+    for (int i = 1; i < l->nworks; i++) if (l->works[i]->place <= l->works[i - 1]->place) return false;
+    if (!strcmp(is, want)) return true;
+    printf("  the order is %s\n", is);
+    return false;
+}
+
+static void going(void) {
+    /* by itself, once it has a main conversation: what the person asked for, not an idea, not what they put off; stopped: what is told to start */
+    yc_lead *l = list_new(YC_LEAD_AUTO, 0);
+    yc_work *a = put(l, 1, YC_WORK_IDEA, "a"), *b = put(l, 2, YC_WORK_QUEUED, "b"), *c = put(l, 3, YC_WORK_QUEUED, "c"), *d = put(l, 4, YC_WORK_QUEUED, "d");
+    CHECK(yc_lead_mode(l) == YC_LEAD_HAND && yc_lead_by_hand(l) && waits(l, b, YC_FOR_PERSON, YC_WAIT_START, 0) && !yc_lead_next(l));
+    l->thread = 7;
+    CHECK(yc_lead_mode(l) == YC_LEAD_AUTO && !yc_lead_by_hand(l) && waits(l, a, YC_FOR_PERSON, YC_WAIT_YES, 0) && yc_lead_next(l) == b && !yc_lead_for_person(l) && !yc_lead_rests(l));
+    CHECK(yc_work_on(l, b, YC_WE_LATER) && yc_lead_next(l) == c);
+    c->flags |= YC_WORKF_GO;
+    l->changed = false;
+    CHECK(yc_lead_pause(l, true) && l->changed && l->paused && !(c->flags & YC_WORKF_GO) && yc_lead_paused(l) == YC_LEAD_PAUSED && waits(l, c, YC_FOR_PERSON, YC_WAIT_PAUSE, 0) && !yc_lead_next(l) && !yc_lead_pause(l, true));
+    CHECK(!yc_work_asks(l, c) && !yc_lead_for_person(l) && yc_lead_rests(l));                 /* (they stopped it: they know) */
+    CHECK(yc_work_on(l, d, YC_WE_GO) && yc_lead_next(l) == d && !yc_lead_rests(l) && waits(l, c, YC_FOR_PERSON, YC_WAIT_PAUSE, 0));   /* ... but for this one */
+    CHECK(yc_lead_pause(l, false) && !l->paused && yc_lead_next(l) == c && !yc_lead_pause(l, false));
+    d->flags = 0;
+    /* by hand: what had been told to start is not, any more; by itself again: those that were told to come first */
+    CHECK(yc_work_on(l, c, YC_WE_GO) && yc_lead_go_by(l, YC_LEAD_HAND) && !(c->flags & YC_WORKF_GO) && !yc_lead_next(l) && !yc_lead_go_by(l, YC_LEAD_HAND) && waits(l, c, YC_FOR_PERSON, YC_WAIT_START, 0));
+    CHECK(!yc_lead_pause(l, true) && !l->paused && yc_work_on(l, d, YC_WE_GO) && yc_lead_pause(l, true) && !l->paused && !(d->flags & YC_WORKF_GO));   /* (nothing to stop there but what was told to) */
+    CHECK(yc_work_on(l, d, YC_WE_GO) && yc_lead_next(l) == d && yc_lead_go_by(l, YC_LEAD_AUTO) && order(l, "1 2 4 3") && yc_lead_next(l) == d);
+    CHECK(yc_lead_pause(l, true) && yc_lead_go_by(l, YC_LEAD_AUTO) && !l->paused);            /* (chosen anew: it goes on) */
+    yc_lead_free(l);
+
+    /* told to start where everything does: before the others, those of one call as they were named; and one handed over, which was begun already */
+    l = list_new(YC_LEAD_AUTO, 7);
+    int64_t last = 10;
+    put(l, 1, YC_WORK_DOING, "1")->thread = 60; put(l, 2, YC_WORK_QUEUED, "2"); put(l, 3, YC_WORK_QUEUED, "3"); put(l, 4, YC_WORK_QUEUED, "4"); put(l, 5, YC_WORK_STUCK, "5");
+    CHECK(taken(l, "{\"start\":[4,3]}", NULL, false, &last) && order(l, "1 4 3 2 5") && taken(l, "{\"start\":[2]}", NULL, true, &last) && order(l, "1 2 4 3 5"));
+    CHECK(taken(l, "{\"start\":[5]}", NULL, false, &last) && order(l, "1 5 2 4 3") && yc_lead_hand(l, 6, 61, false) && order(l, "1 6 5 2 4 3") && yc_lead_hand(l, 7, 62, true) && order(l, "1 6 5 2 4 3 7"));
+    yc_lead_free(l);
+
+    /* one held up after another, none back in between: it stops by itself, and that is before the person as one thing, if anything is left that would have begun */
+    l = list_new(YC_LEAD_AUTO, 7);
+    yc_work *w[6];
+    for (int i = 0; i < 6; i++) { w[i] = put(l, i + 1, YC_WORK_DOING, "w"); w[i]->thread = 70 + i; w[i]->report = yb_strdup("no network"); }
+    CHECK(yc_work_on(l, w[0], YC_WE_FAIL) && l->nstuck == 1 && yc_work_on(l, w[1], YC_WE_FAIL) && l->nstuck == 2 && yc_work_on(l, w[2], YC_WE_END) && !l->nstuck);
+    CHECK(yc_work_on(l, w[0], YC_WE_AGAIN) && yc_work_on(l, w[2], YC_WE_RETURN) && yc_work_on(l, w[2], YC_WE_FAIL) && yc_work_on(l, w[2], YC_WE_TURN) && yc_work_on(l, w[2], YC_WE_FAIL) && l->nstuck == 1);   /* (the same one twice) */
+    w[3]->stopping = true;
+    CHECK(yc_work_on(l, w[3], YC_WE_FAIL) && l->nstuck == 1);                                  /* (the main conversation stopped it) */
+    l->changed = false;
+    CHECK(yc_work_on(l, w[4], YC_WE_FAIL) && l->changed && yc_lead_paused(l) == YC_LEAD_GOES && yc_work_on(l, w[5], YC_WE_FAIL) && yc_lead_paused(l) == YC_LEAD_BROKEN);
+    CHECK(yc_lead_next(l) == w[0]);                                                            /* (told to start again, before: it does) */
+    w[0]->flags = 0;
+    CHECK(waits(l, w[0], YC_FOR_PERSON, YC_WAIT_PAUSE, 0) && !yc_work_asks(l, w[0]) && yc_lead_for_person(l) == 1 && !yc_lead_rests(l));   /* (those held up are the main conversation's to see to) */
+    char *json = yc_lead_json(l);
+    yc_lead *r = list_new(YC_LEAD_AUTO, 7);
+    yc_lead_from_json(r, json);
+    CHECK(json && !strcmp(json, "{\"stuck\":[3,5,6]}") && r->nstuck == 3 && r->stuck[2] == 6 && yc_lead_paused(r) == YC_LEAD_BROKEN);
+    yc_lead_from_json(r, "{\"stuck\":[1,2,3,4,\"5\",-1]}");
+    CHECK(r->nstuck == YC_LEAD_ROW && r->stuck[2] == 3);
+    yc_lead_from_json(r, "{\"stuck\":7}");
+    CHECK(!r->nstuck);
+    free(json);
+    yc_lead_free(r);
+    CHECK(taken(l, "{\"judge\":[{\"id\":6,\"verdict\":\"return\",\"wrong\":\"try again\"}]}", NULL, false, &last) && yc_work_on(l, w[5], YC_WE_TURN) && yc_work_on(l, w[5], YC_WE_END) && yc_lead_paused(l) == YC_LEAD_GOES && yc_lead_next(l) == w[0]);   /* one of them is back: it goes on */
+    for (int i = 1; i < 5; i++) { if (w[i]->state == YC_WORK_STUCK) yc_work_on(l, w[i], YC_WE_AGAIN); w[i]->state = YC_WORK_DOING; w[i]->thread = 80 + i; }
+    CHECK(yc_work_on(l, w[1], YC_WE_FAIL) && yc_work_on(l, w[2], YC_WE_FAIL) && yc_work_on(l, w[3], YC_WE_FAIL) && l->nstuck == 2 && (w[3]->stopping = false, yc_work_on(l, w[4], YC_WE_FAIL)) && yc_lead_paused(l) == YC_LEAD_BROKEN);
+    CHECK(yc_lead_pause(l, false) && !l->nstuck && yc_lead_next(l) == w[0]);                   /* or the person says so */
+    l->mode = YC_LEAD_HAND;
+    for (int i = 1; i < 5; i++) { yc_work_on(l, w[i], YC_WE_AGAIN); w[i]->state = YC_WORK_DOING; w[i]->thread = 90 + i; yc_work_on(l, w[i], YC_WE_FAIL); }
+    CHECK(!l->nstuck);                                                                         /* (by hand each is begun by somebody who looks) */
+    yc_lead_free(l);
+
+    /* what nobody would hear of otherwise: only the person can have the next one begin, and nothing else goes on */
+    l = list_new(YC_LEAD_AUTO, 7);
+    a = put(l, 1, YC_WORK_DONE, "a"); b = put(l, 2, YC_WORK_DOING, "b"); c = put(l, 3, YC_WORK_QUEUED, "c"); d = put(l, 4, YC_WORK_IDEA, "d");
+    b->thread = 60;
+    c->after[c->nafter++] = 1; c->after[c->nafter++] = 2;
+    CHECK(!yc_work_asks(l, a) && !yc_lead_for_person(l) && !yc_lead_rests(l));                 /* b is not there yet */
+    CHECK(yc_work_on(l, b, YC_WE_END) && yc_work_on(l, b, YC_WE_PASS) && yc_work_asks(l, a) && yc_work_asks(l, b) && yc_lead_for_person(l) == 2 && yc_lead_rests(l));
+    b->flags |= YC_WORKF_LOOK;
+    CHECK(waits(l, b, YC_FOR_PERSON, YC_WAIT_LOOK, 0) && yc_work_asks(l, b));
+    CHECK(yc_lead_pause(l, true) && !yc_lead_for_person(l) && yc_lead_pause(l, false) && yc_lead_go_by(l, YC_LEAD_HAND) && !yc_lead_for_person(l) && yc_lead_go_by(l, YC_LEAD_AUTO));   /* (nothing would begin) */
+    CHECK(yc_work_on(l, c, YC_WE_LATER) && !yc_lead_for_person(l) && yc_work_on(l, c, YC_WE_READY) && !yc_work_asks(l, d));
+    c->after[0] = 4;
+    CHECK(yc_work_asks(l, d) && !yc_work_asks(l, b) && yc_lead_for_person(l) == 1);            /* an idea that another one waits for */
+    c->nafter = 0;
+    CHECK(!yc_lead_for_person(l) && !yc_lead_rests(l) && yc_work_on(l, c, YC_WE_OPEN));
+    c->thread = 61;
+    c->making = false;
+    c->permit = true;
+    CHECK(yc_lead_rests(l) && yc_lead_asked(l) == 1 && yc_lead_for_person(l) == 1);
+    yc_lead_free(l);
+
+    /* what set_work is asked of it: anyone who keeps it may stop it; the rest is the person's word. Put off: theirs too */
+    l = list_new(YC_LEAD_AUTO, 7);
+    put(l, 1, YC_WORK_QUEUED, "1"); a = put(l, 2, YC_WORK_QUEUED, "2"); b = put(l, 3, YC_WORK_DOING, "3"); b->thread = 60;
+    CHECK(refused(l, "{\"run\":\"faster\"}", NULL, true, "run: it is \"stop\"") && refused(l, "{\"run\":1}", NULL, true, "run: it is") && refused(l, "{\"run\":null}", NULL, true, "nothing to do is given"));
+    CHECK(refused(l, "{\"run\":\"go\"}", NULL, false, "only when the person says so") && refused(l, "{\"run\":\"auto\"}", NULL, false, "only when the person says so") && refused(l, "{\"run\":\"hand\"}", NULL, false, "only when the person says so"));
+    CHECK(taken(l, "{\"run\":\"stop\"}", NULL, false, &last) && l->paused && refused(l, "{\"start\":[2]}", NULL, false, "the list is stopped: a new one starts when the person says so"));
+    CHECK(taken(l, "{\"start\":[2]}", NULL, true, &last) && order(l, "2 1 3") && (a->flags & YC_WORKF_GO) && taken(l, "{\"run\":\"go\"}", NULL, true, &last) && !l->paused);
+    CHECK(refused(l, "{\"run\":\"stop\",\"start\":[2]}", NULL, false, "the list is stopped") && taken(l, "{\"run\":\"stop\",\"start\":[2]}", NULL, true, &last) && l->paused && yc_lead_next(l) == NULL && (a->flags & YC_WORKF_GO));   /* (stopped first: this one all the same; there is no room) */
+    CHECK(taken(l, "{\"run\":\"hand\",\"start\":[1]}", NULL, true, &last) && l->mode == YC_LEAD_HAND && !l->paused && !(a->flags & YC_WORKF_GO) && (l->works[1]->flags & YC_WORKF_GO));
+    CHECK(refused(l, "{\"start\":[2]}", NULL, false, "started by hand") && taken(l, "{\"run\":\"auto\"}", NULL, true, &last) && l->mode == YC_LEAD_AUTO && order(l, "1 2 3"));
+    char *no = call(l, "{\"run\":\"stop\"}", NULL, true, true, NULL);
+    CHECK(no && strstr(no, "only the conversation that keeps this list"));
+    free(no);
+    CHECK(refused(l, "{\"change\":[{\"id\":2,\"later\":true}]}", NULL, false, "later: only the person puts off") && refused(l, "{\"change\":[{\"id\":2,\"later\":\"yes\"}]}", NULL, true, "later is true or false") && refused(l, "{\"change\":[{\"id\":2}]}", NULL, true, "nothing to change"));
+    a->changed = false;   /* what is so already is no mistake, and changes nothing: agents say of each what `run` says of all */
+    CHECK(taken(l, "{\"change\":[{\"id\":2,\"later\":false},{\"id\":3,\"later\":false}]}", NULL, false, &last) && !a->flags && !b->flags && !a->changed);
+    CHECK(taken(l, "{\"run\":\"hand\",\"change\":[{\"id\":1,\"later\":true},{\"id\":2,\"later\":true},{\"id\":3,\"later\":true}]}", NULL, true, &last) && l->mode == YC_LEAD_HAND && !a->flags && !b->flags && !a->changed);
+    CHECK(taken(l, "{\"run\":\"auto\",\"change\":[{\"id\":2,\"later\":false,\"title\":\"two\"}]}", NULL, true, &last) && l->mode == YC_LEAD_AUTO && !a->flags && a->changed && !strcmp(a->title, "two"));
+    CHECK(refused(l, "{\"change\":[{\"id\":3,\"later\":true}]}", NULL, true, "later: it has been started") && taken(l, "{\"change\":[{\"id\":2,\"later\":true}]}", NULL, true, &last) && a->flags == YC_WORKF_LATER);
+    CHECK(refused(l, "{\"change\":[{\"id\":2,\"later\":false}]}", NULL, false, "later: the person put it off") && taken(l, "{\"change\":[{\"id\":2,\"later\":false}]}", NULL, true, &last) && !a->flags);
+    CHECK(taken(l, "{\"add\":[{\"title\":\"x\",\"done\":\"x\",\"said\":\"note it down\",\"later\":true},{\"title\":\"y\",\"done\":\"y\",\"later\":true},{\"title\":\"z\",\"done\":\"z\",\"later\":false,\"said\":\"do z\"}]}", "Note it down, and do z", true, &last));
+    CHECK(l->nworks == 6 && l->works[3]->flags == YC_WORKF_LATER && l->works[4]->state == YC_WORK_IDEA && !l->works[4]->flags && l->works[5]->state == YC_WORK_QUEUED && !l->works[5]->flags);
+    yc_lead_free(l);
+
+    /* and in words, its first line: news of the list has it when it is another */
+    l = list_new(YC_LEAD_AUTO, 7);
+    const yc_lead_view v = { .keeper = true };
+    static const char *const how[] = { "Items start by themselves, in this order, one at a time.\n", "Items start by themselves, in this order, up to 2 at once.\n", "The list is stopped: nothing new starts until the person says that it goes on. What is being done is finished.\n",
+        "The list stopped by itself, as 3 items in a row were held up: nothing new starts until one of them is back, or the person says that it goes on.\n", "The person starts the items: each waits until they say so.\n" };
+    char *was = NULL;
+    for (int i = 0; i < 5; i++) {
+        if (i == 1) { l->together = 2; put(l, 1, YC_WORK_QUEUED, "one"); }
+        if (i == 2) l->paused = true;
+        if (i == 3) { l->paused = false; l->nstuck = YC_LEAD_ROW; }
+        if (i == 4) l->thread = 0;
+        char *s = yc_lead_text(l, &v), *news = was ? yc_lead_news(was, s, ask_over, NULL) : NULL;
+        CHECK(!strncmp(s, how[i], strlen(how[i])) && (i ? strstr(s, "\nThe list, in order (1 unfinished):\n#1 one | ") != NULL : !strcmp(s + strlen(how[i]), "The list is empty: nothing is left to do.\n")));
+        CHECK(!was || (news && !strncmp(news, how[i], strlen(how[i]))));
+        CHECK(i != 2 || strstr(s, "#1 one | waits: the list is stopped\n"));
+        free(news);
+        free(was);
+        was = s;
+    }
+    free(was);
+    yc_lead_free(l);
 }
 
 static void asking(void) {
@@ -506,6 +663,12 @@ static void their_word(void) {
         CHECK(refused(l, gone ? "{\"start\":[4]}" : "{\"start\":[3]}", NULL, false, "the person put it off") && (gone ? DO(h, READY) : DO(h, GO)) && HAS(h, YC_WORKF_TELL | YC_WORKF_GO | YC_WORKF_GOAHEAD) && yc_lead_next(l) == h && DO(h, DROP));
         yc_lead_sweep(l);
     }
+    /* sent back as nothing of it was committed, it says that it waits, and is deleted: what was wrong with that round is nothing of the one that begins anew */
+    h = yc_lead_hand(l, 9, 65, true);
+    CHECK(DO(h, TOLD) && DO(h, END));
+    h->flags |= YC_WORKF_LOOSE;
+    CHECK(DO(h, RETURN) && DO(h, WAIT) && HAS(h, WAITS | YC_WORKF_LOOSE) && DO(h, LOST) && h->state == YC_WORK_QUEUED && HAS(h, YC_WORKF_LATER) && DO(h, DROP));
+    yc_lead_sweep(l);
     /* one that another takes over: not made before they say so, also where they start each by hand */
     l->mode = YC_LEAD_HAND;
     h = yc_lead_hand(l, 5, 63, false);
@@ -780,9 +943,12 @@ static bool news(const char *was, const char *now, const char *want) {
 
 /* what the one who keeps the list is told of it before a message: only what is other than it saw */
 static void changes(void) {
-    static const char was[] = "The list, in order (4 unfinished; the person starts them):\n#1 a | being done (thread 7)\n#2 b | c | waits for the person to start it\n#3 d | x\n#4 e | y\n";
+#define HOW "Items start by themselves, in this order, one at a time.\n"
+    static const char was[] = HOW "The list, in order (4 unfinished):\n#1 a | being done (thread 7)\n#2 b | c | waits for the person to start it\n#3 d | x\n#4 e | y\n";
     CHECK(news(was, was, NULL) && news("The list is empty: nothing is left to do.\n", "The list is empty: nothing is left to do.\n", NULL));
-    CHECK(news(was, "The list, in order (3 unfinished):\n#3 d | other\n#4 e | y\n#9 new | z\n", "#1 a | merged\n#2 b | dropped\n#3 d | other\n#9 new | z\n"));
+    CHECK(news(was, HOW "The list, in order (3 unfinished):\n#3 d | other\n#4 e | y\n#9 new | z\n", "#1 a | merged\n#2 b | dropped\n#3 d | other\n#9 new | z\n"));   /* (how many there are is no news) */
+    CHECK(news(was, "It is stopped.\nThe list, in order (3 unfinished):\n#1 a | being done (thread 7)\n#2 b | c | waits for the person to start it\n#3 d | x\n#4 e | y\n", "It is stopped.\n") && news(HOW "The list is empty.\n", HOW "The list is empty.\n", NULL));
+#undef HOW
     CHECK(news(was, "#4 e | y\n#3 d | x\n", "#1 a | merged\n#2 b | dropped\nThe order is now: #4, #3\n"));   /* moved */
     CHECK(news(was, "#9 new | z\n#1 a | being done (thread 7)\n#2 b | c | waits for the person to start it\n#3 d | x\n#4 e | y\n", "#9 new | z\nThe order is now: #9, #1, #2, #3, #4\n"));   /* a new one before the others */
     CHECK(news(was, "#1 a | being done (thread 7)\n#2 b | c | waits for the person to start it\n#3 d | x\n(and 1 more: worklist with id for one of them)\n", NULL));   /* one left out for want of room is no news */
@@ -1155,8 +1321,9 @@ typedef struct {
     talk *t;                                 /* by thread */
     int64_t nt, ct;
     bool agreed;                             /* to the repository's setup */
-    int over[YC_WORK_STATES], started, calls, refusals, handed, told, urged, nudged, silent, waited, began;
+    int over[YC_WORK_STATES], started, calls, refusals, handed, told, urged, nudged, silent, waited, began, stopped, broke;
     bool they;                               /* this step is the person's doing, or answers them */
+    bool bad;                                /* nothing can be done these days: no network, no quota */
 } world;
 
 static talk *of(world *x, const yc_work *w) { return w->thread ? &x->t[w->thread] : NULL; }
@@ -1207,7 +1374,8 @@ static void push(world *x) {
     }
     for (yc_work *w; (w = yc_lead_next(x->l));) {
         const yc_lead *l = x->l;
-        HOLDS(yc_lead_running(l) < l->together && !w->nafter && !w->gone && w->source != YC_WORK_ADDED && !(w->flags & YC_WORKF_LATER) && (l->mode != YC_LEAD_HAND || (w->flags & YC_WORKF_GO)));
+        HOLDS(yc_lead_running(l) < l->together && !w->nafter && !w->gone && w->source != YC_WORK_ADDED && !(w->flags & YC_WORKF_LATER));
+        HOLDS((l->thread && l->mode == YC_LEAD_AUTO && !l->paused && l->nstuck < YC_LEAD_ROW) || (w->flags & YC_WORKF_GO));   /* stopped, or by hand: only what was told to */
         HOLDS(yc_work_on(x->l, w, YC_WE_OPEN));
         x->started++;
     }
@@ -1242,6 +1410,7 @@ static void agent_call(world *x) {
         if (odds(30)) { snprintf(one, sizeof one, ",\"after\":[%lld%s]", some(x, all), i && odds(50) ? ",\"r0\"" : ""); yb_buf_puts(&b, one); }
         if (odds(40)) { snprintf(one, sizeof one, ",\"touches\":[\"d%u\"]", pick(4)); yb_buf_puts(&b, one); }
         if (odds(20)) yb_buf_puts(&b, ",\"look\":true");
+        if (odds(10)) yb_buf_puts(&b, odds(70) ? ",\"later\":true" : ",\"later\":false");
         yb_buf_puts(&b, "}");
     }
     yb_buf_puts(&b, "],\"change\":[");
@@ -1254,6 +1423,7 @@ static void agent_call(world *x) {
         if (odds(20)) yb_buf_puts(&b, ",\"who\":\"cheap\"");
         if (odds(20)) { snprintf(one, sizeof one, ",\"place\":%u", 1 + pick(5)); yb_buf_puts(&b, one); }
         if (odds(20)) yb_buf_puts(&b, ",\"said\":\"these are my words\"");
+        if (odds(10)) yb_buf_puts(&b, odds(50) ? ",\"later\":true" : ",\"later\":false");
         yb_buf_puts(&b, "}");
     }
     yb_buf_puts(&b, "],\"judge\":[");
@@ -1266,7 +1436,10 @@ static void agent_call(world *x) {
     if (what == 3 || what == 4 || odds(5)) { snprintf(one, sizeof one, "%lld%s", some(x, odds(80) ? 1u << YC_WORK_QUEUED : stuck), add && odds(40) ? ",\"r0\"" : ""); yb_buf_puts(&b, one); }
     yb_buf_puts(&b, "],\"drop\":[");
     if (odds(5)) { snprintf(one, sizeof one, "{\"id\":%lld,\"why\":\"w\"}", some(x, next)); yb_buf_puts(&b, one); }
-    yb_buf_puts(&b, "]}");
+    static const char *const how[] = { "stop", "go", "hand", "auto" };
+    yb_buf_puts(&b, "]");
+    if (odds(3)) { snprintf(one, sizeof one, ",\"run\":\"%s\"", how[pick(4)]); yb_buf_puts(&b, one); }
+    yb_buf_puts(&b, "}");
     char *json = yb_buf_take(&b);
     person p = { "These are my words." };
     const bool spoke = odds(60);
@@ -1341,7 +1514,7 @@ static void happens(world *x, yc_work *w) {
         }
         return;
     }
-    switch (pick(10)) {
+    switch (x->bad ? 2 : pick(10)) {
     case 0: w->permit = true; break;
     case 1: if (w->permit) w->permit = false; break;
     case 2: t->busy = false; yb_replace(&w->report, "an error"); w->permit = false; yc_work_on(x->l, w, YC_WE_FAIL); break;
@@ -1417,8 +1590,20 @@ static void truth(world *x, long step) {
         doing += (w->state == YC_WORK_DOING) && !w->permit && !(w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT));
     }
     HOLDS(doing == yc_lead_running(l));
+    /* the list is not done, nobody is at it, and nobody told the person: that is not to be. (By hand, stopped, put off by them: they know) */
+    bool stands = false, off = false;
+    for (int i = 0; i < l->nworks; i++) {
+        const yc_work *w = l->works[i];
+        const yc_wait q = yc_work_waits(l, w);
+        stands |= w->state == YC_WORK_QUEUED && !(w->flags & YC_WORKF_LATER);
+        off |= (w->flags & YC_WORKF_LATER) != 0;
+        HOLDS((q.why == YC_WAIT_PAUSE) == (l->thread && l->mode == YC_LEAD_AUTO && (l->paused || l->nstuck == YC_LEAD_ROW) && w->state == YC_WORK_QUEUED && !(w->flags & (YC_WORKF_LATER | YC_WORKF_GO)) && !w->gone && !w->nafter));
+    }
+    HOLDS(l->nstuck >= 0 && l->nstuck <= YC_LEAD_ROW && !(l->paused && l->mode == YC_LEAD_HAND) && !(l->nstuck && l->mode == YC_LEAD_HAND));
+    HOLDS(!stands || off || !yc_lead_rests(l) || (yc_lead_by_hand(l) && yc_lead_paused(l) != YC_LEAD_BROKEN) || yc_lead_for_person(l));
+    HOLDS(yc_lead_asked(l) <= yc_lead_for_person(l));
     if (unit_failures > before) {
-        printf("  at step %ld:\n", step);
+        printf("  at step %ld: mode %d, paused %d, %d in a row held up\n", step, l->mode, l->paused, l->nstuck);
         for (int i = 0; i < l->nworks; i++) {
             const yc_work *w = l->works[i];
             const yc_wait q = yc_work_waits(l, w);
@@ -1441,6 +1626,7 @@ static void to_the_end(world *x) {
             const yc_wait q = yc_work_waits(x->l, w);
             switch (q.why) {
             case YC_WAIT_YES: case YC_WAIT_START: HOLDS(yc_work_on(x->l, w, YC_WE_GO)); break;
+            case YC_WAIT_PAUSE: HOLDS(yc_lead_pause(x->l, false)); break;
             case YC_WAIT_LATER: HOLDS(yc_work_on(x->l, w, YC_WE_GO) || begin(x, w)); break;
             case YC_WAIT_HELD: HOLDS(begin(x, w)); break;
             case YC_WAIT_TAKEN: HOLDS(yc_work_on(x->l, w, t->busy ? YC_WE_GIVE_BUSY : YC_WE_GIVE)); break;
@@ -1467,6 +1653,7 @@ static void to_the_end(world *x) {
     CHECK(!x->l->nworks);
 }
 
+static int seldom[2];   /* of all the worlds: those that waited for the person's word, those that began by it */
 static void at_random(long steps_, int mode, int together, int64_t keeper) {
     world x = { .l = list_new(mode, keeper), .last = 1000, .nt = 1, .ct = 256 };
     x.t = yb_calloc((size_t)x.ct, sizeof *x.t);
@@ -1478,22 +1665,33 @@ static void at_random(long steps_, int mode, int together, int64_t keeper) {
         int64_t stays[YC_WORKS_MAX];   /* those that only the person has go on */
         int nstays = 0;
         for (int k = 0; k < x.l->nworks; k++) if (x.l->works[k]->flags & (YC_WORKF_LATER | YC_WORKF_WAITS)) stays[nstays++] = x.l->works[k]->id;
-        x.they = what >= 20 && what < 47;
+        x.they = what >= 20 && what < 48;
+        const bool broke = yc_lead_paused(x.l) == YC_LEAD_BROKEN;
         if (what < 20) agent_call(&x);
         else if (what < 45) { if (w) click(&x, w); }
         else if (what < 47) { if (x.l->nworks < 20) hand(&x); }
+        else if (what < 48) {   /* they stop the list, have it go on, change what it goes by (back again soon: the numbers below are of the mode it began with) */
+            if (x.l->mode != mode) yc_lead_go_by(x.l, mode);
+            else if (odds(20)) yc_lead_go_by(x.l, mode == YC_LEAD_HAND ? YC_LEAD_AUTO : YC_LEAD_HAND);
+            else if (yc_lead_pause(x.l, !yc_lead_paused(x.l))) x.stopped++;
+        }
         else if (what < 97) { if (w) happens(&x, w); }
+        else if (odds(10)) x.bad = !x.bad;
         else if (what < 98) { x.agreed = !x.agreed; for (int k = 0; k < x.l->nworks; k++) yb_replace(&x.l->works[k]->command, NULL); }   /* agreed to; or it changed */
         else restart(&x);
         sweep(&x);
         push(&x);
         truth(&x, i);
+        x.broke += !broke && yc_lead_paused(x.l) == YC_LEAD_BROKEN;
         for (int k = 0; k < nstays && !x.they; k++) { const yc_work *s = yc_lead_work(x.l, stays[k]); HOLDS(s && (s->flags & (YC_WORKF_LATER | YC_WORKF_WAITS))); }
         if (i % 5000 == 4999) to_the_end(&x);
     }
     to_the_end(&x);
-    CHECK(x.started > 0 && x.over[YC_WORK_MERGED] > 0 && x.over[YC_WORK_DROPPED] > 0 && x.refusals < x.calls && x.refusals > 0 && x.handed > 0 && x.told > 0 && x.urged > 0 && x.waited > 0 && x.began > 0 && (x.nudged > 0) == (keeper > 0) && (x.silent > 0) == (keeper > 0));
-    if (getenv("YCODE_LEAD_STEPS")) printf("  %ld steps, mode %d, %d at once: %d started, %d merged, %d dropped, %d of %d calls refused, %d handed over, %d told, %d urged, %d nudged, %d left to the person, %d waited for their word, %d began by it\n", steps_, mode, together, x.started, x.over[YC_WORK_MERGED], x.over[YC_WORK_DROPPED], x.refusals, x.calls, x.handed, x.told, x.urged, x.nudged, x.silent, x.waited, x.began);
+    CHECK(x.started > 0 && x.over[YC_WORK_MERGED] > 0 && x.over[YC_WORK_DROPPED] > 0 && x.refusals < x.calls && x.refusals > 0 && x.handed > 0 && x.told > 0 && x.urged > 0 && (x.nudged > 0) == (keeper > 0) && (x.silent > 0) == (keeper > 0) && x.stopped > 0);
+    seldom[0] += x.waited;
+    seldom[1] += x.began;
+    CHECK(keeper ? x.broke > 0 || mode != YC_LEAD_AUTO : !x.broke);   /* (one that is by hand is seldom long enough by itself for three in a row) */
+    if (getenv("YCODE_LEAD_STEPS")) printf("  %ld steps, mode %d, %d at once: %d started, %d merged, %d dropped, %d of %d calls refused, %d handed over, %d told, %d urged, %d nudged, %d left to the person, %d waited for their word, %d began by it, stopped or begun again %d times by them, %d by itself\n", steps_, mode, together, x.started, x.over[YC_WORK_MERGED], x.over[YC_WORK_DROPPED], x.refusals, x.calls, x.handed, x.told, x.urged, x.nudged, x.silent, x.waited, x.began, x.stopped, x.broke);
     yc_lead_free(x.l);
     free(x.t);
 }
@@ -1503,6 +1701,7 @@ void test_lead(void) {
     to_wait();
     waiting();
     steps();
+    going();
     asking();
     the_person();
     their_word();
@@ -1515,9 +1714,10 @@ void test_lead(void) {
     files();
     const char *n = getenv("YCODE_LEAD_STEPS");   /* the rules changed: a million once */
     const long each = (n ? atol(n) : 100000) / 4;
-    seed = 30;
+    seed = getenv("YCODE_LEAD_SEED") ? (unsigned)atoi(getenv("YCODE_LEAD_SEED")) : 30;
     at_random(each, YC_LEAD_HAND, 1, 7);
     at_random(each, YC_LEAD_HAND, 3, 0);
     at_random(each, YC_LEAD_AUTO, 1, 7);
     at_random(each, YC_LEAD_AUTO, 3, 7);
+    CHECK(seldom[0] > 0 && seldom[1] > 0);
 }

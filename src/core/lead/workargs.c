@@ -11,6 +11,7 @@ typedef struct {
     yb_buf *no;
     const char *ref[YC_WORK_CHANGES];      /* the names the added ones have in this call */
     int nref;
+    bool hand, paused;                     /* once this call is done, nothing new starts by itself; because the list is stopped */
     char at[64];                           /* what is being read: "add 2", "change #12" */
 } reader;
 
@@ -132,10 +133,23 @@ static void read_touches(reader *r, yyjson_val *o, yc_change *c) {
     c->touches = b.len ? yb_buf_take(&b) : NULL;
 }
 
-#define ITEM_KEYS "title said done brief after touches who look"
+#define ITEM_KEYS "title said done brief after touches who look later"
+
+/* put off, or not any more (w: the item, NULL one that is added). What is so already is no mistake: agents fill in what a tool names, and say with
+ * `run` for each what that does for all of them: false of one that is not put off; true where from now on each waits for the person's start */
+static void read_later(reader *r, yyjson_val *o, yc_change *c, const yc_work *w) {
+    yyjson_val *v = yyjson_obj_get(o, "later");
+    if (!v || yyjson_is_null(v)) return;
+    if (!yyjson_is_bool(v)) { wrong(r, yb_strdup("later is true or false")); return; }
+    c->later = yyjson_get_bool(v);
+    if (c->later ? r->out->run == YC_RUN_HAND : !(w && (w->flags & YC_WORKF_LATER))) { c->later = false; c->has |= YC_WH_SAME; return; }
+    c->has |= YC_WH_LATER;
+    if (!spoke(r)) wrong(r, c->later ? yb_strdup("later: only the person puts off what is to be done: what comes before what is said with after, or place") : yb_printf("later: %s", yc_work_stays(w)));
+    else if (w && w->state != YC_WORK_IDEA && w->state != YC_WORK_QUEUED && !(w->flags & YC_WORKF_WAITS)) wrong(r, yb_strdup("later: it has been started"));
+}
 
 /* what ADD and CHANGE have in common */
-static void read_item(reader *r, yyjson_val *o, yc_change *c) {
+static void read_item(reader *r, yyjson_val *o, yc_change *c, const yc_work *w) {
     if (text(r, o, "title", 0, NULL, &c->title)) c->has |= YC_WH_TITLE;
     if (text(r, o, "said", YC_WORK_SAID_MAX, "copy the part that asks for it", &c->said) && c->said) {
         c->has |= YC_WH_SAID;
@@ -153,6 +167,7 @@ static void read_item(reader *r, yyjson_val *o, yc_change *c) {
         if (!yyjson_is_bool(look)) wrong(r, yb_strdup("look is true or false"));
         else { c->has |= YC_WH_LOOK; c->look = yyjson_get_bool(look); }
     }
+    read_later(r, o, c, w);
     const char *who = NULL;
     if (text(r, o, "who", 200, "the id of a role or an agent", &who)) {
         char *no = NULL;
@@ -164,7 +179,7 @@ static void read_item(reader *r, yyjson_val *o, yc_change *c) {
 static void read_add(reader *r, yyjson_val *o) {
     yc_change *c = more(r, YC_WC_ADD, 0);
     only(r, o, ITEM_KEYS " project ref");
-    read_item(r, o, c);
+    read_item(r, o, c, NULL);
     if (!(c->has & YC_WH_TITLE)) wrong(r, yb_strdup("a title is needed"));
     if (!(c->has & YC_WH_DONE) && !r->ask->person) wrong(r, yb_strdup("done is needed: what can be seen when it is finished"));   /* (theirs: the main conversation says it, or their words are all there is) */
     char *no = NULL;
@@ -183,7 +198,7 @@ static void read_change(reader *r, yyjson_val *o, int64_t id) {
     yc_change *c = more(r, YC_WC_CHANGE, id);
     only(r, o, "id " ITEM_KEYS " place");
     if (w->state == YC_WORK_DONE) { wrong(r, yb_strdup("it is finished: what should be different is a new item")); return; }
-    read_item(r, o, c);
+    read_item(r, o, c, w);
     const bool waiting = w->state == YC_WORK_IDEA || w->state == YC_WORK_QUEUED, halted = w->state == YC_WORK_DOING && (w->flags & YC_WORKF_HALT);
     if ((c->has & YC_WH_AFTER) && !waiting && w->state != YC_WORK_STUCK) wrong(r, yb_strdup("after: it has been started, it waits for no other"));
     if ((c->has & YC_WH_WHO) && !waiting) {   /* (another conversation takes it over: yc_changes_do) */
@@ -299,7 +314,7 @@ static void read_start(reader *r, yyjson_val *x) {
         if (yc_work_stays(w) && !spoke(r)) { wrong(r, yb_strdup(yc_work_stays(w))); return; }
     }
     if (idea && !ask->person) wrong(r, yb_strdup("nobody asked for it yet: give the person's own words for it (said), or it waits for their yes"));
-    else if (!again && ask->lead->mode == YC_LEAD_HAND && !spoke(r)) wrong(r, yb_strdup("this list is started by hand: only when the person says so"));
+    else if (!again && r->hand && !spoke(r)) wrong(r, yb_strdup(r->paused ? "the list is stopped: a new one starts when the person says so" : "this list is started by hand: only when the person says so"));
     more(r, YC_WC_START, id);
 }
 
@@ -330,6 +345,18 @@ static bool circles(const yc_changes *c, const yc_lead *l, int64_t id) {
     return false;
 }
 
+/* how the list is to go on */
+static void read_run(reader *r, yyjson_val *v) {
+    static const char *const how[] = { [YC_RUN_STOP] = "stop", [YC_RUN_GO] = "go", [YC_RUN_HAND] = "hand", [YC_RUN_AUTO] = "auto" };
+    if (!v || yyjson_is_null(v)) return;
+    const char *s = yyjson_get_str(v);
+    for (int k = YC_RUN_STOP; k <= YC_RUN_AUTO; k++) if (s && !strcmp(s, how[k])) r->out->run = k;
+    yb_snprintf(r->at, sizeof r->at, "run");
+    if (!r->out->run) wrong(r, yb_strdup("it is \"stop\", \"go\", \"auto\" or \"hand\""));
+    else if (r->ask->only_add) wrong(r, yb_strdup("only the conversation that keeps this list may; you may add to it"));
+    else if (r->out->run != YC_RUN_STOP && !spoke(r)) wrong(r, yb_strdup("only when the person says so; stopping it is the one that you may do by yourself"));
+}
+
 bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out, yb_buf *no) {
     static const struct { const char *key; int kind; } lists[] = { { "add", YC_WC_ADD }, { "change", YC_WC_CHANGE }, { "judge", YC_WC_JUDGE },
                                                                   { "start", YC_WC_START }, { "drop", YC_WC_DROP }, { "decided", YC_WC_DECIDED } };
@@ -340,7 +367,11 @@ bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out
     yyjson_val *x;
     memset(out, 0, sizeof *out);
     yb_snprintf(r->at, sizeof r->at, "set_work");
-    if (yyjson_is_obj(args)) only(r, args, "add change judge start drop decided");
+    if (yyjson_is_obj(args)) only(r, args, "add change judge start drop decided run");
+    read_run(r, yyjson_obj_get(args, "run"));
+    const int run = out->run, mode = !ask->lead->thread ? YC_LEAD_HAND : run == YC_RUN_HAND ? YC_LEAD_HAND : run == YC_RUN_AUTO ? YC_LEAD_AUTO : ask->lead->mode;
+    r->paused = mode != YC_LEAD_HAND && (run == YC_RUN_STOP || (!run && yc_lead_paused(ask->lead)));
+    r->hand = mode == YC_LEAD_HAND || r->paused;
     for (int k = 0; k < LISTS; k++) {
         yyjson_val *v = yyjson_obj_get(args, lists[k].key);
         if (!v || yyjson_is_null(v)) continue;
@@ -351,7 +382,7 @@ bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out
     }
     yb_snprintf(r->at, sizeof r->at, "set_work");
     if (total > YC_WORK_CHANGES) wrong(r, yb_printf("%zu changes in one call, at most %d: do it in several", total, YC_WORK_CHANGES));
-    else if (!total && !no->len) wrong(r, yb_strdup("nothing to do is given"));
+    else if (!total && !run && !no->len) wrong(r, yb_strdup("nothing to do is given"));
     if (no->len) { free(r); return false; }
 
     yyjson_val *add = yyjson_obj_get(args, "add");

@@ -103,11 +103,13 @@ static void said_done(yb_buf *did, const yc_change *x, const yc_work *w, int was
     }
     switch (x->kind) {
     case YC_WC_ADD:
-        then = w->state != YC_WORK_IDEA ? "added" : x->said ? "added: the words in said are not in what the person wrote, so it waits for their yes" : "added: nobody asked for it, so it waits for the person's yes";
+        then = w->state != YC_WORK_IDEA ? w->flags & YC_WORKF_LATER ? "added, and put off: it begins when the person says so" : "added" : x->said ? "added: the words in said are not in what the person wrote, so it waits for their yes" : "added: nobody asked for it, so it waits for the person's yes";
         break;
     case YC_WC_CHANGE:
         then = was == YC_WORK_IDEA && w->state != YC_WORK_IDEA ? "changed: the person asked for it, so it needs no yes any more"
              : held && (x->has & YC_WH_WHO) && w->state == YC_WORK_QUEUED ? w->flags & YC_WORKF_LATER ? "changed: another conversation takes it over, once the person says that it begins" : "changed: another conversation takes it over"
+             : x->has == YC_WH_SAME ? "is as it was: that needs no change of it"
+             : x->has & YC_WH_LATER ? w->flags & YC_WORKF_LATER ? "put off: it begins when the person says so" : "changed: it is put off no more"
              : tells(w) ? "changed: the one who does it is told" : "changed";
         break;
     case YC_WC_JUDGE:
@@ -120,6 +122,19 @@ static void said_done(yb_buf *did, const yc_change *x, const yc_work *w, int was
     char *s = yb_printf("#%lld %s\n", (long long)w->id, then);
     yb_buf_puts(did, s);
     free(s);
+}
+
+/* what was changed of how the list goes on (mode: what it was), recorded. (With another mode it is not stopped any more: that says it) */
+static void log_run(yc_lead *l, int mode, int whose) {
+    if (l->mode != mode) { yc_lead_log(l, NULL, YC_WL_MODE, whose, l->mode, NULL); l->now->pause = yc_lead_paused(l); }
+    yc_lead_log_pause(l, whose);
+}
+
+static void said_run(yb_buf *did, const yc_lead *l, int run, bool other) {
+    if (!did || !run) return;
+    yb_buf_puts(did, run == YC_RUN_AUTO ? "items start by themselves from now on\n" : run == YC_RUN_HAND ? "from now on an item waits until the person starts it\n"
+                     : run == YC_RUN_GO ? other ? "the list goes on\n" : "the list was not stopped\n"
+                     : yc_lead_paused(l) ? "the list is stopped: nothing new starts, what is being done is finished\n" : "nothing of this list starts by itself: there is nothing to stop\n");
 }
 
 bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int whose, int64_t *first, yb_buf *no, yb_buf *did) {
@@ -139,7 +154,10 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
         was[i].taken = w && (w->flags & YC_WORKF_TAKEN);
         was[i].making = w && w->making;
     }
+    const int mode = l->mode, paused = yc_lead_paused(l);
     yc_changes_do(l, &c, yc_works_last(), (int64_t)time(NULL));
+    said_run(did, l, c.run, l->mode != mode || yc_lead_paused(l) != paused);
+    log_run(l, mode, whose);
     deed todo[2 * YC_WORK_CHANGES];
     int n = 0;
     for (int i = 0; i < c.n; i++) {
@@ -162,9 +180,12 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
         case YC_WC_ADD:
             if (!*first) *first = w->id;
             yc_lead_log(l, w, YC_WL_ADDED, whose, w->source, NULL);
+            if (w->flags & YC_WORKF_LATER) yc_lead_log(l, w, YC_WL_LATER, whose, 0, NULL);
             break;
         case YC_WC_CHANGE:
-            yc_lead_log(l, w, YC_WL_CHANGED, whose, 0, NULL);
+            if (x->has == YC_WH_SAME) break;
+            if (!(x->has & YC_WH_LATER) || (x->has & ~(unsigned)YC_WH_LATER)) yc_lead_log(l, w, YC_WL_CHANGED, whose, 0, NULL);
+            if (x->has & YC_WH_LATER) yc_lead_log(l, w, w->flags & YC_WORKF_LATER ? YC_WL_LATER : YC_WL_READY, whose, 0, NULL);
             if (was[i].state == YC_WORK_IDEA && w->state != YC_WORK_IDEA) yc_lead_log(l, w, YC_WL_YES, whose, 0, NULL);
             if (held && (x->has & YC_WH_WHO) && w->state == YC_WORK_QUEUED && !(w->flags & YC_WORKF_LATER)) yc_lead_log(l, w, YC_WL_AGAIN, whose, 0, NULL);
             break;
@@ -235,9 +256,11 @@ static int keep(int64_t project, int64_t thread) {
     if (l->thread == thread) return YC_LEADNO_OK;
     yc_thread *was = l->thread ? yc_thread_get(l->thread) : NULL;
     l->thread = thread;
-    l->now->put = true;
+    l->nstuck = 0;
+    l->changed = true;
     yc_lead_ask_anew(l);
     yc_lead_log(l, NULL, YC_WL_KEEPER, YC_BY_PERSON, thread, NULL);
+    yc_lead_log_pause(l, YC_BY_PERSON);
     for (int i = 0; i < l->nworks; i++) {
         yc_thread *x = l->works[i]->thread ? yc_thread_get(l->works[i]->thread) : NULL;
         if (!x || (l->works[i]->flags & YC_WORKF_TAKEN) || x->driven == thread) continue;
@@ -262,7 +285,7 @@ static int set(int64_t project, const char *json) {
     if (l) {
         if (together) l->together = (int)yyjson_get_sint(together);
         if (who) { free(l->who); l->who = by; by = NULL; }
-        l->now->put = true;
+        l->changed = true;
         yc_lead_save(l);
         yc_lead_due(l);
     }
@@ -271,10 +294,25 @@ static int set(int64_t project, const char *json) {
     return why;
 }
 
+/* how it goes on from now on: by itself or by hand, stopped or not */
+static int run(int64_t project, int what, int how) {
+    if (what == YC_LEADCMD_MODE && how != YC_LEAD_HAND && how != YC_LEAD_AUTO) return YC_LEADNO_BAD;
+    yc_lead *l = yc_lead_made(project);
+    if (!l) return YC_LEADNO_GONE;
+    const int mode = l->mode;
+    if (what == YC_LEADCMD_MODE) yc_lead_go_by(l, how);
+    else yc_lead_pause(l, how != 0);
+    log_run(l, mode, YC_BY_PERSON);
+    yc_lead_save(l);
+    yc_lead_due(l);
+    return YC_LEADNO_OK;
+}
+
 void yc_lead_cmd(const yc_msg *m) {
     switch (m->i1) {
     case YC_LEADCMD_KEEPER: answer(m, 0, keep(m->project, m->thread)); break;
     case YC_LEADCMD_SET: answer(m, 0, set(m->project, m->s1)); break;
+    case YC_LEADCMD_MODE: case YC_LEADCMD_PAUSE: answer(m, 0, run(m->project, m->i1, m->i2)); break;
     default: answer(m, 0, YC_LEADNO_BAD); break;
     }
 }

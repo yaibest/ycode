@@ -72,12 +72,17 @@ typedef struct yc_work {
 typedef struct yc_lead {
     int64_t id, project;
     int64_t thread;                    /* the main conversation, 0 none: what it would do is the person's */
-    int mode;                          /* YC_LEAD_* */
+    int mode;                          /* YC_LEAD_*, as the person has it: what it goes by is yc_lead_mode */
+    bool paused;                       /* they stopped it: nothing new starts by itself */
+    int64_t stuck[YC_LEAD_ROW];        /* the items held up one after another, none being back since: as many as there is room for, and nothing new starts by itself either */
+    int nstuck;
     int together;                      /* items done at once */
     char *who;                         /* as an item's: who does those that do not say */
     yc_work *works[YC_WORKS_MAX];      /* the unfinished, in their order (each its own: a pointer to one stands until it is swept) */
     int nworks;
-    bool crowded;                      /* as it is now: as many agents work, in all projects, as may at once */
+    /* as it is now, not kept */
+    bool changed;                      /* what is its own, not its items', is to be written */
+    bool crowded;                      /* as many agents work, in all projects, as may at once */
     struct yc_lead_now *now;           /* the core's of it (leads.h); the rules know nothing of it */
     struct yc_lead *next;
 } yc_lead;
@@ -98,15 +103,22 @@ const char *yc_said_find(const char *all, size_t n, const char *folded, size_t n
 
 /* ---- pushrule.c, pure ---- */
 typedef struct { int whom, why; int64_t item; } yc_wait;   /* YC_FOR_*, YC_WAIT_*; item: the other one (AFTER, GONE, CLASH) */
+int yc_lead_mode(const yc_lead *l);                    /* what it goes by, YC_LEAD_*: by hand as long as it has no main conversation */
+int yc_lead_paused(const yc_lead *l);                  /* YC_LEAD_GOES, _PAUSED, _BROKEN */
+bool yc_lead_by_hand(const yc_lead *l);                /* nothing new starts unless it is told to, by either */
 yc_wait yc_work_waits(const yc_lead *l, const yc_work *w);
 yc_work *yc_lead_next(const yc_lead *l);               /* the one to start now, NULL none: the first that says YC_WAIT_NOW */
 int yc_lead_running(const yc_lead *l);                 /* those being done; one that waits for the person is not */
 bool yc_work_asks(const yc_lead *l, const yc_work *w); /* it goes no further without the person */
-int yc_lead_for_person(const yc_lead *l);              /* how many do */
+int yc_lead_for_person(const yc_lead *l);              /* how many do; and that it stopped by itself, one more */
+int yc_lead_asked(const yc_lead *l);                   /* of them, those whose conversation waits for their answer */
+bool yc_lead_rests(const yc_lead *l);                  /* nothing of it goes on by itself: neither is one being done, nor judged, nor about to start */
 
 /* ---- workargs.c, pure ---- */
 enum { YC_WC_ADD = 0, YC_WC_CHANGE, YC_WC_JUDGE, YC_WC_START, YC_WC_DROP, YC_WC_DECIDED };
-enum { YC_WH_TITLE = 1, YC_WH_SAID = 2, YC_WH_DONE = 4, YC_WH_BRIEF = 8, YC_WH_AFTER = 16, YC_WH_TOUCHES = 32, YC_WH_WHO = 64, YC_WH_LOOK = 128, YC_WH_PLACE = 256 };
+enum { YC_WH_TITLE = 1, YC_WH_SAID = 2, YC_WH_DONE = 4, YC_WH_BRIEF = 8, YC_WH_AFTER = 16, YC_WH_TOUCHES = 32, YC_WH_WHO = 64, YC_WH_LOOK = 128, YC_WH_PLACE = 256, YC_WH_LATER = 512,
+       YC_WH_SAME = 1024 };                /* only this: what was asked is so already */
+enum { YC_RUN_STOP = 1 /* nothing new starts for now */, YC_RUN_GO, YC_RUN_HAND, YC_RUN_AUTO };   /* set_work's run, 0 none */
 typedef struct {
     int kind;                          /* YC_WC_* */
     int64_t id;                        /* the item; 0: one added, or a decision about no item; START: or -1 - the number of one added in this call
@@ -117,7 +129,7 @@ typedef struct {
     int64_t after[YC_WORK_AFTER];      /* an item's id, or -1 - the number of one added in this call */
     int nafter;
     char *touches, *who;               /* malloc'd; NULL: given as nothing */
-    bool look, pass;
+    bool look, pass, later;            /* later: put off by the person; false, not any more */
     int place;
     bool found;                        /* said: these are the person's words, in this message */
     int64_t in_thread;
@@ -138,7 +150,7 @@ typedef struct {
 } yc_change_ask;
 
 const char *yc_work_stays(const yc_work *w);   /* only the person has it go on: why, in a line for an agent. NULL: not so */
-typedef struct { yc_change c[YC_WORK_CHANGES]; int n; } yc_changes;
+typedef struct { yc_change c[YC_WORK_CHANGES]; int n, run; } yc_changes;   /* run: YC_RUN_*, before the others */
 /* set_work's arguments: all of it can be done as the list is, or false and every mistake, a line each, in *no */
 bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out, yb_buf *no);
 void yc_changes_free(yc_changes *c);
@@ -178,6 +190,9 @@ yc_work *yc_lead_add(yc_lead *l, int64_t id);          /* a new idea at the end;
  * not: another one takes it over from it (was), started when there is room. NULL when the list is full */
 yc_work *yc_lead_hand(yc_lead *l, int64_t id, int64_t thread, bool stays);
 void yc_lead_ask_anew(yc_lead *l);                     /* another main conversation: what the one before it said nothing of is asked of this one */
+/* how it goes on from now on: by that mode; stopped, or not any more. What had been told to start and has not is not, any more, where nothing starts by itself. false: so it was */
+bool yc_lead_go_by(yc_lead *l, int mode);
+bool yc_lead_pause(yc_lead *l, bool stop);
 void yc_work_name(yc_work *w, const char *title);      /* its title: a line, at most YC_WORK_TITLE bytes */
 void yc_lead_places(yc_lead *l);                       /* the places grow along the list: those that did not are given anew */
 void yc_lead_sweep(yc_lead *l);                        /* those that are over, freed (once written) */
@@ -191,7 +206,7 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now);
 enum { YC_WJ_SAID = 0, YC_WJ_WAITS /* after, gone */, YC_WJ_RESULT /* report, watch, files */, YC_WJ_GIT /* branch, tree, base, was */, YC_WJS };
 char *yc_work_json(const yc_work *w, int part);        /* malloc'd; NULL nothing there */
 void yc_work_from_json(yc_work *w, int part, const char *json);   /* what the part has in w, replaced (NULL, not JSON: nothing there) */
-char *yc_lead_json(const yc_lead *l);                  /* leads.opts: together, who. malloc'd; NULL nothing there */
+char *yc_lead_json(const yc_lead *l);                  /* leads.opts: together, who, stuck. malloc'd; NULL nothing there */
 void yc_lead_from_json(yc_lead *l, const char *json);
 /* as the clients get it (RK_LEAD, RK_WORK, RK_LEADDONE: proto/msg.h), into o; w is to outlive the document's writing. whole: its texts too */
 void yc_work_show(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_work *w, bool whole);
@@ -213,8 +228,8 @@ char *yc_lead_role_text(bool group, bool can_look);
 char *yc_lead_text(const yc_lead *l, const yc_lead_view *v);                    /* the list */
 char *yc_work_text(const yc_lead *l, const yc_work *w, const yc_lead_view *v);  /* one of it, whole but for what is very long */
 char *yc_lead_over_text(yc_work *const *w, int n, const yc_lead_view *v);       /* those that are over, as they come */
-/* what of the list is other than it was, both as yc_lead_text has them: the lines that are new or another; those that are gone (state: what became
- * of one, YC_WORK_*; one still unfinished was only left out); the order, when that is another. NULL nothing */
+/* what of the list is other than it was, both as yc_lead_text has them: how it goes on (its first line); the lines that are new or another; those that are gone
+ * (state: what became of one, YC_WORK_*; one still unfinished was only left out); the order, when that is another. NULL nothing */
 char *yc_lead_news(const char *was, const char *now, int (*state)(void *u, int64_t id), void *u);
 typedef struct {
     const char *project;               /* a project group's: the member's name; NULL */

@@ -197,8 +197,8 @@ enum {
                           taken; FAILED s1 why (a YC_T id) */
     EV_LEAD,           /* plan 30 (docs/design/lead/worklist.md; core/lead/lead.c): a project's list of work in short, for where the list itself
                           (RK_LEAD) is not looked at: project it, thread its main conversation (0 none), i1 YC_LEAD_*, i2 how many are being
-                          done, i3 how many go no further without the person, seq the unfinished in all, ver those they are to look at. One
-                          for each project that has a list, when a client is greeted and when one of these changed */
+                          done, i3 how many go no further without the person, seq the unfinished in all, ver those they are to look at, base
+                          YC_LEADF_*. One for each project that has a list, when a client is greeted and when one of these changed */
     EV_LEAD_DONE,      /* CMD_LEAD's, CMD_WORK's answer, to the client that asked: seq its, project, ver the item (the first one added), i1
                           YC_LEADNO_OK or why nothing was done; DIRTY, MAYBE: s1 the files, a line each (at most YC_LEAD_UNSAVED), i2 how many in all;
                           HELD: s1 what they had said */
@@ -448,7 +448,8 @@ enum {
                               sent); GO, NO thread one of its suggestions (RK_BOT_HOME): to its main conversation as the owner's words; not wanted */
     CMD_LEAD,              /* plan 30 (core/lead/lead.c): project's list of work, made when it has none; seq the client's (EV_LEAD_DONE), i1 YC_LEADCMD_*:
                               KEEPER thread the main conversation from now on (0 none); SET s1 JSON of what changes: {"together": how many at
-                              once, "who": {"role" or "agent", "model", "thought_level", "mode"} (null: as the person starts their own)} */
+                              once, "who": {"role" or "agent", "model", "thought_level", "mode"} (null: as the person starts their own)};
+                              MODE i2 YC_LEAD_HAND, _AUTO; PAUSE i2 1 nothing new starts, 0 it goes on */
     CMD_WORK,              /* plan 30 (core/lead/lead.c): an item of project's list, by the person: seq the client's (EV_LEAD_DONE), ver the item, i1
                               YC_WORKCMD_*: SET s1 what set_work takes (core/lead/workargs.c), theirs: ver not used. SAY s1 to the one who does it: it
                               goes on with that. AGREE s1 the command it waits for them to agree to, as they were shown it. HAND (core/lead/
@@ -604,8 +605,16 @@ enum { YC_WORKF_LOOK = 1 /* only the person can say that it is right */, YC_WORK
        YC_WORKF_WAITS = 4096 /* with HALT: handed over, and they had told it there to wait, or to show a plan first: it begins when they say so (READY). With
        LATER besides: they said not yet. TAKEN meanwhile: without HALT */,
        YC_WORKF_GOAHEAD = 8192 /* handed over: they said since that it begins, whatever they had said there of waiting */ };
-enum { YC_LEAD_HAND = 0, YC_LEAD_AUTO, YC_LEAD_FULL };
-enum { YC_LEADCMD_KEEPER = 0, YC_LEADCMD_SET };
+enum { YC_LEAD_HAND = 0 /* what they start; so is every list without a main conversation, whatever its mode */, YC_LEAD_AUTO /* what they asked for, by itself */, YC_LEAD_FULL };
+/* a list that goes by itself and starts nothing new for now: the person stopped it; or it did, YC_LEAD_ROW items in a row being held up: until one that was
+ * begun comes back, or the person says so. What is being done is finished */
+enum { YC_LEAD_GOES = 0, YC_LEAD_PAUSED, YC_LEAD_BROKEN };
+#define YC_LEAD_ROW 3
+/* EV_LEAD's base: YC_LEAD_PAUSED or _BROKEN in the lowest bits; nobody but the person can have anything of it go on; and, from YC_LEADF_ASKED on, how many of
+ * those that wait for the person (i3) wait in their conversation, at a permission or a question: that conversation counts them too */
+enum { YC_LEADF_PAUSE = 3, YC_LEADF_RESTS = 4 };
+#define YC_LEADF_ASKED 8
+enum { YC_LEADCMD_KEEPER = 0, YC_LEADCMD_SET, YC_LEADCMD_MODE, YC_LEADCMD_PAUSE };
 enum { YC_WORKCMD_SET = 0, YC_WORKCMD_YES /* an idea: wanted */, YC_WORKCMD_LATER, YC_WORKCMD_READY /* put off; not any more (one that WAITS too: it begins) */, YC_WORKCMD_LOOKED,
        YC_WORKCMD_SAY, YC_WORKCMD_AGREE, YC_WORKCMD_MERGED /* it is in the main branch already, however it came there */, YC_WORKCMD_HAND };
 /* EV_LEAD_DONE: not to an item, or a conversation, as it is now; no such item, project, conversation (HAND: or nobody keeps the list); the list is full;
@@ -630,8 +639,10 @@ enum { YC_WL_ADDED = 1 /* n: YC_WORK_SAID ... */, YC_WL_YES /* an agent's idea a
        conversation, n its tokens; the person's doing when they spoke */, YC_WL_WAITED /* it went no further without the person: n seconds */,
        YC_WL_HANDED /* n: the conversation handed over */, YC_WL_URGED /* n: tokens it took; nothing of it was committed, and it was told to */,
        YC_WL_NUDGED, YC_WL_SILENT /* the main conversation said nothing of it: told once more; the person's to decide */,
-       YC_WL_HELD /* handed over, and its conversation says that they had told it to wait: text what for; n tokens it took */, YC_WLS };
+       YC_WL_HELD /* handed over, and its conversation says that they had told it to wait: text what for; n tokens it took */,
+       YC_WL_PAUSE /* the list itself: n YC_LEAD_GOES ... */, YC_WLS };
 #define yc_wl_shown(kind) ((kind) != YC_WL_TURN && (kind) != YC_WL_WAITED)
+#define yc_wl_spent(kind) ((kind) == YC_WL_BACK || (kind) == YC_WL_STUCK || (kind) == YC_WL_STOPPED || (kind) == YC_WL_TURN || (kind) == YC_WL_URGED || (kind) == YC_WL_HELD)   /* its n are tokens */
 enum { YC_BY_APP = 0, YC_BY_LEAD /* the main conversation */, YC_BY_PERSON, YC_BY_WORKER /* the one that does it */, YC_BY_AGENT /* another conversation, a bot */ };
 /* Whom an unfinished item waits for, and why (core/lead/pushrule.c yc_work_waits: always one thing; what the person reads and what the
  * program goes by are the same answer). ITEM: another item, named beside it */
@@ -639,7 +650,8 @@ enum { YC_FOR_NOBODY = 0, YC_FOR_PERSON, YC_FOR_LEAD /* the main conversation */
 enum { YC_WAIT_NOTHING = 0, YC_WAIT_TAKEN, YC_WAIT_PERMIT, YC_WAIT_STOPPED, YC_WAIT_YES, YC_WAIT_LATER, YC_WAIT_GONE /* what it waited for is not done after
        all */, YC_WAIT_AFTER, YC_WAIT_COMMAND /* one of the repository's, to be agreed to */, YC_WAIT_START, YC_WAIT_PILE /* enough to judge first */, YC_WAIT_ROOM,
        YC_WAIT_CLASH /* one being done changes the same */, YC_WAIT_NOW, YC_WAIT_TREE, YC_WAIT_LIMIT /* its account's: goes on by itself */, YC_WAIT_WORK,
-       YC_WAIT_JUDGE, YC_WAIT_STUCK, YC_WAIT_LOOK, YC_WAIT_MERGE, YC_WAIT_HELD /* they had told its conversation to wait: YC_WORKF_WAITS */, YC_WAITS };
+       YC_WAIT_JUDGE, YC_WAIT_STUCK, YC_WAIT_LOOK, YC_WAIT_MERGE, YC_WAIT_HELD /* they had told its conversation to wait: YC_WORKF_WAITS */,
+       YC_WAIT_PAUSE /* the list starts nothing new for now: YC_LEAD_PAUSED, _BROKEN */, YC_WAITS };
 
 /* batch 23: CMD_SPACE's i1; EV_SPACE_DONE's i1. The names: characters of UTF-8, trimmed, no control ones, none twice (ASCII
  * case aside); past YC_SPACES_MAX a new one is refused */
@@ -907,11 +919,12 @@ enum {
                           (YC_BSKW_*)}]}. path a name: that one: {name, there, waits, change, at, from, files: [{path, script, state (0 as it was, 1
                           new, 2 changed, 3 gone)}], text (what waits, or is live: SKILL.md, then the others after a "==== path ====" line each;
                           a changed file line by line, "+ ", "- " or two spaces before each), cut} */
-    RK_LEAD,           /* plan 30 (core/lead/works.c): id a project: its list of work, JSON {thread (its main conversation, 0 none), mode, together, who,
-                          today: {done, tokens}, works: [...], more (how many of the last ones are left out: YC_LEAD_MOST)}. Each of works, in their
-                          order: {id, state, title, project, source, flags, thread, was, fails, backs, tokens, created, started, ended, asked, after:
-                          [ids], gone, gone_title, command, who, report (its beginning), whom, why, item} (YC_WORK_*, YC_WORKF_*; whom it waits for,
-                          YC_FOR_*, YC_WAIT_*): a number that is 0 and a text that is none are left out. {} it has none yet */
+    RK_LEAD,           /* plan 30 (core/lead/works.c): id a project: its list of work, JSON {thread (its main conversation, 0 none), mode, pause (YC_LEAD_PAUSED,
+                          _BROKEN), together, who, today: {done, tokens}, works: [...], more (how many of the last ones are left out: YC_LEAD_MOST)}. Each of
+                          works, in their order: {id, state, title, project, source, flags, thread, was, fails, backs, tokens, created, started, ended, asked
+                          (since when it goes no further without the person), after: [ids], gone, gone_title, command, who, report (its beginning), whom, why,
+                          item} (YC_WORK_*, YC_WORKF_*; whom it waits for, YC_FOR_*, YC_WAIT_*): a number that is 0 and a text that is none are left out.
+                          {} it has none yet */
     RK_LEADDONE,       /* id a project, n a page: those that are over, the last first: {total, works: [... as above]} */
     RK_LEADLOG,        /* id a project, n a page: what happened, the last first: {total, rows: [{id, at, kind (YC_WL_*), whose (YC_BY_*), n, text, work,
                           title}], weeks (page 0): [{from, done, said, returned, tokens, lead_tokens, waited}]} */

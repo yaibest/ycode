@@ -76,6 +76,14 @@ static void keep(int64_t project, int64_t thread) {   /* the main conversation, 
     yc_core_send(m);
 }
 
+static void by_hand(int64_t project) {   /* the person starts each from then on */
+    yc_msg *m = yc_msg_new(CMD_LEAD);
+    m->project = project;
+    m->i1 = YC_LEADCMD_MODE;
+    m->i2 = YC_LEAD_HAND;
+    yc_core_send(m);
+}
+
 static int64_t titled_thread(const char *title) {   /* the newest conversation of that title */
     int64_t id = 0;
     for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->id > id && M.threads[i]->title && !strcmp(M.threads[i]->title, title)) id = M.threads[i]->id;
@@ -177,8 +185,7 @@ static bool list_test(ui_thread *t) {
     case 8:
         lead = titled_thread("worklist: you keep the list");
         if (STILL_WAITING(!lead || !k || ui_thread_busy(k) || k->turns < 1, at, 20)) return true;
-        keep(project, lead);
-        set_work(project, yb_printf("{\"start\":[%lld]}", (long long)b));
+        keep(project, lead);   /* (from then on the list goes by itself: the second begins) */
         ui_select_thread(lead);
         at = yb_now(); phase = 9; break;
     case 9: {   /* its report, to the one that keeps the list */
@@ -376,6 +383,7 @@ static bool hand_test(ui_thread *t) {
 #define KNOWS "{\"told\":[\"You keep this project's list of work\"]},{\"names\":true},{\"saw\":true}"
 #define PART "[From ycode: the person has this conversation keep the project's list of work."   /* (one that has begun already: with its next message, then the list) */
 #define PART_LIST "\n## The list, as it is now\n\n"
+#define ITSELF "Items start by themselves, in this order, one at a time.\n"
 #define NO_PART "[From ycode: you no longer keep this project's list of work"
 #define REMINDS "[From ycode: you keep the list of work: what the person asks here to have done goes on it (set_work), and those who do the items change the files.]\n\n"   /* (each time) */
 enum { TOLD = 1, NAMES, SAW, FIRST };   /* where its answers are (the first of all: which of a server's tools it has); then those after KNOWS */
@@ -439,8 +447,8 @@ static int asked_of(const ui_thread *t) {   /* permissions it was asked for */
 }
 
 /* WORKLIST=tools: a conversation made the main one between two messages: its agent begins anew, knows its part, has the list's tools and starts no
- * conversations itself; it is not asked about them. What it added and started comes back to it; what the person changes does not wake it, and is told
- * with their next message; it judges. One it stops is held up, and returned it goes on. Another conversation of the project adds, no more. Not the main one
+ * conversations itself; it is not asked about them. What it added and started comes back to it; what the person changes (from then on they start each) does
+ * not wake it, and is told with their next message; it judges. One it stops is held up, and returned it goes on. Another conversation of the project adds, no more. Not the main one
  * any more: told so once, its tools the usual ones again */
 #define HAND "Put there by hand"
 #define PUSH "git push $YCODE_DATA_DIR/far.git HEAD:refs/heads/x"   /* refused to one that does an item; to the person's own conversation not */
@@ -478,8 +486,8 @@ static bool tools_test(ui_thread *t) {
         const char *names = said(r, NAMES, "names"), *text = said(r, FIRST, "text");
         a = num(wa, "id"); b = num(wb, "id");
         began = began && !strcmp(said(r, TOLD, "told"), "1") && has(names, " worklist ") && has(names, " set_work ") && has(names, " send_to_thread ") && hasnt(names, " start_thread ") && hasnt(names, " create_worktree ") &&
-                !strncmp(said(r, SAW, "saw"), PART, sizeof PART - 1) && has(said(r, SAW, "saw"), PART_LIST "The list is empty");
-        char *want = yb_printf("#%lld added\n#%lld added: the words in said are not in what the person wrote, so it waits for their yes\n#%lld set to start\n\nThe list", (long long)a, (long long)b, (long long)a);
+                !strncmp(said(r, SAW, "saw"), PART, sizeof PART - 1) && has(said(r, SAW, "saw"), PART_LIST ITSELF "The list is empty");
+        char *want = yb_printf("#%lld added\n#%lld added: the words in said are not in what the person wrote, so it waits for their yes\n#%lld set to start\n\n" ITSELF "The list", (long long)a, (long long)b, (long long)a);
         did = has(text, want) && is(wb, YC_WORK_IDEA, YC_FOR_PERSON, YC_WAIT_YES) && num(wa, "source") == YC_WORK_SAID;
         free(want);
         unasked = !strcmp(said(r, FIRST, "asked"), "allow") && !asked_of(k) && k && !k->pending;
@@ -493,6 +501,7 @@ static bool tools_test(ui_thread *t) {
         pushes = tried && has(tried, "/ask-the-person-before-you-push/");
         free(tried);
         turns = k ? k->turns : 0;
+        by_hand(project);
         set_work(project, yb_strdup("{\"add\":[{\"title\":\"" HAND "\",\"who\":\"mock-claude\",\"brief\":\"ycode ops: lead-c.json [{\\\"sleep\\\":60}]\"}]}"));
         at = yb_now(); phase = 4; break;
     }
@@ -507,7 +516,7 @@ static bool tools_test(ui_thread *t) {
         r = answers(&got, k, "lead-2.json");
         if (STILL_WAITING(!r, at, 20)) return true;
         const char *saw = said(r, SAW, "saw");
-        char *hand = yb_printf("other than when you last saw it. It is not a message of the person.\n#%lld " HAND " | ", (long long)c), *it = yb_printf("#%lld " HELLO " | passed", (long long)a), *mark = yb_printf("#%lld passed\n", (long long)a);
+        char *hand = yb_printf("other than when you last saw it. It is not a message of the person.\nThe person starts the items: each waits until they say so.\n#%lld " HAND " | waits for the person to start it\n", (long long)c), *it = yb_printf("#%lld " HELLO " | passed", (long long)a), *mark = yb_printf("#%lld passed\n", (long long)a);
         news = has(saw, hand) && hasnt(saw, HELLO) && hasnt(saw, "The date");
         passed = has(said(r, FIRST, "text"), mark) && has(said(r, FIRST + 1, "text"), it) && is(wa, YC_WORK_DONE, YC_FOR_PERSON, YC_WAIT_MERGE);
         free(hand); free(it); free(mark);
@@ -577,8 +586,8 @@ static bool tools_test(ui_thread *t) {
     return true;
 }
 
-/* WORKSAID: an item is asked for in the person's own words: those of an earlier message, one they put into the running turn; not the agent's, not a report's,
- * not words nobody said. One without waits for their yes. Then =after: the core started again, what they said long before is found still */
+/* WORKSAID (the person starts each): an item is asked for in the person's own words: those of an earlier message, one they put into the running turn; not the
+ * agent's, not a report's, not words nobody said. One without waits for their yes. Then =after: the core started again, what they said long before is found still */
 static bool said_test(ui_thread *t) {
     static int phase, theirs, refused, agreed, steered, reported;
     static int64_t project, lead;
@@ -598,6 +607,7 @@ static bool said_test(ui_thread *t) {
         lead = newest("Please make the title blue");
         if (STILL_WAITING(!k || ui_thread_busy(k) || k->turns < 1, at, 20)) return true;
         keep(project, lead);
+        by_hand(project);
         ui_select_thread(lead);
         prompt(lead, yb_strdup("And what else? ycode ops: said-1.json [{\"tool\":\"set_work\",\"args\":{\"add\":[{\"title\":\"A\",\"done\":\"a\",\"said\":\"make the title blue\",\"who\":\"mock-claude\",\"brief\":\"ycode ops: said-a.json [{\\\"sleep\\\":0.2}]\"},"
             "{\"title\":\"B\",\"done\":\"b\",\"said\":\"make the title r\\u0065d\"},{\"title\":\"C\",\"done\":\"c\"}]}},"

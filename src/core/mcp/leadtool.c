@@ -19,7 +19,8 @@
         "added in this call.\"}," \
     "\"touches\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"The folders or files it will change, from the repository's top, if you know them.\"}," \
     STR("who", "Who does it: a role or an agent. Leave it out for the list's own choice.") "," \
-    "\"look\":{\"type\":\"boolean\",\"description\":\"true when only the person can say that it is right: how something looks, a text written for them.\"}"
+    "\"look\":{\"type\":\"boolean\",\"description\":\"true when only the person can say that it is right: how something looks, a text written for them.\"}," \
+    "\"later\":{\"type\":\"boolean\",\"description\":\"true when the person wants it noted and not begun yet: it waits until they say so.\"}"
 #define ADD_A \
     "\"add\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{" ITEM("") "," \
     STR("ref", "A short name for it in this call, for another one's after.")
@@ -36,7 +37,7 @@ static const char LIST[] =
 
 static const char SET[] =
     ",{\"name\":\"set_work\",\"description\":\"Change this project's list of work: several changes in one call, all of them made or none (then every mistake is named). The answer has the list as "
-    "it is then. An item is started when the person says so (start): ycode gives it a conversation and a worktree of its own, and writes to you when it is back.\","
+    "it is then. ycode gives each item, when its turn comes, a conversation and a worktree of its own, and writes to you when it is back.\","
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{" ADD_A;
 static const char SET_REST[] =
     ",\"change\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}," ITEM(" In change: words to add to those that are there.") ","
@@ -44,12 +45,14 @@ static const char SET_REST[] =
     "\"judge\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"verdict\":{\"type\":\"string\",\"enum\":[\"pass\",\"return\"]},"
     STR("wrong", "With return: everything that is wrong, at once.") "," STR("watch", "With pass: small things to keep in mind.") "},\"required\":[\"id\",\"verdict\"]},"
     "\"description\":\"What you say to items that are back. One that is held up may be returned too: with how to go on.\"},"
-    "\"start\":{\"type\":\"array\",\"items\":{\"type\":[\"integer\",\"string\"]},\"description\":\"Items to start, by number, or by the ref of one added in this call: when the person says so. One that "
-    "is held up starts again, with another conversation in the same worktree.\"},"
+    "\"start\":{\"type\":\"array\",\"items\":{\"type\":[\"integer\",\"string\"]},\"description\":\"Items to do before all others, by number, or by the ref of one added in this call. Where the person "
+    "starts the items (the list's first line): those they say to start. One that is held up starts again, with another conversation in the same worktree.\"},"
     "\"drop\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"why\":{\"type\":\"string\"}},\"required\":[\"id\",\"why\"]},\"description\":\"Not to be done "
     "after all. What the person asked for only when they say so.\"},"
     "\"decided\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"description\":\"The item it is about, if one.\"}," STR("what", "What you decided.") ","
-    STR("why", "Why.") "," STR("undo", "How it is changed back.") "},\"required\":[\"what\",\"why\",\"undo\"]},\"description\":\"What you decided for the person; they see each one.\"}}}" ALWAYS "}";
+    STR("why", "Why.") "," STR("undo", "How it is changed back.") "},\"required\":[\"what\",\"why\",\"undo\"]},\"description\":\"What you decided for the person; they see each one.\"},"
+    "\"run\":{\"type\":\"string\",\"enum\":[\"stop\",\"go\",\"auto\",\"hand\"],\"description\":\"How the list goes on from here, when the person says so. stop: nothing new starts for now (without their word too, "
+    "when going on would do harm). go: it goes on. auto: items start by themselves. hand: the person starts each.\"}}}" ALWAYS "}";
 
 static const char ADD_ONLY[] =
     ",{\"name\":\"set_work\",\"description\":\"Add to this project's list of work, which another conversation keeps: something the person wants on it, or something you saw that should be done and is not "

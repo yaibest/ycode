@@ -1,5 +1,5 @@
 /* What each item waits for (lead.h, docs/design/lead/worklist.md WL3, WL5). One function says it to the person and decides
- * what is started: only the item it calls "now" is, so nothing says it starts at once and then does not. Pure. */
+ * what is started: those that it calls "now" are, no other, so nothing says it starts at once and then does not. Pure. */
 #include "core/lead/lead.h"
 #include <string.h>
 
@@ -7,6 +7,10 @@ yc_work *yc_lead_work(const yc_lead *l, int64_t id) {
     for (int i = 0; id > 0 && i < l->nworks; i++) if (l->works[i]->id == id) return l->works[i];
     return NULL;
 }
+
+int yc_lead_mode(const yc_lead *l) { return l->thread ? l->mode : YC_LEAD_HAND; }
+int yc_lead_paused(const yc_lead *l) { return l->paused ? YC_LEAD_PAUSED : l->nstuck == YC_LEAD_ROW ? YC_LEAD_BROKEN : YC_LEAD_GOES; }
+bool yc_lead_by_hand(const yc_lead *l) { return yc_lead_mode(l) == YC_LEAD_HAND || yc_lead_paused(l); }
 
 /* being done and going on by itself: one that waits for the person takes no place of the others' */
 static bool running(const yc_work *w) { return (w->state == YC_WORK_DOING || w->state == YC_WORK_CHECK) && !w->permit && !(w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)); }
@@ -38,6 +42,40 @@ static bool clash(const yc_work *a, const yc_work *b) {
 /* what is to be decided of it: by the main conversation; the person's when there is none, or it said nothing though it was told twice */
 static int decides(const yc_lead *l, const yc_work *w) { return l->thread && !(w->flags & YC_WORKF_SILENT) ? YC_FOR_LEAD : YC_FOR_PERSON; }
 
+/* What one that has not begun waits for whatever the others are at: the first that holds, in the order the person would have to undo them. why 0: nothing, its turn */
+static yc_wait before_its_turn(const yc_lead *l, const yc_work *w) {
+    if (w->flags & YC_WORKF_LATER) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_LATER, 0 };
+    if (w->gone) return (yc_wait){ decides(l, w), YC_WAIT_GONE, w->gone };
+    if (w->nafter) return (yc_wait){ YC_FOR_ITEM, YC_WAIT_AFTER, w->after[0] };
+    const bool told = w->flags & YC_WORKF_GO, hand = yc_lead_mode(l) == YC_LEAD_HAND;
+    if (!told && !hand && yc_lead_paused(l)) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_PAUSE, 0 };
+    if (w->command) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_COMMAND, 0 };
+    if (!told && hand) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_START, 0 };
+    return (yc_wait){ 0 };
+}
+
+/* its turn has come: there is a place for it, and none being done changes the same. Those before it that begin now take theirs first */
+static yc_wait in_its_turn(const yc_lead *l, const yc_work *w) {
+    const yc_work *at[YC_LEAD_TOGETHER];   /* being done; then those that begin now */
+    const int room = l->together < 1 ? 1 : l->together > YC_LEAD_TOGETHER ? YC_LEAD_TOGETHER : l->together;
+    int n = 0;
+    for (int i = 0; i < l->nworks; i++) {
+        if (!running(l->works[i])) continue;
+        if (n == room) break;   /* (more than there is room for: they were let go on after others had begun) */
+        at[n++] = l->works[i];
+    }
+    for (int i = 0; i < l->nworks; i++) {
+        const yc_work *x = l->works[i];
+        if (x != w && (x->state != YC_WORK_QUEUED || before_its_turn(l, x).why)) continue;
+        if (l->crowded || n == room) break;
+        const yc_work *same = NULL;
+        for (int k = 0; k < n && !same; k++) if (clash(x, at[k])) same = at[k];
+        if (x == w) return same ? (yc_wait){ YC_FOR_ITEM, YC_WAIT_CLASH, same->id } : (yc_wait){ YC_FOR_APP, YC_WAIT_NOW, 0 };
+        if (!same) at[n++] = x;
+    }
+    return (yc_wait){ YC_FOR_ITEM, YC_WAIT_ROOM, 0 };
+}
+
 yc_wait yc_work_waits(const yc_lead *l, const yc_work *w) {
     if (yc_work_over(w->state)) return (yc_wait){ YC_FOR_NOBODY, YC_WAIT_NOTHING, 0 };
     if (w->flags & YC_WORKF_TAKEN) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_TAKEN, 0 };
@@ -45,12 +83,9 @@ yc_wait yc_work_waits(const yc_lead *l, const yc_work *w) {
     if (w->flags & YC_WORKF_HALT) return (yc_wait){ YC_FOR_PERSON, !(w->flags & YC_WORKF_WAITS) ? YC_WAIT_STOPPED : w->flags & YC_WORKF_LATER ? YC_WAIT_LATER : YC_WAIT_HELD, 0 };
     switch (w->state) {
     case YC_WORK_IDEA: return (yc_wait){ YC_FOR_PERSON, YC_WAIT_YES, 0 };
-    case YC_WORK_QUEUED: {   /* the first that holds, in the order the person would have to undo them */
-        if (w->flags & YC_WORKF_LATER) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_LATER, 0 };
-        if (w->gone) return (yc_wait){ decides(l, w), YC_WAIT_GONE, w->gone };
-        if (w->nafter) return (yc_wait){ YC_FOR_ITEM, YC_WAIT_AFTER, w->after[0] };
-        if (w->command) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_COMMAND, 0 };
-        if (l->mode == YC_LEAD_HAND && !(w->flags & YC_WORKF_GO)) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_START, 0 };
+    case YC_WORK_QUEUED: {
+        const yc_wait q = before_its_turn(l, w);
+        if (q.why) return q;
         int back = 0, whose = YC_FOR_PERSON;   /* (one that the main conversation is to judge: so is the pile) */
         for (int i = 0; i < l->nworks; i++) {
             const yc_work *x = l->works[i];
@@ -59,9 +94,7 @@ yc_wait yc_work_waits(const yc_lead *l, const yc_work *w) {
             if (!(x->flags & YC_WORKF_TAKEN) && decides(l, x) == YC_FOR_LEAD) whose = YC_FOR_LEAD;
         }
         if (back >= YC_WORK_PILE) return (yc_wait){ whose, YC_WAIT_PILE, 0 };
-        if (l->crowded || yc_lead_running(l) >= (l->together > 0 ? l->together : 1)) return (yc_wait){ YC_FOR_ITEM, YC_WAIT_ROOM, 0 };
-        for (int i = 0; i < l->nworks; i++) if (running(l->works[i]) && clash(w, l->works[i])) return (yc_wait){ YC_FOR_ITEM, YC_WAIT_CLASH, l->works[i]->id };
-        return (yc_wait){ YC_FOR_APP, YC_WAIT_NOW, 0 };
+        return in_its_turn(l, w);
     }
     case YC_WORK_BACK: return (yc_wait){ decides(l, w), YC_WAIT_JUDGE, 0 };
     case YC_WORK_STUCK: return (yc_wait){ decides(l, w), YC_WAIT_STUCK, 0 };
@@ -75,19 +108,56 @@ yc_work *yc_lead_next(const yc_lead *l) {
     return NULL;
 }
 
-/* not the ideas, not what only waits to be started, looked at or merged: those have their places in the list, and hold nothing up.
- * Nor one that waits for the others to be judged: they are counted */
+/* What waits for the person here is what a list that goes by itself would do next. w passed: another one would begin, if only it were in the main branch
+ * (all that one waits for has passed). w is an idea: another one is to come after it */
+static bool holds_up(const yc_lead *l, const yc_work *w) {
+    if (yc_lead_by_hand(l)) return false;
+    for (int i = 0; i < l->nworks; i++) {
+        const yc_work *x = l->works[i];
+        if (x->state != YC_WORK_QUEUED || (x->flags & YC_WORKF_LATER) || x->gone) continue;
+        bool on = false, passed = true;
+        for (int k = 0; k < x->nafter; k++) {
+            const yc_work *a = yc_lead_work(l, x->after[k]);
+            on |= a == w;
+            passed &= a && a->state == YC_WORK_DONE;
+        }
+        if (on && (passed || w->state == YC_WORK_IDEA)) return true;
+    }
+    return false;
+}
+
+/* not the ideas, not what only waits to be started, looked at or merged: those have their places in the list (but where one holds
+ * another up: nobody would tell the person why nothing goes on). Nor one that waits for the others to be judged: they are counted */
 bool yc_work_asks(const yc_lead *l, const yc_work *w) {
     const yc_wait q = yc_work_waits(l, w);
     if (q.whom != YC_FOR_PERSON) return false;
     switch (q.why) {
-    case YC_WAIT_YES: case YC_WAIT_LATER: case YC_WAIT_START: case YC_WAIT_PILE: case YC_WAIT_LOOK: case YC_WAIT_MERGE: return false;
+    case YC_WAIT_LATER: case YC_WAIT_START: case YC_WAIT_PILE: case YC_WAIT_PAUSE: return false;
+    case YC_WAIT_YES: case YC_WAIT_LOOK: case YC_WAIT_MERGE: return holds_up(l, w);
     default: return true;
     }
 }
 
 int yc_lead_for_person(const yc_lead *l) {
     int n = 0;
-    for (int i = 0; i < l->nworks; i++) n += yc_work_asks(l, l->works[i]);
+    bool more = false;   /* some would have started */
+    for (int i = 0; i < l->nworks; i++) {
+        n += yc_work_asks(l, l->works[i]);
+        more |= yc_work_waits(l, l->works[i]).why == YC_WAIT_PAUSE;
+    }
+    return n + (more && yc_lead_paused(l) == YC_LEAD_BROKEN);
+}
+
+int yc_lead_asked(const yc_lead *l) {
+    int n = 0;
+    for (int i = 0; i < l->nworks; i++) n += yc_work_waits(l, l->works[i]).why == YC_WAIT_PERMIT;
     return n;
+}
+
+bool yc_lead_rests(const yc_lead *l) {
+    for (int i = 0; i < l->nworks; i++) {
+        const yc_wait q = yc_work_waits(l, l->works[i]);
+        if (q.whom == YC_FOR_LEAD || q.whom == YC_FOR_WORKER || q.whom == YC_FOR_APP || q.why == YC_WAIT_ROOM || q.why == YC_WAIT_CLASH) return false;
+    }
+    return true;
 }

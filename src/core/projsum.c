@@ -3,6 +3,7 @@
  * marks its project; at the end of the loop's turn (a uv_check) each marked project is counted again, its threads walked
  * once, and sent only when something it says changed. */
 #include "core/core_internal.h"
+#include "core/lead/leads.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -57,6 +58,9 @@ static void count(yc_project *p) {
     int run = 0, wait = 0, review = 0, err = 0, listed = 0, all_wait = 0;
     sent_wait sent[SENT_WAITING];
     int nsent = sent_waiting(p, sent, &all_wait);
+    int64_t keeper = 0;
+    const int of_list = yc_lead_waiting(p->id, &keeper);   /* what waits of its list of work is its main conversation's; with none, it is only counted */
+    if (!of_list) keeper = 0;
     const yc_thread *list[4 * YC_DOCK_ASKS];
     char kinds[4 * YC_DOCK_ASKS];
     int nlist = 0;
@@ -67,7 +71,7 @@ static void count(yc_project *p) {
         int from = nlist;
         for (const yc_thread *t = CORE.threads; t; t = t->next) {
             if (t->project != p->id || !counted(t)) continue;
-            bool w = t->pending > 0 || drives_waiting(sent, nsent, t), e = !w && t->status == TH_ERROR, u = running(t) && !w, r = !w && to_review(t);
+            bool w = t->pending > 0 || t->id == keeper || drives_waiting(sent, nsent, t), e = !w && t->status == TH_ERROR, u = running(t) && !w, r = !w && to_review(t);
             if (pass == 0) {
                 run += u;
                 wait += t->pending > 0 ? t->pending : 0;
@@ -94,7 +98,7 @@ static void count(yc_project *p) {
         }
         for (int k = from; k < nlist; k++) kinds[k] = pass_kind[pass];
     }
-    wait += all_wait;
+    wait += all_wait + of_list;
     int more = listed - nlist;   /* those past YC_DOCK_ASKS of their kind */
     yb_buf b = { 0 };
     for (int i = 0; i < nlist; i++) {

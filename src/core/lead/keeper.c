@@ -86,7 +86,7 @@ char *yc_lead_delta(yc_thread *t) {
     if (part)
         out = yb_printf("[From ycode: the person has this conversation keep the project's list of work. This is not a message of the person. What follows is your part in "
                         "it: it holds from here on, in place of how you worked here before.\n\n%s\n## The list, as it is now\n\n%s]\n\n", part, now);
-    else if (was ? news != NULL : l->nworks || t->session) {
+    else if (was ? news != NULL : l->nworks || t->session || yc_lead_by_hand(l)) {   /* (its part says how a list goes on as people have it: by itself) */
         const bool lines = news && strlen(news) <= NEWS_MOST;
         out = yb_printf("[From ycode: %s It is not a message of the person.\n%s]\n\n", lines ? "the list of work is other than when you last saw it." : "the list of work, as it is now.", lines ? news : now);
     }

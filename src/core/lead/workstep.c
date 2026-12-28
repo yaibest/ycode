@@ -23,6 +23,20 @@ yc_work *yc_lead_add(yc_lead *l, int64_t id) {
     return l->works[l->nworks++] = w;
 }
 
+/* to the place-th of those that come next (1: the next; ideas and those put off are not counted); past the last: behind it */
+static void move(yc_lead *l, yc_work *w, int place) {
+    int from = 0, to = -1, seen = 0;
+    while (l->works[from] != w) from++;
+    memmove(&l->works[from], &l->works[from + 1], (size_t)(l->nworks - from - 1) * sizeof l->works[0]);
+    for (int i = 0; i < l->nworks - 1 && seen < place; i++) {
+        if (l->works[i]->state != YC_WORK_QUEUED || (l->works[i]->flags & YC_WORKF_LATER)) continue;
+        to = ++seen == place ? i : i + 1;
+    }
+    if (to < 0) to = from;   /* (it is the only one) */
+    memmove(&l->works[to + 1], &l->works[to], (size_t)(l->nworks - 1 - to) * sizeof l->works[0]);
+    l->works[to] = w;
+}
+
 yc_work *yc_lead_hand(yc_lead *l, int64_t id, int64_t thread, bool stays) {
     yc_work *w = yc_lead_add(l, id);
     if (!w) return NULL;
@@ -30,6 +44,7 @@ yc_work *yc_lead_hand(yc_lead *l, int64_t id, int64_t thread, bool stays) {
     w->flags = YC_WORKF_TELL;
     *(stays ? &w->thread : &w->was) = thread;
     yc_work_on(l, w, stays ? YC_WE_HANDED : YC_WE_GO);
+    if (!stays && yc_lead_mode(l) != YC_LEAD_HAND) { move(l, w, 1); yc_lead_places(l); }   /* (it was in the middle of it: before those not begun yet) */
     return w;
 }
 
@@ -73,6 +88,54 @@ void yc_lead_ask_anew(yc_lead *l) {
         w->changed |= (w->flags & (YC_WORKF_NUDGED | YC_WORKF_SILENT)) != 0;
         ask_anew(w);
     }
+}
+
+/* ---- how the list goes on ---- */
+
+static bool stop_told(yc_lead *l) {   /* those told to start that have not */
+    bool any = false;
+    for (int i = 0; i < l->nworks; i++) {
+        yc_work *w = l->works[i];
+        if (w->state != YC_WORK_QUEUED || !(w->flags & YC_WORKF_GO)) continue;
+        w->flags &= ~(unsigned)YC_WORKF_GO;
+        w->changed = any = true;
+    }
+    return any;
+}
+
+bool yc_lead_go_by(yc_lead *l, int mode) {
+    if (l->mode == mode && !yc_lead_paused(l)) return false;
+    l->mode = mode;
+    l->paused = false;
+    l->nstuck = 0;
+    l->changed = true;
+    if (mode == YC_LEAD_HAND) stop_told(l);
+    else {   /* those that were told to start come first, as they stand */
+        yc_work *told[YC_WORKS_MAX];
+        int n = 0;
+        for (int i = 0; i < l->nworks; i++) if (l->works[i]->state == YC_WORK_QUEUED && (l->works[i]->flags & YC_WORKF_GO)) told[n++] = l->works[i];
+        for (int i = 0; i < n; i++) move(l, told[i], i + 1);
+        yc_lead_places(l);
+    }
+    return true;
+}
+
+bool yc_lead_pause(yc_lead *l, bool stop) {
+    const bool told = stop && stop_told(l), paused = stop && l->mode != YC_LEAD_HAND;   /* (by hand nothing starts by itself: there is only what was told to) */
+    if (l->paused == paused && (stop || l->nstuck < YC_LEAD_ROW)) return told;
+    l->paused = paused;
+    if (!stop) l->nstuck = 0;
+    l->changed = true;
+    return true;
+}
+
+/* One of a list that goes by itself is held up. Another one, and none was back in between: what holds them up is not theirs alone (its agent is not logged in, the network is gone, the
+ * setup is broken), and the next would end so too. The same one again counts once (YC_WORK_FAILS); one that the main conversation stopped is not held up by anything */
+static void in_a_row(yc_lead *l, const yc_work *w) {
+    if (w->stopping || yc_lead_mode(l) == YC_LEAD_HAND || l->nstuck == YC_LEAD_ROW) return;
+    for (int i = 0; i < l->nstuck; i++) if (l->stuck[i] == w->id) return;
+    l->stuck[l->nstuck++] = w->id;
+    l->changed = true;
 }
 
 /* the others need not wait for it any more: it is merged; or it will not be there, and what they were to do on it is to be thought over */
@@ -144,6 +207,8 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         if (s != YC_WORK_DOING || w->making || taken || halted || untold) return false;
         now_is(w, YC_WORK_BACK);
         w->flags &= ~(unsigned)(YC_WORKF_LOOSE | YC_WORKF_URGED);   /* (LOOSE: whoever looked at it says so anew) */
+        l->changed |= l->nstuck != 0;
+        l->nstuck = 0;
         break;
     case YC_WE_URGE:
         if (s != YC_WORK_DOING || w->making || taken || halted || untold || (w->flags & (YC_WORKF_LOOSE | YC_WORKF_URGED))) return false;
@@ -154,6 +219,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         now_is(w, YC_WORK_STUCK);
         w->flags &= ~(unsigned)YC_WORKF_URGED;
         w->fails++;
+        in_a_row(l, w);
         break;
     case YC_WE_HALT:
         if (s != YC_WORK_DOING || w->making || taken || halted) return false;
@@ -210,7 +276,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         if (!w->thread || yc_work_over(s)) return false;
         if (untold && !w->was) w->was = w->thread;   /* (handed over and gone: whoever does it now begins from what is known of it) */
         w->thread = 0;
-        if (waits) { now_is(w, YC_WORK_QUEUED); w->flags |= YC_WORKF_LATER; }   /* (nothing is held up by that: another one does it, once they say so) */
+        if (waits) { now_is(w, YC_WORK_QUEUED); w->flags = (w->flags | YC_WORKF_LATER) & ~(unsigned)YC_WORKF_LOOSE; }   /* (nothing is held up by that: another one does it, once they say so) */
         else if (s == YC_WORK_DOING || s == YC_WORK_CHECK) now_is(w, YC_WORK_STUCK);
         w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_WAITS | YC_WORKF_URGED);
         break;
@@ -253,21 +319,7 @@ static void put_said(yc_work *w, const yc_change *c) {
     w->untold |= YC_WH_SAID;
 }
 
-/* to the place-th of those that come next (1: the next; ideas and those put off are not counted); past the last: behind it */
-static void move(yc_lead *l, yc_work *w, int place) {
-    int from = 0, to = -1, seen = 0;
-    while (l->works[from] != w) from++;
-    memmove(&l->works[from], &l->works[from + 1], (size_t)(l->nworks - from - 1) * sizeof l->works[0]);
-    for (int i = 0; i < l->nworks - 1 && seen < place; i++) {
-        if (l->works[i]->state != YC_WORK_QUEUED || (l->works[i]->flags & YC_WORKF_LATER)) continue;
-        to = ++seen == place ? i : i + 1;
-    }
-    if (to < 0) to = from;   /* (it is the only one) */
-    memmove(&l->works[to + 1], &l->works[to], (size_t)(l->nworks - 1 - to) * sizeof l->works[0]);
-    l->works[to] = w;
-}
-
-static void given(yc_work *w, yc_change *c) {   /* what ADD and CHANGE have in common (after: its caller's) */
+static void given(yc_work *w, yc_change *c) {   /* what ADD and CHANGE have in common (after, later: its caller's) */
     if (c->has & YC_WH_TITLE) yc_work_name(w, c->title);
     if (c->has & YC_WH_DONE) yb_replace(&w->done, c->done);
     if (c->has & YC_WH_BRIEF) yb_replace(&w->brief, c->brief);
@@ -280,7 +332,9 @@ static void given(yc_work *w, yc_change *c) {   /* what ADD and CHANGE have in c
 
 void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now) {
     int64_t added[YC_WORK_CHANGES];
-    int nadded = 0;
+    int nadded = 0, first = 0;   /* first: of those it starts */
+    if (c->run == YC_RUN_HAND || c->run == YC_RUN_AUTO) yc_lead_go_by(l, c->run == YC_RUN_AUTO ? YC_LEAD_AUTO : YC_LEAD_HAND);
+    else if (c->run) yc_lead_pause(l, c->run == YC_RUN_STOP);
     for (int i = 0; i < c->n; i++) {   /* (all of them first: one may wait for a later one) */
         yc_change *x = &c->c[i];
         if (x->kind != YC_WC_ADD) continue;
@@ -291,6 +345,7 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now) {
         w->created = now;
         given(w, x);
         if (x->found) { w->source = YC_WORK_SAID; w->state = YC_WORK_QUEUED; }
+        if (x->later) yc_work_on(l, w, YC_WE_LATER);   /* (an idea waits for them as it is) */
     }
     for (int i = 0; i < c->n; i++) {
         yc_change *x = &c->c[i];
@@ -304,9 +359,11 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now) {
             if (x->found && (w->source == YC_WORK_ADDED || w->source == YC_WORK_AGREED)) w->source = YC_WORK_SAID;
             if (x->found) yc_work_on(l, w, YC_WE_YES);
             if (x->has & YC_WH_WHO) yc_work_on(l, w, YC_WE_AGAIN);
+            if (x->has & YC_WH_LATER) yc_work_on(l, w, x->later ? YC_WE_LATER : YC_WE_READY);
             if (x->has & YC_WH_PLACE) move(l, w, x->place);
             /* fall through */
         case YC_WC_ADD:
+            if (x->has == YC_WH_SAME) break;
             w->changed = true;
             if (!(x->has & YC_WH_AFTER)) break;
             memcpy(w->after, x->after, sizeof w->after);
@@ -319,7 +376,10 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now) {
             if (x->pass) yb_replace(&w->watch, x->why);
             if (yc_work_on(l, w, x->pass ? YC_WE_PASS : YC_WE_RETURN) && yc_work_over(w->state)) w->ended = now;
             break;
-        case YC_WC_START: if (!yc_work_on(l, w, YC_WE_GO) && !yc_work_on(l, w, YC_WE_READY)) yc_work_on(l, w, YC_WE_AGAIN); break;   /* (READY: one that waits for their word goes on itself) */
+        case YC_WC_START:
+            if (!yc_work_on(l, w, YC_WE_GO) && !yc_work_on(l, w, YC_WE_READY)) yc_work_on(l, w, YC_WE_AGAIN);   /* (READY: one that waits for their word goes on itself) */
+            if (w->state == YC_WORK_QUEUED && yc_lead_mode(l) != YC_LEAD_HAND) move(l, w, ++first);   /* (all of them start there: told to, it is the next) */
+            break;
         case YC_WC_DROP: if (yc_work_on(l, w, YC_WE_DROP)) w->ended = now; break;
         default: break;
         }
