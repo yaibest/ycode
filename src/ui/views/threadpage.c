@@ -289,10 +289,10 @@ const char *ui_threadpage_test_drew(bool *launcher_shown) { *launcher_shown = la
 int ui_threadpage_test_squeezed(void) { return kit_split_test_squeezed("c-panel"); }
 float ui_threadpage_test_squeeze_span(void) { return kit_split_test_span("c-panel"); }
 
-float ui_main_width(cui_ctx *ui) {   /* the main card's width: C's as laid out last frame, else from the window less the sidebar */
-    float vw = cui_viewport_size(ui).x;
-    float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : KIT_PANEL_WIDTH) : 0;
-    float w = vw - side - KIT_MARGIN - KIT_GAP / 2;
+float ui_main_width(cui_ctx *ui) {   /* the main card's width: C's and the workbench's as laid out last frame, else what the window has beside the rail and the sidebar (chrome.c's split) */
+    const float rail = ui_dock_rail_width(ui), vw = cui_viewport_size(ui).x - rail;
+    const bool beside = M.sidebar_shown && !ui_sidebar_floats(ui, rail);
+    const float w = beside ? vw - (M.sidebar_width > 0 ? M.sidebar_width : KIT_PANEL_WIDTH) - KIT_MARGIN - KIT_GAP / 2 : vw - 2 * KIT_MARGIN;
     cui_rect laid = ui_lay()->thread_page ? cui_get_rect(ui, cui_make_id(ui, "c-card")) : (cui_rect){ 0 };
     return laid.w > 0 && laid.w < w + 1 ? laid.w : w;
 }
