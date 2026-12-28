@@ -117,9 +117,10 @@ static char *show(const char *repo, const char *rev, const char *path) {
     char *spec = yb_printf("%s:%s", rev, path);
     char *argv[] = { "git", "show", spec, NULL };
     char *text = NULL;
-    if (yb_run(repo, argv, NULL, &text, YC_DIFF_MAX_FILE) != 0) { free(text); text = NULL; }
+    size_t n = 0;   /* (its real length: a NUL is what makes it binary) */
+    if (yb_run_bytes(repo, argv, &text, &n, YC_DIFF_MAX_FILE) != 0) { free(text); text = NULL; }
     free(spec);
-    if (text && looks_binary(text, strlen(text))) { free(text); text = yb_strdup("(binary file)"); }
+    if (text && looks_binary(text, n)) { free(text); text = yb_strdup("(binary file)"); }
     return text;
 }
 
@@ -822,6 +823,27 @@ void yc_git_file(const char *repo, const char *a, const char *b, const char *pat
     char *index = show(repo, "", path);
     if (index && (!*old_text || strcmp(index, *old_text))) *index_text = index;
     else free(index);
+}
+
+uint8_t *yc_git_bytes(const char *repo, const char *rev, const char *path, size_t max, size_t *n, int *why) {
+    char *out = NULL;
+    *n = 0;
+    *why = YC_BYTES_OK;
+    if (!rev) {
+        char *full = yb_printf("%s/%s", repo, path);
+        int e = 0;
+        out = yb_fs_read_err(full, max, n, &e);
+        free(full);
+        if (!out) *why = e == UV_EFBIG ? YC_BYTES_LARGE : e == UV_ENOENT || e == UV_ENOTDIR ? YC_BYTES_NONE : YC_BYTES_FAILED;
+        return (uint8_t *)out;
+    }
+    char *spec = yb_printf("%s:%s", rev, path);
+    char *argv[] = { "git", "cat-file", "blob", spec, NULL };
+    int rc = yb_run_bytes(repo, argv, &out, n, max);
+    free(spec);
+    if (rc != 0) { free(out); out = NULL; *n = 0; *why = rc < 0 ? YC_BYTES_FAILED : YC_BYTES_NONE; }
+    else if (!out) *why = YC_BYTES_LARGE;
+    return (uint8_t *)out;
 }
 
 /* ---- a worktree's start, its carried changes, its ignored files (worktree step 3) ---- */

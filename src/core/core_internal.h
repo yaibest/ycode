@@ -1164,6 +1164,9 @@ void yc_emit_usage(yc_thread *t);   /* the context as last said (t->usage), when
  * (never left half made), yc_wt_settled(t, false), the thread kept with the reason until retried or moved to the folder */
 void yc_wt_create(yc_thread *t, const char *opts, const char *message);
 void yc_wt_back(yc_thread *t, int what, bool with_changes);
+#define YC_IMAGE_FILE_MAX (20u << 20)      /* files.c: a picture's file read to be decoded, at most; past it: too large, said */
+char *yc_image_blob(uint8_t *bytes, size_t got, int want, size_t *n, char **err);   /* files.c: its bytes (taken) decoded, as RK_IMAGE's; NULL and *err */
+bool yc_safe_rel(const char *rel);         /* files.c: a path that stays in its folder */
 void yc_git_changed_at(const char *repo);   /* jobs.c: a folder's git resources computed again (it changed) */   /* step 5: YC_WT_APPLY, _UPDATE, _MERGE_ABORT */   /* opts: JSON (worktree.c), NULL the defaults; message: the branch's name from it */
 void yc_wt_cancel(yc_thread *t);        /* a stop while it is made */
 void yc_wt_command(yc_thread *t, int what);   /* CMD_WORKTREE: YC_WT_RETRY, YC_WT_IN_PROJECT */

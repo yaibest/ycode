@@ -154,6 +154,7 @@ core-unreadable = The file could not be read.
 core-link-broken = The symbolic link points at something that is not there.
 core-image-unsupported = Not a picture shown here (PNG and JPEG are).
 core-image-too-large = The picture is too large to show.
+core-image-broken = The picture is damaged, or too large to show.
 core-write-failed = Could not write { $a }.
 core-write-failed-why = Could not write { $a }: { $b }.
 core-not-git = Not a git repository, or git is not installed.

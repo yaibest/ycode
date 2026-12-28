@@ -3066,6 +3066,15 @@ rm -f "$WORK/proj/pic.png"
 if grep -q "selftest: imgpreview shown=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a picture's preview decoded by the core"
 else echo "FAIL  picture preview"; grep "selftest: imgpreview\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+# plan 32 C1: changed pictures in the diff: before and after, beside each other or under a divider; what is not a picture said (shots diffpic-*)
+"$PY" -I "$ROOT/tests/make_pictures.py" "$WORK/proj/art" before && git -C "$WORK/proj" add art && git -C "$WORK/proj" -c user.email=t@t -c user.name=t commit -qm art
+"$PY" -I "$ROOT/tests/make_pictures.py" "$WORK/proj/art" after; cp "$ROOT/tests/unit/data/images/r16.jpg" "$WORK/proj/art/new.jpg"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DIFFPIC=1 "$BIN" 2>&1)
+if grep -q "selftest: diffpic right=6 of 6" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
+then echo "ok    changed pictures in the diff: before and after"
+else echo "FAIL  changed pictures in the diff"; grep "selftest: diffpic\|Sanitizer\|gave up\|share id" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+git -C "$WORK/proj" checkout -q -- art; rm -f "$WORK/proj/art/new.jpg"
 # worktree step 6: run.json's setup asked for, run in the new worktree before the agent; a failing one's card, gone on
 # without it (shot wt-setup-failed)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

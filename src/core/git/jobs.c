@@ -163,13 +163,47 @@ char *yc_res_difffile(const char *root, yc_rkey key, const char *extra, size_t *
     return yb_buf_take(&out);
 }
 
+/* RK_DIFFIMAGE: a picture before and after (proto/msg.h) */
+char *yc_res_diffimage(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    const char *path = key.path ? key.path : "";
+    if (!*path || !yc_safe_rel(path)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
+    char *a, *b, *side[2] = { NULL, NULL };
+    size_t len[2] = { 0, 0 };
+    int kind[2];
+    split_refs(extra, &a, &b);
+    for (int i = 0; i < 2; i++) {
+        size_t got = 0;
+        int why;
+        char *wrong = NULL;
+        uint8_t *bytes = yc_git_bytes(root, i ? b : a ? a : "HEAD", path, YC_IMAGE_FILE_MAX, &got, &why);
+        if (bytes) side[i] = yc_image_blob(bytes, got, YC_DIFFIMAGE_SIDE, &len[i], &wrong);   /* (takes the bytes) */
+        else if (why != YC_BYTES_NONE) wrong = yb_strdup(why == YC_BYTES_LARGE ? YC_T("core-image-too-large") : YC_T("core-unreadable"));
+        if (wrong) { side[i] = wrong; len[i] = strlen(wrong); }
+        kind[i] = wrong ? YC_DIFFIMAGE_WHY : side[i] ? YC_DIFFIMAGE_PICTURE : YC_DIFFIMAGE_NONE;
+    }
+    free(a);
+    free(b);
+    char head[96];
+    size_t hn = (size_t)yb_snprintf(head, sizeof head, "%d\t%zu\t%d\t%zu\n", kind[0], len[0], kind[1], len[1]);
+    char *out = malloc(hn + len[0] + len[1] + 1);
+    if (!out) { free(side[0]); free(side[1]); *err = yb_strdup(YC_T("core-image-too-large")); return NULL; }
+    memcpy(out, head, hn);
+    if (len[0]) memcpy(out + hn, side[0], len[0]);
+    if (len[1]) memcpy(out + hn + len[0], side[1], len[1]);
+    *n = hn + len[0] + len[1];
+    out[*n] = 0;
+    free(side[0]);
+    free(side[1]);
+    return out;
+}
+
 /* a repository changed (a commit, a stage, files put back): its git resources are computed again */
 static void git_changed(const char *repo);
 void yc_git_changed_at(const char *repo) { git_changed(repo); }
 
 static void git_changed(const char *repo) {
     int64_t root = yc_root_of(repo);
-    int kinds[] = { RK_GITSTATUS, RK_CHANGES, RK_DIFFFILE, RK_MARKS, RK_REPOS, RK_BLAME, RK_TREE };
+    int kinds[] = { RK_GITSTATUS, RK_CHANGES, RK_DIFFFILE, RK_DIFFIMAGE, RK_MARKS, RK_REPOS, RK_BLAME, RK_TREE };
     for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) yc_res_invalidate_root(kinds[i], root);
     yc_lead_git_moved(root);   /* plan 30: something of a list may be merged */
 }

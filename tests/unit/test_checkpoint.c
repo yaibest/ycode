@@ -43,6 +43,31 @@ static bool has(const seen_files *s, const char *want) {
     return false;
 }
 
+/* yc_git_bytes (RK_DIFFIMAGE's): a picture with NULs in it whole, at a commit and in the working tree; too large; not there */
+static void pictures(const char *dir) {
+    char *repo = yb_printf("%s/pic", dir), *cmd = yb_printf("mkdir pic && cd pic && git init -q && cp '%s/tests/unit/data/images/t.png' a.png && cp a.png gone.png && git add . && "
+                                                             "git -c user.email=t@t -c user.name=t commit -qm init && printf 'no picture' > a.png && rm gone.png", YCODE_SOURCE_DIR);
+    CHECK(sh(dir, cmd));
+    free(cmd);
+    size_t n = 0, m = 0;
+    int why = -1;
+    uint8_t *b = yc_git_bytes(repo, "HEAD", "a.png", 1u << 20, &n, &why);
+    CHECK(b && why == YC_BYTES_OK && n > 8 && !memcmp(b, "\x89PNG", 4));
+    free(b);
+    b = yc_git_bytes(repo, NULL, "a.png", 1u << 20, &m, &why);
+    CHECK(b && why == YC_BYTES_OK && m == 10);
+    free(b);
+    CHECK(!yc_git_bytes(repo, "HEAD", "a.png", 16, &n, &why) && why == YC_BYTES_LARGE && !n);
+    CHECK(!yc_git_bytes(repo, NULL, "a.png", 4, &n, &why) && why == YC_BYTES_LARGE);
+    CHECK(!yc_git_bytes(repo, "HEAD", "none.png", 16, &n, &why) && why == YC_BYTES_NONE);
+    CHECK(!yc_git_bytes(repo, NULL, "gone.png", 16, &n, &why) && why == YC_BYTES_NONE);
+    char *was, *now, *index;   /* one file's texts: a NUL at its ninth byte is seen in the commit's too */
+    yc_git_file(repo, NULL, NULL, "gone.png", &was, &now, &index);
+    CHECK(was && !strcmp(was, "(binary file)") && !now && !index);
+    free(was); free(now); free(index);
+    free(repo);
+}
+
 static void changes(const char *dir) {
     char *repo = yb_printf("%s/ch", dir);
     CHECK(sh(dir, "mkdir ch && cd ch && git init -q && printf 'a1\\n' > mod.txt && printf 's1\\n' > staged.txt && printf 'b1\\n' > both.txt && "
@@ -134,6 +159,7 @@ void test_checkpoint(void) {
     free(names);
     same_second(dir);
     changes(dir);
+    pictures(dir);
     char *rm = yb_printf("rm -rf '%s'", dir);
     sh("/", rm);
     free(rm);

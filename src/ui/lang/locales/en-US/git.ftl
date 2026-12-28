@@ -59,6 +59,9 @@ git-new-file = (new file)
 git-deleted = (deleted)
 git-before-turn = Before the turn
 git-after-turn = After the turn
+# a changed file that is not text (and not a picture that can be shown)
+git-binary = Not a text file
+git-binary-desc = It changed, but what is in it cannot be compared here.
 # a diff's folded row (CUI's cui_strings): one hidden line; more, "%d" the count (kept as written: CUI puts the number there)
 git-write-message = Write it with AI
 git-open-pr = Open a pull request…

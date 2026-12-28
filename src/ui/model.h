@@ -540,6 +540,7 @@ bool model_agent_changed(const ui_paths *ac, const char *path);
 void model_changes_use(int prio);
 void model_changes_point(void);   /* M.diff_* from the copy held, after diff_thread or diff_turn changed */
 const ui_diff_text *model_diff_text(const ui_diff_file *f, int prio);   /* NULL until it is in */
+void model_changes_of(int64_t *id, int *n);   /* whose changes the diff shows: RK_CHANGES' id and n */
 #define UI_DRAFT_CAP 16384
 char *ui_draft(ui_thread *t);             /* S4: the thread's composer text, allocated (UI_DRAFT_CAP) when first asked for */
 bool ui_draft_has(const ui_thread *t);    /* it has text (nothing allocated to tell) */

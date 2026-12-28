@@ -64,6 +64,7 @@ YC_RES_COMPUTE(yc_res_branches);     /* core/git/jobs.c */
 YC_RES_COMPUTE(yc_res_repos);        /* core/git/jobs.c */
 YC_RES_COMPUTE(yc_res_changes);      /* core/git/jobs.c */
 YC_RES_COMPUTE(yc_res_difffile);     /* core/git/jobs.c */
+YC_RES_COMPUTE(yc_res_diffimage);
 YC_RES_COMPUTE(yc_res_runconfigs);   /* core/term/termhost.c */
 YC_RES_COMPUTE(yc_res_dir);          /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_file);         /* core/fs/files.c */

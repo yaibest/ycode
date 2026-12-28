@@ -1387,6 +1387,8 @@ static void difftext_free(void *data) {
     free(d);
 }
 
+void model_changes_of(int64_t *id, int *n) { *id = changes_target(); *n = changes_n(); }
+
 const ui_diff_text *model_diff_text(const ui_diff_file *f, int prio) {
     if (!f || !changes_target()) return NULL;
     diff_lex_poll();   /* U11: colors that came from the thread */

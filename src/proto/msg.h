@@ -515,6 +515,8 @@ enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 
 enum { YC_TREE_TOOL = 1, YC_TREE_FOUND = 2, YC_TREE_ENTERED = 3 };   /* how a worktree came to be attached: made with ycode's tool; found
                                                                       * made by its agent; its agent went into one made elsewhere */
 #define YC_TURN_TREE (-1)   /* RK_CHANGES', RK_DIFFFILE's and RK_WTSUMMARY's n: id is a registered worktree (EV_TREES' id) */
+#define YC_DIFFIMAGE_SIDE 1400   /* two of them are at most what one RK_IMAGE may be (15.7 MB of pixels) */
+enum { YC_DIFFIMAGE_NONE, YC_DIFFIMAGE_PICTURE, YC_DIFFIMAGE_WHY };   /* RK_DIFFIMAGE's kinds: there is no such file on that side; a picture; a text */
 #define YC_TURN_FOLDER (-2)   /* RK_CHANGES' and RK_DIFFFILE's n: id is a row of RK_TURNFOLDERS: what that turn changed in that folder */
 #define YC_QUEUE 16            /* messages a thread queues; past it, refused with a toast */
 #define YC_STOP_GRACE 15.0     /* seconds a stop may take before the thread is called unresponsive (YCODE_STOP_GRACE in tests) */
@@ -942,6 +944,9 @@ enum {
                           its report whole, log: [... as rows above, the first first] */
     RK_CRONNEXT,       /* path a schedule (five fields of cron): "t1 t2 t3", when it would run next by this computer's clock (Unix s; fewer:
                           it is over then), "" never, "-" it is not a schedule (core/bot/auto.c) */
+    RK_DIFFIMAGE,      /* plan 32 C1 (core/git/jobs.c): id, n and path as RK_DIFFFILE's, of a picture (PNG, JPEG): it before and after, "kind \t length
+                          \t kind \t length" and a newline, then the two of those lengths, each YC_DIFFIMAGE_*: a picture as RK_IMAGE's (its longer
+                          side at most YC_DIFFIMAGE_SIDE), or why it cannot be shown (a message id) */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

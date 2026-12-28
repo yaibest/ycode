@@ -523,9 +523,11 @@ int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active);
 float ui_tabs_pseudo_width(cui_ctx *ui, const char *title);   /* tabs.c: its width and the gap after it */
 /* look/pictures.c: a picture of a folder (RK_IMAGE, decoded by the core) as a texture, its longer side at
  * most `side` pixels; w, h: its size in the file. Kept while drawn, within a budget */
-enum { UI_PIC_LOADING = 0, UI_PIC_READY, UI_PIC_ERROR };
+enum { UI_PIC_LOADING = 0, UI_PIC_READY, UI_PIC_ERROR, UI_PIC_NONE /* (ui_diff_pictures: no such file on that side) */ };
 typedef struct { int state; cui_texture tex; int w, h; const char *error; double since; } ui_picture;
 ui_picture ui_picture_use(cui_ctx *ui, int64_t root, const char *path, int side, int prio);
+/* a changed picture before [0] and after [1] (RK_DIFFIMAGE: id and n as RK_DIFFFILE's); false: on their way */
+bool ui_diff_pictures(cui_ctx *ui, int64_t id, int n, const char *path, ui_picture out[2]);
 ui_picture ui_project_picture(cui_ctx *ui, int64_t project, int side, int prio);   /* batch 14 D6: RK_PROJECT_ICON as a texture */
 size_t ui_project_pictures_bytes(int *count);   /* their textures' pixels, how many (the metrics) */
 void ui_pictures_frame(void);                 /* each frame, before the views */
@@ -912,6 +914,7 @@ void ui_search_replaced(const yc_msg *m);                     /* EV_REPLACED */
 int ui_search_test_replaced(void);
 void ui_search_test_replace(int64_t root, const char *repl);
 bool ui_git_test_stage(int i, bool staged);   /* gitview.c, self test */
+int ui_git_test_pictures(kit_compare **c);   /* self test: the sides of a changed picture drawn last frame (1 before, 2 after), 4 said to be no text; its state */
 void ui_git_test_pick(int pick, float *seen_min, bool *mixed);   /* self test: show a partly staged file's other part (-1 only report); how faint its diff got since, whether the file was shown partly staged */
 void ui_tabs_test_pick(int i);                 /* tabs.c, self test: the tab as clicked in its strip */
 cui_rect ui_chrome_test_env_rect(void);       /* chrome.c, self test: the status bar's environment part, last frame */

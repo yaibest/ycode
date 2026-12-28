@@ -5347,6 +5347,45 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_DIFFPIC") && yb_now() - S.step_t > 1.5) {
+            /* plan 32 C1: changed pictures in the diff (tests/run.sh makes them): one drawn again, one of another size, a new one, one that is
+             * gone, one that is none, and a file that is not text: which sides are drawn (shots diffpic-<n>, -over: the divider) */
+            static const struct { const char *path; int sides; } P[] = {
+                { "art/same.png", 3 }, { "art/size.png", 3 }, { "art/new.jpg", 2 }, { "art/gone.png", 1 }, { "art/broken.png", 1 }, { "art/data.bin", 4 } };
+            enum { NP = sizeof P / sizeof P[0] };
+            static int phase, k, right;
+            static double at;
+            kit_compare *c;
+            const int seen = ui_git_test_pictures(&c);
+            if (!t) break;
+            if (phase == 0) { ui_load_changes(t, 0); ui_tab_open_diff(t->id, t->root); at = yb_now(); phase = 1; break; }
+            model_changes_use(YC_PRIO_VISIBLE);
+            if (phase == 1) {
+                int found = -1;
+                for (int i = 0; i < M.ndiff; i++) if (!strcmp(M.diff_files[i].path, P[k].path)) found = i;
+                if (STILL_WAITING(found < 0 || M.diff_loading, at, 10)) break;
+                M.diff_selected = found;
+                at = yb_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (yb_now() - at < 0.5 || STILL_WAITING(seen != P[k].sides, at, 10)) break;
+                fprintf(stderr, "selftest: diffpic %s sides=%d\n", P[k].path, seen);
+                right += seen == P[k].sides;
+                char name[32];
+                yb_snprintf(name, sizeof name, "diffpic-%d", k);
+                shot(name);
+                phase = k == 0 ? 3 : 4; break;
+            }
+            if (S.shot_pending) break;
+            if (phase == 3) { c->mode = KIT_COMPARE_DIVIDER; at = yb_now(); phase = 5; break; }
+            if (phase == 5) { if (yb_now() - at < 0.6) break; shot("diffpic-over"); phase = 6; break; }
+            if (phase == 6) { c->mode = KIT_COMPARE_BESIDE; phase = 4; break; }
+            if (++k < NP) { at = yb_now(); phase = 1; break; }
+            fprintf(stderr, "selftest: diffpic right=%d of %d\n", right, NP);
+            clear_env("YCODE_SELFTEST_DIFFPIC");
+            S.step_t = yb_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_IMGPREVIEW") && yb_now() - S.step_t > 1.5) {
             /* U19: a picture in the files panel's preview: decoded by the core (RK_IMAGE), a texture of the picture cache (shot
              * image-preview) */

@@ -153,6 +153,7 @@ core-unreadable = 无法读取这个文件。
 core-link-broken = 这个符号链接指向的东西不存在。
 core-image-unsupported = 这里只能显示 PNG 和 JPEG 图片。
 core-image-too-large = 图片太大，无法显示。
+core-image-broken = 图片已损坏，或者太大显示不了。
 core-write-failed = 无法写入 { $a }。
 core-write-failed-why = 无法写入 { $a }：{ $b }。
 core-not-git = 不是 git 仓库，或者没有安装 git。

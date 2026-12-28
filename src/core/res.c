@@ -62,6 +62,7 @@ static const provider PROVIDERS[] = {
     { RK_AGENTCHG, YC_LANE_GIT, true, yc_res_agentchg, NULL, WATCH_ROOT, ID_THREAD_FOLDER, 1000 },
     { RK_CHANGES, YC_LANE_GIT, true, yc_res_changes, NULL, WATCH_ROOT, ID_THREAD_FOLDER, 3000 },   /* V4: exact +/- of every changed file (660 ms on 50,000 files) */
     { RK_DIFFFILE, YC_LANE_GIT, true, yc_res_difffile, NULL, WATCH_PARENT_GIT, ID_THREAD_FOLDER, 0 },
+    { RK_DIFFIMAGE, YC_LANE_GIT, true, yc_res_diffimage, NULL, WATCH_PARENT_GIT, ID_THREAD_FOLDER, 500 },   /* plan 32 C1: a picture before and after, decoded */
     /* git's list: on GIT, not BULK, so a long search does not hold quick open up; files come and go often */
     { RK_FILEINDEX, YC_LANE_GIT, true, yc_res_fileindex, NULL, WATCH_ROOT, ID_ROOT, 2000 },
     { RK_SEARCH, YC_LANE_BULK, true, NULL, NULL, WATCH_NONE, ID_ROOT, 0, yc_res_search },
