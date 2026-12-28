@@ -385,7 +385,7 @@ static bool hand_test(ui_thread *t) {
 #define PART_LIST "\n## The list, as it is now\n\n"
 #define ITSELF "Items start by themselves, in this order, one at a time.\n"
 #define NO_PART "[From ycode: you no longer keep this project's list of work"
-#define REMINDS "[From ycode: you keep the list of work: what the person asks here to have done goes on it (set_work), and those who do the items change the files.]\n\n"   /* (each time) */
+#define REMINDS "[From ycode: you keep the list of work: what the person asks here to have done goes on it (set_work), one word changed in a file too, and what they only ask or mention does not: those who do the items change the files.]\n\n"   /* (each time) */
 enum { TOLD = 1, NAMES, SAW, FIRST };   /* where its answers are (the first of all: which of a server's tools it has); then those after KNOWS */
 
 typedef struct { char file[32]; yyjson_doc *doc; } answered;

@@ -1040,7 +1040,7 @@ static void test_handover(const char *dir) {
 /* plan 30: what an agent is given with a message, whole (the driver here only keeps it: nothing is started). The conversation that keeps the list has it said
  * right before the person's words who does the work: after all else that goes in front of them, the conversation so far too; not before a command, not before
  * what ycode itself tells it */
-#define REMINDS "[From ycode: you keep the list of work: what the person asks here to have done goes on it (set_work), and those who do the items change the files.]\n\n"
+#define REMINDS "[From ycode: you keep the list of work: what the person asks here to have done goes on it (set_work), one word changed in a file too, and what they only ask or mention does not: those who do the items change the files.]\n\n"
 static char *given;
 static void keep_prompt(ya_conv *t, const char *text, const ya_files *files) { (void)t; (void)files; yb_replace(&given, text); }
 static bool keep_steer(ya_conv *t, const char *text, const ya_files *files) { (void)t; (void)files; yb_replace(&given, text); return true; }
