@@ -70,6 +70,7 @@
  *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
  *     botcards.c    a bot's cards in its conversation: an automation it made, what it asks its owner
  *     botpage.c     the bot page: its conversation (its header, the others in its menu) beside its panel (overview, one automation, memory, settings)
+ *     sidepage.c    a page with a panel beside its conversation (sidepage.h): where that is and how it opens; the bot page's, the list of work's
  *     roles.c     roles: RK_ROLES (the bots' records too), avatars, the settings' Roles page, a role's card
  *     roleform.c  the fields a role's card and a bot's settings share (roleform.h)
  *     botsettings.c a bot's settings, in its page's panel

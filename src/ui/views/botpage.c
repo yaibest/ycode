@@ -2,39 +2,30 @@
  * pane): its conversation, its header (chat.c asks ui_bot_page_drawing: the bot; which of its conversations, and the others
  * in that name's menu; its agent, its permission, its next run, what waits for its owner), and beside it the bot's panel: the
  * overview (bothome.c) and, from it, one automation's form (bots.c), the memory (botmemory.c) and the settings
- * (botsettings.c), each with a way back. Narrower than BOT_NARROW the open panel covers the conversation. The sidebar's
+ * (botsettings.c), each with a way back. Where the panel is and how it opens: sidepage.c. The sidebar's
  * bot rows (threadlist.c) open it with ui_bot_page_open. The records are the core's (EV_BOT, threads, RK_BOT_HOME). */
 #include "ui/ui_internal.h"
 #include "ui/views/roleform.h"
-#include <ykit/split.h>
+#include "ui/views/sidepage.h"
 #include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
-#define BOT_PANEL_W 340.0f   /* the panel beside the conversation */
-#define BOT_CONV_MIN 440.0f  /* the conversation's least (the composer's row of pickers; threadpage.c's PAGE_MIN) */
-#define BOT_NARROW (BOT_CONV_MIN + BOT_PANEL_W + 1)   /* narrower: the open panel covers the conversation */
 #define CHATS_SHOWN 512      /* a home's conversations in the menu; past them the oldest are left out (said) */
 #define CHAT_ROW 24.0f       /* a menu row */
 #define CHAT_ROWS 14         /* rows of them seen at once: past it the menu's list scrolls */
 
 static struct {
-    bool shut;               /* the panel closed (it opens with the page, unless it would cover the conversation) */
-    bool fresh;              /* the page just opened: its panel's first state from the width */
-    bool covering;           /* the panel covers the conversation now (a chat picked in it: closed, to show it) */
-    int64_t last_bot;        /* the bot whose page was drawn last: another one (or the same come back to) is fresh */
+    ui_side side;            /* its panel's place (side.of the bot) */
     int view;                /* BOT_VIEW_* */
-    float conv_w;            /* the conversation's width this frame (its header leaves out what has no room) */
     int64_t ask_new;         /* "start a new main conversation?" asked for this bot, 0 none */
-    bool want_panel;         /* its settings asked for: the panel shown whatever the width */
-    bool bench_was;          /* P5a: the workbench was open the last frame drawn (closed since: the place is left empty) */
 } BP;
 
 static const ui_bot *drawing;   /* the bot whose page draws its conversation now (chat.c's header names it) */
 const ui_bot *ui_bot_page_drawing(void) { return drawing; }
-float ui_bot_page_room(void) { return drawing ? BP.conv_w : 0; }
+float ui_bot_page_room(void) { return drawing ? BP.side.conv_w : 0; }
 
 const ui_bot *ui_bot_page_bot(const ui_thread *t) {   /* the bot whose home t (or its draft) is in, NULL none */
     const ui_project *p = t ? model_project(t->project) : NULL;
@@ -45,30 +36,16 @@ const ui_bot *ui_bot_page_bot(const ui_thread *t) {   /* the bot whose home t (o
 void ui_bot_page_open(int64_t id) {
     const ui_bot *b = model_bot(id);
     if (!b || b->project <= 0 || !model_project(b->project)) return;
-    BP.shut = false;
-    BP.fresh = true;
+    BP.side.shut = false;
+    BP.side.fresh = true;
     M.current_project = b->project;
     ui_thread *h = b->home_thread ? model_thread(b->home_thread) : NULL;
     if (h) ui_select_thread(h->id);
     else ui_new_thread(b->project, false);   /* its draft: the first message makes its main conversation */
 }
 
-/* P5a: C's panel (the workbench: files, tabs, changes, the terminal) and the bot's panel take the same place: the
- * workbench open (its state the home's root's, session.c), the bot's panel is not shown */
-static bool bench(void) { return ui_lay()->thread_page && M.panel_open; }
-
-bool ui_bot_page_panel_open(void) { return !BP.shut && !bench(); }
-
-static void show_panel(void) {   /* the bot's panel shown: the workbench (this root's) closed for it */
-    BP.shut = false;
-    if (bench()) { M.panel_open = false; M.panel_max = false; }
-    BP.bench_was = false;   /* (closed for it: not "closed", which leaves the place empty) */
-}
-
-void ui_bot_page_toggle(void) {
-    if (ui_bot_page_panel_open()) BP.shut = true;
-    else show_panel();
-}
+bool ui_bot_page_panel_open(void) { return ui_side_open(&BP.side); }
+void ui_bot_page_toggle(void) { ui_side_toggle(&BP.side); }
 
 static void paint_avatar(cui_ctx *ui, cui_rect r, void *user) { ui_role_avatar(ui, user, r.x + r.w / 2, r.y + r.h / 2, r.w - 2); }
 
@@ -89,21 +66,21 @@ void ui_bot_page_show(int64_t id, int view) {
     const ui_bot *b = model_bot(id);
     if (!b) return;
     ui_thread *t = M.selected ? model_thread(M.selected) : NULL;
-    if (BP.last_bot == id && ((t && t->project == b->project) || (!t && M.current_project == b->project))) {
-        show_panel();
+    if (BP.side.of == id && ((t && t->project == b->project) || (!t && M.current_project == b->project))) {
+        ui_side_show(&BP.side);
         BP.view = view;
         return;
     }
     ui_bot_page_open(id);
     BP.view = view;
-    BP.want_panel = true;
+    BP.side.want = true;
     M.panel_open = false;   /* (the workbench in its place) */
 }
 void ui_bot_settings_open(int64_t id) { ui_bot_page_show(id, BOT_VIEW_SETTINGS); }
 void ui_bot_memory(int64_t id) { ui_bot_page_show(id, BOT_VIEW_MEMORY); }
 void ui_bot_automations(int64_t id) { ui_bot_page_show(id, BOT_VIEW_HOME); }
 
-void ui_bot_page_picked(void) { if (BP.covering) BP.shut = true; }   /* a conversation picked in the panel that covers it: put away */
+void ui_bot_page_picked(void) { ui_side_picked(&BP.side); }   /* a conversation picked in the panel that covers it: put away */
 
 /* ---- the header: which conversation, the others in its menu ---- */
 static ui_thread *chats[CHATS_SHOWN];
@@ -195,7 +172,7 @@ static const char *permission(const ui_bot *b) {
 #define ROOM_PERMISSION 720.0f
 #define ROOM_NEXT 820.0f
 void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
-    float room = BP.conv_w;
+    float room = BP.side.conv_w;
     avatar(ui, "bp-avatar", b, 22);
     cui_box(ui, .max_width = room < ROOM_AGENT ? 120.0f : 200.0f) { kit_text(ui, b->name ? b->name : "", .medium = true, .nowrap = true); }
     bool home = t && !t->is_draft && t->id == b->home_thread;
@@ -223,7 +200,7 @@ void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
     if (wait && !ui_bot_page_panel_open()) {   /* (open: the overview has them) */
         char s[48];
         TRF(s, sizeof s, botpage_waiting_n, TN("n", wait));
-        if (kit_link(ui, "bp-wait", s)) { show_panel(); BP.view = BOT_VIEW_HOME; }
+        if (kit_link(ui, "bp-wait", s)) { ui_side_show(&BP.side); BP.view = BOT_VIEW_HOME; }
     }
 }
 
@@ -247,7 +224,7 @@ static void panel(cui_ctx *ui, const ui_bot *b) {
                 if (kit_menu_item(ui, TR(bot_settings), .icon = CUI_ICON_SETTINGS)) BP.view = BOT_VIEW_SETTINGS;
                 if (kit_menu_item(ui, TR(bot_memory), .icon = CUI_ICON_BOOKMARK)) BP.view = BOT_VIEW_MEMORY;
             }
-        if (ui_icon_button(ui, "bp-close", ICON_CLOSE, KIT_BUTTON, TR(panel_close))) BP.shut = true;
+        if (ui_icon_button(ui, "bp-close", ICON_CLOSE, KIT_BUTTON, TR(panel_close))) BP.side.shut = true;
     }
     kit_separator(ui);
     drawn_view = BP.view;
@@ -315,47 +292,19 @@ void ui_bot_page_dialogs(cui_ctx *ui) {
 }
 void ui_bot_page_test_new_main(int64_t bot) { BP.ask_new = bot; }
 
-static int moving_frames;   /* self test: frames the panel was on its way (opening or closing) */
-int ui_bot_page_test_moving(void) { int n = moving_frames; moving_frames = 0; return n; }
-static char page_drew;   /* self test: 'p' the conversation and the panel beside it, 'c' the panel covering, 'o' the conversation only */
-char ui_bot_page_test_drew(void) { return page_drew; }
+int ui_bot_page_test_moving(void) { int n = BP.side.moving; BP.side.moving = 0; return n; }
+char ui_bot_page_test_drew(void) { return BP.side.drew; }
+
+typedef struct { ui_thread *t; const ui_bot *b; } shown;
+static void its_conversation(cui_ctx *ui, void *user) {
+    const shown *s = user;
+    drawing = s->b;
+    ui_conversation_of(ui, s->t, true);
+    drawing = NULL;
+}
+static void its_panel(cui_ctx *ui, void *user) { panel(ui, ((const shown *)user)->b); }
 
 void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
-    /* its width from the card (a FILL row grows to what its children ask: the first frame's guess would stick); a
-     * pane narrower than the card (A split): that pane's */
-    float w = ui_main_width(ui);
-    cui_rect was = cui_get_rect(ui, cui_make_id(ui, "bot-page"));
-    if (was.w > 0 && was.w < w) w = was.w;
-    static uint64_t drawn_frame;   /* (a frame without the page between: it is come to afresh) */
-    uint64_t frame = cui_frame_count(ui);
-    if (BP.last_bot != b->id || frame > drawn_frame + 1) {
-        BP.fresh = true;
-        if (BP.last_bot != b->id && !BP.want_panel) BP.view = BOT_VIEW_HOME;   /* (another bot's: its overview) */
-        BP.last_bot = b->id;
-    }
-    drawn_frame = frame;
-    bool on_bench = bench();   /* P5a: the workbench closed here: the place is empty (closing is closing), not the bot's panel */
-    if (BP.fresh) { BP.fresh = false; BP.shut = w < BOT_NARROW && !BP.want_panel; BP.want_panel = false; BP.bench_was = on_bench; }   /* narrow: the conversation first, the panel on asking */
-    if (BP.bench_was && !on_bench) BP.shut = true;
-    BP.bench_was = on_bench;
-    bool open = !BP.shut && !on_bench, narrow = w < BOT_NARROW, cover = open && narrow;
-    BP.covering = cover;
-    page_drew = cover ? 'c' : open ? 'p' : 'o';
-    /* opening and closing: 160 ms, as C's panel (CLAUDE.md: every open, close and switch is animated): the panel laid
-     * out at its full width and revealed as it grows; covering, the conversation under it fades out as it comes */
-    float k = kit_fold_progress(ui, "bp-panel", open);
-    if (k > 0.002f && k < 0.998f) moving_frames++;
-    BP.conv_w = narrow ? w : w - BOT_PANEL_W * k;
-    /* (ui/layout/split.c) wide: the conversation follows as the panel grows; narrow: the panel comes over it, the
-     * conversation laid out at the window's width, squeezed and fading */
-    kit_split_begin(ui, &(kit_split_opts){ .box = { .id = "bot-page" }, .total = w, .size = BOT_PANEL_W, .k = k, .over = narrow,
-                                         .div = KIT_DIV_LINE, .other = { .clip = true } }, NULL);
-    if (kit_split_part(ui, 0)) {
-        drawing = b;
-        ui_conversation_of(ui, t, true);
-        drawing = NULL;
-        kit_split_part_end(ui);
-    }
-    if (kit_split_part(ui, 1)) { panel(ui, b); kit_split_part_end(ui); }
-    kit_split_end(ui);
+    if (ui_side_come(ui, &BP.side, b->id) && !BP.side.want) BP.view = BOT_VIEW_HOME;   /* (another bot's: its overview) */
+    ui_side_page(ui, &BP.side, "bot-page", its_conversation, its_panel, &(shown){ t, b });
 }
