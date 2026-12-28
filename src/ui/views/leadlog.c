@@ -83,7 +83,7 @@ static void numbers(cui_ctx *ui, const ui_lead_log *g) {
     if (LG.week >= g->nweeks) LG.week = g->nweeks - 1;
     const ui_lead_week *w = &g->weeks[LG.week];
     char title[80], day[40];
-    const int64_t today = lead_midnight(lead_now());
+    const int64_t today = ui_midnight(lead_now());
     lead_day(w->from, day, sizeof day);
     if (w->from <= today && today - w->from < 7 * 86400) yb_snprintf(title, sizeof title, "%s", TR(lead_week));
     else TRF(title, sizeof title, lead_week_of, TS("day", day));
@@ -205,7 +205,7 @@ static void rows(cui_ctx *ui, const lead_view *v, int *total) {
         if (!g) break;
         *total = g->total;
         for (int k = 0; k < g->n && n + 2 < LINES; k++, shown++) {
-            if (g->rows[k].at < from) { from = lead_midnight(g->rows[k].at); at[n++] = (line){ .day = from, .y = h, .h = DAY_H }; h += DAY_H; }
+            if (g->rows[k].at < from) { from = ui_midnight(g->rows[k].at); at[n++] = (line){ .day = from, .y = h, .h = DAY_H }; h += DAY_H; }
             at[n] = (line){ .r = &g->rows[k], .y = h, .h = height_of(&g->rows[k]) };
             h += at[n++].h;
         }

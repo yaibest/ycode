@@ -1280,6 +1280,7 @@ void ui_skills_page(cui_ctx *ui);                /* views/skillsview.c (batch 8 
 void ui_skill_staged(const yc_msg *m);           /* EV_SKILL_STAGED: its confirmation */
 void ui_skill_dialogs(cui_ctx *ui);              /* "add a skill", its confirmation */
 void ui_home_short(const char *path, char *out, size_t cap);   /* views/storageview.c: "~/..." for the home folder, the middle cut past 70 */
+int64_t ui_midnight(int64_t at);   /* ... the first second of the day it is of, here: what lists go by, with "today" and "yesterday" */
 void ui_ago(int64_t then, int64_t now, char *out, size_t cap);   /* views/threadlist.c: "now", "5m", "2h", "3d", "1w" */
 void ui_mcp_page(cui_ctx *ui);                   /* views/mcpview.c (batch 8 step 5) */
 void ui_mcp_dialog(cui_ctx *ui);                 /* "add a server" / editing one */

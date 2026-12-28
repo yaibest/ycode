@@ -48,7 +48,6 @@ const char *lead_repo(const lead_view *v, int64_t project);          /* the memb
 void lead_waits(const lead_view *v, const ui_work *w, char *out, size_t cap);   /* whom it waits for, or what became of it, in words */
 void lead_cut(const char *text, size_t most, char *out, size_t cap); /* its beginning, on one line, "…" after it when there is more */
 void lead_day(int64_t at, char *out, size_t cap);                    /* today, yesterday, the date */
-int64_t lead_midnight(int64_t at);
 void lead_time(int64_t at, char *out, size_t cap);                   /* 14:05 */
 void lead_head(cui_ctx *ui, const char *text, int n, int tone);      /* a part's heading, its number after it (0 none) */
 bool lead_link(cui_ctx *ui, const char *id, const char *text);       /* muted text that begins at its column's edge (kit_link keeps room for a band round it) */

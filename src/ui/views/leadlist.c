@@ -609,7 +609,7 @@ static lines over_lines(const lead_view *v, const char *find, int pages, int *to
         *here = true;
         *total = p->total;
         for (int k = 0; k < p->n; k++, n++) {
-            if (p->works[k].ended < from) { from = lead_midnight(p->works[k].ended); put(&q, L_DAY, OVER, DAY_H)->day = from; }
+            if (p->works[k].ended < from) { from = ui_midnight(p->works[k].ended); put(&q, L_DAY, OVER, DAY_H)->day = from; }
             put_work(&q, v, &p->works[k], OVER, 0);
         }
         if ((i + 1) * YC_LEAD_PAGE >= p->total) break;

@@ -281,6 +281,25 @@ static void note_sink(const char *id, const char *title, const char *body, bool 
     notes[nnotes++].ask = ask;
 }
 
+/* what the lists are put in days by, where the clocks are changed: 2026-03-08 has 23 hours in New York, 2026-11-01 has 25. (Windows takes no such name) */
+static bool days_begin(void) {
+#ifdef _WIN32
+    return true;
+#else
+    char *had = yb_strdup(getenv("TZ"));
+    setenv("TZ", "America/New_York", 1);
+    tzset();
+    const int64_t short_one = 1772946000, long_one = 1793505600;
+    bool ok = true;
+    for (int h = 0; h < 25; h++) ok &= (h == 23 || ui_midnight(short_one + h * 3600) == short_one + (h > 23 ? 23 * 3600 : 0)) && ui_midnight(long_one + h * 3600) == long_one;
+    ok &= ui_midnight(short_one - 1) == short_one - 86400 && ui_midnight(long_one + 25 * 3600) == long_one + 25 * 3600;
+    if (had) setenv("TZ", had, 1); else unsetenv("TZ");
+    tzset();
+    free(had);
+    return ok;
+#endif
+}
+
 static bool test_rm_tree(const char *path, int depth) {   /* a folder the test made, removed (no shell: Windows' is cmd) */
     uv_fs_t req;
     bool ok = true;
@@ -2777,8 +2796,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     phase = 13;
                 }
             } else {
-                fprintf(stderr, "selftest: bothome homed=%d side=%d renewed=%d kept_old=%d into_home=%d run_done=%d activity=%d waiting=%d cleared=%d\n",
-                        homed, side, renewed, kept_old, into_home, run_done, activity, waiting, cleared);
+                fprintf(stderr, "selftest: bothome homed=%d side=%d renewed=%d kept_old=%d into_home=%d run_done=%d activity=%d waiting=%d cleared=%d days=%d\n",
+                        homed, side, renewed, kept_old, into_home, run_done, activity, waiting, cleared, days_begin());
                 clear_env("YCODE_SELFTEST_BOTHOME");
                 S.step_t = yb_now() - 1.0;
             }

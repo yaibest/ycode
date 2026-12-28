@@ -289,6 +289,14 @@ void ui_thread_list_counts(int *wait, int *running, int *review) {
     }
 }
 
+int64_t ui_midnight(int64_t at) {
+    struct tm tm;
+    yb_localtime(at, &tm);
+    tm.tm_hour = tm.tm_min = tm.tm_sec = 0;
+    tm.tm_isdst = -1;   /* (the clocks may have been changed that day: it has 23 or 25 hours) */
+    return (int64_t)mktime(&tm);
+}
+
 void ui_ago(int64_t then, int64_t now, char *out, size_t cap) {   /* "now", "5m", "2h"... (shared: ui_internal.h) */
     long d = (long)(now - then);
     if (then <= 0) out[0] = 0;

@@ -37,12 +37,6 @@ static home_doc docs[DOCS_KEPT];
 static const char *str(yyjson_val *o, const char *key) { const char *s = yyjson_get_str(yyjson_obj_get(o, key)); return s ? s : ""; }
 static int64_t num(yyjson_val *o, const char *key) { return yyjson_get_sint(yyjson_obj_get(o, key)); }
 
-static int64_t day_of(int64_t at) {
-    struct tm tm;
-    yb_localtime(at, &tm);
-    return at - tm.tm_hour * 3600 - tm.tm_min * 60 - tm.tm_sec;
-}
-
 static void lay_rows(home_doc *h) {
     yyjson_val *root = yyjson_doc_get_root(h->doc), *autos = yyjson_obj_get(root, "automations"), *late = yyjson_obj_get(root, "recent"), *x;
     size_t i, n;
@@ -50,7 +44,7 @@ static void lay_rows(home_doc *h) {
     if (yyjson_is_arr(autos)) yyjson_arr_foreach(autos, i, n, x) if (h->nautos < AUTOS_SHOWN) h->autos[h->nautos++] = x;
     int64_t last = -1;
     if (yyjson_is_arr(late)) yyjson_arr_foreach(late, i, n, x) {
-        int64_t day = day_of(num(x, "at"));
+        int64_t day = ui_midnight(num(x, "at"));
         if (h->nlate + 2 > LATELY_ROWS) break;
         if (day != last) h->late[h->nlate++] = (late_row){ NULL, last = day };
         h->late[h->nlate++] = (late_row){ x, day };
@@ -317,7 +311,7 @@ static void look_said(yyjson_val *look, bool some, char *out, size_t cap) {   /*
     struct tm tm;
     int64_t at = num(look, "at");
     yb_localtime(at, &tm);
-    strftime(when, sizeof when, day_of(at) == day_of((int64_t)time(NULL)) ? "%H:%M" : "%m-%d %H:%M", &tm);
+    strftime(when, sizeof when, ui_midnight(at) == ui_midnight((int64_t)time(NULL)) ? "%H:%M" : "%m-%d %H:%M", &tm);
     switch (num(look, "state")) {
     case YC_LOOKED_DONE: if (some) TRF(out, cap, botlook_done, TS("when", when)); else TRF(out, cap, botlook_nothing, TS("when", when)); break;
     case YC_LOOKED_SAME: TRF(out, cap, botlook_same, TS("when", when)); break;
@@ -425,9 +419,9 @@ static void automations(cui_ctx *ui, const ui_bot *b, home_doc *h) {
 
 /* ---- what went on lately ---- */
 static void day_name(int64_t day, char *out, size_t cap) {
-    int64_t today = day_of((int64_t)time(NULL));
+    int64_t today = ui_midnight((int64_t)time(NULL));
     if (day >= today) { yb_snprintf(out, cap, "%s", TR(bothome_today)); return; }
-    if (day >= today - 86400) { yb_snprintf(out, cap, "%s", TR(bothome_yesterday)); return; }
+    if (day >= today - 25 * 3600) { yb_snprintf(out, cap, "%s", TR(bothome_yesterday)); return; }   /* (a day has 25 hours at most) */
     struct tm tm;
     yb_localtime(day, &tm);
     strftime(out, cap, "%Y-%m-%d", &tm);

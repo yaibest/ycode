@@ -275,7 +275,7 @@ static void went(cui_ctx *ui, const ui_work_whole *w) {
     int n = 0;
     for (int i = 0; i < w->nlog; i++) n += w->log[i].kind != YC_WL_DECIDED && yc_wl_shown(w->log[i].kind);
     if (!n) return;
-    const int64_t today = lead_midnight(lead_now());
+    const int64_t today = ui_midnight(lead_now());
     int64_t day = today;   /* (said where it is another one) */
     FIELD(ui, TR(lead_went)) {
         for (int i = 0; i < w->nlog; i++) {
@@ -283,8 +283,8 @@ static void went(cui_ctx *ui, const ui_work_whole *w) {
             if (r->kind == YC_WL_DECIDED || !yc_wl_shown(r->kind)) continue;
             char at[40], more[900], s[1000];
             const char *what = lead_note_says(r, more, sizeof more);
-            if (lead_midnight(r->at) != day) {
-                day = lead_midnight(r->at);
+            if (ui_midnight(r->at) != day) {
+                day = ui_midnight(r->at);
                 lead_day(r->at, s, sizeof s);
                 kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
             }

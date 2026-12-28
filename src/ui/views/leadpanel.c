@@ -174,16 +174,8 @@ void lead_cut(const char *text, size_t most, char *out, size_t cap) {
     for (char *c = out; *c; c++) if (*c == '\n' || *c == '\t' || *c == '\r') *c = ' ';
 }
 
-int64_t lead_midnight(int64_t at) {
-    struct tm tm;
-    yb_localtime(at, &tm);
-    tm.tm_hour = tm.tm_min = tm.tm_sec = 0;
-    tm.tm_isdst = -1;   /* (the clocks may have been changed that day) */
-    return (int64_t)mktime(&tm);
-}
-
 void lead_day(int64_t at, char *out, size_t cap) {
-    const int64_t day = lead_midnight(at), today = lead_midnight(lead_now());
+    const int64_t day = ui_midnight(at), today = ui_midnight(lead_now());
     struct tm tm, now;
     if (day >= today) { yb_snprintf(out, cap, "%s", TR(bothome_today)); return; }
     if (day >= today - 25 * 3600) { yb_snprintf(out, cap, "%s", TR(bothome_yesterday)); return; }   /* (a day has 25 hours at most) */
