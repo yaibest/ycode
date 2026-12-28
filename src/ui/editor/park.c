@@ -90,6 +90,7 @@ static void evict_doc(void) {
         if (all) backup_cmd(D.root, D.path, all, 0);
         free(all);
         D.backed = 0;
+        ui_res_forget((yc_rkey){ RK_BACKUP, D.root, 0, D.path });   /* a "none" from before this one, not looked at yet: asked anew when it is opened again */
     }
     close_doc();
 }

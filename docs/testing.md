@@ -238,7 +238,7 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 ### 偶发的失败（macOS）
 
 - 第 30 批第 1b 步（清单和它的界面）的全量（2026-12-28，分支 `ycode/lead-list-30-496`，约 18 分钟）：633 过、2 跳过（没有 `yremote-lab`）、4 败。后半段别的会话在跑模拟器和编译，负载到 199；`ONLY=12,16,19,35` 重跑全过，`ONLY=37,39`（清单的两组）用补完最后几处的程序也全过。逐条查过：
-  - PARKFULL（`parkfull missing i=0 dirty=0`，12-10、12-13 也是它）：不是负载的偶发，是一个真的漏口，忙的时候才碰得到。让 core 慢 0.3 秒回 `RK_BACKUP` 就每次都败，记在 `docs/known-issues.md`，没修。
+  - PARKFULL（`parkfull missing i=0 dirty=0`，12-10、12-13 也是它）：不是负载的偶发，是一个真的漏口，忙的时候才碰得到。让 core 慢 0.3 秒回 `RK_BACKUP` 就每次都败。12-28 修了（`park.c` 的 `evict_doc` 写完备份就忘掉旧的回答），场景从此一直带着 `YCODE_TEST_BACKUP_SLOW_MS=300` 跑，旧代码 3 次全败。
   - “a project group's changes committed at once”（`made=0`）：第一次点提交，一个仓库没提交成，再点一次就成了。单独跑 24 次（负载最高 343）没再出现，原因不知道；现在没成时会打印 git 的原话，再出现时看那一行。
   - RESTARTAUTO（socket 的 automations' runs cut off by a killed core）：两个运行 30 秒里没都等到审批，和以前几次一样。
   - 服务器的 “the core's memory does not grow with it”：量的是常驻内存，传 200 MB 前后 59 → 201 MB；安静时重跑是 107 → 192 MB。结尾一样，是系统内存紧、把 core 的页压缩掉了，起点被压低。

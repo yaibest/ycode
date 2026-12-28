@@ -1282,9 +1282,10 @@ else echo "FAIL  stopped while its checkpoint is made"; grep "selftest: stopearl
 # G2: a stop with no turn running (the Codex mock's session idle), then a message: it is answered, not interrupted
 run "a late stop, then a message"        YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LATESTOP=1
 grep -q "selftest: latestop agent=mock-codex answered=1" <<<"$LAST" && echo "ok    a late stop does not stop the next turn" || { echo "FAIL  a late stop stopped the next turn"; grep "latestop" <<<"$LAST"; fail=1; }
-# A3: a park area of two and four unsaved documents: the ones pushed out keep their edits (in their backups)
+# A3: a park area of two and four unsaved documents: the ones pushed out keep their edits (in their backups). The core slow to say
+# that there is no backup yet: that answer comes once the document is put away, and must not be the one it is opened again with
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PARKFULL=1 "$BIN" 2>&1)
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PARKFULL=1 YCODE_TEST_BACKUP_SLOW_MS=300 "$BIN" 2>&1)
 rm -f "$WORK/proj"/park[0-3]-*.txt
 if grep -q "selftest: parkfull kept=4 of 4 pushed_out=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: a full park area loses no unsaved edits"

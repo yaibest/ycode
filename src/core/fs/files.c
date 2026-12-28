@@ -1033,6 +1033,8 @@ char *yc_res_file(const char *root, yc_rkey key, const char *extra, size_t *n, c
  * extra: the folder's threads, whose backups before 2026-11-26 were theirs */
 char *yc_res_backup(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)err;
+    const char *slow = getenv("YCODE_TEST_BACKUP_SLOW_MS");   /* tests: the answer comes after the document was put away */
+    if (slow) uv_sleep((unsigned)atoi(slow));
     char mark[9];
     char *text = key.path && safe_rel(key.path) ? yc_backup_read(root, key.path, extra, FILE_PREVIEW_MAX * 4, mark) : NULL;
     char *out = text ? yb_printf("%s\n%s", mark, text) : yb_strdup("");
