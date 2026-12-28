@@ -532,7 +532,9 @@ bool yc_git_ref_exists(const char *repo, const char *ref) {
     return rc == 0;
 }
 
-/* the repository's own index (.git/index, or a worktree's): copied as a long-lived checkpoint index's start */
+/* the repository's own index (.git/index, or a worktree's): copied as a long-lived checkpoint index's start. With its time, as
+ * it was before it was read: git reads a file again that is as new as the index. A copy as new as now had one changed in the
+ * second it was committed in, its size the same, taken for unchanged: not in the checkpoint */
 static bool copy_git_index(const char *repo, const char *to) {
     char *argv[] = { "git", "rev-parse", "--git-path", "index", NULL };
     char *out = NULL;
@@ -540,8 +542,13 @@ static bool copy_git_index(const char *repo, const char *to) {
     char *rel = trim_line(out);
     char *from = rel[0] == '/' ? yb_strdup(rel) : yb_printf("%s/%s", repo, rel);
     size_t n = 0;
-    char *data = yb_fs_read(from, 512u << 20, &n);
+    uv_fs_t rq;
+    const bool there = uv_fs_stat(NULL, &rq, from, NULL) == 0;
+    const int64_t at = there ? (int64_t)rq.statbuf.st_mtim.tv_sec : 0;
+    uv_fs_req_cleanup(&rq);
+    char *data = there ? yb_fs_read(from, 512u << 20, &n) : NULL;
     bool ok = data && yb_fs_write_atomic(to, data, n, YB_FS_FILE_SHARED, NULL);
+    if (ok && !yb_fs_set_mtime(to, at, NULL)) { yb_fs_remove(to, NULL); ok = false; }   /* (from nothing then: slower, and right) */
     free(data);
     free(from);
     free(out);

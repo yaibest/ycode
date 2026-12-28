@@ -2,7 +2,7 @@
  * two gits for all of them (show_many), as one git a file gave them: unstaged, staged, both, untracked, deleted, binary.
  * A checkpoint's long-lived index (gitops.c yc_git_checkpoint, K2): one file changed again turn after turn, while it
  * differs from HEAD, keeps the index (no rebuild, which hashes every file again), and the tree is the one a fresh
- * index makes. The user's own index is not touched. */
+ * index makes. The user's own index is not touched. The first one sees what git itself sees (same_second). */
 #include "unit.h"
 #include "base/util.h"
 #include "os/fs.h"
@@ -70,6 +70,25 @@ static void changes(const char *dir) {
     free(repo);
 }
 
+/* a file changed in the second it was committed in, its size the same. git reads it again because it is as new as the index;
+ * the first checkpoint's index is a copy of that one, and as new as it. (The times set by hand: in the past, so that no
+ * second has to be met) */
+static void same_second(const char *dir) {
+    char *repo = yb_printf("%s/sec", dir), *idx = yb_printf("%s/sec.index", dir);
+    CHECK(sh(dir, "mkdir sec && cd sec && git init -q && git config core.trustctime false && echo one > a.txt && echo b > b.txt && touch -t 202001010000 a.txt && git add . && "
+                  "git -c user.email=t@t -c user.name=t commit -qm init && echo two > a.txt && touch -t 202001010000 a.txt .git/index"));
+    char *git_sees = line(repo, "git diff --name-only");
+    CHECK(git_sees && !strcmp(git_sees, "a.txt"));
+    CHECK(sh(repo, "touch -t 202001010000 .git/index"));   /* (git may have written it) */
+    unsigned long before = yc_git_checkpoint_rebuilds();
+    char *err = yc_git_checkpoint(repo, "refs/ycode-test/sec/1", idx, true);
+    CHECK(err == NULL && yc_git_checkpoint_rebuilds() == before);
+    char *text = line(repo, "git show refs/ycode-test/sec/1:a.txt");
+    CHECK(text && !strcmp(text, "two"));
+    if (text && strcmp(text, "two")) fprintf(stderr, "  the first checkpoint has a.txt as [%s]\n", text);
+    free(err); free(text); free(git_sees); free(repo); free(idx);
+}
+
 void test_checkpoint(void) {
 #ifndef _WIN32
     if (!yb_env_ready()) { yb_env_prepare(); yb_env_init(); }   /* git found through PATH, as the core's (the process' own from a terminal) */
@@ -113,6 +132,7 @@ void test_checkpoint(void) {
     CHECK(names && !strcmp(names, "other "));
     if (names && strcmp(names, "other ")) fprintf(stderr, "  nested: [%s]\n", names);
     free(names);
+    same_second(dir);
     changes(dir);
     char *rm = yb_printf("rm -rf '%s'", dir);
     sh("/", rm);
