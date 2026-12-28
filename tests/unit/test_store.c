@@ -250,8 +250,13 @@ static void lists(const char *path) {
     CHECK(log && strstr(log, "\"done\":1,\"said\":2,\"returned\":1,\"tokens\":1500,\"lead_tokens\":500,\"waited\":40"));   /* said: the one returned, the turn */
     if (log && !strstr(log, "\"waited\":40")) fprintf(stderr, "%s\n", log);
     free(log);
-    CHECK(has(yc_store_lead_log_json(p, 1, &n), "\"rows\":[]}"));
-    CHECK(has(yc_store_lead_log_json(other, 0, &n), "{\"total\":0,\"rows\":[],\"weeks\":[]}"));
+    CHECK(has(yc_store_lead_log_json(p, 1, &n), "\"rows\":[],\"decided\":"));
+    CHECK(has(yc_store_lead_log_json(other, 0, &n), "{\"total\":0,\"rows\":[],\"decided\":0,\"weeks\":[]}"));
+    yc_store_lead_note(id, &(yc_lead_note){ 13, now, 0, YC_WL_DECIDED, YC_BY_LEAD, "{\"what\":\"1\"}" });
+    CHECK(has(yc_store_lead_decided_json(p, 0, &n), "{\"total\":1,\"rows\":[{\"id\"") && has(yc_store_lead_log_json(p, 0, &n), "\"decided\":1,") && has(yc_store_lead_decided_json(p, 1, &n), "\"rows\":[]"));
+    CHECK(has(yc_store_lead_decided_json(p, 0, &n), "\"decided\":{\"what\":\"1\"},\"work\":13,\"title\":\"over\"}"));   /* (as it is, not a text with JSON in it) */
+    yc_store_lead_note(id, &(yc_lead_note){ 13, now, 0, YC_WL_DECIDED, YC_BY_LEAD, "{\"what\":" });   /* (cut short: a row without it) */
+    CHECK(has(yc_store_lead_decided_json(p, 0, &n), "\"kind\":17,\"whose\":1,\"work\":13,"));
     CHECK(has(yc_store_work_json(11, "{\"id\":11}", &n), "\"text\":\"not that\""));
     int done = 0;
     int64_t tokens = 0;
@@ -262,16 +267,20 @@ static void lists(const char *path) {
     /* a page of the finished, the last first; past 500 the oldest go; 5000 rows of the record */
     yc_store_begin();
     for (int i = 0; i < 520; i++) {
-        yc_work w = { .id = 100 + i, .project = p, .state = i % 3 ? YC_WORK_MERGED : YC_WORK_DROPPED, .title = "w", .created = i, .ended = 1000 + i };
+        yc_work w = { .id = 100 + i, .project = p, .state = i % 3 ? YC_WORK_MERGED : YC_WORK_DROPPED, .title = i == 300 ? "The Login page" : "w", .created = i, .ended = 1000 + i };
         yc_store_work_put(id, &w);
     }
     for (int i = 0; i < 5200; i++) yc_store_lead_note(id, &(yc_lead_note){ 11, now, i, YC_WL_CHANGED, YC_BY_LEAD, NULL });
     yc_store_works_trim(id);
     CHECK(yc_store_commit());
-    char *page = yc_store_lead_done_json(p, 0, &n);
+    char *page = yc_store_lead_done_json(p, NULL, 0, &n);
     CHECK(page && strstr(page, "\"total\":500") && strstr(page, "\"id\":619") && strstr(page, "\"id\":570") && !strstr(page, "\"id\":569"));
     free(page);
-    page = yc_store_lead_done_json(p, 9, &n);
+    page = yc_store_lead_done_json(p, "login", 0, &n);
+    CHECK(page && strstr(page, "\"total\":1,") && strstr(page, "\"id\":400,"));
+    free(page);
+    CHECK(has(yc_store_lead_done_json(p, "nowhere", 0, &n), "{\"total\":0,\"works\":[]}"));
+    page = yc_store_lead_done_json(p, NULL, 9, &n);
     CHECK(page && strstr(page, "\"id\":120,") && !strstr(page, "\"id\":119,"));
     free(page);
     CHECK(yc_store_work_state(id, 13) == -1 && yc_store_work_state(id, 11) == YC_WORK_BACK && yc_store_work_last() == 619);   /* (the unfinished stay) */
@@ -312,7 +321,7 @@ void test_store(void) {
               "DROP TABLE project_intros; DROP TABLE group_members; ALTER TABLE projects DROP COLUMN kind;"   /* 41, 42 */
               "ALTER TABLE threads DROP COLUMN account_ok;"   /* 44 */
               "DROP TABLE command_consents;"   /* 48 */
-              "DROP TABLE work_log; DROP TABLE works; DROP TABLE leads; ALTER TABLE threads DROP COLUMN part_told;"   /* 49 */
+              "DROP TABLE work_log; DROP TABLE works; DROP TABLE leads; ALTER TABLE threads DROP COLUMN part_told; ALTER TABLE threads DROP COLUMN work;"   /* 49 */
               "PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"

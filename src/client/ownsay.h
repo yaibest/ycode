@@ -37,4 +37,5 @@ void yc_own_say_of(const yc_own *o, const yc_own_row *r, yc_own_say *out);
 bool yc_own_failed(const yc_own *o, int status);   /* a wait whose thread's turn failed did not itself fail */
 bool yc_own_is_server(int tool);
 bool yc_own_is_bot(int tool);
+bool yc_own_is_work(int tool);   /* the list of work's */
 #endif

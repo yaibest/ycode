@@ -32,6 +32,10 @@ void yc_owncall_took(unsigned call, double seconds);              /* what it ran
 void yc_owncall_ended(unsigned call, const char *how);            /* "done", "error", "stopped", "waiting", "late" */
 void yc_owncall_exit(unsigned call, int code);
 
+/* plan 30 (mcp/leadtool.c), of the call whose work is being done now: what it was of the list of work. did: what was done most of all (n of it; NULL it
+ * only looked), more: other changes in it; item, name: the first it was about, 0 none; items: those added, as JSON ([[12, "its title"], ...]), NULL none */
+void yc_owncall_work(const char *did, int n, int more, int64_t item, const char *name, const char *items);
+
 /* the bots' side of it (bot/asks.c, autotool.c, memory.c), which knows no calls: the one whose work is being done now (mcp.c
  * says which, 0: none). card: an automation it made or a question it asked is on the call's own row, which the window draws as
  * that card: no note to be added (false: there is no row for it in this conversation, or not yet: the note is the card). waits:

@@ -197,19 +197,23 @@ static int64_t one(sqlite3_stmt *st) {   /* the number it gives, 0 none */
 static int64_t lead_of(sqlite3 *rd, int64_t project) { return one(ASK(rd, "SELECT id FROM leads WHERE project_id = ?", project)); }
 static int64_t from_row(int page) { return (int64_t)(page > 0 ? page : 0) * YC_LEAD_PAGE; }
 
-char *yc_store_lead_done_json(int64_t project, int page, size_t *n) {
+char *yc_store_lead_done_json(int64_t project, const char *find, int page, size_t *n) {
     sqlite3 *rd = yc_db_open_reader();
     if (!rd) return NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *root = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, root);
     const int64_t lead = lead_of(rd, project);
-    yyjson_mut_obj_add_int(d, root, "total", one(ASK(rd, "SELECT COUNT(*) FROM works WHERE lead_id = ? AND state >= ?", lead, YC_WORK_MERGED)));
+#define OVER "lead_id = ?1 AND state >= ?2 AND (?3 = '' OR instr(lower(title), lower(?3)) > 0)"
+    sqlite3_stmt *st = ASK(rd, "SELECT COUNT(*) FROM works WHERE " OVER, lead, YC_WORK_MERGED, 0);
+    sqlite3_bind_text(st, 3, find ? find : "", -1, SQLITE_STATIC);
+    yyjson_mut_obj_add_int(d, root, "total", one(st));
     yyjson_mut_val *arr = yyjson_mut_obj_add_arr(d, root, "works");
     yc_work *had[YC_LEAD_PAGE];
     int k = 0;
-    sqlite3_stmt *st = ASK(rd, "SELECT " COLS " FROM works WHERE lead_id = ? AND state >= ? ORDER BY ended DESC, id DESC LIMIT ? OFFSET ?", lead, YC_WORK_MERGED,
-                           YC_LEAD_PAGE, from_row(page));
+    st = ASK(rd, "SELECT " COLS " FROM works WHERE " OVER " ORDER BY ended DESC, id DESC LIMIT ?4 OFFSET ?5", lead, YC_WORK_MERGED, 0, YC_LEAD_PAGE, from_row(page));
+#undef OVER
+    sqlite3_bind_text(st, 3, find ? find : "", -1, SQLITE_STATIC);
     while (st && k < YC_LEAD_PAGE && sqlite3_step(st) == SQLITE_ROW) {
         yc_work *w = row(st);
         if (!w) continue;
@@ -229,7 +233,12 @@ static void put_note(yyjson_mut_doc *d, yyjson_mut_val *arr, sqlite3_stmt *st) {
     static const char *const keys[] = { "id", "at", "kind", "whose", "n" };
     yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
     for (int i = 0; i < 5; i++) if (i < 3 || sqlite3_column_int64(st, i)) yyjson_mut_obj_add_int(d, o, keys[i], sqlite3_column_int64(st, i));
-    if (col(st, 5)) yyjson_mut_obj_add_strcpy(d, o, "text", col(st, 5));
+    const char *text = col(st, 5);
+    if (text && sqlite3_column_int64(st, 2) == YC_WL_DECIDED) {   /* {what, why, undo}: as it is, not a text with that in it */
+        yyjson_doc *had = yyjson_read(text, strlen(text), 0);
+        if (yyjson_is_obj(yyjson_doc_get_root(had))) yyjson_mut_obj_add_val(d, o, "decided", yyjson_val_mut_copy(d, yyjson_doc_get_root(had)));
+        yyjson_doc_free(had);
+    } else if (text) yyjson_mut_obj_add_strcpy(d, o, "text", text);
     if (sqlite3_column_count(st) < 8) return;
     if (sqlite3_column_int64(st, 6)) yyjson_mut_obj_add_int(d, o, "work", sqlite3_column_int64(st, 6));
     if (col(st, 7)) yyjson_mut_obj_add_strcpy(d, o, "title", col(st, 7));
@@ -284,26 +293,33 @@ static void weeks(sqlite3 *rd, yyjson_mut_doc *d, yyjson_mut_val *arr, int64_t l
     free(waits);
 }
 
-char *yc_store_lead_log_json(int64_t project, int page, size_t *n) {
+static char *log_json(int64_t project, int page, bool decided, size_t *n) {   /* decided: of what was decided for the person alone */
     sqlite3 *rd = yc_db_open_reader();
     if (!rd) return NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *root = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, root);
     const int64_t lead = lead_of(rd, project);
-    yyjson_mut_obj_add_int(d, root, "total", one(ASK(rd, "SELECT COUNT(*) FROM work_log WHERE lead_id = ? AND kind NOT IN (?, ?)", lead, YC_WL_TURN, YC_WL_WAITED)));
+    const int64_t mine = one(ASK(rd, "SELECT COUNT(*) FROM work_log WHERE lead_id = ? AND kind = ?", lead, YC_WL_DECIDED));
+    yyjson_mut_obj_add_int(d, root, "total", decided ? mine : one(ASK(rd, "SELECT COUNT(*) FROM work_log WHERE lead_id = ? AND kind NOT IN (?, ?)", lead, YC_WL_TURN, YC_WL_WAITED)));
     yyjson_mut_val *arr = yyjson_mut_obj_add_arr(d, root, "rows");
-    sqlite3_stmt *st = ASK(rd, "SELECT g.id, g.at, g.kind, g.whose, g.n, g.text, g.work_id, w.title FROM work_log g LEFT JOIN works w ON w.id = g.work_id"
-                               " WHERE g.lead_id = ? AND g.kind NOT IN (?, ?) ORDER BY g.id DESC LIMIT ? OFFSET ?", lead, YC_WL_TURN, YC_WL_WAITED, YC_LEAD_PAGE, from_row(page));
+#define ROWS_WHERE(cond) "SELECT g.id, g.at, g.kind, g.whose, g.n, g.text, g.work_id, w.title FROM work_log g LEFT JOIN works w ON w.id = g.work_id" \
+                         " WHERE g.lead_id = ? AND g.kind " cond " ORDER BY g.id DESC LIMIT ? OFFSET ?"
+    sqlite3_stmt *st = decided ? ASK(rd, ROWS_WHERE("= ?"), lead, YC_WL_DECIDED, YC_LEAD_PAGE, from_row(page))
+                               : ASK(rd, ROWS_WHERE("NOT IN (?, ?)"), lead, YC_WL_TURN, YC_WL_WAITED, YC_LEAD_PAGE, from_row(page));
+#undef ROWS_WHERE
     while (st && sqlite3_step(st) == SQLITE_ROW) put_note(d, arr, st);
     const bool ok = st != NULL;
     sqlite3_finalize(st);
+    yyjson_mut_obj_add_int(d, root, "decided", mine);
     if (page <= 0) weeks(rd, d, yyjson_mut_obj_add_arr(d, root, "weeks"), lead);
     sqlite3_close(rd);
     char *json = ok ? yyjson_mut_write(d, 0, n) : NULL;
     yyjson_mut_doc_free(d);
     return json;
 }
+char *yc_store_lead_log_json(int64_t project, int page, size_t *n) { return log_json(project, page, false, n); }
+char *yc_store_lead_decided_json(int64_t project, int page, size_t *n) { return log_json(project, page, true, n); }
 
 char *yc_store_work_json(int64_t id, const char *now, size_t *n) {
     sqlite3 *rd = yc_db_open_reader();

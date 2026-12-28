@@ -29,6 +29,16 @@ typedef struct {
     uint32_t out_full;          /* its output's length when what goes is cut (yc_out_cut), else 0 */
 } yc_index_entry;
 
+/* An IT_USER's resolved, when the list of work woke its turn and nothing else did (plan 30: accounts of its items, or what still waits for the one that
+ * keeps it): how many came, and what became of them in that turn. 0: a person's message, another conversation's. The window folds such turns into a line */
+typedef struct {
+    bool woke;
+    bool says;                      /* what was written in it is for the person: it asks, left one undecided, or did not end well */
+    int came, passed, back, off;    /* back: returned, begun anew; off: dropped. 127 of each at most */
+} yc_woke;
+int yc_woke_put(const yc_woke *w);
+yc_woke yc_woke_get(int resolved);  /* whatever the number is */
+
 /* a page's item: the entry, then its strings (NULL: none), pointing into the page's data */
 typedef struct {
     yc_index_entry e;

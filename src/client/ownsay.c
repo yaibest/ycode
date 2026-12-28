@@ -8,6 +8,7 @@
 
 bool yc_own_is_server(int tool) { return tool >= YC_OWN_SSH_HOSTS && tool <= YC_OWN_SSH_UPLOAD; }
 bool yc_own_is_bot(int tool) { return tool >= YC_OWN_AUTOS && tool <= YC_OWN_REPLY; }
+bool yc_own_is_work(int tool) { return tool == YC_OWN_WORKLIST || tool == YC_OWN_SET_WORK; }
 
 typedef struct { const char *now, *done, *fail, *ask; } words;   /* ask: a bot's, its owner is to agree first (end "waiting"); NULL not one that is */
 #define W(stem) { "chat-own-" stem "-now", "chat-own-" stem "-done", "chat-own-" stem "-fail", NULL }
@@ -20,6 +21,7 @@ static const words WORDS[YC_OWN_COUNT] = {
     [YC_OWN_SSH_EXEC] = { "chat-tool-execute-now", NULL, "chat-tool-execute-failed", NULL },   /* (done: the command alone, as any command's) */
     [YC_OWN_SSH_WAIT] = W("wait"), [YC_OWN_SSH_INPUT] = W("ssh-input"), [YC_OWN_SSH_STOP] = W("stop"), [YC_OWN_SSH_OUTPUT] = W("ssh-output"),
     [YC_OWN_SSH_LIST] = W("ssh-list"), [YC_OWN_SSH_DOWNLOAD] = W("ssh-get"), [YC_OWN_SSH_UPLOAD] = W("ssh-put"),
+    [YC_OWN_WORKLIST] = W("worklist"), [YC_OWN_SET_WORK] = W("work"),
     [YC_OWN_AUTOS] = W("autos"), [YC_OWN_AUTO_NEW] = WA("auto-new"), [YC_OWN_AUTO_CHANGE] = WA("auto-change"), [YC_OWN_AUTO_DELETE] = WA("auto-delete"),
     [YC_OWN_ASK] = W("ask"), [YC_OWN_PURPOSE] = WA("purpose"), [YC_OWN_REMEMBER] = WA("remember"), [YC_OWN_FORGET] = W("forget"), [YC_OWN_INTRO] = W("intro"), [YC_OWN_REPLY] = W("reply"),
 };
@@ -100,6 +102,28 @@ static void bot_says(const yc_own *o, const yc_own_row *r, bool bad, yc_own_say 
     else if (o->tool != YC_OWN_AUTOS) line_of(s->arg, sizeof s->arg, automation && o->name[0] ? o->name : o->line);
 }
 
+/* what was done with the list of work most of all, how many of it (the one: its name follows), how many other changes */
+static void work_says(const yc_own *o, const yc_own_row *r, bool running, bool bad, yc_own_say *s) {
+    static const char *const did[][2] = {
+        { "add", "chat-own-work-add" }, { "return", "chat-own-work-return" }, { "pass", "chat-own-work-pass" }, { "again", "chat-own-work-again" }, { "start", "chat-own-work-start" },
+        { "change", "chat-own-work-change" }, { "drop", "chat-own-work-drop" }, { "decide", "chat-own-work-decide" },
+        { "stop", "chat-own-work-stop" }, { "go", "chat-own-work-go" }, { "hand", "chat-own-work-hand" }, { "auto", "chat-own-work-auto" } };
+    s->tk = YA_TK_LIST;
+    if (bad) {   /* why, without the line over the mistakes (core/mcp/leadtool.c) */
+        const char *why = r->output ? strstr(r->output, "\n- ") : NULL;
+        line_of(s->arg, sizeof s->arg, why ? why + 3 : r->output);
+        return;
+    }
+    if (running) return;
+    s->n = o->count > 0 ? o->count : 1;
+    if (o->tool == YC_OWN_SET_WORK)
+        for (size_t i = 0; i < sizeof did / sizeof did[0]; i++) if (!strcmp(did[i][0], o->did)) s->verb = did[i][1];
+    if (o->tool == YC_OWN_WORKLIST && o->item && o->name[0]) s->verb = "chat-own-worklist-one";
+    if (o->name[0]) cut(s->name, sizeof s->name, o->name, YC_OWN_SAID);
+    s->arg_name = s->name[0] && s->n == 1;
+    if (o->tool == YC_OWN_SET_WORK && o->more > 0) { s->how = "chat-own-work-more"; s->how_n = o->more; }
+}
+
 void yc_own_say_of(const yc_own *o, const yc_own_row *r, yc_own_say *s) {
     memset(s, 0, sizeof *s);
     s->ms = -1;
@@ -111,6 +135,7 @@ void yc_own_say_of(const yc_own *o, const yc_own_row *r, yc_own_say *s) {
     s->verb = running ? w->now : bad ? w->fail : w->ask && !strcmp(o->end, "waiting") ? w->ask : w->done;
     if (yc_own_is_server(o->tool)) { server_says(o, r, running, bad, s); return; }
     if (yc_own_is_bot(o->tool)) { bot_says(o, r, bad, s); return; }
+    if (yc_own_is_work(o->tool)) { work_says(o, r, running, bad, s); return; }
     if (o->tool == YC_OWN_LOOK) {   /* agents sent to find something out: how many; the one's question */
         s->tk = YA_TK_AGENT;
         s->n = o->nthreads ? o->nthreads : o->nasks;

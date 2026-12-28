@@ -835,7 +835,9 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
     }
     if (yc_leadtool_is(name)) {   /* plan 30: the project's list of work */
         bool error = false;
+        yc_owncall_now(c->own);
         char *text = yc_leadtool_call(caller, name, args, &error);
+        yc_owncall_now(0);
         send_tool(c, id, text, error);
         free(text);
         return;

@@ -109,6 +109,7 @@
  *     lead.c          what is asked of a list: CMD_LEAD, CMD_WORK, set_work done; a conversation taken over and given back
  *     handover.c      a conversation of the person's handed over: an item it goes on with itself, or that another one takes over from it
  *     keeper.c        the conversation that keeps a list: its part and the list told to its agent, what the person said in it
+ *     woke.c          a turn the list woke it for: what came of it, on the message that began it
  *     commit.c        what an item's conversation changed, committed for it (the pool); uncommitted.c which of it, and the message it wrote (pure: fuzz_work)
  *     pushrule.c      whom each item waits for, and so which one is started next (pure)
  *     workstep.c      what becomes of an item: everything that changes where one stands (pure)
@@ -354,6 +355,8 @@ typedef struct ya_conv {
     bool no_push;                          /* plan 30: its agent began with what it pushes going nowhere (yc_lead_no_push) */
     int turn_from;                         /* YC_FROM_*: who started its current (or last) turn (bot memory M1) */
     int64_t driven;                        /* J15: the thread that drives it (sent out by start_thread): no prompt of the person's */
+    int64_t work;                          /* plan 30: the item of a list it does or did, 0 none: what tells it from the others its driver sent out (the one it does
+                                            * now: yc_lead_work_of) */
     int driven_turns;                      /* J17: turns that thread sent it since the person last spoke there (in memory) */
     int starts;                            /* threads it started since the person last spoke in it, or an automation began its turn (in memory; mcp.c MCP_STARTS) */
 #define YC_MENTIONS_MAX 4                  /* J10: roles named in a message; past it plain text */
@@ -1108,6 +1111,8 @@ typedef struct {
     int end;            /* a report's: YC_END_*, -1 none (a task) */
     bool waiting;       /* a report's: it waits for the person (a permission) */
     int files;          /* files it edited this turn, -1 not said */
+    int64_t work;       /* plan 30: the item of the list of work it is about, 0 none; name: its title, said where the thread is gone */
+    const char *name;
     size_t body_at, body_len, cut;
 } yc_card;
 #define YC_CARD_REPORT "report"
@@ -1384,9 +1389,9 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
                          const char *wt_opts);   /* core.c: made by the core (mcp.c) */
 /* plan 30 (core.c): the conversation that does an item of a list (lead/push.c), made and said nothing to yet, sent out by keeper (NULL nobody); NULL: no
  * such project. Then what is said to it: card YC_CARD_TASK or _MORE from the main conversation, NULL the person's own words */
-yc_thread *yc_work_thread(int64_t project, const char *agent, const char *choices, bool worktree, const char *wt_opts, const char *title, yc_thread *keeper);
+yc_thread *yc_work_thread(int64_t project, const char *agent, const char *choices, bool worktree, const char *wt_opts, const char *title, yc_thread *keeper, int64_t item);
 void yc_work_say(yc_thread *t, const char *text, const char *card);
-void yc_thread_handed(yc_thread *t, int64_t keeper);   /* a conversation of the person's is an item now, and goes on with it: sent out by keeper from now on */
+void yc_thread_handed(yc_thread *t, int64_t keeper, int64_t item);   /* a conversation of the person's is an item now, and goes on with it: sent out by keeper from now on */
 void yc_limit_off(yc_thread *t);                   /* its turn that hit a usage limit does not go on by itself when that resets */
 bool yc_thread_can_dispatch(const yc_thread *t);   /* it can send others out, and keep a list: not one that was sent out itself, one whose agent takes no tools of ycode's */
 /* handoff.c: the first message to an agent taking a thread over: the conversation so far, then message */

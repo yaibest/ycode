@@ -641,6 +641,8 @@ char *yc_card_json(const yc_card *c, size_t base) {
             yyjson_mut_obj_add_int(d, o, "size", size);
         }
     }
+    else if (c->name) yyjson_mut_obj_add_strcpy(d, o, "title", c->name);
+    if (c->work) yyjson_mut_obj_add_sint(d, o, "work", c->work);
     if (c->end >= 0) {
         const char *end = c->waiting ? "waiting" : c->end == YC_END_STOPPED ? "stopped" : c->end == YC_END_ERROR ? "error" : "done";
         yyjson_mut_obj_add_str(d, o, "end", end);
@@ -1006,6 +1008,7 @@ static void take_over(yc_thread *t) {
     }
     if (was) yc_emit_summary(was);
     yc_emit_thread(t);
+    if (item) yc_emit_summary(t);   /* (its turn's end is theirs to hear of from now on) */
 }
 
 static void driven_by(yc_thread *t, int64_t by) {   /* from now on, whoever had it before; written (0: nobody) */
@@ -1031,8 +1034,7 @@ static bool item_back(yc_thread *t) {   /* plan 30: an item's: what they said to
     driven_by(t, l->thread);
     yc_lead_given(t);
     yc_emit_thread(t);
-    yc_thread *k = t->driven ? yc_thread_get(t->driven) : NULL;
-    if (k) yc_emit_summary(k);
+    yc_emit_summary(t);   /* (and the main conversation's) */
     return true;
 }
 
@@ -1136,7 +1138,7 @@ static void marks_emit(yc_thread *t) {
 
 /* plan 30: the person handed it over (lead/handover.c): the main conversation has it done from now on. It is among that one's conversations,
  * whatever marks it had; that they stopped its last turn once does not hold it any more */
-void yc_thread_handed(yc_thread *t, int64_t keeper) {
+void yc_thread_handed(yc_thread *t, int64_t keeper, int64_t item) {
     free(t->said);
     t->said = NULL;
     if (t->archived || t->snooze_until) {
@@ -1147,10 +1149,10 @@ void yc_thread_handed(yc_thread *t, int64_t keeper) {
     }
     if (!turn_runs(t) && t->last_end == YC_END_STOPPED) t->last_end = YC_END_DONE;
     t->report_quiet = true;   /* its turns' ends are the item's to tell of */
+    yc_store_set_work(t->id, t->work = item);
     driven_by(t, keeper);
     yc_emit_thread(t);
-    yc_thread *k = keeper ? yc_thread_get(keeper) : NULL;
-    if (k) yc_emit_summary(k);
+    yc_emit_summary(t);   /* (and the main conversation's) */
 }
 
 void yc_limit_off(yc_thread *t) { if (t->limit_until) limit_done(t); }
@@ -1464,13 +1466,14 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
 
 /* plan 30: the one that does an item of a list: with the choices given, as the person's own would have them (nothing of the main
  * conversation's), sent out by that one when there is one. Nothing is said to it yet */
-yc_thread *yc_work_thread(int64_t project, const char *agent, const char *choices, bool worktree, const char *wt_opts, const char *title, yc_thread *keeper) {
+yc_thread *yc_work_thread(int64_t project, const char *agent, const char *choices, bool worktree, const char *wt_opts, const char *title, yc_thread *keeper, int64_t item) {
     char *opts = worktree ? yc_json_with(wt_opts, "by", "agent") : NULL;   /* (its setup: one the person agreed to before) */
     yc_thread *t = cmd_new_thread(project, agent, worktree, NULL, NULL, choices, opts ? opts : wt_opts, title);
     free(opts);
     if (!t) return NULL;
     if (title && *title) yc_ev_title(t, title);
     t->report_quiet = true;   /* its turns' ends are the item's to tell of */
+    yc_store_set_work(t->id, t->work = item);
     if (keeper) {
         t->origin = t->driven = keeper->id;
         yc_store_set_origin(t->id, t->origin);
@@ -2023,7 +2026,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     yb_buf_puts(&u->text, text);
     if (files_json && *files_json && strcmp(files_json, "[]")) u->input = yb_strdup(files_json);   /* shown as chips under the message */
     else if (msg_cards) u->input = yb_strdup(msg_cards);   /* J60: a message from another thread: its cards (msgcard.c draws them) */
-    if (prompt_is_report) u->title = yb_strdup("report");   /* G41: from ycode, not the person */
+    if (prompt_is_report) { u->title = yb_strdup("report"); u->resolved = yc_lead_woke(t, u->input); }   /* G41: from ycode, not the person. Plan 30: from the list it keeps */
     else u->title = t->role ? yb_printf("role:%s", t->role) : yb_printf("agent:%s", t->agent);   /* batch 8 J5: who this turn was asked of */
     yc_item_emit(t, u);
     yc_item_save(t, u);
@@ -2048,6 +2051,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     spoken_to(t, t->turn_from);
     if (yc_from_owner(t->turn_from)) yc_asks_owner_spoke(t, text);   /* BT7 */
     yc_lead_turn_began(t, yc_from_owner(t->turn_from), yc_from_owner(t->turn_from) && !msg_cards && !limit_reset ? text : NULL);   /* plan 30 */
+    if (t->turn_from == YC_FROM_AGENT && t->seen_turn == t->turn - 1 && yc_lead_kept_by(t)) { t->seen_turn = t->turn; yc_store_thread_seen(t->id, t->turn); }   /* woken by what its list does: the list says what of that is the person's to see */
     t->counts_dirty = true;
     yc_set_status(t, TH_STARTING);
     int seq = u->seq;
@@ -3143,6 +3147,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->wt_state = r->worktree_id ? r->worktree_state : YC_WT_NONE;
     t->at_tree = r->at_worktree;
     t->account_ok = r->account_ok;
+    t->work = r->work;
     t->part_told = r->part_told && r->turn_open ? YC_PART_LOST : r->part_told;   /* (cut off when the app went: the message with it may never have got there) */
     t->cut_off = r->turn_open;
     if (r->want_config && *r->want_config == '{' && strlen(r->want_config) < 4096) t->want_config = yb_strdup(r->want_config);

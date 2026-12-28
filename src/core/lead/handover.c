@@ -275,7 +275,7 @@ static int hand(handing *j, yc_lead *l, yc_thread *t, int64_t *item) {
         yc_lead_log(l, w, YC_WL_LATER, YC_BY_PERSON, 0, j->held);
     } else if (j->how & YC_HAND_NOW) w->flags |= YC_WORKF_GOAHEAD;
     yc_lead_save(l);   /* the list first: should the app go now, its next start goes on from here (works.c found) */
-    if (stays) yc_thread_handed(t, l->thread);
+    if (stays) yc_thread_handed(t, l->thread, w->id);
     else {
         char number[24];
         yb_snprintf(number, sizeof number, "%lld", (long long)w->id);

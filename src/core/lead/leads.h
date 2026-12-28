@@ -26,7 +26,8 @@ struct yc_lead_now {            /* yc_lead.now */
     int done;                   /* ... finished */
     int64_t tokens;             /* ... spent */
     int pause;                  /* yc_lead_paused, as the record has it */
-    struct { bool any; int64_t thread; int mode, running, asks, asked, left, look, pause; bool rests; } sent;   /* EV_LEAD as the clients have it */
+    int64_t broke;              /* since when it is stopped by the ones held up in a row (Unix s) */
+    struct { bool any; int64_t thread, since, call; int mode, running, asks, asked, left, look, pause, why; bool rests; } sent;   /* EV_LEAD as the clients have it; since, call, why: its s1 */
     uint64_t shown;             /* what RK_LEAD says besides the rows (yc_work_waits of each, today's): it is told when that is another */
 };
 
@@ -40,6 +41,7 @@ yc_lead *yc_lead_by_id(int64_t id);
 yc_lead *yc_lead_made(int64_t project);         /* made when it has none; NULL: no such project, a bot's folder, not written */
 yc_lead *yc_lead_kept_by(const struct ya_conv *t);              /* the one whose main conversation it is; NULL none */
 yc_work *yc_lead_work_of(const struct ya_conv *t, yc_lead **l);   /* the item it does, and whose list that is in; NULL none */
+bool yc_lead_tells(const struct ya_conv *t);    /* what comes of its turns is its item's to tell of: it does one, and the person did not take it over */
 int64_t *yc_works_last(void);                   /* the highest number an item was given (yc_changes_do) */
 void yc_lead_log(yc_lead *l, const yc_work *w, int kind, int whose, int64_t n, const char *text);   /* it happened: YC_WL_*, YC_BY_*; w NULL the list itself */
 void yc_lead_log_pause(yc_lead *l, int whose);  /* it was stopped, or goes on, since the last time this was looked at: recorded (the program's doing: yc_lead_save does it) */
@@ -136,6 +138,11 @@ bool yc_lead_person_spoke(const struct ya_conv *t);   /* its turn answers the pe
 int yc_lead_their_words(const struct ya_conv *t, yc_said out[YC_LEAD_HANDED_SAIDS]);
 char *yc_lead_held(const struct ya_conv *t, const char *folder);   /* they had it wait, or show a plan first, and it has changed nothing in the folder since: their words (yc_said_held); NULL */
 
+/* ---- woke.c: a turn the list woke the one that keeps it for: on the message that began it (its resolved: proto/items.h yc_woke) ---- */
+int yc_lead_woke(const struct ya_conv *t, const char *cards);   /* that message's, as it begins; 0: there is something in it that is not the list's */
+void yc_lead_woke_did(struct ya_conv *t, int passed, int back, int off);   /* its agent decided of so many */
+void yc_lead_woke_over(struct ya_conv *t);
+
 /* ---- lead.c: what is asked for ---- */
 char *yc_lead_stays(const struct ya_conv *t, const struct ya_conv *by);   /* the main conversation (by) would write to t: the item that does goes on when the person says so, and it is not them it answers. A line for its agent; NULL: it may */
 void yc_lead_goes(const struct ya_conv *t);     /* ... and does: one that waited for the person's word has it by that */
@@ -143,9 +150,17 @@ void yc_lead_answer(int seq, int64_t project, int64_t item, int why, const char 
 void yc_lead_cmd(const yc_msg *m);              /* CMD_LEAD */
 void yc_lead_keep(const struct ya_conv *t);     /* it keeps its project's list from now on, where it can (CMD_NEW_THREAD's "keeps") */
 void yc_work_cmd(const yc_msg *m);              /* CMD_WORK */
+/* what came of a call: how many of each kind there were, and the first of them. The kinds in the order in which a line says what the call was about */
+enum { YC_DID_ADD = 0, YC_DID_RETURN, YC_DID_PASS, YC_DID_AGAIN /* begun anew, by its conversation or another */, YC_DID_START, YC_DID_CHANGE, YC_DID_DROP, YC_DID_DECIDE, YC_DIDS };
+#define YC_DID_NAME 120
+typedef struct {
+    struct { int n; int64_t item; char name[YC_DID_NAME + 1]; } of[YC_DIDS];   /* name: its title, DECIDE's what was decided; cut */
+    int64_t added[YC_WORK_CHANGES];             /* those added, in their order: of[YC_DID_ADD].n of them */
+    int run;                                    /* YC_RUN_*, 0: it goes on as it did */
+} yc_lead_did;
 /* set_work, whoever calls it (whose: YC_BY_*): done, written, and those it is about told; or false, nothing done, and every mistake a line
- * each in *no. *first: the first item added, 0 none. *did (NULL: not asked for): what came of each, a line each, for an agent */
-bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int whose, int64_t *first, yb_buf *no, yb_buf *did);
+ * each in *no. *lines (NULL: not asked for): what came of each, a line each, for an agent */
+bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int whose, yc_lead_did *did, yb_buf *no, yb_buf *lines);
 int64_t yc_lead_where(const yc_lead *l, yyjson_val *item, char **no);   /* yc_change_ask's where: the project an item is done in; 0 and why not */
 char *yc_lead_who(const char *name, char **no);                         /* ... and who: a role (not a bot) or an agent, by its id or name; NULL and why not */
 /* the person takes over the conversation that does an item (CMD_TAKEOVER), gives it back (CMD_HANDBACK); false: it does none */

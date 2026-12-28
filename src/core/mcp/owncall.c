@@ -43,7 +43,9 @@ typedef struct own_call {
     int64_t what[YC_OWNCALL_ASK + 1];
     char host[64], path[256], to[256], name[OWN_NAME + 1], end[12];
     char srv[OWN_IDS][OWN_SRV]; /* the servers: one, or ssh_hosts' */
-    int nsrvs, count;           /* count: a folder's entries, -1 not said */
+    int nsrvs, count;           /* count: a folder's entries, how many of what was done with the list of work; -1 not said */
+    int64_t item;               /* plan 30: of the list of work, 0 none */
+    char did[8], *items;        /* ... what was done with it, "" it was looked at; those added (JSON), NULL */
     bool exit_known;
     int exit;
     long ms;                    /* -1 not yet */
@@ -61,6 +63,7 @@ static own_call *call_of(unsigned no) {
 static void let_go(own_call *c) {
     for (own_call **p = &calls; *p; p = &(*p)->next) if (*p == c) { *p = c->next; break; }
     free(c->shown);
+    free(c->items);
     free(c);
 }
 
@@ -80,6 +83,10 @@ static char *own_json(const own_call *c, int ids, bool name, bool paths) {
     yyjson_mut_doc_set_root(d, root);
     yyjson_mut_obj_add_val(d, root, "own", o);
     yyjson_mut_obj_add_str(d, o, "t", c->tool);   /* first: the window reads it off without parsing (yc_own_tool_of) */
+    if (c->did[0]) yyjson_mut_obj_add_str(d, o, "did", c->did);   /* (and this next: yc_own_hands_out) */
+    if (c->item) yyjson_mut_obj_add_sint(d, o, "item", c->item);
+    if (paths && c->items) yyjson_mut_obj_add_val(d, o, "items", yyjson_mut_raw(d, c->items));
+    if (c->did[0] && c->more) yyjson_mut_obj_add_int(d, o, "more", c->more);
     if (c->thread_said) yyjson_mut_obj_add_sint(d, o, "thread", c->thread);
     if (c->nids) {
         yyjson_mut_val *arr = yyjson_mut_arr(d);
@@ -349,6 +356,17 @@ bool yc_owncall_card(const yc_thread *t, int what, int64_t id, const char *name)
 }
 
 void yc_owncall_waits(void) { yc_owncall_ended(now_no, "waiting"); }
+
+void yc_owncall_work(const char *did, int n, int more, int64_t item, const char *name, const char *items) {
+    own_call *c = call_of(now_no);
+    if (!c) return;
+    put(c->did, sizeof c->did, did);
+    c->count = did ? n : -1;
+    c->more = more;
+    c->item = item;
+    put(c->name, sizeof c->name, name);
+    yb_replace(&c->items, items);
+}
 
 void yc_owncall_turn_ended(yc_thread *t) {
     for (own_call *c = calls, *next; c; c = next) {

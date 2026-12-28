@@ -311,14 +311,15 @@ static void test_unload(const char *dir) {
 
 /* plan 30 (core/lead/): a project's list of work -- the commands as a client's, what comes back, what is kept over an end of the app, and what
  * the program finds by itself in a repository. Its conversations are made by hand here: no agent is started (WORKLIST does that) */
-static struct { int done, why; int64_t item, thread; int lists, mode, running, asks, left, look, base, waiting; char sum[400]; } heard;   /* waiting, sum: of its project's EV_PROJECT_SUMMARY */
+static struct { int done, why; int64_t item, thread, since; int lists, mode, running, asks, left, look, base, waiting; char call[200], sum[400]; } heard;   /* since, call: the one that waits (EV_LEAD's s1); waiting, sum: of its project's EV_PROJECT_SUMMARY */
 static void hear(void) {   /* what the clients were told since the last time */
     memset(&heard, 0, sizeof heard);
     heard.why = -1;
     for (yc_msg *m = yc_queue_take_all(yc_core_out), *n; m; m = n) {
         n = m->next;
         if (m->kind == EV_LEAD_DONE) { heard.done = m->seq; heard.why = (int)m->i1; heard.item = (int64_t)m->ver; }
-        if (m->kind == EV_LEAD) { heard.lists++; heard.thread = m->thread; heard.mode = (int)m->i1; heard.running = (int)m->i2; heard.asks = (int)m->i3; heard.left = m->seq; heard.look = (int)m->ver; heard.base = (int)m->base; }
+        if (m->kind == EV_LEAD) { heard.lists++; heard.thread = m->thread; heard.mode = (int)m->i1; heard.running = (int)m->i2; heard.asks = (int)m->i3; heard.left = m->seq; heard.look = (int)m->ver; heard.base = (int)m->base;
+                                  const char *tab = m->s1 ? strchr(m->s1, '\t') : NULL; heard.since = tab ? atoll(m->s1) : 0; snprintf(heard.call, sizeof heard.call, "%s", tab ? tab + 1 : ""); }
         if (m->kind == EV_PROJECT_SUMMARY) { heard.waiting = (int)m->i2; snprintf(heard.sum, sizeof heard.sum, "%.*s", (int)m->nblob, m->blob ? m->blob : ""); }
         yc_msg_free(m);
     }
@@ -396,7 +397,7 @@ static void test_leads(const char *dir) {
     /* none yet; the person's first item makes it */
     CHECK(list_says("{}") && WORK(YC_WORKCMD_YES, 1, NULL) == YC_LEADNO_GONE && !yc_lead_of(lp));
     CHECK(WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"title\":\"Faster list\",\"said\":\"make it faster\"},{\"title\":\"Docs\"}]}") == YC_LEADNO_OK && heard.item == 1);
-    CHECK(heard.lists == 1 && heard.left == 2 && !heard.asks && heard.mode == YC_LEAD_AUTO && heard.base == YC_LEADF_RESTS);
+    CHECK(heard.lists == 1 && heard.left == 2 && !heard.asks && heard.mode == YC_LEAD_AUTO && heard.base == YC_LEADF_RESTS && !heard.since);
     yc_lead *l = yc_lead_of(lp);
     CHECK(l && l->nworks == 2 && l->works[0]->state == YC_WORK_QUEUED && l->works[0]->source == YC_WORK_SAID && list_says("\"title\":\"Faster list\"") && list_says("\"whom\":1,\"why\":9"));
     CHECK(WORK(YC_WORKCMD_SET, 0, "nonsense") == YC_LEADNO_BAD && WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"said\":\"no title\"}]}") == YC_LEADNO_BAD && l->nworks == 2);
@@ -468,7 +469,7 @@ static void test_leads(const char *dir) {
     yc_leads_get_stats(&now);
     CHECK(now.merged == before.merged + 1 && now.works == 0 && now.lists == 1 && !now.unwritten && !now.notes_lost);
     size_t n = 0;
-    char *done = yc_store_lead_done_json(lp, 0, &n), *log = yc_store_lead_log_json(lp, 0, &n);
+    char *done = yc_store_lead_done_json(lp, NULL, 0, &n), *log = yc_store_lead_log_json(lp, 0, &n);
     CHECK(done && strstr(done, "\"total\":2") && log && strstr(log, "\"text\":\"no, faster\"") && strstr(log, "\"text\":\"the network is down\""));
     free(done); free(log);
 
@@ -492,7 +493,7 @@ static void test_leads(const char *dir) {
     CHECK(lw->state == YC_WORK_STUCK && !lw->thread && lw->report && strstr(lw->report, "core-work-lost"));
     yc_leads_run();
     hear();
-    CHECK(heard.asks == 1 && heard.left == 1);
+    CHECK(heard.asks == 1 && heard.left == 1 && heard.since == l->works[0]->asked && heard.since && !strcmp(heard.call, "4\t18\tLast"));
 
     /* the project taken off the list and added again: its list with it */
     yc_remove_project(lp, true);
@@ -501,7 +502,7 @@ static void test_leads(const char *dir) {
     l = yc_lead_of(lp);
     CHECK(p && p->id == lp && l && l->nworks == 1 && l->works[0]->state == YC_WORK_STUCK);
     hear();
-    CHECK(heard.lists == 1 && heard.asks == 1);
+    CHECK(heard.lists == 1 && heard.asks == 1 && !strcmp(heard.call, "4\t18\tLast"));
 
     yc_leads_close();
     yc_leads_free();
@@ -1552,6 +1553,18 @@ static void test_waits(const char *dir) {
     yc_store_close();
 }
 
+/* what came of the last turn is on the message that began it, one the list woke it for (lead/woke.c): the window folds them by that */
+static yc_woke woke_of(const yc_thread *t) {
+    for (int i = t->nitems - 1; i >= 0; i--) if (t->items[i].kind == IT_USER) return yc_woke_get(t->items[i].resolved);
+    return (yc_woke){ 0 };
+}
+static bool woken(const yc_thread *t, bool says, int came, int passed, int back) {
+    const yc_woke w = woke_of(t);
+    const bool ok = w.woke && w.says == says && w.came == came && w.passed == passed && w.back == back && !w.off;
+    if (!ok) printf("  (woke %d, says %d, came %d, passed %d, back %d, off %d)\n", w.woke, w.says, w.came, w.passed, w.back, w.off);
+    return ok;
+}
+
 /* plan 30: what is left to the main conversation, and that says nothing of it though it is at rest: it is told once more, then it is the person's to decide.
  * One that reads nothing now is not told: the person's at once. Whoever keeps the list next is asked anew */
 static void test_silent(const char *dir) {
@@ -1589,9 +1602,10 @@ static void test_silent(const char *dir) {
     yc_thread *t = does_one(l, k, &keeps_it, "blue", root, tree, "ycode/blue");
     run_git(tree, "echo blue >> a.txt && git commit -qam blue");
     ends(t, "It is blue.");
-    CHECK(loop_until(was_given) && strstr(given, "item #1 of the list is back") && lw->state == YC_WORK_BACK && at_work(k));
+    CHECK(loop_until(was_given) && strstr(given, "item #1 of the list is back") && lw->state == YC_WORK_BACK && at_work(k) && woken(k, false, 1, 0, 0));
     CHECK(quiet(l, k, 5000) && !(lw->flags & YC_WORKF_NUDGED));   /* (it is at work) */
     ends(k, "This is a list of notes.");
+    CHECK(woken(k, true, 1, 0, 0));   /* (decided nothing: what it said is to be seen) */
     lw->left = yb_now();
     CHECK(quiet(l, k, 0) && quiet(l, k, YC_LEAD_JUDGE_SECS - 5) && !(lw->flags & YC_WORKF_NUDGED) && log_has(YC_WL_NUDGED, YC_BY_APP, 0));
     char *no = NULL;                                               /* (what it asked somebody to look up is still to come) */
@@ -1603,8 +1617,9 @@ static void test_silent(const char *dir) {
     free(no);
     CHECK(!yc_errands_of(k));
     CHECK(!quiet(l, k, 0) && (lw->flags & YC_WORKF_NUDGED) && lw->state == YC_WORK_BACK && list_says("\"flags\":1024") && log_has(YC_WL_NUDGED, YC_BY_APP, 1));
-    CHECK(loop_until(was_given) && given_as("[From ycode: this item of the list still waits for you. This is not a message of the person.]\n\n#1 blue | back: waits for your verdict (thread ", "it is put before them next.") && at_work(k));
+    CHECK(loop_until(was_given) && given_as("[From ycode: this item of the list still waits for you. This is not a message of the person.]\n\n#1 blue | back: waits for your verdict (thread ", "it is put before them next.") && at_work(k) && woken(k, false, 0, 0, 0));
     ends(k, "Yes.");
+    CHECK(woken(k, true, 0, 0, 0));
     lw->left = yb_now();
     CHECK(quiet(l, k, YC_LEAD_JUDGE_SECS - 5) && !(lw->flags & YC_WORKF_SILENT) && !yc_lead_for_person(l));
     CHECK(quiet(l, k, 10) && lw->flags == YC_WORKF_SILENT && yc_lead_for_person(l) == 1 && lw->asked > 0 && log_has(YC_WL_SILENT, YC_BY_APP, 1) && log_has(YC_WL_NUDGED, YC_BY_APP, 1));
@@ -1673,7 +1688,25 @@ static void test_silent(const char *dir) {
     CHECK(quiet(l, o, YC_LEAD_JUDGE_SECS - 5) && !lw->flags && quiet(l, o, 10) && lw->flags == YC_WORKF_SILENT && red->flags == YC_WORKF_SILENT && log_has(YC_WL_NUDGED, YC_BY_APP, 4));
     o->limit_until = 0;
     send_to(o, "How is it?", NULL);
-    CHECK(given && strstr(given, "\n#2 green | back: to be judged (thread ") && strstr(given, "; put before the person, as you said nothing of it: your verdict still counts)\n"));
+    CHECK(given && strstr(given, "\n#2 green | back: to be judged (thread ") && strstr(given, "; put before the person, as you said nothing of it: your verdict still counts)\n") && !woke_of(o).woke);
+
+    /* woken, and it decides: what it decided; its words are for the person when it asks something, or its turn went wrong. One it is woken for by another conversation is as any */
+    yb_replace(&given, NULL);
+    lw->backs = 0;   /* (it may return one three times) */
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"judge\":[{\"id\":2,\"verdict\":\"return\",\"wrong\":\"greener\"}]}") == YC_LEADNO_OK && loop_until(was_given));
+    ends(t, "Greenest.");
+    CHECK(loop_until(was_given) && woken(o, false, 1, 0, 0));
+    yb_replace(&given, NULL);
+    CHECK(tool_says(o, "set_work", "{\"judge\":[{\"id\":2,\"verdict\":\"return\",\"wrong\":\"darker\"}]}", false, "#2 returned", NULL) && woken(o, false, 1, 0, 1) && loop_until(was_given));
+    ends(o, "Told it. Which green do you want?");
+    CHECK(woken(o, true, 1, 0, 1));
+    ends(t, "Dark green.");
+    CHECK(loop_until(was_given) && tool_says(o, "set_work", "{\"judge\":[{\"id\":2,\"verdict\":\"pass\"},{\"id\":3,\"verdict\":\"pass\"}]}", false, "#2 passed", NULL) && woken(o, false, 1, 2, 0));
+    ends(o, "It is dark green, and red is red.");
+    CHECK(woken(o, false, 1, 2, 0) && lw->state == YC_WORK_DONE);
+    yc_queue_report(o, "[A report from ycode: x]", &(yc_card){ .kind = YC_CARD_REPORT, .end = -1, .files = -1 });
+    CHECK(loop_until(was_given) && strstr(given, "[A report from ycode: x]") && !woke_of(o).woke);
+    ends(o, "Seen.");
 
     yb_replace(&given, NULL);
     yc_leads_close();
@@ -1766,10 +1799,10 @@ static void test_going(const char *dir) {
     fails(yc_lead_work(l, 1), k);
     fails(yc_lead_work(l, 2), k);
     hear();
-    CHECK(!yc_lead_paused(l) && !(heard.base & YC_LEADF_PAUSE) && !heard.asks && list_says("\"whom\":5,\"why\":11"));   /* (no room) */
+    CHECK(!yc_lead_paused(l) && !(heard.base & YC_LEADF_PAUSE) && !heard.asks && !heard.since && list_says("\"whom\":5,\"why\":11"));   /* (no room) */
     fails(yc_lead_work(l, 3), k);
     hear();
-    CHECK(yc_lead_paused(l) == YC_LEAD_BROKEN && heard.base == YC_LEAD_BROKEN && heard.asks == 1 && list_says("\"pause\":2") && list_says("\"whom\":1,\"why\":22") && noted(YC_WL_PAUSE, YC_BY_APP) == 1);
+    CHECK(yc_lead_paused(l) == YC_LEAD_BROKEN && heard.base == YC_LEAD_BROKEN && heard.asks == 1 && heard.since && !strcmp(heard.call, "0\t22\t") && list_says("\"pause\":2") && list_says("\"whom\":1,\"why\":22") && noted(YC_WL_PAUSE, YC_BY_APP) == 1);
     CHECK(tool_says(k, "worklist", "{}", false, "The list stopped by itself, as 3 items in a row were held up: nothing new starts until one of them is back", NULL));
     /* the project's summary has it, in the line of its main conversation */
     CHECK(p->sum_dirty);
@@ -1809,7 +1842,7 @@ static void test_going(const char *dir) {
     yc_lead_due(l);
     yc_leads_run();
     hear();
-    CHECK(heard.asks == 2 && heard.base == (YC_LEAD_BROKEN | 1 << YC_LEADF_ASKED) && !heard.running);
+    CHECK(heard.asks == 2 && heard.base == (YC_LEAD_BROKEN | 1 << YC_LEADF_ASKED) && !heard.running && !strcmp(heard.call, "0\t22\t"));   /* (what its conversation asks, that says) */
     yc_projsum_all();
     hear();
     CHECK(heard.waiting == 2);
@@ -1822,7 +1855,7 @@ static void test_going(const char *dir) {
     yc_lead_turn_ended(t);
     CHECK(loop_until(w_back) && !yc_lead_paused(l) && list_says("\"whom\":5,\"why\":11") && noted(YC_WL_PAUSE, YC_BY_APP) == 2);
     hear();
-    CHECK(!heard.base && !heard.asks);
+    CHECK(!heard.base && !heard.asks && !heard.since);
     yc_projsum_all();
     hear();
     CHECK(!heard.waiting);

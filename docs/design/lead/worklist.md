@@ -444,10 +444,13 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 | | 内容 |
 |---|---|
 | `RK_LEAD`（项目） | 清单的设置、这一段的数、没做完的事、各种计数 |
-| `RK_LEADDONE`（项目，第几页） | 做完的，一页 50 件 |
+| `RK_LEADDONE`（项目，第几页） | 做完的，一页 50 件；带几个字就只要标题里有的 |
 | `RK_WORK`（一件事） | 一件的全部，带检查输出的末尾 |
-| `RK_LEADLOG`（项目，第几页） | 记录 |
-| `EV_LEAD` | 项目、主会话、哪一档、停没停、在做的、等你的（其中几件是会话停在权限上，那个会话自己也算了一次）、没做完的、要你看的各几件，还有它是不是歇着（没有一件在等程序、主会话或者干活的）。侧栏、Dock、通知用，不用订资源 |
+| `RK_LEADLOG`（项目，第几页） | 记录，第一页带每周的几个数；也能只要“替你定的” |
+| `EV_LEAD` | 项目、主会话、哪一档、停没停、在做的、等你的（其中几件是会话停在权限上，那个会话自己也算了一次）、没做完的、要你看的各几件，还有它是不是歇着（没有一件在等程序、主会话或者干活的），最后开始等你的是哪一件、因为什么（你自己接管、停下的不算，会话自己停在请求上的由那个会话说）。侧栏、Dock、托盘、通知用，不用订资源 |
+| `EV_SUMMARY` 的 `YC_SUMMARY_LISTED` | 这个会话在做清单上的事：它的一轮做完由清单来说，窗口不另外通知 |
+| `EV_THREAD` 的 blob 第四段 | 这个会话做的（或者做过的）是哪一件 |
+| 条目的 `resolved`（`yc_woke`） | 清单叫起来的那条消息：来了几件，各定成什么，有没有话是给你的 |
 | `CMD_LEAD` | 设主会话（`KEEPER`）、改设置（`SET`：同时几件、默认给谁做）、换档（`MODE`）、停和继续（`PAUSE`）。以后加合到主分支 |
 | `CMD_NEW_THREAD` | 选择里写 `"keeps": true`：新开的这个会话从第一句话起就是主会话（先设上，再发那句话，agent 一开始就知道自己的职责）；原来的主会话下一条消息会听到已经不归它管 |
 | `CMD_WORK` | `SET` 和 `set_work` 同样的参数：加、改、挪、现在就做、放下、表态；`YES` 点头，`LATER` / `READY` 先不做、又要做了，`LOOKED` 看过了，`SAY` 对做它的会话说话，`AGREE` 同意 setup 的命令，`MERGED` 已经在主分支里了，`HAND` 交给主会话 |
@@ -472,7 +475,12 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 | `core/lead/land.c` | 合并、撤回、子模块（[merge.md](merge.md)） |
 | `core/mcp/leadtool.c` | `worklist`、`set_work`；以后加 `hand_in` |
 | `core/lead/workargs.c`、`said.c`、`leadtext.c`、`workjson.c` | 读参数、核对原话（和认出“先别动手”）、拼任务书和叫醒的消息、存成 JSON 的那几栏。纯函数 |
-| `ui/leads.c`，`ui/views/leadpanel.c`、`leadlist.c`、`workview.c`、`workcards.c` | 副本、面板、清单、一件的详情、对话里的卡片 |
+| `core/lead/commit.c`、`uncommitted.c` | 替做它的会话提交；有不该提交的、提交不了的怎么走（WL7） |
+| `core/lead/woke.c` | 叫醒主会话的那一轮怎么样了，记成那条消息上的一个数 |
+| `ui/leads.c` | 窗口里的副本和命令 |
+| `ui/views/leadpanel.c`、`leadlist.c`、`workview.c`、`leadlog.c`、`leadset.c`、`leaddlg.c` | 面板、清单、一件的全部、记录、设置、对话框 |
+| `ui/views/workcards.c`、`leadbar.c`、`askbody.c` | 等你的卡片；它们在输入框上面；卡片里会话的请求 |
+| `ui/views/wokerow.c`、`ownwork.c` | 对话里清单叫起来的那一行、动清单的行和卡片（说什么在 `client/ownsay.c`，和手机共用） |
 
 改到的：`core/state.c`（`yc_ev_turn_ended` 先问推进）、`core/mcp/mcp.c`（工具表；一个会话能开几个会话改了算法，见 `docs/agents-mcp.md`，清单派出去的不算）、`core/bot/asks.c`（带上主会话和哪一件）、`core/git/worktree.c`（setup、子模块）、`core/term/runconfig.c`（`check`）、`core/lanes.c`（`CHECK`）、`core/group/grouptext.c`（主会话的说明）、`proto/msg.h`、`proto/route.c`。
 
@@ -496,7 +504,7 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 
 | 场景 | 断言 |
 |---|---|
-| WORKLIST | 你加两件、第二件等第一件：开工、交回来、退回、通过、用 git 合进去、认出来、第二件放开；第一件的改动由程序提交，说明是它写的；第二件只留下一个 `.env`，程序不提交，催一次，它提交了才算交回来；报告到主会话。`=left`、`=after`：做到一半 core 没了，下一个接着做完。`=tools`：主会话的 agent 自己用工具加、开、看、退、停，只被告诉变了的；别的会话只能加；推送推不出去。`=hand`：工作树里的会话交过来接着做；项目目录里的先被没提交的改动拦住，提交以后由新会话接着 |
+| WORKLIST | 你加两件、第二件等第一件：开工、交回来、退回、通过、用 git 合进去、认出来、第二件放开；第一件的改动由程序提交，说明是它写的；第二件只留下一个 `.env`，程序不提交，催一次，它提交了才算交回来；报告到主会话；窗口在看别处时只弹清单的一条通知，点了到清单（`called`）。`=left`、`=after`：做到一半 core 没了，下一个接着做完。`=tools`：主会话的 agent 自己用工具加、开、看、退、停，只被告诉变了的；别的会话只能加；推送推不出去；报告叫起来的那一轮收成一行、不通知、不算没看过（`row`、`silent`）。`=hand`：工作树里的会话交过来接着做；项目目录里的先被没提交的改动拦住，提交以后由新会话接着 |
 | WORKSAID | 抄得对的是“你说的”；改写过的、agent 自己说的、从报告里抄的是“agent 加的”；插话算你说的；core 重启以后还认得很久以前说的 |
 | HANDIN | 没提交、没写 `not_tried` 当场退回；忘了交活问一次；没有工具的 agent 一轮结束算交活 |
 | CHECKRUN | 没过退回；第一次没过第二次过；到时间杀干净；同样的代码不跑第二次；两个项目同时要查时排队；命令改了先问 |
@@ -506,7 +514,7 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 | PUSHCRASH | 在建工作树、检查、合并时各杀一次 core：不重复、不丢 |
 | LEADSWAP | 换主会话、换成 ACP 的 agent、它丢了自己的会话、压缩以后，拿到的是全的，说过的话还在；`/命令` 前面什么也不加；在做的不受影响 |
 | LEADASK | 问你、当场答、在对话里答；只算第一个 |
-| LEADPANEL | 100 件没做完、500 件做完，1100×600 和 900×700，三种布局，看截图 |
+| LEADPANEL | 五种清单（`tests/seed_lead.py` 写进库）：100 件没做完、500 件做完，各个视图、菜单、拖动、加一件，同时建的行不随总数涨；等你的挡着后面的，每种卡的按钮真的走；没有主会话的整页；连着三件停住；一件也没有。1100×600、900×700、900×500，看截图。怎么跑在 `docs/testing.md` |
 
 合并的场景在 [merge.md](merge.md)。不用界面的部分另在 `tests/core/test_core.c`（`test_leads`、`test_keeper`、`test_handover`、`test_reminder`、`test_uncommitted`、`test_silent`、`test_waits`、`test_going`）：命令和答复、存库再读回来、谁有哪些工具、什么能交什么不能、每条消息前面加什么、程序提交哪些、说明从哪来、提交不了怎么走、主会话不表态怎么走、等着你说开始的什么能让它走什么不能、换档和停下、连着停住、先记着。
 

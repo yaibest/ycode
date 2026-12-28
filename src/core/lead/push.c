@@ -157,7 +157,7 @@ static void report(yc_lead *l, const yc_work *w, yc_thread *t, const gathered *j
                         .left = j ? j->c.left : NULL, .cannot = j ? j->c.why : NULL, .nleft = j ? j->c.nleft : 0, .before = j ? j->c.before : 0, .hooks = j && j->c.took && j->c.hooks };
     size_t at = 0, len = 0;
     char *text = yc_work_back(w, &b, &at, &len);
-    yc_queue_report(k, text, &(yc_card){ .kind = YC_CARD_REPORT, .from = t, .end = w->state == YC_WORK_STUCK ? YC_END_ERROR : YC_END_DONE, .files = j ? j->nfiles : -1, .body_at = at, .body_len = len });
+    yc_queue_report(k, text, &(yc_card){ .kind = YC_CARD_REPORT, .from = t, .end = w->state == YC_WORK_STUCK ? YC_END_ERROR : YC_END_DONE, .files = j ? j->nfiles : -1, .work = w->id, .name = w->title, .body_at = at, .body_len = len });
     if (t) { free(t->said); t->said = NULL; }   /* (passed on) */
     free(text);
     free(why);
@@ -430,11 +430,12 @@ static void opens(yc_lead *l, yc_work *w, opening *j, bool ran) {
     char *agent = NULL, *choices = NULL, *in = j->there ? yc_json_with(NULL, "existing", j->tree) : NULL;
     if (!who_does(l, w, &agent, &choices)) held_up(l, w, NULL, YC_T("core-work-no-agent"), NULL, true);
     else {
-        yc_thread *t = yc_work_thread(w->project, agent, choices, !j->plain && !j->there, in, w->title, l->thread ? yc_thread_get(l->thread) : NULL);
+        yc_thread *t = yc_work_thread(w->project, agent, choices, !j->plain && !j->there, in, w->title, l->thread ? yc_thread_get(l->thread) : NULL, w->id);
         if (!t) held_up(l, w, NULL, YC_T("core-work-no-project"), NULL, true);
         else {
             w->thread = t->id;
             yc_lead_save(l);   /* the item knows its conversation before that is told anything */
+            yc_emit_summary(t);   /* (and the windows, that its turns' ends are the item's: YC_SUMMARY_LISTED) */
             if (!(w->flags & YC_WORKF_TELL)) yc_lead_order(l, w, t);   /* (one that takes over from another: look_at, once its folder is there) */
         }
     }
@@ -719,6 +720,7 @@ void yc_lead_turn_ended(yc_thread *t) {
         yc_lead_log(l, NULL, YC_WL_TURN, yc_from_owner(t->turn_from) ? YC_BY_PERSON : YC_BY_APP, n, NULL);
         l->now->find = true;   /* (it may have merged something) */
         yc_lead_due(l);
+        yc_lead_woke_over(t);
     }
     yc_work *w = yc_lead_work_of(t, &l);
     if (w) {

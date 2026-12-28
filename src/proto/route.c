@@ -30,7 +30,7 @@ int yc_audience(int kind) {
 bool yc_audience_tray(int kind) {
     switch (kind) {
     case EV_THREAD: case EV_THREAD_GONE: case EV_STATUS: case EV_SUMMARY: case EV_MARKS: case EV_BOT: case EV_BOT_GONE:
-    case EV_SETTINGS: case EV_HELLO: case EV_BYE: case EV_CLIENTS: case EV_DESK_VIEWED:
+    case EV_SETTINGS: case EV_HELLO: case EV_BYE: case EV_CLIENTS: case EV_DESK_VIEWED: case EV_LEAD: case EV_PROJECT_GONE:
         return true;
     default:
         return false;

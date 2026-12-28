@@ -45,6 +45,8 @@ int yc_cards_read(const char *input, size_t n, size_t text_len, yc_card_view *ou
         field(c->kind, sizeof c->kind, yyjson_obj_get(o, "kind"));
         yyjson_val *th = yyjson_obj_get(o, "thread");
         c->thread = yyjson_is_int(th) && yyjson_get_sint(th) > 0 ? yyjson_get_sint(th) : 0;
+        yyjson_val *of = yyjson_obj_get(o, "work");
+        c->work = yyjson_is_int(of) && yyjson_get_sint(of) > 0 ? yyjson_get_sint(of) : 0;
         field(c->title, sizeof c->title, yyjson_obj_get(o, "title"));
         field(c->role, sizeof c->role, yyjson_obj_get(o, "role"));
         field(c->agent, sizeof c->agent, yyjson_obj_get(o, "agent"));

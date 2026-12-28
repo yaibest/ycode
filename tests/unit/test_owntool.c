@@ -1,5 +1,6 @@
 /* A call of ycode's own tools read from its row (client/owntool.h): the core's word, an older row's words, what is not one. */
 #include "unit.h"
+#include "client/msgcard.h"
 #include "client/ownask.h"
 #include "client/ownsay.h"
 #include "client/owntool.h"
@@ -62,6 +63,49 @@ static void says(void) {
     CHECK(!strcmp(s.verb, "chat-own-look-now") && s.n == 3 && !s.arg[0] && s.mark == 1);
 }
 
+/* plan 30: what the main conversation did with its list */
+#define OWN_WORK(what) "{\"v\":1,\"tool\":\"mcp__ycode__set_work\",\"own\":{\"t\":\"set_work\"," what "}}"
+static void works(void) {
+    static const char *const dids[] = { "add", "return", "pass", "again", "start", "change", "drop", "decide", "stop", "go", "hand", "auto" };
+    for (size_t i = 0; i < sizeof dids / sizeof dids[0]; i++) {   /* each in words of its own */
+        char own[200];
+        yb_snprintf(own, sizeof own, OWN_WORK("\"did\":\"%s\",\"item\":7,\"name\":\"The export\",\"n\":1"), dids[i]);
+        yc_own_say s = said(own, YA_TASK_DONE, "x", "#7", NULL);
+        CHECK(s.verb && !strncmp(s.verb, "chat-own-work-", 14) && !strcmp(s.verb + 14, dids[i]) && s.arg_name && !strcmp(s.name, "The export") && s.n == 1 && !s.how && s.mark == 2 && s.tk == YA_TK_LIST);
+    }
+    yc_own_say s = said(OWN_WORK("\"did\":\"pass\",\"item\":7,\"more\":2,\"name\":\"The export\",\"n\":3"), YA_TASK_DONE, "x", "#7", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-work-pass") && s.n == 3 && !s.arg_name && !strcmp(s.how, "chat-own-work-more") && s.how_n == 2);   /* several: how many, and what else */
+    s = said(OWN_WORK("\"did\":\"rm\",\"n\":1"), YA_TASK_DONE, "x", "#7", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-work-done"));   /* (one this build does not know) */
+    s = said(OWN_WORK("\"end\":\"error\""), YA_TASK_FAILED, "x", "Nothing was changed:\n- start: #9 is not on the list\n- add: no title", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-work-fail") && !strcmp(s.arg, "start: #9 is not on the list") && s.mark == 3);
+    s = said(OWN_WORK("\"did\":\"add\""), YA_TASK_RUNNING, "x", NULL, NULL);
+    CHECK(!strcmp(s.verb, "chat-own-work-now") && s.mark == 1);
+    s = said("{\"own\":{\"t\":\"worklist\",\"item\":7,\"name\":\"The export\"}}", YA_TASK_DONE, "x", "#7", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-worklist-one") && s.arg_name && !strcmp(s.name, "The export"));
+    s = said("{\"own\":{\"t\":\"worklist\"}}", YA_TASK_DONE, "x", "20 items", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-worklist-done") && !s.arg_name && !s.how);
+
+    /* those it added: number and title, no more than a call can add; what is neither is left out */
+    yc_own o;
+    const char *add = OWN_WORK("\"did\":\"add\",\"item\":7,\"items\":[[7,\"The export\"],[8,3],[0,\"none\"],[\"9\",\"none\"],8,[],[10]],\"name\":\"The export\",\"n\":3");
+    CHECK(yc_own_read("mcp__ycode__set_work", NULL, NULL, add, &o) && o.tool == YC_OWN_SET_WORK && yc_own_is_work(o.tool) && !strcmp(o.did, "add") && o.item == 7 && o.count == 3);
+    CHECK(o.nworks == 3 && o.works[0].id == 7 && !strcmp(o.works[0].name, "The export") && o.works[1].id == 8 && !o.works[1].name[0] && o.works[2].id == 10);
+    CHECK(yc_own_hands_out(NULL, 0, YC_OWN_SET_WORK, add) && !yc_own_hands_out(NULL, 0, YC_OWN_SET_WORK, OWN_WORK("\"did\":\"pass\",\"item\":7")) && !yc_own_hands_out(NULL, 0, YC_OWN_SET_WORK, NULL) &&
+          !yc_own_hands_out(NULL, 0, YC_OWN_WORKLIST, NULL));
+    yb_buf b = { 0 };
+    yb_buf_puts(&b, "{\"own\":{\"t\":\"set_work\",\"did\":\"add\",\"items\":[");
+    for (int i = 0; i < 40; i++) yb_buf_puts(&b, i ? ",[5,\"\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\"]" : "[4,\"a\"]");
+    yb_buf_puts(&b, "]}}");
+    CHECK(yc_own_read(NULL, NULL, NULL, b.p, &o) && o.nworks == YC_OWN_WORKS && strlen(o.works[1].name) == YC_OWN_WORK_NAME);   /* (20 of three bytes: not cut inside one) */
+    yb_buf_free(&b);
+
+    /* the card of an account says which item it is of */
+    static const char cards[] = "[{\"kind\":\"report\",\"thread\":4,\"work\":31,\"title\":\"a\"},{\"kind\":\"report\",\"thread\":5},{\"kind\":\"report\",\"work\":-3},{\"kind\":\"report\",\"work\":\"7\"}]";
+    yc_card_view c[YC_CARDS_MAX];
+    CHECK(yc_cards_read(cards, sizeof cards - 1, 10, c, YC_CARDS_MAX) == 4 && c[0].work == 31 && c[0].thread == 4 && !c[1].work && !c[2].work && !c[3].work);
+}
+
 /* a request to call one: a row for every argument, whatever it is */
 static const char *title4(void *u, int64_t id) { (void)u; return id == 4 ? "Fix the parser" : NULL; }
 static const char *role_r(void *u, const char *id, const char **agent) { (void)u; if (strcmp(id, "reviewer")) return NULL; *agent = "codex-cli"; return "Reviewer"; }
@@ -105,6 +149,13 @@ static void asks(void) {
     {
         ASKED("mcp__ycode__read_thread", "{\"thread_id\":9}");
         CHECK(!strcmp(row_of(&b, "chat-own-ask-thread")->text, "chat-own-nth") && !strcmp(VALUE("chat-own-ask-thread"), "9") && yc_own_ask_plain(a.tool));
+        yyjson_doc_free(d);
+    }
+    {   /* the list of work: what is added first is what the row is of */
+        ASKED("mcp__ycode__set_work", "{\"add\":[{\"title\":\"The export\",\"said\":\"fix it\"},{\"title\":\"b\"}],\"start\":[3]}");
+        yc_own_ask_short s;
+        yc_own_ask_short_of(&a, &s);
+        CHECK(a.tool == YC_OWN_SET_WORK && !strcmp(s.kind, "chat-own-ask-work") && !strcmp(s.what, "The export") && !yc_own_ask_plain(a.tool) && yc_own_ask_plain(YC_OWN_WORKLIST));
         yyjson_doc_free(d);
     }
     {   /* a worktree: what is not given and matters is there; the branch when it is known, else the name asked for */
@@ -154,6 +205,7 @@ static void asks(void) {
 
 void test_owntool(void) {
     says();
+    works();
     asks();
     /* names in titles, as each agent writes them */
     CHECK(yc_own_titled("mcp__ycode__read_thread") == YC_OWN_READ);

@@ -925,7 +925,7 @@ static void add_cards(doc *d, val *o, const char *input, const char *text, size_
         const cm_thread *from = c[i].thread ? cmodel_thread(c[i].thread) : NULL;
         add_str(d, x, "kind", c[i].kind);
         static const char *const kinds[][2] = { { "task", "chat-card-task" }, { "more", "chat-card-more" }, { "taken", "chat-card-taken" }, { "continue", "chat-card-continue" },
-            { "interrupted", "chat-card-interrupted" }, { "said", "chat-card-said" }, { "back", "chat-card-back" }, { "progress", "chat-card-progress" }, { "ask", "chat-card-ask" }, { "look", "chat-card-look" } },
+            { "interrupted", "chat-card-interrupted" }, { "said", "chat-card-said" }, { "back", "chat-card-back" }, { "progress", "chat-card-progress" }, { "ask", "chat-card-ask" }, { "look", "chat-card-look" }, { "left", "chat-card-left" } },
             *const ends[][2] = { { "done", "chat-card-end-done" }, { "error", "chat-card-end-error" }, { "stopped", "chat-card-end-stopped" }, { "waiting", "chat-card-end-waiting" } };
         const char *label = "chat-card-report", *how = NULL;
         for (size_t j = 0; j < sizeof kinds / sizeof kinds[0]; j++) if (!strcmp(kinds[j][0], c[i].kind)) label = kinds[j][1];

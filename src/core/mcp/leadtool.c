@@ -2,6 +2,7 @@
 #include "core/mcp/leadtool.h"
 #include "core/group/group.h"
 #include "core/lead/leads.h"
+#include "core/mcp/owncall.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -106,9 +107,10 @@ static char *worklist(yc_thread *t, yc_lead *l, yyjson_val *args, bool *error) {
     const yc_lead_view v = yc_lead_view_for(t, l);
     if (id) {
         const yc_work *w = yc_lead_work(l, id);
-        if (w) return yc_work_text(l, w, &v);
+        if (w) { yc_owncall_work(NULL, 0, 0, id, w->title, NULL); return yc_work_text(l, w, &v); }
         yc_work *over = NULL;
         if (id > 0 && yc_store_works_over(l->id, id, &over, 1)) {
+            yc_owncall_work(NULL, 0, 0, id, over->title, NULL);
             char *s = yc_work_text(l, over, &v);
             yc_work_free(over);
             return s;
@@ -164,21 +166,51 @@ static char *who(void *u, const char *name, char **no) {
  * out 2 times of 43, and said so (gpt-6-luna, low, 2026-12-27) */
 #define MORE "\nOnly what is in this list is kept. Something else the person asked for that is not in it: add it now.\n"
 
+#define ADDED_NAME 60          /* bytes of a title on the call's row: there for when the item is gone. (Twenty of them, all of quotes: 3 KB of the 4 a row may have, owncall.c) */
+
+/* what it came to, on its row in the conversation; and, when the list woke this turn, on the message that did */
+static void told(yc_thread *t, const yc_lead *l, const yc_lead_did *did) {
+    static const char *const names[YC_DIDS] = { "add", "return", "pass", "again", "start", "change", "drop", "decide" };
+    static const char *const runs[] = { [YC_RUN_STOP] = "stop", [YC_RUN_GO] = "go", [YC_RUN_HAND] = "hand", [YC_RUN_AUTO] = "auto" };
+    int most = -1, all = did->run != 0;
+    for (int k = 0; k < YC_DIDS; k++) { all += did->of[k].n; if (did->of[k].n && most < 0) most = k; }
+    if (!all) return;
+    yyjson_mut_doc *d = did->of[YC_DID_ADD].n ? yyjson_mut_doc_new(NULL) : NULL;
+    char *items = NULL;
+    if (d) {
+        yyjson_mut_val *arr = yyjson_mut_arr(d);
+        yyjson_mut_doc_set_root(d, arr);
+        for (int i = 0; i < did->of[YC_DID_ADD].n; i++) {
+            const yc_work *w = yc_lead_work(l, did->added[i]);
+            yyjson_mut_val *one = yyjson_mut_arr_add_arr(d, arr);
+            yyjson_mut_arr_add_sint(d, one, did->added[i]);
+            yyjson_mut_arr_add_strncpy(d, one, w ? w->title : "", w ? yb_utf8_cut(w->title, strlen(w->title), ADDED_NAME) : 0);
+        }
+        items = yyjson_mut_write(d, 0, NULL);
+        yyjson_mut_doc_free(d);
+    }
+    if (most < 0) yc_owncall_work(runs[did->run], 1, 0, 0, NULL, NULL);
+    else yc_owncall_work(names[most], did->of[most].n, all - did->of[most].n, did->of[most].item, did->of[most].name, items);
+    free(items);
+    yc_lead_woke_did(t, did->of[YC_DID_PASS].n, did->of[YC_DID_RETURN].n + did->of[YC_DID_AGAIN].n, did->of[YC_DID_DROP].n);
+}
+
 static char *set_work(yc_thread *t, yc_lead *l, part p, yyjson_val *args, bool *error) {
     asker *a = yb_calloc(1, sizeof *a);
     a->t = t;
     a->l = l;
     const yc_change_ask ask = { .lead = l, .only_add = p != KEEPS, .person_spoke = yc_lead_person_spoke(t), .u = a, .over = over, .said = said, .where = where, .who = who };
-    yb_buf no = { 0 }, did = { 0 }, out = { 0 };
-    int64_t first = 0;
-    if (yc_lead_change(l, args, &ask, p == KEEPS ? YC_BY_LEAD : YC_BY_AGENT, &first, &no, &did)) {
+    yb_buf no = { 0 }, lines = { 0 }, out = { 0 };
+    yc_lead_did did;
+    if (yc_lead_change(l, args, &ask, p == KEEPS ? YC_BY_LEAD : YC_BY_AGENT, &did, &no, &lines)) {
         for (int i = 0; i < a->nnamed; i++) yc_thread_named_started(t, a->named[i]);   /* J12: one the person named in their message has work now */
+        told(t, l, &did);
         char *list = yc_lead_told(t, l);
-        yb_buf_append(&out, did.p ? did.p : "", did.len);
+        yb_buf_append(&out, lines.p ? lines.p : "", lines.len);
         yb_buf_puts(&out, "\n");
         yb_buf_puts(&out, list);
         free(list);
-        if (first && p == KEEPS) yb_buf_puts(&out, MORE);
+        if (did.of[YC_DID_ADD].n && p == KEEPS) yb_buf_puts(&out, MORE);
     } else {
         *error = true;
         yb_buf_puts(&out, "Nothing was changed:\n");
@@ -194,7 +226,7 @@ static char *set_work(yc_thread *t, yc_lead *l, part p, yyjson_val *args, bool *
     yc_lead_heard_free(&a->heard);
     free(a);
     yb_buf_free(&no);
-    yb_buf_free(&did);
+    yb_buf_free(&lines);
     return yb_buf_take(&out);
 }
 

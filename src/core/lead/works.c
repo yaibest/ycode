@@ -37,6 +37,11 @@ yc_work *yc_lead_work_of(const yc_thread *t, yc_lead **of) {
     return NULL;
 }
 
+bool yc_lead_tells(const yc_thread *t) {
+    const yc_work *w = all ? yc_lead_work_of(t, NULL) : NULL;
+    return w && !(w->flags & YC_WORKF_TAKEN);
+}
+
 /* ---- written ---- */
 
 static int write_out(yc_lead *l) {   /* 1 written, 0 nothing to write, -1 not one of it: all kept for the next time */
@@ -93,6 +98,7 @@ void yc_lead_log_pause(yc_lead *l, int whose) {
     const int pause = yc_lead_paused(l);
     if (pause == l->now->pause) return;
     l->now->pause = pause;
+    l->now->broke = pause == YC_LEAD_BROKEN ? (int64_t)time(NULL) : 0;
     yc_lead_log(l, NULL, YC_WL_PAUSE, whose, pause, NULL);
 }
 
@@ -113,15 +119,22 @@ static void ask_times(yc_lead *l) {
 
 static bool count(yc_lead *l) {   /* what EV_LEAD says, as it is now; whether that is something else than the clients have */
     const struct yc_lead_now *x = l->now;
-    int left = 0, look = 0;
-    for (int i = 0; i < l->nworks; i++) {
-        left += !yc_work_over(l->works[i]->state);
-        look += yc_work_waits(l, l->works[i]).why == YC_WAIT_LOOK && !yc_work_asks(l, l->works[i]);   /* (each is in one of the numbers) */
-    }
     const int running = yc_lead_running(l), asks = yc_lead_for_person(l), asked = yc_lead_asked(l), pause = yc_lead_paused(l);
     const bool rests = yc_lead_rests(l);
+    int left = 0, look = 0, held = 0, why = YC_WAIT_NOTHING;
+    int64_t since = 0, call = 0;   /* the one that came last to wait for them. What they did themselves is no news to them; what its conversation asks, that says */
+    for (int i = 0; i < l->nworks; i++) {
+        const yc_work *w = l->works[i];
+        const int q = yc_work_waits(l, w).why;
+        const bool waits = yc_work_asks(l, w);
+        left += !yc_work_over(w->state);
+        look += q == YC_WAIT_LOOK && !waits;   /* (each is in one of the numbers) */
+        held += q == YC_WAIT_PAUSE;
+        if (waits && q != YC_WAIT_TAKEN && q != YC_WAIT_STOPPED && q != YC_WAIT_PERMIT && w->asked >= since) { since = w->asked; call = w->id; why = q; }
+    }
+    if (held && pause == YC_LEAD_BROKEN && x->broke >= since) { since = x->broke; call = 0; why = YC_WAIT_PAUSE; }
     if (x->sent.any && x->sent.thread == l->thread && x->sent.mode == l->mode && x->sent.running == running && x->sent.asks == asks && x->sent.asked == asked && x->sent.left == left &&
-        x->sent.look == look && x->sent.pause == pause && x->sent.rests == rests) return false;
+        x->sent.look == look && x->sent.pause == pause && x->sent.rests == rests && x->sent.since == since && x->sent.call == call && x->sent.why == why) return false;
     l->now->sent.any = true;
     l->now->sent.thread = l->thread;
     l->now->sent.mode = l->mode;
@@ -132,6 +145,9 @@ static bool count(yc_lead *l) {   /* what EV_LEAD says, as it is now; whether th
     l->now->sent.look = look;
     l->now->sent.pause = pause;
     l->now->sent.rests = rests;
+    l->now->sent.since = since;
+    l->now->sent.call = call;
+    l->now->sent.why = why;
     return true;
 }
 
@@ -151,6 +167,11 @@ static void emit(const yc_lead *l) {
     m->seq = l->now->sent.left;
     m->ver = (uint64_t)l->now->sent.look;
     m->base = (uint64_t)l->now->sent.pause | (l->now->sent.rests ? YC_LEADF_RESTS : 0) | (uint64_t)l->now->sent.asked << YC_LEADF_ASKED;
+    if (l->now->sent.why) {
+        const char *title = "";
+        for (int i = 0; i < l->nworks; i++) if (l->works[i]->id == l->now->sent.call && l->works[i]->title) title = l->works[i]->title;
+        m->s1 = yb_printf("%lld\t%lld\t%d\t%s", (long long)l->now->sent.since, (long long)l->now->sent.call, l->now->sent.why, title);
+    }
     yc_emit(m);
 }
 
@@ -221,6 +242,7 @@ static void found(yc_lead *l, yc_work *w) {
     }
     if (t) {
         t->report_quiet = true;   /* (its turns' ends are the item's to tell of) */
+        if (t->work != w->id) yc_store_set_work(t->id, t->work = w->id);
         if (!(w->flags & YC_WORKF_TAKEN) && t->driven != l->thread) { t->driven = l->thread; yc_store_set_driven(t->id, t->driven); }   /* (handed over, and the app went before that was written) */
     }
     if (!doing) return;
@@ -242,6 +264,7 @@ void yc_leads_load(int64_t project) {
         today(l);
         yc_store_lead_since(l->id, l->now->day, &l->now->done, &l->now->tokens);
         l->now->pause = yc_lead_paused(l);
+        l->now->broke = l->now->pause == YC_LEAD_BROKEN ? (int64_t)time(NULL) : 0;
         if (l->thread && !yc_thread_get(l->thread)) { l->thread = 0; l->changed = true; }
         for (int i = 0; i < l->nworks; i++) found(l, l->works[i]);
         yc_lead_places(l);
@@ -360,6 +383,9 @@ char *yc_lead_work_extra(int64_t id) {
 
 /* on the pool */
 static char *read_or(char *json, char **err) { if (!json) *err = yb_strdup(YC_T("core-work-unread")); return json; }
-YC_RES_COMPUTE(yc_res_leaddone) { (void)root; (void)extra; return read_or(yc_store_lead_done_json(key.id, key.n, n), err); }
-YC_RES_COMPUTE(yc_res_leadlog) { (void)root; (void)extra; return read_or(yc_store_lead_log_json(key.id, key.n, n), err); }
+YC_RES_COMPUTE(yc_res_leaddone) { (void)root; (void)extra; return read_or(yc_store_lead_done_json(key.id, key.path, key.n, n), err); }
+YC_RES_COMPUTE(yc_res_leadlog) {
+    (void)root; (void)extra;
+    return read_or((key.path && !strcmp(key.path, "decided") ? yc_store_lead_decided_json : yc_store_lead_log_json)(key.id, key.n, n), err);
+}
 YC_RES_COMPUTE(yc_res_work) { (void)root; return read_or(yc_store_work_json(key.id, extra, n), err); }

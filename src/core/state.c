@@ -139,10 +139,13 @@ void yc_emit_thread(yc_thread *t) {
     m->ver = (uint64_t)(t->parent > 0 ? t->parent : 0);
     m->seq = t->parent_seq;
     m->base = (uint64_t)(t->origin > 0 ? t->origin : 0);   /* G44: the thread that started it */
-    /* batch 8: blob "role \x1f driver": the role it runs as ("" none), the thread that drives it (J15; none: nothing after) */
-    if (t->role || t->driven || t->taken) {   /* J53: "role \x1f driver \x1f the one it can be given back to" when taken over */
-        m->blob = t->taken && t->origin > 0 ? yb_printf("%s\x1f" "0\x1f%lld", t->role ? t->role : "", (long long)t->origin)
-                : t->driven ? yb_printf("%s\x1f%lld", t->role ? t->role : "", (long long)t->driven) : yb_strdup(t->role);
+    const int64_t back = t->taken && t->origin > 0 ? t->origin : 0;
+    if (t->role || t->driven || back || t->work) {   /* (msg.h: what is after the last that is there is left out) */
+        const char *role = t->role ? t->role : "";
+        const long long by = back ? 0 : (long long)t->driven;
+        m->blob = t->work ? yb_printf("%s\x1f%lld\x1f%lld\x1f%lld", role, by, (long long)back, (long long)t->work)
+                : back ? yb_printf("%s\x1f" "0\x1f%lld", role, (long long)back)
+                : t->driven ? yb_printf("%s\x1f%lld", role, by) : yb_strdup(role);
         m->nblob = strlen(m->blob);
     }
     yc_emit(m);
@@ -484,6 +487,7 @@ void yc_emit_summary(yc_thread *t) {
         m->base = (waiting & 0xffff) | ((running & 0xffff) << 16) | ((all & 0xffff) << 32);
     }
     if (t->turn > t->seen_turn) m->base |= YC_SUMMARY_UNSEEN;
+    if (yc_lead_tells(t)) m->base |= YC_SUMMARY_LISTED;   /* plan 30: its item's to tell of */
     if (t->auto_approve) m->base |= YC_SUMMARY_AUTO;   /* batch 15 AA: its switch, and how many it answered */
     m->base |= (uint64_t)(t->auto_approved < YC_SUMMARY_AUTO_MAX ? t->auto_approved : YC_SUMMARY_AUTO_MAX) << YC_SUMMARY_AUTO_SHIFT;   /* 12-11: to review, an error not seen (the UI's ui_thread_to_review) */
     if (ask) {

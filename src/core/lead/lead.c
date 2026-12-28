@@ -124,6 +124,21 @@ static void said_done(yb_buf *did, const yc_change *x, const yc_work *w, int was
     free(s);
 }
 
+/* ... and counted. held: it did not go on by itself */
+static void count(yc_lead_did *did, const yc_change *x, const yc_work *w, bool held) {
+    static const int of[] = { [YC_WC_ADD] = YC_DID_ADD, [YC_WC_CHANGE] = YC_DID_CHANGE, [YC_WC_JUDGE] = YC_DID_RETURN, [YC_WC_START] = YC_DID_START, [YC_WC_DROP] = YC_DID_DROP, [YC_WC_DECIDED] = YC_DID_DECIDE };
+    if (x->has == YC_WH_SAME) return;
+    int k = of[x->kind];
+    if (x->kind == YC_WC_JUDGE && x->pass) k = YC_DID_PASS;
+    else if (held && (x->kind == YC_WC_START || (x->kind == YC_WC_CHANGE && (x->has & YC_WH_WHO)))) k = YC_DID_AGAIN;
+    if (k == YC_DID_ADD) did->added[did->of[k].n] = w->id;
+    if (!did->of[k].n++) {
+        const char *name = w ? w->title : x->what;
+        did->of[k].item = x->id;
+        yb_snprintf(did->of[k].name, sizeof did->of[k].name, "%s", name ? name : "");
+    }
+}
+
 /* what was changed of how the list goes on (mode: what it was), recorded. (With another mode it is not stopped any more: that says it) */
 static void log_run(yc_lead *l, int mode, int whose) {
     if (l->mode != mode) { yc_lead_log(l, NULL, YC_WL_MODE, whose, l->mode, NULL); l->now->pause = yc_lead_paused(l); }
@@ -137,9 +152,9 @@ static void said_run(yb_buf *did, const yc_lead *l, int run, bool other) {
                      : yc_lead_paused(l) ? "the list is stopped: nothing new starts, what is being done is finished\n" : "nothing of this list starts by itself: there is nothing to stop\n");
 }
 
-bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int whose, int64_t *first, yb_buf *no, yb_buf *did) {
+bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int whose, yc_lead_did *did, yb_buf *no, yb_buf *lines) {
     yc_changes c;
-    *first = 0;
+    memset(did, 0, sizeof *did);
     if (!yc_changes_read(args, ask, &c, no)) {
         yc_changes_free(&c);
         for (int i = 0; i < l->nworks; i++) if (l->works[i]->flags & YC_WORKF_LOOSE) { l->now->find = true; yc_lead_due(l); break; }   /* (it may be committed by now: the next call finds it so) */
@@ -156,7 +171,8 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
     }
     const int mode = l->mode, paused = yc_lead_paused(l);
     yc_changes_do(l, &c, yc_works_last(), (int64_t)time(NULL));
-    said_run(did, l, c.run, l->mode != mode || yc_lead_paused(l) != paused);
+    did->run = l->mode != mode || yc_lead_paused(l) != paused ? c.run : 0;
+    said_run(lines, l, c.run, did->run != 0);
     log_run(l, mode, whose);
     deed todo[2 * YC_WORK_CHANGES];
     int n = 0;
@@ -169,16 +185,17 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
             for (int k = 0; k < 2; k++) if (more[k][1]) { char *s = yc_json_with(json, more[k][0], more[k][1]); free(json); json = s; }
             yc_lead_log(l, &(yc_work){ .id = x->id }, YC_WL_DECIDED, whose, 0, json);
             free(json);
-            said_done(did, x, NULL, 0, false, false);
+            said_done(lines, x, NULL, 0, false, false);
+            count(did, x, NULL, false);
             continue;
         }
         if (!w) continue;
         const bool held = was[i].state == YC_WORK_STUCK || was[i].halted || ((was[i].state == YC_WORK_BACK || was[i].state == YC_WORK_DONE) && !was[i].thread);
         const bool stops = x->kind == YC_WC_DROP && was[i].state == YC_WORK_DOING && was[i].thread && !was[i].taken;
-        said_done(did, x, w, was[i].state, held, stops && !was[i].making);   /* (before they are told: then nothing is untold) */
+        said_done(lines, x, w, was[i].state, held, stops && !was[i].making);   /* (before they are told: then nothing is untold) */
+        count(did, x, w, held);
         switch (x->kind) {
         case YC_WC_ADD:
-            if (!*first) *first = w->id;
             yc_lead_log(l, w, YC_WL_ADDED, whose, w->source, NULL);
             if (w->flags & YC_WORKF_LATER) yc_lead_log(l, w, YC_WL_LATER, whose, 0, NULL);
             break;
@@ -336,7 +353,7 @@ static char *who(void *u, const char *name, char **no) {   /* its id; or an obje
     return json;
 }
 
-static int change(const yc_msg *m, int64_t *first) {
+static int change(const yc_msg *m, int64_t *added) {
     yyjson_doc *d = m->s1 && strlen(m->s1) <= ASKED_MOST ? yyjson_read(m->s1, strlen(m->s1), 0) : NULL;
     yc_lead *l = d ? yc_lead_made(m->project) : NULL;
     int why = !d ? YC_LEADNO_BAD : !l ? YC_LEADNO_GONE : YC_LEADNO_OK;
@@ -344,8 +361,10 @@ static int change(const yc_msg *m, int64_t *first) {
         asked a = { l, YC_LEADNO_OK };
         const yc_change_ask ask = { .lead = l, .person_spoke = true, .person = true, .u = &a, .over = over, .said = said, .where = where, .who = who };
         yb_buf no = { 0 };
+        yc_lead_did did;
         const bool full = l->nworks + (int)yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "add")) > YC_WORKS_MAX;
-        if (!yc_lead_change(l, yyjson_doc_get_root(d), &ask, YC_BY_PERSON, first, &no, NULL)) why = a.nobody ? a.nobody : full ? YC_LEADNO_FULL : YC_LEADNO_BAD;
+        if (!yc_lead_change(l, yyjson_doc_get_root(d), &ask, YC_BY_PERSON, &did, &no, NULL)) why = a.nobody ? a.nobody : full ? YC_LEADNO_FULL : YC_LEADNO_BAD;
+        *added = did.of[YC_DID_ADD].item;
         yb_buf_free(&no);   /* (in an agent's words: the window says it in its own) */
     }
     yyjson_doc_free(d);

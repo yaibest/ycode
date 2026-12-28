@@ -11,6 +11,7 @@ static const char *const NAMES[YC_OWN_COUNT] = {
     [YC_OWN_PROJECTS] = "list_projects", [YC_OWN_SEARCH] = "search_threads", [YC_OWN_WORKTREE] = "create_worktree", [YC_OWN_LOOK] = "look_into", [YC_OWN_SSH_HOSTS] = "ssh_hosts",
     [YC_OWN_SSH_EXEC] = "ssh_exec", [YC_OWN_SSH_WAIT] = "ssh_wait", [YC_OWN_SSH_INPUT] = "ssh_input", [YC_OWN_SSH_STOP] = "ssh_stop",
     [YC_OWN_SSH_OUTPUT] = "ssh_output", [YC_OWN_SSH_LIST] = "ssh_list", [YC_OWN_SSH_DOWNLOAD] = "ssh_download", [YC_OWN_SSH_UPLOAD] = "ssh_upload",
+    [YC_OWN_WORKLIST] = "worklist", [YC_OWN_SET_WORK] = "set_work",
     [YC_OWN_AUTOS] = "list_automations", [YC_OWN_AUTO_NEW] = "create_automation", [YC_OWN_AUTO_CHANGE] = "update_automation",
     [YC_OWN_AUTO_DELETE] = "delete_automation", [YC_OWN_ASK] = "ask_owner", [YC_OWN_PURPOSE] = "set_purpose", [YC_OWN_REMEMBER] = "remember", [YC_OWN_INTRO] = "set_project_intro",
     [YC_OWN_FORGET] = "forget", [YC_OWN_REPLY] = "reply" };
@@ -96,6 +97,16 @@ static bool from_core(const char *detail, yc_own *o) {
     take(o->to, sizeof o->to, w, "to");
     take(o->name, sizeof o->name, w, "name");
     take(o->end, sizeof o->end, w, "end");
+    take(o->did, sizeof o->did, w, "did");
+    o->item = id_of(yyjson_obj_get(w, "item"));
+    yyjson_arr_foreach(yyjson_obj_get(w, "items"), i, n, v) {   /* [number, its title] */
+        yyjson_val *name = yyjson_arr_get(v, 1);
+        if (o->nworks == YC_OWN_WORKS) break;
+        if (!id_of(yyjson_arr_get_first(v))) continue;
+        o->works[o->nworks].id = id_of(yyjson_arr_get_first(v));
+        if (yyjson_is_str(name)) field(o->works[o->nworks].name, sizeof o->works[0].name, yyjson_get_str(name), yyjson_get_len(name), true);
+        o->nworks++;
+    }
     v = yyjson_obj_get(w, "exit");
     if (yyjson_is_int(v) && yyjson_get_sint(v) > -100000 && yyjson_get_sint(v) < 100000) { o->exit_known = true; o->exit = (int)yyjson_get_sint(v); }
     v = yyjson_obj_get(w, "ms");
@@ -180,6 +191,7 @@ bool yc_own_hands_out(const char *text, size_t n, int own, const char *detail) {
         const char *o = detail ? strstr(detail, "\"own\":{\"t\":") : NULL;
         return o && (strstr(o, ",\"auto\":") || strstr(o, ",\"ask\":"));
     }
+    if (own == YC_OWN_SET_WORK) return detail && strstr(detail, "\"own\":{\"t\":\"set_work\",\"did\":\"add\"");
     return own == YC_OWN_START || own == YC_OWN_WORKTREE || own == YC_OWN_LOOK || (text && n >= 5 && !memcmp(text, "agent", 5) && (n == 5 || text[5] == '\t' || text[5] == '\n'));
 }
 
