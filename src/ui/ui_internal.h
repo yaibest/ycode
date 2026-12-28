@@ -945,6 +945,8 @@ int ui_chat_test_sub_items(void);                           /* items built in th
 void ui_notify_terminal(int64_t root, int slot, const char *title, const char *body);   /* view.c: a terminal program's notification */
 bool ui_notify_away_test(void);   /* view.c: a self test's sink set: nobody counts as looking */
 void ui_notify_test(void (*sink)(const char *id, const char *title, const char *body, bool ask));   /* self test: posts to sink */
+void ui_notify_leave(void);   /* another environment is switched to (env.c): what the system still shows of this one's goes */
+int ui_notify_test_shown(void);   /* self test: how many of those are kept count of */
 void ui_notify_test_answer(const char *id, int action);    /* self test: as if answered on the notification (YC_NOTIFY_*) */
 int ui_chat_test_queued(void);                              /* queued messages drawn after the conversation, last frame */
 void ui_git_test_write_message(int64_t root);              /* self test: as "Write it with AI" */

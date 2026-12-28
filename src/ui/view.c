@@ -78,23 +78,60 @@ static void attention(cui_ctx *ui) {
 /* System notifications (os/notify.h; PREF_NOTIFY): a turn done, a turn failed, a request waiting, for a thread the
  * person is not looking at (the window in the background, or another thread shown). A request alone in its
  * thread, with an allow and a reject, gets those as the notification's buttons; answered there, it is answered
- * here as the card would. Ids: "ask-<thread>-<seq>", "end-<thread>".
+ * here as the card would. Ids: "ask-<thread>-<seq>", "end-<thread>"; a remote environment's with "@<environment>" after it: the
+ * numbers are other conversations' elsewhere, so one that is of another environment than the window is in does nothing, and
+ * those shown go as the window is switched (ui_notify_leave).
  * A project's list of work (plan 30, docs/design/lead/lead.md LD8) has one, "lead-<project>", the last thing it had to say: that
  * something of it waits for the person, or that nothing of it goes on without them any more. What it has done one after another is
  * no news: the ends of its conversations' turns are not told, nor those of the main one that its reports began. */
 static void (*notify_sink)(const char *id, const char *title, const char *body, bool ask);   /* self test: posts go here */
-static struct { char id[64]; int action; } test_answer;
+static struct { char id[128]; int action; } test_answer;
 
 void ui_notify_test(void (*sink)(const char *id, const char *title, const char *body, bool ask)) { notify_sink = sink; }
 static int looking_test = -1;   /* self test: 1 the window counts as in front for "seen" (CMD_THREAD_SEEN), 0 as not; -1 as it is */
 void ui_seen_test(int looking) { looking_test = looking; }
 void ui_notify_test_answer(const char *id, int action) { yb_snprintf(test_answer.id, sizeof test_answer.id, "%s", id); test_answer.action = action; }
 
+#define NOTE_ID 96     /* an id of ours (64) and its environment's (M.env) */
+#define NOTES_KEPT 64   /* past it the first one is forgotten: it stays in the system's list as the window is switched, and does nothing there */
+static char noted[NOTES_KEPT][NOTE_ID];   /* posted and not taken back, the last one last (what the system did with it is not known) */
+static int nnoted;
+
+static const char *of_env(const char *id, char out[NOTE_ID]) {
+    yb_snprintf(out, NOTE_ID, "%s%s%s", id, M.env[0] ? "@" : "", M.env);
+    return out;
+}
+
+static void forget(const char *full) {
+    for (int i = 0; i < nnoted; i++) {
+        if (strcmp(noted[i], full)) continue;
+        memmove(noted[i], noted[i + 1], sizeof noted[0] * (size_t)(--nnoted - i));
+        return;
+    }
+}
+
 static void post(const char *id, const char *title, const char *body, bool ask) {
     if (M.core.remote && !M.core.notify_here) return;   /* batch 9: another remote client of that core posts them (EV_NOTIFIER) */
-    if (notify_sink) notify_sink(id, title, body, ask);
-    else yb_notify_post(id, title, body, ask);
+    char full[NOTE_ID];
+    of_env(id, full);
+    forget(full);   /* (the same again: in place of the one before) */
+    if (nnoted == NOTES_KEPT) forget(noted[0]);
+    memcpy(noted[nnoted++], full, sizeof full);
+    if (notify_sink) notify_sink(full, title, body, ask);
+    else yb_notify_post(full, title, body, ask);
 }
+
+static void take_back(const char *id) {
+    char full[NOTE_ID];
+    forget(of_env(id, full));
+    if (!notify_sink) yb_notify_remove(full);
+}
+
+void ui_notify_leave(void) {
+    for (int i = 0; i < nnoted && !notify_sink; i++) yb_notify_remove(noted[i]);
+    nnoted = 0;
+}
+int ui_notify_test_shown(void) { return nnoted; }
 
 /* a program in a terminal asked for one (OSC 9 / 777; term.c, which checks nobody looks at it): opened, the terminal shown */
 bool ui_notify_away_test(void) { return notify_sink != NULL; }   /* self test: as if looking elsewhere (as below) */
@@ -105,9 +142,14 @@ void ui_notify_terminal(int64_t root, int slot, const char *title, const char *b
     post(id, title, body, false);
 }
 
-static void notify_answer(const char *id, int action) {
+static void notify_answer(const char *full, int action) {
     long long th = 0, bot = 0;
     int seq = 0;
+    char id[NOTE_ID];
+    forget(full);   /* (the system took it away as it was clicked) */
+    const char *at = strchr(full, '@');
+    if (strcmp(at ? at + 1 : "", M.env)) return;   /* another environment's */
+    yb_snprintf(id, sizeof id, "%.*s", at ? (int)(at - full) : (int)strlen(full), full);
     if (sscanf(id, "ask-%lld-%d", &th, &seq) == 2) {
         ui_thread *t = model_thread(th);
         if (!t) return;
@@ -155,7 +197,7 @@ static void lead_notes(bool away, const ui_thread *shown, bool on_wait, bool on_
             l->told.posted = true;
         } else if (l->told.posted && ((looking && !waits) || (!n && !l->rests))) {   /* looked at; or answered, and it goes on */
             l->told.posted = false;
-            if (!notify_sink) yb_notify_remove(id);
+            take_back(id);
         }
         l->told.any = true;
         l->told.rests = l->rests;
@@ -230,9 +272,9 @@ static void notifications(cui_ctx *ui) {
             TRF(title, sizeof title, notify_ask, TS("title", name));
             post(id, title, body, t->pending == 1 && allow && reject && ui_ask_whole(t));   /* the buttons only when it is the one request */
         }
-        if (t->note_ask && t->note_ask != t->ask_seq && !notify_sink) {   /* answered (here or there): its notification goes */
+        if (t->note_ask && t->note_ask != t->ask_seq) {   /* answered (here or there): its notification goes */
             yb_snprintf(id, sizeof id, "ask-%lld-%d", (long long)t->id, t->note_ask);
-            yb_notify_remove(id);
+            take_back(id);
         }
         bool was = t->note_status == TH_RUNNING || t->note_status == TH_STARTING, now = t->status == TH_RUNNING || t->status == TH_STARTING;
         if (was && !now && !looking && !list_says(t) && ((t->status == TH_IDLE && on_done) || (t->status == TH_ERROR && on_failed))) {   /* a turn's end */

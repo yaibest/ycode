@@ -1082,6 +1082,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         static int size0, local_tab, remote_tab, settings_kept = 1, remote_term = -1, saw_cached, remote_upload, backups0;
         if (M.env_cached && M.env[0]) saw_cached = 1;   /* (the display cache drawn before the core's greeting) */
         static char local_path[1024], remote_env[24];
+        static int notes_ok;
         ui_res_stats rs;
         ui_res_get_stats(&rs);
         if (!at) at = yb_now();
@@ -1315,7 +1316,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
 #endif
         } else if (phase == 31 && !S.shot_pending) {
             M.term_open = false;
+            /* the system's notifications of there: they say of which environment they are, and go with the switch; one clicked after all does nothing here */
+            const int had = ui_notify_test_shown();
+            nnotes = 0;
+            ui_notify_test(note_sink);
+            ui_notify_terminal(M.projects[0].root, 0, "there", "done");
+            ui_notify_test(NULL);
+            const char *of = nnotes ? strchr(notes[0].id, '@') : NULL;
+            notes_ok = of && !strncmp(of + 1, M.env, strlen(M.env)) && ui_notify_test_shown() == had + 1;
+            if (!notes_ok) fprintf(stderr, "selftest: envswitch note of there: %s, %d shown\n", nnotes ? notes[0].id : "none", ui_notify_test_shown());
             ui_env_switch(NULL);
+            notes_ok &= !ui_notify_test_shown();
             phase = 4; at = yb_now();
         } else if (phase == 4 && !M.env[0] && M.nprojects && M.ntabs && yb_now() - at > 0.5) {
             ui_tab *tb = ui_tab_active();
@@ -1324,8 +1335,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: envswitch back home tab=%d\n", local_tab);
             shot("envswitch-home");
             ui_pref_set(PREF_CODE_SIZE, size0 + 1);   /* this computer's: the same in the remote one */
+            char elsewhere[64];
+            yb_snprintf(elsewhere, sizeof elsewhere, "term-%lld-0@%s", (long long)M.projects[0].root, remote_env);
+            M.term_open = false;
+            ui_notify_test_answer(elsewhere, YB_NOTIFY_OPEN);
             phase = 5; at = yb_now();
         } else if (phase == 5 && yb_now() - at > 1.0) {
+            notes_ok &= !M.term_open;   /* (that number is a folder here too: its terminal is not opened) */
+            fprintf(stderr, "selftest: envswitch notes=%d gone=%d\n", notes_ok, !ui_notify_test_shown());
             ui_env_switch(remote_env);
             phase = 6; at = yb_now();
         } else if (phase == 6 && M.env[0] && yc_link_state() == YC_LINK_UP && M.nprojects && M.ntabs && yb_now() - at > 0.5) {
