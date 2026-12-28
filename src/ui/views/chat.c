@@ -489,7 +489,6 @@ static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
  * one item: its first carries the row, the others take no room while it is closed (FOLD_HIDDEN, not
  * built, no gap), so the conversation's virtualization goes on by item as before. A tool's kind is
  * in its text (yc_ev_tool); one whose page is not here yet counts as a tool until it is. */
-enum { FOLD_NONE = 0, FOLD_HEAD, FOLD_HEAD_OPEN, FOLD_HIDDEN, FOLD_MEMBER, FOLD_SENT /* threads sent out one after another: one card (UI_SENT_APART) */ };
 
 static char group_label[160];   /* self test: the last run's row as built, and how many runs were built */
 static int groups_built;
@@ -517,6 +516,26 @@ static int sent_run(const ui_thread *t, int head) {   /* the start_threads from 
     return j - head;
 }
 
+static void fold_tools(ui_thread *t, int from, int to) {   /* the runs among those items */
+    for (int i = from; i < to;) {
+        if (t->items[i].gone) { t->items[i].fold = FOLD_HIDDEN; i++; continue; }
+        int j = i;
+        while (j < to && folds(&t->items[j]) && !t->items[j].gone) j++;
+        if (j - i >= 2) {
+            bool open = item_open(run_key(t, &t->items[i]), false);
+            t->items[i].fold = open ? FOLD_HEAD_OPEN : FOLD_HEAD;
+            for (int k = i + 1; k < j; k++) t->items[k].fold = open ? FOLD_MEMBER : FOLD_HIDDEN;
+        } else if (j > i) t->items[i].fold = FOLD_NONE;
+        else if (sent_run(t, i) > UI_SENT_APART) {
+            j = i + sent_run(t, i);
+            t->items[i].fold = FOLD_SENT;
+            for (int k = i + 1; k < j; k++) t->items[k].fold = FOLD_HIDDEN;
+        }
+        if (j == i) { t->items[i].fold = FOLD_NONE; j = i + 1; }
+        i = j;
+    }
+}
+
 /* this frame's runs, before anything is laid out: O(items), as the other passes over the index */
 static void fold_runs(ui_thread *t, double now) {
     if (toggle_last == t->id) {
@@ -532,21 +551,13 @@ static void fold_runs(ui_thread *t, double now) {
     int density = ui_pref(PREF_TOOL_DENSITY);
     bool busy = ui_thread_busy(t);
     for (int i = 0; i < t->nitems; i++) t->items[i].gone = density && gone_by_density(&t->items[i], density, busy && i == t->nitems - 1);
-    for (int i = 0; i < t->nitems;) {
-        if (t->items[i].gone) { t->items[i].fold = FOLD_HIDDEN; i++; continue; }
-        int j = i;
-        while (j < t->nitems && folds(&t->items[j]) && !t->items[j].gone) j++;
-        if (j - i >= 2) {
-            bool open = item_open(run_key(t, &t->items[i]), false);
-            t->items[i].fold = open ? FOLD_HEAD_OPEN : FOLD_HEAD;
-            for (int k = i + 1; k < j; k++) t->items[k].fold = open ? FOLD_MEMBER : FOLD_HIDDEN;
-        } else if (j > i) t->items[i].fold = FOLD_NONE;
-        else if (sent_run(t, i) > UI_SENT_APART) {
-            j = i + sent_run(t, i);
-            t->items[i].fold = FOLD_SENT;
-            for (int k = i + 1; k < j; k++) t->items[k].fold = FOLD_HIDDEN;
-        }
-        if (j == i) { t->items[i].fold = FOLD_NONE; j = i + 1; }
+    for (int i = 0; i < t->nitems;) {   /* turn by turn: no run goes past a message */
+        bool open = false;
+        const int n = ui_woke_fold(t, i, now, &open), from = n ? i + 1 : i;
+        int j = i + (n ? n : 1);
+        while (!n && j < t->nitems && t->items[j].kind != IT_USER) j++;
+        if (!n) for (int k = i; k < j; k++) t->items[k].woken = t->items[k].away = false;
+        if (!n || open) fold_tools(t, from, j);
         i = j;
     }
 }
@@ -802,6 +813,8 @@ static void ask_view_of(const ui_thread *t, ask_view *v) {
  * to its card; a background task's command or description. The agent stops them; ycode lists them. */
 static int bg_lines_built, agent_rows_built, agent_rows_waiting, driven_rows_built;   /* self test */
 int ui_chat_test_driven_rows(void) { return driven_rows_built; }
+static bool behind_shown;
+bool ui_chat_test_behind(void) { return behind_shown; }
 static bool driven_tokens_shown;   /* self test: a child's row (the activity bar's, the panel's list) showed its tokens */
 bool ui_chat_test_driven_tokens(void) { return driven_tokens_shown; }
 #define SUB_LIST_ROWS 24   /* J19: a thread's children listed (the panel's list, the activity bar's): MCP_STARTS + YC_SUBAGENTS */
@@ -957,10 +970,11 @@ static void bg_detail(cui_ctx *ui, ui_thread *t, const char *id, const char *wha
     kit_fold_end(ui);
 }
 
-/* J19: the threads t drives (at most cap), their count */
+/* J19: the threads t drives (at most cap), their count. Not those that do an item of its list, or did: that is where they are (and there are more each day) */
+static bool sent_by(const ui_thread *c, const ui_thread *t) { return c->driven == t->id && !c->work; }
 static int driven_kids(const ui_thread *t, ui_thread **out, int cap) {
     int n = 0;
-    for (int i = 0; t && t->id > 0 && i < M.nthreads && n < cap; i++) if (M.threads[i]->driven == t->id) out[n++] = M.threads[i];
+    for (int i = 0; t && t->id > 0 && i < M.nthreads && n < cap; i++) if (sent_by(M.threads[i], t)) out[n++] = M.threads[i];
     return n;
 }
 
@@ -2178,7 +2192,7 @@ static void header(cui_ctx *ui, ui_thread *t) {
         return;
     }
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .pad_left = 18, .pad_right = 8, .gap = KIT_TAB_GAP, .align = CUI_ALIGN_CENTER) {
-        const char *title = !t ? "YCode" : t->is_draft ? TR(draft_title) : t->title ? t->title : TR(common_thread);
+        const char *title = !t ? "YCode" : t->is_draft ? ui_draft_title(t) : t->title ? t->title : TR(common_thread);
         if (ui_lay()->own_bars)   /* C: the page's bar is in the title bar's band: its title over a part that moves the window */
             cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
                 ui_drag_area(ui, "drag-page", CUI_FILL);
@@ -2202,8 +2216,8 @@ static void header(cui_ctx *ui, ui_thread *t) {
             bench_ways(ui, t);
             if ((!ui_lay()->panel_auto || M.panel_open || ui_panel_has_tab()) &&   /* (the workbench: only with something to show) */
                 ui_icon_toggle(ui, "h-panel", M.panel_open ? ICON_PANEL_OPEN : ICON_PANEL, KIT_BUTTON, TR(panel_toggle), M.panel_open)) ui_panel_toggle();
-            continue;
         }
+        if (ui_lead_page_drawing()) ui_lead_header(ui);   /* plan 30: the project's main conversation: its list of work beside it */
     }
 }
 
@@ -2237,7 +2251,7 @@ static void follow(cui_ctx *ui, ui_thread *t) {
     t->view_top = cui_get_rect(ui, cui_make_id(ui, "chat")).y;
     t->view_h = si.view_h;
     t->view_w = si.view_w;
-    float given = ui_bot_page_room();   /* (a row of the composer's that asks for more widens all of this, and then finds itself room enough) */
+    float given = ui_lead_page_drawing() ? ui_lead_page_room() : ui_bot_page_room();   /* (a row of the composer's that asks for more widens all of this, and then finds itself room enough) */
     if (given > 0 && t->view_w > given) t->view_w = given;
     t->jumped = false;
     float y = si.y;
@@ -2292,7 +2306,8 @@ static float est_height(const ui_item *it, float width) {
 static float height_of(const ui_item *it, float width) {
     if (it->fold == FOLD_HIDDEN) return 0;
     if (it->height > 0) return it->height;
-    return est_height(it, width) + (it->fold == FOLD_HEAD_OPEN ? KIT_TREE_ROW + 4 : 0);
+    if (it->fold == FOLD_WOKE) return KIT_TREE_ROW;
+    return est_height(it, width) + (it->fold == FOLD_HEAD_OPEN || it->fold == FOLD_WOKE_OPEN ? KIT_TREE_ROW + 4 : 0);
 }
 /* its place in the column: its height and the gap after it; none for one folded into its run's row */
 static float slot_of(const ui_item *it, float width) { return it->fold == FOLD_HIDDEN ? 0 : height_of(it, width) + ITEM_GAP; }
@@ -2398,8 +2413,9 @@ static void reveal(cui_ctx *ui, ui_thread *t) {
     int i = 0;
     while (i < t->nitems && t->items[i].seq != t->reveal_seq) i++;
     if (i == t->nitems) { t->reveal_frames = 0; return; }
-    while (i > 0 && t->items[i].fold == FOLD_HIDDEN && t->items[i].own == YC_OWN_START) i--;   /* (one of a card's: the card) */
     double now = cui_time(ui);
+    if (t->reveal_frames == 4 && ui_woke_open(t, i, now)) fold_runs(t, now);   /* (in a turn the list of work woke it for) */
+    while (i > 0 && t->items[i].fold == FOLD_HIDDEN && t->items[i].own == YC_OWN_START) i--;   /* (one of a card's: the card) */
     if (t->reveal_frames == 4) {
         int head = i, tail = i;
         while (head > 0 && folds(&t->items[head - 1]) && folds(&t->items[i])) head--;
@@ -2451,10 +2467,11 @@ static void items(cui_ctx *ui, ui_thread *t) {
         turns_before += it->kind == IT_USER;
         if (it->built != prev) continue;
         cui_push_id_int(ui, it->seq);
-        cui_rect r = cui_get_rect(ui, cui_make_id(ui, it->loaded ? "item" : "wait"));
+        const bool here = it->loaded || it->fold == FOLD_WOKE;
+        cui_rect r = cui_get_rect(ui, cui_make_id(ui, here ? "item" : "wait"));
         cui_pop_id(ui);
         if (r.h > 0 && nlaid_out < SHOWN_MAX) { shown_item si = { t->id, it->seq, turns_before > 0 ? turns_before : 1, r.y, r.h }; laid_out[nlaid_out++] = si; }
-        if (it->loaded && r.h > 0) it->height = r.h;
+        if (here && r.h > 0) it->height = r.h;
         if (anchor < 0 && !t->jumped && r.h > 0 && r.y + r.h > t->view_top) { anchor = i; anchor_screen = r.y; }
     }
     float off = t->scroll_off;
@@ -2504,9 +2521,10 @@ static void items(cui_ctx *ui, ui_thread *t) {
     bool waiting = false;
     const ui_res *page_failed = NULL;   /* the page whose error is drawn */
     int worked = 0;   /* the current turn's working time (its message's status: the index has it) */
+    bool in_row = false;   /* the turn is folded into a row of those the list of work woke it for */
     for (int i = 0; i < t->nitems; i++) {
         ui_item *it = &t->items[i];
-        if (it->kind == IT_USER) { turn++; worked = it->status; }
+        if (it->kind == IT_USER) { turn++; worked = it->status; if (it->fold != FOLD_HIDDEN) in_row = it->fold == FOLD_WOKE; }
         bool last = i == last_i;
         float h = height_of(it, width);
         if (it->fold == FOLD_HIDDEN) continue;   /* in its run's row */
@@ -2514,14 +2532,15 @@ static void items(cui_ctx *ui, ui_thread *t) {
         if (!build) { pending += h + ITEM_GAP; continue; }
         if (pending > 0) { cui_box(ui, .width = CUI_FILL, .height = CUI_PX(pending - ITEM_GAP)) {} pending = 0; }
         cui_push_id_int(ui, it->seq);
-        cui_id id = cui_make_id(ui, it->loaded ? "item" : "wait");
+        const bool here = it->loaded || it->fold == FOLD_WOKE;   /* (a row says what the index has: more once the message is here) */
+        cui_id id = cui_make_id(ui, here ? "item" : "wait");
         if (i == anchor) { cui_scroll_anchor(ui, id); last_view.seq = it->seq; last_view.y = cui_get_rect(ui, id).y; }
         last_view.built++;
         last_view.loaded += it->loaded;
         it->built = t->chat_frame;
         if (t->built_lo < 0) t->built_lo = i;
         t->built_hi = i;
-        if (it->loaded) {
+        if (here) {
             t->shown_once = true;
             if (it->waited) { it->waited = false; it->shown_at = now; }   /* it was a placeholder: it fades in */
             float k = 1;
@@ -2530,10 +2549,21 @@ static void items(cui_ctx *ui, ui_thread *t) {
             int j = i + 1;   /* the turn's last item shown: its close under it, once the turn is over */
             while (j < t->nitems && t->items[j].fold == FOLD_HIDDEN) j++;
             bool turn_last = it->kind != IT_USER && (j == t->nitems || t->items[j].kind == IT_USER) && !(running && turn == users);
+            if (it->fold == FOLD_SEEN) turn_last = false;   /* (its row is the turn's end) */
+            const int ended = turn_last && !t->parent ? worked : 0;
             cui_column(ui, .id = "item", .width = CUI_FILL, .gap = 4, .opacity = k < 0.02f ? 0.02f : k) {
-                render_item(ui, t, it, last, running, turn, turn == users, turn_last && !t->parent ? worked : 0);
+                if (it->fold == FOLD_WOKE || it->fold == FOLD_WOKE_OPEN) ui_woke_row(ui, t, i);
+                if (it->fold == FOLD_WOKE) {}
+                else if (it->woken)   /* under that row, a level in, its line beside */
+                    cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
+                        cui_box(ui, .width = CUI_PX(26)) {}
+                        cui_canvas_ex(ui, "woke-guide", CUI_PX(1), CUI_FILL, paint_guide, NULL, 0, &(cui_canvas_opts){ .unclipped = true });
+                        cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT - 10, .gap = 4) { render_item(ui, t, it, last, running, turn, turn == users, ended); }
+                    }
+                else render_item(ui, t, it, last, running, turn, turn == users, ended);
             }
         } else {   /* its page is on its way: a placeholder of its shape and height */
+            if (it->fold == FOLD_WOKE_OPEN) ui_woke_row(ui, t, i);
             if (!t->wait_since) t->wait_since = KIT_AT_ONCE(now);   /* an empty place anyway: placeholders at once */
             waiting = it->waited = true;
             const ui_res *page = ui_res_peek((yc_rkey){ RK_PAGE, t->id, i / YC_PAGE_ITEMS, NULL });
@@ -2553,7 +2583,7 @@ static void items(cui_ctx *ui, ui_thread *t) {
     const ui_item *end = t->nitems ? &t->items[t->nitems - 1] : NULL;
     bool moving = end && (((end->kind == IT_TOOL || end->kind == IT_COMPACT) && (end->status == CUI_TASK_RUNNING || end->status == CUI_TASK_PENDING)) ||
                           end->kind == IT_THOUGHT || end->kind == IT_TEXT || (end->kind == IT_PERMISSION && t->ask_seq));
-    if (running && !moving && !(t->status == TH_STARTING && ui_sent_translating(t)))   /* (translating: its message says so) */
+    if (running && !moving && !in_row && !(t->status == TH_STARTING && ui_sent_translating(t)))   /* (translating: its message says so; in a row of its own: that one does) */
         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 20, .gap = 8) {
             kit_loader(ui, t->status == TH_STARTING ? KIT_LOADER_ORBIT : KIT_LOADER_DOTS, 10);
             kit_shimmer(ui, t->status == TH_STARTING ? TR(chat_starting) : TR(chat_thinking));
@@ -2603,6 +2633,17 @@ static void idle_line(cui_ctx *ui, ui_thread *t, float height) {
     cui_column(ui, .width = CUI_FILL, .height = CUI_PX(group ? fmaxf(height, 96 + 40 + list) : height), .justify = CUI_JUSTIFY_CENTER) {
         cui_canvas(ui, "idle", CUI_FILL, CUI_PX(96), paint_idle, &w, sizeof w);
         if (group) ui_group_idle(ui, pr, t->id, list);
+        if (t->is_draft && t->draft_keeps) {   /* it will be the main conversation: what to say to it; or why nothing chosen here makes one */
+            const ui_agent *a = model_agent(t->agent);
+            const bool off = !ui_pref(PREF_AGENT_TOOLS), cannot = a && a->driver && !strcmp(a->driver, "pi");
+            char says[320];
+            if (off) yb_snprintf(says, sizeof says, "%s", TR(lead_tools_off));
+            else if (cannot) TRF(says, sizeof says, lead_keeper_cannot, TS("agent", a->name));
+            else yb_snprintf(says, sizeof says, "%s", TR(lead_draft_says));
+            cui_row(ui, .width = CUI_FILL, .pad_x = 24, .justify = CUI_JUSTIFY_CENTER) {
+                cui_box(ui, .max_width = 460) { kit_text(ui, says, .small = true, .tone = off || cannot ? KIT_TONE_WARNING : KIT_TONE_MUTED, .fill = true, .center = true); }
+            }
+        }
         if (!M.nthreads)   /* the first look: what the agents did before ycode can come in */
             cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER) {
                 if (kit_link(ui, "idle-import", TR(chat_idle_import))) ui_import_open();
@@ -2701,7 +2742,7 @@ static void sub_list(cui_ctx *ui, ui_thread *parent) {
         ui_thread *c = M.subs[i];
         if (c->parent == parent->id && (!c->archived || parent->sub_view == c->id)) all[n++] = c;
     }
-    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->driven == parent->id) all[n++] = M.threads[i];
+    for (int i = 0; i < M.nthreads; i++) if (sent_by(M.threads[i], parent)) all[n++] = M.threads[i];
     if (n < 2) return;
     yb_qsort(all, (size_t)n, sizeof *all, sub_kid_order);
     for (int i = 0; i < n; i++) {
@@ -2828,6 +2869,7 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
     static double switched;    /* when another one was asked for, 0 none */
     const ui_bot *page_bot = focused && !ui_bot_page_drawing() ? ui_bot_page_bot(t) : NULL;
     if (page_bot) { ui_bot_page(ui, t, page_bot); return; }   /* a bot's home: its page (docs/design/bot/page.md) */
+    if (focused && !ui_lead_page_drawing() && ui_lead_page_of(t)) { ui_lead_page(ui, t); return; }   /* the main conversation: its list of work beside it (plan 30) */
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
         header(ui, t);
         kit_separator(ui);
@@ -2914,8 +2956,10 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                         if (self->wt_state == YC_WT_PREPARING || self->wt_state == YC_WT_FAILED || self->wt_state == YC_WT_MISSING || self->wt_state == YC_WT_SETUP_FAILED) worktree_bar(ui, self);
                         if (self->unresponsive && ui_thread_busy(self)) unresponsive_bar(ui, self);
                         ui_thread *any_kid;
-                        if (self->nbg || self->nagents || driven_kids(self, &any_kid, 1) || bg_ended_shown(self)) activity_bar(ui, self);
+                        behind_shown = self->nbg || self->nagents || driven_kids(self, &any_kid, 1) || bg_ended_shown(self);
+                        if (behind_shown) activity_bar(ui, self);
                         ui_group_strip(ui, self, fminf(area_w - 48, UI_CONTENT_WIDTH));   /* plan 26: a project group's members with changes */
+                        if (!(self->id > 0 && self->ask_seq)) ui_lead_asks(ui, self);   /* plan 30: what waits for the person on its list of work, while that is not beside it */
                         if (self->id > 0 && self->ask_seq && ui_ask_is_form(self)) ui_question_card(ui, self, focused);   /* questions: a form */
                         else if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */
                         else {   /* J53: driven, the person may talk to it too (its driver is told); taken over: it may be given back */

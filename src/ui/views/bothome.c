@@ -151,52 +151,21 @@ static const char *title_of(const ui_bot *b, const ui_thread *t) {
 
 /* ---- what waits for the owner ---- */
 static struct { int64_t bot; int shown; } W;
-static struct { int64_t thread; int ask; double at; } acted;   /* a request answered: its buttons wait for the core's word */
-#define ACTED_SECONDS 2.0
-#define OWN_WORDS 800   /* bytes of such a request shown here */
+#define ACTED_SECONDS 2.0   /* one answered: its buttons wait for the core's word */
 
 /* a thing that waits, in a box of its own (as its card in the conversation) */
 #define CARD(ui) cui_column((ui), .width = CUI_FILL, .pad = 12, .gap = 8, .bg = kit_c(kit_pal()->group_bg), .border = 1, .border_color = kit_over(kit_pal()->group_bg, kit_pal()->popup_border), .radius = 8)
 
 static void request_card(cui_ctx *ui, const ui_bot *b, ui_thread *t) {   /* a thread stopped on a request */
-    ui_ask_option o[UI_ASK_OPTIONS];
-    int n = ui_ask_is_form(t) ? 0 : ui_ask_options(t, o, UI_ASK_OPTIONS);
+    ui_ask_option one;
     CARD(ui) {
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
             char from[240];
             yb_snprintf(from, sizeof from, "%s%s%s", title_of(b, t), *where_of(b, t) ? " \xc2\xb7 " : "", where_of(b, t));
             kit_text(ui, from, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
-            if (n && kit_link(ui, "open", TR(bothome_open))) open_thread(t->id);
+            if (!ui_ask_is_form(t) && ui_ask_options(t, &one, 1) && kit_link(ui, "open", TR(bothome_open))) open_thread(t->id);
         }
-        char what[300];
-        ui_ask_title(t, what, sizeof what);
-        kit_text(ui, *what ? what : TR(bothome_wants), .medium = true, .fill = true);
-        char *own = ui_own_ask_words(t);   /* plan 25: ycode's own tools: each argument in words; longer than fits, allowed where it is whole */
-        if (own) {
-            size_t len = strlen(own);
-            for (int i = n - 1; len > OWN_WORDS && i >= 0; i--) if (o[i].role == UI_ASK_ALLOW) { memmove(&o[i], &o[i + 1], sizeof o[0] * (size_t)(n - i - 1)); n--; }
-            char *shown = cui_frame_alloc(ui, OWN_WORDS + 8);
-            yb_snprintf(shown, OWN_WORDS + 8, "%.*s%s", (int)(len > OWN_WORDS ? yb_utf8_cut(own, len, OWN_WORDS) : len), own, len > OWN_WORDS ? "\xe2\x80\xa6" : "");
-            if (len) kit_text(ui, shown, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
-            free(own);
-        } else if (t->ask_detail && *t->ask_detail && !ui_ask_is_form(t)) {   /* its start: the whole is in the conversation */
-            char line[240];
-            yb_snprintf(line, sizeof line, "%.*s", (int)yb_utf8_cut(t->ask_detail, strlen(t->ask_detail), 200), t->ask_detail);
-            kit_text(ui, line, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .fill = true);
-        }
-        double left = acted.thread == t->id && acted.ask == t->ask_seq ? acted.at + ACTED_SECONDS - cui_time(ui) : 0;
-        if (left > 0) cui_request_wakeup(ui, (float)left);
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .wrap = true) {
-            for (int i = 0; i < n; i++) {
-                cui_push_id_int(ui, i);
-                if (kit_button(ui, "ask", o[i].name, o[i].role == UI_ASK_ALLOW ? KIT_BUTTON_PRIMARY : KIT_BUTTON_NEUTRAL, left <= 0)) {
-                    ui_ask_answer(t, o[i].id);
-                    acted.thread = t->id; acted.ask = t->ask_seq; acted.at = cui_time(ui);
-                }
-                cui_pop_id(ui);
-            }
-            if (!n && kit_button(ui, "ask-open", TR(bothome_open), KIT_BUTTON_PRIMARY, true)) open_thread(t->id);   /* (questions: a form, in the conversation) */
-        }
+        ui_ask_body(ui, t, open_thread);
     }
 }
 

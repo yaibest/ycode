@@ -75,8 +75,9 @@ static void project_items(cui_ctx *ui, ui_project *cur) {
     if (ui_bots_on() && kit_menu_item(ui, TR(sidebar_new_bot), .icon = CUI_ICON_SPARKLES)) { cui_popover_close(ui, "project-menu"); ui_new_bot(); }
     if (cur && cur->bot && ui_bot_shown(model_bot(cur->bot)) && kit_menu_item(ui, TR(sidebar_bot_automations), .icon = CUI_ICON_CLOCK)) { cui_popover_close(ui, "project-menu"); ui_bot_automations(cur->bot); }
     if (kit_menu_item(ui, TR(group_new), .icon = CUI_ICON_PACKAGE)) { cui_popover_close(ui, "project-menu"); ui_group_new_open(0); }
+    if (cur && !cur->bot && ui_lead_menu_item(ui)) { cui_popover_close(ui, "project-menu"); ui_lead_open(cur->id); }
     if (cur && !cur->bot && !cur->group && kit_menu_item(ui, TR(intro_menu), .icon = CUI_ICON_INFO)) { cui_popover_close(ui, "project-menu"); ui_intro_open(cur->id); }
-    if (cur && cur->group && kit_menu_item(ui, TR(group_members_menu), .icon = CUI_ICON_LIST_CHECKS)) { cui_popover_close(ui, "project-menu"); ui_group_edit_open(cur->id); }
+    if (cur && cur->group && kit_menu_item(ui, TR(group_members_menu), .icon = CUI_ICON_FOLDER)) { cui_popover_close(ui, "project-menu"); ui_group_edit_open(cur->id); }
     if (cur && kit_menu_item(ui, ui_remove_text(cur), .icon = CUI_ICON_TRASH_2, .danger = true)) { cui_popover_close(ui, "project-menu"); ui_confirm_remove_project(cur->id); }
 }
 
@@ -155,7 +156,7 @@ static void project_list(cui_ctx *ui, ui_project *cur) {
     if (!n) cui_box(ui, .width = CUI_FILL, .pad = 10) { kit_text(ui, TR(space_no_match), .small = true, .tone = KIT_TONE_DIM); }
     else {
         int first = 0, last = 0;
-        float room = cui_viewport_size(ui).y - 90 - 34 - 6 * PL_ROW - 24;   /* under the button, less the field and the actions */
+        float room = cui_viewport_size(ui).y - 90 - 34 - 7 * PL_ROW - 24;   /* under the button, less the field and the actions */
         float view = (float)(n < PL_ROWS ? n : PL_ROWS) * PL_ROW;
         if (view > room) view = room;
         if (view < 2 * PL_ROW) view = 2 * PL_ROW;
@@ -182,7 +183,8 @@ static void project_list(cui_ctx *ui, ui_project *cur) {
     if (pl_action(ui, "pl-space", TR(space_new), CUI_ICON_LAYERS, false)) { done = true; ui_space_new_open(0); }
     if (ui_bots_on() && pl_action(ui, "pl-bot", TR(sidebar_new_bot), CUI_ICON_SPARKLES, false)) { done = true; ui_new_bot(); }
     if (cur && cur->bot && ui_bot_shown(model_bot(cur->bot)) && pl_action(ui, "pl-auto", TR(sidebar_bot_automations), CUI_ICON_CLOCK, false)) { done = true; ui_bot_automations(cur->bot); }
-    if (cur && cur->group && pl_action(ui, "pl-members", TR(group_members_menu), CUI_ICON_LIST_CHECKS, false)) { done = true; ui_group_edit_open(cur->id); }
+    if (cur && !cur->bot && pl_action(ui, "pl-list", TR(lead_open), CUI_ICON_LIST_CHECKS, false)) { done = true; ui_lead_open(cur->id); }
+    if (cur && cur->group && pl_action(ui, "pl-members", TR(group_members_menu), CUI_ICON_FOLDER, false)) { done = true; ui_group_edit_open(cur->id); }
     if (cur && !cur->bot && !cur->group && pl_action(ui, "pl-intro", TR(intro_menu), CUI_ICON_INFO, false)) { done = true; ui_intro_open(cur->id); }
     if (cur && pl_action(ui, "pl-remove", ui_remove_text(cur), CUI_ICON_TRASH_2, true)) { done = true; ui_confirm_remove_project(cur->id); }
     if (done) cui_popover_close(ui, "project-menu");

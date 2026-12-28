@@ -3311,6 +3311,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (yb_now() - S.step_t > 1.5 && selftest_knows()) break;   /* knowtests.c */
         if (yb_now() - S.step_t > 1.5 && selftest_group(ui)) break;   /* batch 26: grouptests.c */
         if (yb_now() - S.step_t > 1.5 && selftest_own()) break;   /* batch 25: owntests.c */
+        if (yb_now() - S.step_t > 1.5 && selftest_leadpanel(ui)) break;   /* plan 30: leadpaneltests.c */
         if (getenv("YCODE_SELFTEST_BOTTG") && yb_now() - S.step_t > 1.5) {
             /* a channel (docs/bots.md), against tests/mock_telegram.py (YCODE_NET_TEST_MAP): a Telegram channel set with
              * no owner (a member 8): the first private message (from 7) is told to wait and shows on the desktop; made the
@@ -3528,10 +3529,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * in one (plan 11), the tray a client in process beside this window's socket. Its menu says the background is
              * idle, lists a bot with its next time, a thread waiting (in the background line too, and the icon's dot), the
              * bot paused; "quit" with a bot asks first (answered no: it stays). Then the bot deleted; the window goes, the
-             * resident process stays (tests/run.sh ends it) */
-            static int phase, started, listed, waiting, dot, paused, asked, alive, idle;
+             * resident process stays (tests/run.sh ends it). Plan 30: what of a list of work waits is counted with those that wait and has a
+             * row of its own, a click on it starts the window at that list; gone when it is off the list */
+            static int phase, started, listed, waiting, dot, list, paused, asked, alive, idle, seq;
             static double at;
-            static int64_t bid;
+            static int64_t bid, of, item;
             const char *file = getenv("YCODE_TRAY_TEST");
             const ui_bot *bot = M.nbots ? &M.bots[0] : NULL;
             size_t n = 0;
@@ -3556,7 +3558,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!STILL_WAITING(!menu || !strstr(menu, "Tray bot") || !strstr(menu, "next"), at, 20)) {
                     listed = 1;
                     yc_msg *m = yc_msg_new(CMD_NEW_THREAD);   /* one that asks: waiting */
-                    m->project = M.projects[0].bot ? (M.nprojects > 1 ? M.projects[1].id : 0) : M.projects[0].id;
+                    m->project = of = M.projects[0].bot ? (M.nprojects > 1 ? M.projects[1].id : 0) : M.projects[0].id;
                     m->s1 = yb_strdup("mock");
                     m->s2 = yb_strdup("write it");
                     yc_core_send(m);
@@ -3565,6 +3567,38 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             } else if (phase == 3) {
                 if (!STILL_WAITING(!menu || !strstr(menu, "· 1 waiting for you") || !strstr(menu, "icon: dot"), at, 20)) {
                     waiting = dot = 1;
+                    seq = ui_work_add(of, 0, "Tray item", "quick", 0, false);
+                    at = yb_now(); phase = 30;
+                }
+            } else if (phase == 30) {
+                int why = 0;
+                if (!STILL_WAITING(!ui_lead_answered(seq, &why, &item), at, 10)) {
+                    ui_work_start(of, item);
+                    at = yb_now(); phase = 31;
+                }
+            } else if (phase == 31) {   /* done, and nobody but the person looks at it */
+                const char *row = menu ? strstr(menu, " Tray item\n") : NULL;
+                if (!STILL_WAITING(!row || !strstr(menu, "· 2 waiting for you"), at, 40)) {
+                    while (row && row > menu && *row != '#') row--;
+                    char *click = yb_printf("%s.click", file), *id = yb_printf("%d", row ? atoi(row + 1) : 0);
+                    yb_fs_write_atomic(click, id, strlen(id), YB_FS_FILE_SHARED, NULL);
+                    free(click); free(id);
+                    at = yb_now(); phase = 32;
+                }
+            } else if (phase == 32) {
+                char *log = yb_printf("%s.log", file), *want = yb_printf("open: --open-list=%lld\n", (long long)of);
+                size_t ln = 0;
+                char *l = yb_fs_read(log, 1 << 16, &ln);
+                const bool so = l && strstr(l, want);
+                free(l); free(log); free(want);
+                if (!STILL_WAITING(!so, at, 10)) {
+                    list = so;
+                    ui_work_drop(of, item);
+                    at = yb_now(); phase = 33;
+                }
+            } else if (phase == 33) {
+                if (!STILL_WAITING(!menu || !strstr(menu, "· 1 waiting for you") || strstr(menu, "Tray item"), at, 10)) {
+                    list = list && menu && !strstr(menu, "Tray item");
                     yc_msg *m = yc_msg_new(CMD_BOT_PAUSE);
                     m->ver = (uint64_t)bid;
                     m->i1 = 1;
@@ -3602,7 +3636,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     phase = 7;
                 }
             } else {
-                fprintf(stderr, "selftest: tray started=%d idle=%d listed=%d waiting=%d dot=%d paused=%d asked=%d alive=%d\n", started, idle, listed, waiting, dot, paused, asked, alive);
+                fprintf(stderr, "selftest: tray started=%d idle=%d listed=%d waiting=%d dot=%d list=%d paused=%d asked=%d alive=%d\n", started, idle, listed, waiting, dot, list, paused, asked, alive);
                 clear_env("YCODE_SELFTEST_TRAY");
                 S.step_t = yb_now() - 1.0;
             }

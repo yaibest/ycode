@@ -121,6 +121,7 @@ typedef struct {
     uint64_t ver;
     int n[OPT_KINDS];
     bool full[OPT_CHOICES];   /* of the modes: asks for nothing (the core says) */
+    char mode[96];            /* the mode it starts with, "" not known */
     char value[OPT_KINDS][OPT_CHOICES][96], name[OPT_KINDS][OPT_CHOICES][96];
 } opt_set;
 static opt_set *SETS[RF_AGENTS];   /* one an agent asked about, decoded again when its resource's version changes; past them the last is reused */
@@ -153,6 +154,8 @@ static opt_set *opts_of(const char *agent) {
         int k = !cat ? -1 : !strcmp(cat, "model") ? OPT_MODEL : !strcmp(cat, "thought_level") ? OPT_EFFORT : !strcmp(cat, "mode") ? OPT_MODE : -1;
         yyjson_val *list = yyjson_obj_get(o, "options");
         if (k < 0 || os->n[k] || !yyjson_is_arr(list)) continue;
+        const char *now = yyjson_get_str(yyjson_obj_get(o, "currentValue"));
+        if (k == OPT_MODE && now) yb_snprintf(os->mode, sizeof os->mode, "%s", now);
         yyjson_arr_foreach(list, j, m, x) {   /* flat, or grouped as [{name, options: [...]}] */
             yyjson_val *sub = yyjson_obj_get(x, "options");
             if (yyjson_is_arr(sub)) yyjson_arr_foreach(sub, q, qn, y) opt_add(os, k, y);
@@ -272,6 +275,15 @@ void rf_runs_on(cui_ctx *ui, rf_form *f, bool same, bool narrow) {
 
 const char *rf_mode_name(const char *agent, const char *mode) { return opt_name(opts_of(agent), OPT_MODE, mode); }
 bool rf_mode_any(const char *agent) { return *agent && opts_of(agent)->n[OPT_MODE] > 0; }
+
+const char *rf_mode_start(const char *agent) { return opts_of(agent)->mode; }
+
+int rf_mode_asks(const char *agent, const char *mode) {
+    const opt_set *os = opts_of(agent);
+    const char *m = *mode ? mode : os->mode;
+    for (int i = 0; *m && i < os->n[OPT_MODE]; i++) if (!strcmp(os->value[OPT_MODE][i], m)) return !os->full[i];
+    return -1;
+}
 
 /* a role with no agent of its own: three widths by names every agent's are measured by (the core's MODES): on the agent it
  * turns out to run on, its mode as wide (yc_role_mode_on) */

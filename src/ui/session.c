@@ -277,6 +277,7 @@ static char *state_json(void) {
             if (dr->draft_wt_carry) yyjson_mut_obj_add_bool(d, o, "wt_carry", true);
         }
         if (dr->draft_wt_at) yyjson_mut_obj_add_strcpy(d, o, "wt_at", dr->draft_wt_at);
+        if (dr->draft_keeps) yyjson_mut_obj_add_bool(d, o, "keeps", true);
         yyjson_mut_arr_append(drafts, o);
     }
     yyjson_mut_obj_add_val(d, root, "drafts", drafts);
@@ -687,6 +688,7 @@ void ui_session_restore(const char *json) {
         yb_snprintf(dr->draft_wt_ref, sizeof dr->draft_wt_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "wt_ref")) ? yyjson_get_str(yyjson_obj_get(o, "wt_ref")) : "");
         dr->draft_wt_carry = yyjson_get_bool(yyjson_obj_get(o, "wt_carry"));
         yb_replace(&dr->draft_wt_at, yyjson_get_str(yyjson_obj_get(o, "wt_at")));
+        dr->draft_keeps = yyjson_get_bool(yyjson_obj_get(o, "keeps"));
     }
     read_thread_drafts(yyjson_obj_get(root, "thread_drafts"));
     yyjson_val *where = yyjson_obj_get(root, "where");

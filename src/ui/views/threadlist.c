@@ -61,8 +61,6 @@ void ui_thread_list_test_answer(int64_t thread) { test_answer = thread; }
 void ui_thread_list_test_hover(int64_t thread) { test_hover = thread; }
 int ui_thread_list_test_answered(void) { return answered; }
 
-bool ui_thread_waits(const ui_thread *t) { return t->pending > 0 || t->sent_waiting > 0; }   /* the core's counts (EV_SUMMARY; J18: one it drives waits too) */
-
 /* batch 23: the list has spaces to choose from. The space it shows: UI_SPACES_ALL, 0 the projects in none, an id */
 static bool spaced(void) { return ui_lay()->list_spaces && ui_spaces_on(); }
 static int64_t list_space = UI_SPACES_ALL;   /* this frame's */
@@ -136,6 +134,7 @@ static void thread_menu(cui_ctx *ui, ui_thread *t) {
     }
     if (kit_menu_item(ui, t->archived ? TR(threads_unarchive) : TR(threads_archive), .icon = CUI_ICON_ARCHIVE))
         mark(t, YC_MARK_ARCHIVE, !t->archived, t->archived ? TR_threads_unarchived_note : TR_threads_archived_note);
+    ui_lead_thread_menu(ui, t);
     kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(common_rename), .icon = CUI_ICON_SQUARE_PEN)) ui_start_rename(t);
     if (kit_menu_item(ui, TR(sidebar_delete_thread), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_delete_thread(t);
@@ -356,7 +355,9 @@ typedef struct {
     char title[256], when[48], ask[256], initials[8], plus[16], minus[16];
     char place[80];          /* batch 23: said before the title: its project (the activity), its space (a search); "" not */
     bool flat;               /* the activity's: no group to be a level in from */
-    int mark;                /* 0 none, 2 waiting, 3 error, 4 worktree */
+    int mark;                /* 0 none, 2 waiting, 3 error, 4 worktree, 5 it keeps the project's list of work */
+    bool keeps;              /* plan 30: ... in the time's place how that stands, "" nothing to say: what is being done (or that it is stopped), what waits for the person, what there is to look at */
+    char doing[48], yours[48], look[12];
     bool running;            /* its title shimmers (its mark stays the agent's) */
     double now;
     char agent[48];          /* its agent's id: mark 0 is its mark (look/brandicons.h), else the thread icon */
@@ -385,11 +386,41 @@ static void paint_mark(cui_ctx *ui, int mark, const char *agent, const ui_role *
         break;
     }
     case 4: kit_icon_git(ui, mx, cy, 0.86f, kit_c(p->text_muted)); break;
+    case 5: cui_draw_icon(ui, CUI_ICON_LIST_CHECKS, (cui_rect){ mx - 7, cy - 7, 14, 14 }, 14, kit_c(p->text_dim)); break;
     default:   /* its role's avatar, else the thread's agent's mark, else a thread's */
         if (role && role->id[0]) { ui_role_avatar(ui, role, mx, cy, 14); break; }
         if (!ui_icon_brand(ui, model_agent_brand(agent), mx - 6.5f, cy - 6.5f, 13, kit_c(p->text_dim))) kit_icon_sessions(ui, mx, cy, 0.86f, kit_c(p->text_dim));
         break;
     }
+}
+
+#define KEPT_TITLE 64.0f      /* the main conversation's title has so much room at least: what is said of its list gives way, what waits for the person last */
+#define KEPT_EYE 17.0f        /* the eye before how many there are to look at */
+
+static float paint_kept(cui_ctx *ui, const row_paint *r, cui_rect line, float left, float right) {   /* where the title ends, for it */
+    const kit_palette *p = kit_pal();
+    const char *dot = " \xc2\xb7 ", *says[3] = { r->doing, r->yours, r->look };
+    const kit_color colors[3] = { p->text_dim, p->warning, p->text_dim };
+    const float gap = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, dot, -1).width, ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, line.y, line.h);
+    float w[3], used = 0;
+    static const int by_need[3] = { 1, 0, 2 };
+    for (int k = 0; k < 3; k++) {
+        const int i = by_need[k];
+        w[i] = says[i][0] ? cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, says[i], -1).width + (i == 2 ? KEPT_EYE : 0) : 0;
+        const float more = w[i] + (used > 0 ? gap : 0);
+        if (w[i] > 0 && used > 0 && right - used - more - 8 < left + KEPT_TITLE) w[i] = 0;
+        if (w[i] > 0) used += more;
+    }
+    if (used <= 0) return right;
+    float x = right - used;
+    for (int i = 0, before = 0; i < 3; i++) {
+        if (w[i] <= 0) continue;
+        if (before++) { cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x, ty }, kit_c(p->text_dim), dot, -1); x += gap; }
+        if (i == 2) cui_draw_icon(ui, CUI_ICON_EYE, (cui_rect){ x, line.y + line.h / 2 - 6.5f, 13, 13 }, 13, kit_c(p->text_dim));
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x + (i == 2 ? KEPT_EYE : 0), ty }, kit_c(colors[i]), says[i], -1);
+        x += w[i];
+    }
+    return right - used - 8;
 }
 
 static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
@@ -430,6 +461,7 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
             right -= mw + pw + 4 + 8;
         }
     } else if (r->hovered) right -= 24;   /* the "more" button's place */
+    else if (r->keeps && (r->doing[0] || r->yours[0] || r->look[0])) right = paint_kept(ui, r, line, lx, right);
     else if (r->when[0]) {
         float ww = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->when, -1).width;
         cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - ww, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, line.y, line.h) },
@@ -522,7 +554,7 @@ static bool row_hovered(cui_ctx *ui, int64_t thread, int group) {
 
 /* the rows built this frame and the last, where they were (self test) */
 #define TEST_ROWS 96
-typedef struct { int64_t thread; int group; cui_rect r; } test_row;
+typedef struct { int64_t thread; int group; cui_rect r; } test_row;   /* (a project's heading: its number below 0) */
 static test_row rows_now[TEST_ROWS], rows_was[TEST_ROWS];
 static int nrows_now, nrows_was;
 cui_rect ui_thread_list_test_row(int64_t thread, int group) {
@@ -542,16 +574,25 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
     memset(&rp, 0, sizeof rp);
     yb_snprintf(rp.title, sizeof rp.title, "%s", t->title ? t->title : TR(common_thread));
     ui_ago(t->updated, now, rp.when, sizeof rp.when);
-    if (t->sent_running) TRF(rp.when, sizeof rp.when, chat_sent_running, TN("n", t->sent_running));   /* J19: what it sent out */
-    else if (t->sent_all) TRF(rp.when, sizeof rp.when, chat_sent_out, TN("n", t->sent_all));
+    const ui_lead *kept = ui_lead_kept_by(t->id);
+    if (!kept && t->sent_running) TRF(rp.when, sizeof rp.when, chat_sent_running, TN("n", t->sent_running));   /* J19: what it sent out (one that keeps a list: how that stands, below) */
+    else if (!kept && t->sent_all) TRF(rp.when, sizeof rp.when, chat_sent_out, TN("n", t->sent_all));
     yb_snprintf(rp.agent, sizeof rp.agent, "%s", t->agent ? t->agent : "");
     const ui_role *role = t->role ? ui_role_find(t->role) : NULL;
     if (role) rp.role = *role;
     rp.running = row_running(t);
     rp.mark = ui_thread_waits(t) ? 2 : rp.running ? 0 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;
+    if (kept) {
+        rp.keeps = true;
+        if (!t->pending && (rp.running || t->status != TH_ERROR)) rp.mark = 5;
+        if (kept->doing) TRF(rp.doing, sizeof rp.doing, lead_row_doing, TN("n", kept->doing));
+        else if (kept->pause) yb_snprintf(rp.doing, sizeof rp.doing, "%s", TR(lead_row_stopped));
+        if (kept->yours) TRF(rp.yours, sizeof rp.yours, lead_waits_n, TN("n", kept->yours));
+        if (kept->look) yb_snprintf(rp.look, sizeof rp.look, "%d", kept->look);
+    }
     rp.now = kit_anim_time(ui);
     rp.selected = M.selected == t->id && !ui_desk_shown();   /* (the remote desktop in front: its row has the mark; this one's click comes back) */
-    rp.chip = ui_thread_waits(t) && !two;
+    rp.chip = !two && (kept ? t->pending > 0 : ui_thread_waits(t));   /* (a list's: said by how it stands) */
     rp.review = !two && to_review(t);
     rp.review_problems = rp.review && t->review.problems > 0;
     if (rp.review && t->review.turn > 0) {   /* (a turn that changed nothing: the mark alone) */
@@ -572,7 +613,7 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
         ui_initials_of(pr ? pr->name : "", rp.initials);
         rp.group = pr && pr->group;
         ui_ask_title(t, rp.ask, sizeof rp.ask);
-        if (act && !t->ask_title && t->sent_waiting) yb_snprintf(rp.ask, sizeof rp.ask, "%s", TR(activity_sent_waits));   /* (one it drives: opened, its card has it) */
+        if (!t->ask_title && !ui_lead_calls(kept, rp.ask, sizeof rp.ask) && t->sent_waiting) yb_snprintf(rp.ask, sizeof rp.ask, "%s", TR(activity_sent_waits));   /* (one it drives: opened, its card has it) */
         if (ask_at.thread == t->id) rp.ask_right = ask_at.left;
         for (char *c = rp.ask; *c; c++) if (*c == '\n') *c = ' ';
     }
@@ -586,7 +627,8 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
         if (r.clicked || test_open == t->id) {
             test_open = 0;
             opened = true;
-            ui_select_thread(t->id);
+            if (kept && two && !t->pending) ui_lead_open(kept->project);   /* what waits is in its list */
+            else ui_select_thread(t->id);
             t->seen_sent = 0;   /* (the one shown already, marked unread: clicked, it is looked at) */
             if (rp.review && t->review.turn > 0) {   /* its turn's changes: they are what it waits on */
                 int turn = t->review.turn;
@@ -713,6 +755,7 @@ static float project_head(cui_ctx *ui, ui_project *pr, int count, bool running, 
         if (r.clicked && on_chevron) pr->collapsed = !pr->collapsed;
         else if (r.clicked || test_open_project == pr->id) { test_open_project = 0; ui_open_project(pr->id); }
         kit_context_menu(ui, "project-menu") { project_menu(ui, pr); }
+        if (nrows_now < TEST_ROWS) rows_now[nrows_now++] = (test_row){ -pr->id, UI_ROW_LIST, r.rect };
         if (locate.project == pr->id && locate.frames > 0 && r.rect.w > 0) located(ui, r.rect);
         if (gp.hovered) {
             next_head.project = pr->id;
@@ -866,12 +909,15 @@ static bool in_group(const ui_project *pr, const ui_thread *t) { return t->proje
 static bool to_see(const ui_thread *t) { return ui_thread_waits(t) || row_running(t) || t->status == TH_ERROR || to_review(t); }
 static void pick_rows(const ui_project *pr, bool *has) {
     bool flat = ui_lay()->threads_flat;
+    const ui_lead *l = ui_lead_of(pr->id);
     int n = 0, see = 0;
     memset(has, 0, (size_t)M.nthreads * sizeof *has);
+    for (int i = 0; flat && l && i < M.nthreads; i++) n += M.threads[i]->id == l->keeper && in_group(pr, M.threads[i]);   /* (its row is one of those that fit) */
     for (int i = 0; i < M.nthreads; i++) {
         const ui_thread *t = M.threads[i];
         if (!in_group(pr, t)) continue;
-        if (!flat && see < TO_SEE_MOST && to_see(t)) { see++; has[i] = true; }
+        if (l && t->id == l->keeper) has[i] = true;   /* the main conversation: always, before the others (project_group) */
+        else if (!flat && see < TO_SEE_MOST && to_see(t)) { see++; has[i] = true; }
         else has[i] = shown_in_group(n++, t);
     }
 }
@@ -1039,7 +1085,10 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
     bool empty = !count && !apart && !senders && (!spaced() || pr == model_current_project());   /* "No threads yet": not when its threads are pinned, snoozed or archived */
     float full = (float)(rows + more + empty + sent_rows + senders) * KIT_TREE_ROW;
     if (kit_fold_begin(ui, fold, flat || !pr->collapsed, full)) {
-        for (int i = 0; i < M.nthreads; i++) if (has[i]) ui_thread_row(ui, M.threads[i], UI_ROW_LIST, NULL, now);   /* newest first */
+        const ui_lead *l = ui_lead_of(pr->id);   /* the main conversation, then the newest first */
+        const int64_t first = l ? l->keeper : 0;
+        for (int i = 0; first && i < M.nthreads; i++) if (has[i] && M.threads[i]->id == first) ui_thread_row(ui, M.threads[i], UI_ROW_LIST, NULL, now);
+        for (int i = 0; i < M.nthreads; i++) if (has[i] && M.threads[i]->id != first) ui_thread_row(ui, M.threads[i], UI_ROW_LIST, NULL, now);
         for (int k = 0; k < senders; k++) {   /* J55: those sent here from another project, under their driver */
             sent_head(ui, by[k].d, by[k].n);
             sent_shown = by[k].shown;

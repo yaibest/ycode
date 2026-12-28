@@ -186,6 +186,7 @@ static void paint_button(cui_ctx *ui, cui_rect r, void *user) {
     case ICON_CLOSE: kit_icon_close(ui, cx, cy, 8, c); break;
     case ICON_NEW_THREAD: kit_icon_sessions(ui, cx, cy, 0.86f, c); break;
     case ICON_WORKTREE: kit_icon_git(ui, cx, cy, 0.86f, c); break;
+    case ICON_LIST: cui_draw_icon(ui, CUI_ICON_LIST_CHECKS, (cui_rect){ cx - 8, cy - 8, 16, 16 }, 16, c); break;
     case ICON_CODE: kit_icon_code(ui, cx, cy, c); break;
     case ICON_SPLIT: kit_icon_split(ui, cx, cy, c); break;
     case ICON_EYE: kit_icon_eye(ui, cx, cy, c); break;

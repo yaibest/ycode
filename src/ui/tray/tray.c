@@ -5,7 +5,7 @@
  *
  * Client-side code in the core's process: base, proto, os, the interface's text (ui/lang); never CUI, never core's
  * headers (tools/check-deps.sh). It is a client in process (id 1): the core sends it only the kinds its menu shows
- * (proto/route.c yc_audience_tray): threads and their summaries, bots, settings, the windows' state (EV_CLIENTS). It
+ * (proto/route.c yc_audience_tray): threads and their summaries, what of the lists of work waits, bots, settings, the windows' state (EV_CLIENTS). It
  * keeps the few fields its menu needs and builds the menu again when they change. It lives as long as the core: the
  * core ending (a complete quit, an update retiring it) ends it; its "Quit" quits the core (and the windows, EV_BYE).
  *
@@ -40,6 +40,7 @@ extern const unsigned char yc_tray_template[], yc_tray_color[];   /* packaging/i
 
 #define TRAY_THREADS 4096   /* the threads it keeps (id, title, waiting, running); past it newer ones are not known */
 #define TRAY_BOTS 64
+#define TRAY_LISTS 64       /* projects whose list of work waits for the person; past them the others are not said here (the window has them) */
 #define GROUP_ROWS 8        /* a group's rows in the menu; past it "N more…" */
 #define MENU_MAX 64
 #define TITLE_CHARS 40      /* a title longer: its middle left out */
@@ -52,13 +53,15 @@ static struct { int64_t id; char title[160]; int waiting, status; bool archived,
 static int nth;
 static struct { int64_t id; char name[96]; bool paused; int next_min, bits; } bots[TRAY_BOTS];
 static int nbots;
+static struct { int64_t project, keeper; char title[160]; } lists[TRAY_LISTS];   /* plan 30: something of it waits for the person (EV_LEAD); title: of what came last, "" the list itself */
+static int nlists;
 static bool paused_all, hello, dirty = true, quitting, core_gone, icon_shown = true;
 static int settings_seq;
 static char *window_exe, *data_dir, *test_file;
 static const yc_link_impl *lk = &YC_LINK_RESIDENT;
 /* the windows (EV_CLIENTS): how many, one lost (and the work it left), one stuck (its process) */
 static struct { int n, lost_work; bool lost, stuck, reopened; int64_t stuck_pid; } win;
-/* a waiting thread's row is ID_THREAD + its slot here. A thread keeps its slot over rebuilds, and a slot is given to
+/* a waiting thread's row is ID_THREAD + its slot here (a list's of work: its project's number below 0). A thread keeps its slot over rebuilds, and a slot is given to
  * another thread only after the ring went round: a menu still open (rebuilt meanwhile, by the ticker or the core) opens
  * the thread it showed, not the one at that place now */
 #define THREAD_SLOTS 64
@@ -98,6 +101,18 @@ static int bot_at(int64_t id, bool add) {
     return nbots++;
 }
 
+static void list_waits(const yc_msg *m) {   /* EV_LEAD; what waits in its conversation that counts itself */
+    int i = 0;
+    while (i < nlists && lists[i].project != m->project) i++;
+    if (m->i3 <= (int)(m->base >> YC_LEADF_ASKED)) { if (i < nlists) lists[i] = lists[--nlists]; return; }
+    if (i == nlists && nlists++ == TRAY_LISTS) { nlists--; return; }
+    lists[i].project = m->project;
+    lists[i].keeper = m->thread;
+    const char *t = m->s1;
+    for (int k = 0; t && k < 3; k++) { t = strchr(t, '\t'); if (t) t++; }
+    yb_snprintf(lists[i].title, sizeof lists[i].title, "%s", t ? t : "");
+}
+
 static void settings(const char *json) {
     yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *root = yyjson_doc_get_root(d);
@@ -132,6 +147,10 @@ static void apply(const yc_msg *m) {
     case EV_STATUS: if ((i = thread_at(m->thread, false)) >= 0) th[i].status = m->i1; break;
     case EV_SUMMARY: if ((i = thread_at(m->thread, false)) >= 0) th[i].waiting = m->i1; break;
     case EV_MARKS: if ((i = thread_at(m->thread, false)) >= 0) th[i].archived = m->i2 != 0; break;
+    case EV_LEAD: list_waits(m); break;
+    case EV_PROJECT_GONE:
+        for (i = 0; i < nlists; i++) if (lists[i].project == m->project) { lists[i] = lists[--nlists]; break; }
+        break;
     case EV_BOT:
         if ((i = bot_at((int64_t)m->ver, true)) < 0) return;
         yb_snprintf(bots[i].name, sizeof bots[i].name, "%s", m->s1 ? m->s1 : "");
@@ -177,9 +196,16 @@ static void middle_cut(const char *s, char *out, size_t cap) {   /* TITLE_CHARS 
     yb_snprintf(out, cap, "%.*s…%s", (int)head, s, s + tail);
 }
 
+static bool waits(int i) { return th[i].waiting > 0 && !th[i].sub && !th[i].archived; }
+static bool list_apart(int i) {   /* a list's, and its main conversation does not wait by itself (that is one row) */
+    const int k = lists[i].keeper ? thread_at(lists[i].keeper, false) : -1;
+    return k < 0 || !waits(k);
+}
+
 static int waiting_count(void) {
     int n = 0;
-    for (int i = 0; i < nth; i++) n += th[i].waiting > 0 && !th[i].sub && !th[i].archived;
+    for (int i = 0; i < nth; i++) n += waits(i);
+    for (int i = 0; i < nlists; i++) n += list_apart(i);
     return n;
 }
 
@@ -230,11 +256,13 @@ static void build(void) {
         ROW(.label = text[n].label);
         int shown = 0;
         bool taken[THREAD_SLOTS] = { false };
-        for (int i = 0; i < nth && n < MENU_MAX - 1; i++) {
-            if (th[i].waiting <= 0 || th[i].sub || th[i].archived) continue;
+        for (int at = 0; at < nth + nlists && n < MENU_MAX - 1; at++) {   /* the conversations, then the lists of work: the main one's name, or what waits */
+            const int i = at < nth ? at : at - nth;
+            if (at < nth ? !waits(i) : !list_apart(i)) continue;
             if (shown == GROUP_ROWS) { yb_snprintf(text[n].label, sizeof text[n].label, "%s", TRS(tray_more, TN("n", nw - GROUP_ROWS))); ROW(.label = text[n].label, .id = ID_MORE, .child = true); break; }
-            middle_cut(th[i].title, text[n].label, sizeof text[n].label);
-            int k = thread_slot(th[i].id, taken);
+            const int keeper = at < nth ? -1 : thread_at(lists[i].keeper, false);
+            middle_cut(at < nth ? th[i].title : keeper >= 0 ? th[keeper].title : lists[i].title[0] ? lists[i].title : TR(lead_title), text[n].label, sizeof text[n].label);
+            int k = thread_slot(at < nth ? th[i].id : -lists[i].project, taken);
             taken[k] = true;
             ROW(.label = text[n].label, .id = ID_THREAD + k, .child = true);
             shown++;
@@ -345,7 +373,8 @@ static bool confirm(const char *title, const char *text) {
 static void clicked(int id) {
     if (id == ID_OPEN || id == ID_MORE) open_window(NULL);
     else if (id >= ID_THREAD && id < ID_THREAD + THREAD_SLOTS && menu_threads[id - ID_THREAD]) {
-        char *arg = yb_printf("--open-thread=%lld", (long long)menu_threads[id - ID_THREAD]);
+        const int64_t of = menu_threads[id - ID_THREAD];
+        char *arg = yb_printf(of > 0 ? "--open-thread=%lld" : "--open-list=%lld", (long long)(of > 0 ? of : -of));
         open_window(arg);
         free(arg);
     } else if (id == ID_SETTINGS) open_window("--open-settings");

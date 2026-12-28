@@ -117,6 +117,7 @@ static const char *kind_label(const yc_card_view *c) {
     if (!strcmp(c->kind, "progress")) return TR(chat_card_progress);
     if (!strcmp(c->kind, "ask")) return TR(chat_card_ask);
     if (!strcmp(c->kind, "look")) return TR(chat_card_look);
+    if (!strcmp(c->kind, "left")) return TR(chat_card_left);
     return TR(chat_card_report);
 }
 
@@ -143,9 +144,13 @@ static void fold_link(cui_ctx *ui, int64_t key) {
 
 typedef struct { ui_thread *t; const yc_card_view *c; const char *name; bool from_driver; } card_links;
 
-static void card_actions(cui_ctx *ui, void *u) {   /* after the fold link: the thread it is from, or one it drives */
+static void card_actions(cui_ctx *ui, void *u) {   /* after the fold link: the thread it is from, or one it drives; the item of the list it is about */
     const card_links *l = u;
     const ui_thread *x = l->c->thread ? model_thread(l->c->thread) : NULL;
+    if (l->c->work ? kit_link(ui, "item", TR(chat_card_item)) : !strcmp(l->c->kind, "left") && kit_link(ui, "item", TR(lead_open))) {
+        if (l->c->work) ui_lead_open_item(l->t->project, l->c->work);
+        else ui_lead_open(l->t->project);
+    }
     if (!x || x == l->t) return;
     if (l->from_driver) {   /* the thread driving it: there */
         char o[200];
@@ -320,6 +325,16 @@ float ui_msgcard_estimate(const ui_item *it, float width) {
         h += MSG_CARD_FRAME + (body < KIT_CARD_BODY_SHUT ? body : KIT_CARD_BODY_SHUT) + (card_facts_row(&c[k]) ? 28 : 0);
     }
     return h;
+}
+
+const char *ui_msgcard_title(const ui_thread *t, const ui_item *it) {
+    const card_cache *cc = it->loaded ? cards_of(t, it) : NULL;
+    for (int i = 0; cc && i < cc->n; i++) {
+        if (!cc->c[i].work) continue;
+        const ui_thread *x = cc->c[i].thread ? model_thread(cc->c[i].thread) : NULL;
+        return x && x->title && *x->title ? x->title : cc->c[i].title;
+    }
+    return "";
 }
 
 bool ui_msgcard_is(const ui_item *it) {

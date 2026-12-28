@@ -668,7 +668,7 @@ static int bot_items(cui_ctx *ui, ui_thread *t) {
 /* P5b, a thread of a bot's home: the bot on an agent. Following the bot's (its default, changed with it) or one picked
  * for this thread only (kept when the bot's changes); started: from its next message (G20), still the bot */
 /* a narrow conversation (beside a panel in a small window: chat.c's last width): its chips say less, so that all of them and the
- * send button stay in it: the bot's agent only its mark (its name in the tip and the menu), "answered by YCode" in the tip */
+ * send button stay in it: the agent only its mark (its name in the tip and the menu), "answered by YCode" in the tip */
 #define TIGHT_BELOW 480.0f
 static bool tight(const ui_thread *t) { return t->view_w > 0 && t->view_w < TIGHT_BELOW; }
 
@@ -730,9 +730,11 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
         const ui_agent *next = t->agent_next ? model_agent(!next_role ? t->agent_next : next_role->agent[0] ? next_role->agent : t->agent) : NULL;   /* G20: chosen, from the next message on */
         if (next) { label = next_role ? next_role->name : next->name; }
         bool busy = ui_thread_busy(t) || t->parent;
-        if (busy && !next) { kit_chip(ui, "agent-shown", .label = label, .brand = t->agent, .inert = true); return; }
+        const char *brand = next ? next->id : t->agent;
+        const bool marked = tight(t) && !as && !next_role && brand && ui_brand_known(brand);   /* (a role's name is not its agent's mark) */
+        if (busy && !next) { kit_chip(ui, "agent-shown", .label = marked ? NULL : label, .brand = t->agent, .inert = true, .tip = marked ? label : NULL); return; }
         if (test_agent_menu) { cui_popover_open(ui, "agent-switch-menu"); test_agent_menu = false; }
-        if (chip_menu(ui, "agent-switch", &(kit_chip_opts){ .label = label, .brand = next ? next->id : t->agent, .chevron = true, .tip = TR(composer_switch_tip) }, 260, NULL)) {
+        if (chip_menu(ui, "agent-switch", &(kit_chip_opts){ .label = marked ? NULL : label, .brand = brand, .chevron = true, .tip = marked ? label : TR(composer_switch_tip) }, 260, NULL)) {
             kit_menu_label(ui, TR(composer_switch_to));
             int shown = 0;
             if (next && cur && kit_menu_item(ui, as ? as->name : cur->name, .brand = cur->id, .shortcut = TR(composer_switch_keep))) {   /* undone: its own agent goes on */
@@ -754,7 +756,8 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
         return;
     }
     if (test_agent_menu) { cui_popover_open(ui, "agent-picker-menu"); test_agent_menu = false; }
-    if (chip_menu(ui, "agent-picker", &(kit_chip_opts){ .label = label, .brand = t->agent, .chevron = true }, 240, NULL)) {
+    const bool marked = tight(t) && !as && cur && ui_brand_known(cur->id);
+    if (chip_menu(ui, "agent-picker", &(kit_chip_opts){ .label = marked ? NULL : label, .brand = t->agent, .chevron = true, .tip = marked ? label : NULL }, 240, NULL)) {
         kit_menu_label(ui, TR(common_agent));
         int shown = 0;
         for (int i = 0; i < M.nagents; i++) {
@@ -1325,7 +1328,7 @@ static void composer_tools(cui_ctx *ui, void *user) {
     agent_picker(ui, t);
     config_pickers(ui, t);
     const ui_project *wp = t->is_draft ? model_project(t->project) : NULL;
-    if (t->is_draft && !(wp && (wp->bot || wp->group))) where_picker(ui, t);   /* a bot's, a project group's: in its folder, always */
+    if (t->is_draft && !(wp && (wp->bot || wp->group)) && !t->draft_keeps) where_picker(ui, t);   /* a bot's, a project group's, the main one: in its folder, always */
     else if (t->worktree || model_trees_there(t)) worktree_chip(ui, t);   /* (A9: no English literal) */
     stash_chip(ui, t);
 }

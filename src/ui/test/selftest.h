@@ -27,6 +27,7 @@ bool selftest_intro(void);   /* introtests.c: batch 26's projects' intros (the s
 bool selftest_group(cui_ctx *ui);   /* grouptests.c: batch 26's project groups */
 bool selftest_trees(void);   /* treetests.c: plan 25's worktrees (asked by selftest_own) */
 bool selftest_lead(void);    /* leadtests.c: plan 30's list of work (the same) */
+bool selftest_leadpanel(cui_ctx *ui);   /* leadpaneltests.c: how the person sees it */
 bool selftest_knows(void);   /* knowtests.c: BOTWAKE, KNOWSCODEX, KNOWSREAL (the same) */
 char *selftest_real_options(void);                /* a real agent's thread options: the cheapest model, the lowest thinking (malloc'd) */
 /* servers_test.c: YCODE_SELFTEST_SERVERS, called each frame (busy: a screenshot is waited for): 1 done, -1 failed, 0 going */

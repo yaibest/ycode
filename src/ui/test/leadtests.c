@@ -4,9 +4,11 @@
  * runs the commands an item's brief has ("ycode ops"). LEADREAL, by hand: a real one. */
 #include "ui/ui_internal.h"
 #include "ui/test/selftest.h"
+#include "ui/views/lead_internal.h"
 #include "client/res.h"
 #include "base/util.h"
 #include "os/fs.h"
+#include "os/notify.h"
 #include "os/proc.h"
 #include "proto/link.h"
 #include <stdio.h>
@@ -107,13 +109,31 @@ static bool git(const char *folder, const char *a, const char *b, const char *c,
     return yb_run(folder, argv, NULL, NULL, 0) == 0;
 }
 
+/* what was posted while a test had the notices (as if the person looked elsewhere) */
+static struct { char id[40], title[160], body[600]; } note[16];
+static int nnotes;
+static void note_sink(const char *id, const char *title, const char *body, bool ask) {
+    (void)ask;
+    const int i = nnotes++ % 16;
+    yb_snprintf(note[i].id, sizeof note[i].id, "%s", id);
+    yb_snprintf(note[i].title, sizeof note[i].title, "%s", title);
+    yb_snprintf(note[i].body, sizeof note[i].body, "%s", body);
+}
+static int noted(const char *what, int64_t of, const char *body) {   /* how many there are of that ("lead", "end"), of that project or conversation; body: that its words have, NULL whatever */
+    char id[40];
+    int n = 0;
+    yb_snprintf(id, sizeof id, "%s-%lld", what, (long long)of);
+    for (int i = 0; i < nnotes && i < 16; i++) n += !strcmp(note[i].id, id) && (!body || strstr(note[i].body, body));
+    return n;
+}
+
 /* WORKLIST: two items by the person, the second after the first. The first is started: a conversation and a worktree of its own; back,
- * with the files it changed; returned with what is wrong, back again; passed; merged with git: found there, the second is free. A main
+ * with the files it changed, and one notice says so, the list's: clicked, the list is there; returned with what is wrong, back again; passed; merged with git: found there, the second is free. A main
  * conversation from then on: the second's report comes to it. That one dropped: the list is empty. Shot worklist: an item's conversation */
 #define HELLO "Say hello"
 #define AFTER "Say it twice"
 static bool list_test(ui_thread *t) {
-    static int phase, added, started, back, files, order, returned, passed, merged, freed, told, dropped, log, counts;
+    static int phase, added, started, back, files, order, called, returned, since, passed, merged, freed, told, dropped, log, counts;
     static int64_t project, a, b, th, second, lead;
     static char folder[700], tree[700], branch[200];
     static double at;
@@ -125,6 +145,8 @@ static bool list_test(ui_thread *t) {
         project = t->project;
         yb_snprintf(folder, sizeof folder, "%s", model_project(project)->path);
         M.diff_open = false;
+        nnotes = 0;
+        ui_notify_test(note_sink);
         set_work(project, yb_strdup("{\"add\":[{\"ref\":\"one\",\"title\":\"" HELLO "\",\"said\":\"I want it to say hello\",\"done\":\"hello.txt says hello\",\"who\":\"mock-claude\","
             "\"brief\":\"ycode ops: worklist-a.json [{\\\"run\\\":\\\"echo hello > hello.txt && echo more >> README.md\\\"},{\\\"message\\\":\\\"Say hello, and more\\\"},{\\\"sleep\\\":0.5}]\"},"
             "{\"title\":\"" AFTER "\",\"after\":[\"one\"],\"who\":\"mock-claude\","
@@ -156,10 +178,25 @@ static bool list_test(ui_thread *t) {
         back = back && yb_run(tree, ask, NULL, &subject, 400) == 0 && subject && !strcmp(subject, "Say hello, and more\n");
         free(subject);
         selftest_shot("worklist");
+        at = yb_now(); phase = 30; break;
+    }
+    case 30: {   /* the one notice there is: the list's */
+        if (selftest_shooting() || STILL_WAITING(!noted("lead", project, HELLO), at, 5)) return true;
+        char *id = yb_printf("lead-%lld", (long long)project);
+        called = noted("lead", project, NULL) == 1 && !noted("end", th, NULL) && w && w->listed && ui_leads_waiting() == 1;
+        ui_notify_test_answer(id, YB_NOTIFY_OPEN);
+        free(id);
+        at = yb_now(); phase = 31; break;
+    }
+    case 31: {
+        const ui_thread *page = ui_shown_thread();
+        const bool so = page && page->is_draft && ui_lead_page_of(page) == project;
+        if (STILL_WAITING(!so, at, 5)) return true;
+        called = called && so;
+        ui_select_thread(th);
         phase = 4; break;
     }
     case 4:
-        if (selftest_shooting()) return true;
         set_work(project, yb_printf("{\"judge\":[{\"id\":%lld,\"verdict\":\"return\",\"wrong\":\"It is to say hello to all. ycode ops: worklist-c.json "
                                     "[{\\\"run\\\":\\\"echo hello all > hello.txt\\\"},{\\\"sleep\\\":0.5}]\"}]}", (long long)a));
         at = yb_now(); phase = 5; break;
@@ -167,6 +204,24 @@ static bool list_test(ui_thread *t) {
         const ui_item *last = user_item(w, -1);
         if (STILL_WAITING(num(wa, "backs") != 1 || !is(wa, YC_WORK_BACK, YC_FOR_PERSON, YC_WAIT_JUDGE) || !last || last == user_item(w, 0), at, 30)) return true;
         returned = says(last, "It is to say hello to all.") && num(wa, "thread") == th;
+        if (STILL_WAITING(noted("lead", project, HELLO) != 2, at, 35)) return true;   /* (once more: it came back once more) */
+        called = called && noted("lead", project, NULL) == 2 && !noted("end", th, NULL);
+        ui_notify_test(NULL);
+        lead_show_changes(th);
+        at = yb_now(); phase = 20; break;
+    }
+    case 20: {   /* all it changed since it began, what the turn before the last committed too, and one file as it is now */
+        const ui_diff_text *d = NULL;
+        bool readme = false;
+        const bool there = M.diff_turn == YC_TURN_TREE && w && M.diff_tree == w->wt_id && M.ndiff == 2;
+        for (int i = 0; there && i < M.ndiff; i++) {
+            if (!strcmp(M.diff_files[i].path, "hello.txt")) d = model_diff_text(&M.diff_files[i], YC_PRIO_VISIBLE);
+            readme |= !strcmp(M.diff_files[i].path, "README.md");
+        }
+        since = readme && d && d->new_text && !strcmp(d->new_text, "hello all\n") && !(d->old_text && *d->old_text);
+        if (STILL_WAITING(!since, at, 15)) return true;
+        if (!since) fprintf(stderr, "selftest: worklist changes turn=%d n=%d tree=%lld of %lld\n", M.diff_turn, M.ndiff, (long long)M.diff_tree, w ? (long long)w->wt_id : -1LL);
+        M.diff_open = false;
         set_work(project, yb_printf("{\"judge\":[{\"id\":%lld,\"verdict\":\"pass\"}]}", (long long)a));
         at = yb_now(); phase = 6; break;
     }
@@ -217,8 +272,8 @@ static bool list_test(ui_thread *t) {
         if (STILL_WAITING(!counts, at, 5)) { if (r->state == RS_READY && !r->refreshing) ui_res_refresh((yc_rkey){ RK_STATS, 0, 0, NULL }); return true; }
         if (!counts) fprintf(stderr, "selftest: worklist counts %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %d %d\n", n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11],
                              lists, works);
-        fprintf(stderr, "selftest: worklist added=%d started=%d order=%d back=%d files=%d returned=%d passed=%d merged=%d freed=%d told=%d dropped=%d log=%d counts=%d\n",
-                added, started, order, back, files, returned, passed, merged, freed, told, dropped, log, counts);
+        fprintf(stderr, "selftest: worklist added=%d started=%d order=%d back=%d files=%d called=%d returned=%d since=%d passed=%d merged=%d freed=%d told=%d dropped=%d log=%d counts=%d\n",
+                added, started, order, back, files, called, returned, since, passed, merged, freed, told, dropped, log, counts);
         keep(project, 0);
         const int64_t gone[] = { th, second, lead };
         for (int i = 0; i < 3; i++) if (gone[i] > 0) ui_cmd(CMD_DELETE_THREAD, 0, gone[i], NULL, NULL, 0, 0);
@@ -275,9 +330,10 @@ static bool left_test(ui_thread *t) {
 /* WORKLIST=hand: conversations of the person's handed over to the main one. One in a worktree of its own goes on there, is told that it is an item now, and
  * comes back. One in the project's folder is not taken while what its agent wrote is not committed, nor unasked while something else changed there that may
  * be its doing; then another takes over from it, in a worktree of its own, with what was said and done. Once more: they are items already. The main one is
- * none. Shots handed (the one before), takeover (the one after) */
+ * none. One they told to wait is asked about, and put off. Shots handed (the one before), takeover (the one after), hand-dirty, hand-maybe and hand-held (what is asked) */
 #define MINE "Make it say hello"
 #define THERE "Write down what was said"
+#define PLAN "Show me a plan before you touch anything"
 static void hand_over(int64_t project, int64_t thread, int how) {   /* YC_HAND_* */
     yc_msg *m = yc_msg_new(CMD_WORK);
     m->project = project;
@@ -292,12 +348,12 @@ static int64_t begun(const char *title) {   /* the newest conversation of that t
     return t && t->turns > 0 && !ui_thread_busy(t) ? id : 0;
 }
 static bool hand_test(ui_thread *t) {
-    static int phase, refused, goes_on, told, back, asked, moved, knows, note, once;
-    static int64_t project, lead, mine, there, after;
+    static int phase, refused, goes_on, told, back, asked, moved, knows, note, once, held;
+    static int64_t project, lead, mine, there, after, plan;
     static char folder[700];
     static double at;
     ui_thread *k = lead > 0 ? model_thread(lead) : NULL, *m = mine > 0 ? model_thread(mine) : NULL, *h = there > 0 ? model_thread(there) : NULL, *x = after > 0 ? model_thread(after) : NULL;
-    yyjson_val *l = project ? list(project) : NULL, *wa = titled(l, MINE), *wb = titled(l, THERE);
+    yyjson_val *l = project ? list(project) : NULL, *wa = titled(l, MINE), *wb = titled(l, THERE), *wc = titled(l, PLAN);
     char text[200];
     switch (phase) {
     case 0:
@@ -329,15 +385,29 @@ static bool hand_test(ui_thread *t) {
         back = !strcmp(str(o, "files"), "hello.txt +1 -0") && m && m->worktree && !strcmp(str(o, "tree"), m->worktree) && !strcmp(str(o, "report"), "Done.");
         if (!back) fprintf(stderr, "selftest: worklist hand files \"%s\" tree %s report %s\n", str(o, "files"), str(o, "tree"), str(o, "report"));
         refused = handed && yyjson_arr_size(yyjson_obj_get(l, "works")) == 1;   /* (the main one is none, and said.txt is not committed) */
-        if (!git(folder, "add", "said.txt", NULL, NULL) || !git(folder, "commit", "-qm", "said", NULL)) fprintf(stderr, "selftest: worklist: said.txt is not committed\n");
-        hand_over(project, there, false);
         ui_select_thread(there);
-        at = yb_now(); phase = 3; break;
+        ui_lead_hand(there, project);   /* (as its menu does: said why not) */
+        at = yb_now(); phase = 20; break;
     }
-    case 3:
-        if (yb_now() - at < 2) return true;
-        asked = !wb && h && !h->driven;   /* (README.md changed while it was at work, by a command) */
-        hand_over(project, there, true);
+    case 20:
+        if (STILL_WAITING(ui_lead_test_asks() != YC_LEADNO_DIRTY, at, 10) || yb_now() - at < 1) return true;
+        asked = ui_lead_test_asks() == YC_LEADNO_DIRTY;
+        selftest_shot("hand-dirty");
+        phase = 21; break;
+    case 21:
+        if (selftest_shooting()) return true;
+        ui_lead_test_hand(0);
+        if (!git(folder, "add", "said.txt", NULL, NULL) || !git(folder, "commit", "-qm", "said", NULL)) fprintf(stderr, "selftest: worklist: said.txt is not committed\n");
+        ui_lead_hand(there, project);
+        at = yb_now(); phase = 22; break;
+    case 22:
+        if (STILL_WAITING(ui_lead_test_asks() != YC_LEADNO_MAYBE, at, 10) || yb_now() - at < 1) return true;
+        asked = asked && ui_lead_test_asks() == YC_LEADNO_MAYBE && !wb && h && !h->driven;   /* (README.md changed while it was at work, by a command) */
+        selftest_shot("hand-maybe");
+        phase = 23; break;
+    case 23:
+        if (selftest_shooting()) return true;
+        ui_lead_test_hand(YC_HAND_SURE);
         at = yb_now(); phase = 4; break;
     case 4: {
         after = num(wb, "thread");
@@ -369,9 +439,29 @@ static bool hand_test(ui_thread *t) {
     case 8:
         if (yb_now() - at < 2) return true;
         once = yyjson_arr_size(yyjson_obj_get(l, "works")) == 2 && num(wa, "thread") == mine && num(wb, "thread") == after;
-        fprintf(stderr, "selftest: worklist hand refused=%d goes_on=%d told=%d back=%d asked=%d moved=%d knows=%d note=%d once=%d\n", refused, goes_on, told, back, asked, moved, knows, note, once);
+        ui_cmd(CMD_NEW_THREAD, project, 0, "mock-claude", PLAN "\nThe colours are in one place then.", 1, 0);   /* one they told to wait: asked whether it is to begin now, and put off */
+        at = yb_now(); phase = 9; break;
+    case 9:
+        plan = begun(PLAN);
+        if (STILL_WAITING(!plan, at, 30)) return true;
+        ui_select_thread(plan);
+        ui_lead_hand(plan, project);
+        at = yb_now(); phase = 10; break;
+    case 10:
+        if (STILL_WAITING(ui_lead_test_asks() != YC_LEADNO_HELD, at, 10) || yb_now() - at < 1) return true;
+        held = ui_lead_test_asks() == YC_LEADNO_HELD && !wc;
+        selftest_shot("hand-held");
+        phase = 11; break;
+    case 11:
+        if (selftest_shooting()) return true;
+        ui_lead_test_hand(YC_HAND_LATER);
+        at = yb_now(); phase = 12; break;
+    case 12:
+        if (STILL_WAITING(!is(wc, YC_WORK_DOING, YC_FOR_PERSON, YC_WAIT_LATER), at, 10)) return true;
+        held = held && is(wc, YC_WORK_DOING, YC_FOR_PERSON, YC_WAIT_LATER) && num(wc, "thread") == plan && !ui_lead_test_asks();
+        fprintf(stderr, "selftest: worklist hand refused=%d goes_on=%d told=%d back=%d asked=%d moved=%d knows=%d note=%d once=%d held=%d\n", refused, goes_on, told, back, asked, moved, knows, note, once, held);
         ui_select_thread(M.threads[M.nthreads - 1]->id);   /* (the oldest: the self test's own) */
-        phase = 9; break;
+        phase = 13; break;
     default: selftest_done("YCODE_SELFTEST_WORKLIST");
     }
     return true;
@@ -453,7 +543,7 @@ static int asked_of(const ui_thread *t) {   /* permissions it was asked for */
 #define HAND "Put there by hand"
 #define PUSH "git push $YCODE_DATA_DIR/far.git HEAD:refs/heads/x"   /* refused to one that does an item; to the person's own conversation not */
 static bool tools_test(ui_thread *t) {
-    static int phase, began, did, unasked, came, quiet, news, passed, looked, stopped, goes_on, beside, less, pushes, turns;
+    static int phase, began, did, unasked, came, row, silent, quiet, news, passed, looked, stopped, goes_on, beside, less, pushes, turns;
     static int64_t project, lead, other, a, b, c, th;
     static double at;
     static answered got;
@@ -491,12 +581,30 @@ static bool tools_test(ui_thread *t) {
         did = has(text, want) && is(wb, YC_WORK_IDEA, YC_FOR_PERSON, YC_WAIT_YES) && num(wa, "source") == YC_WORK_SAID;
         free(want);
         unasked = !strcmp(said(r, FIRST, "asked"), "allow") && !asked_of(k) && k && !k->pending;
-        at = yb_now(); phase = 3; break;
+        nnotes = 0;
+        ui_notify_test(note_sink);
+        ui_seen_test(1);
+        at = yb_now(); phase = 30; break;
     }
+    case 30:   /* the turn they asked for: its end is told and, looked at, seen. From then on they look elsewhere */
+        if (STILL_WAITING(!noted("end", lead, NULL) || !k || k->unseen || k->turn_count != 2, at, 20)) return true;
+        ui_seen_test(0);
+        phase = 3; break;
     case 3: {
         const ui_item *last = report_to(k);
         if (STILL_WAITING(!is(wa, YC_WORK_BACK, YC_FOR_LEAD, YC_WAIT_JUDGE) || !last, at, 40)) return true;
         came = says(last, HELLO) && says(last, "> i want it to say hello") && says(last, "hello.txt +1 -0") && says(last, "Ran them.");
+        /* (in the conversation: what it put on the list is a card of the two, the turn it was woken for a row, and as it decided nothing what it said is seen) */
+        int two, rows;
+        const char *card = ui_ownwork_test_last(&two), *turn = ui_woke_test_last(&rows);
+        const yc_woke w = yc_woke_get(last->resolved);
+        row = two == 2 && !strncmp(card, "The date|", 9) && rows > 0 && strstr(turn, HELLO) && strstr(turn, "|shut") && w.says && w.came == 1 && !w.passed && !w.back;
+        if (STILL_WAITING(!row, at, 45)) return true;
+        /* (it was woken, and what it was woken for ended: nobody is told, nothing is to be looked at. The list says what is: its idea waits, nothing goes on any more) */
+        silent = k && k->turn_count == 3 && noted("end", lead, NULL) == 1 && !noted("end", num(wa, "thread"), NULL) && !k->unseen && !ui_thread_to_review(k);
+        if (!silent) for (int i = 0; i < nnotes && i < 16; i++) fprintf(stderr, "selftest: worklist noted %s \"%s\" \"%s\"\n", note[i].id, note[i].title, note[i].body);
+        ui_notify_test(NULL);
+        ui_seen_test(-1);
         char *tried = data_text("lead-a.json");
         pushes = tried && has(tried, "/ask-the-person-before-you-push/");
         free(tried);
@@ -576,8 +684,8 @@ static bool tools_test(ui_thread *t) {
         less = less && !strcmp(said(r, SAW, "saw"), "Once more. ");
         pushes = pushes && now && has(now, "new branch");
         free(now);
-        fprintf(stderr, "selftest: worklist tools began=%d did=%d unasked=%d came=%d quiet=%d news=%d passed=%d looked=%d stopped=%d goes_on=%d beside=%d less=%d pushes=%d\n",
-                began, did, unasked, came, quiet, news, passed, looked, stopped, goes_on, beside, less, pushes);
+        fprintf(stderr, "selftest: worklist tools began=%d did=%d unasked=%d came=%d row=%d silent=%d quiet=%d news=%d passed=%d looked=%d stopped=%d goes_on=%d beside=%d less=%d pushes=%d\n",
+                began, did, unasked, came, row, silent, quiet, news, passed, looked, stopped, goes_on, beside, less, pushes);
         ui_select_thread(M.threads[M.nthreads - 1]->id);   /* (the oldest: the self test's own) */
         phase = 12; break;
     }

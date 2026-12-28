@@ -155,6 +155,7 @@ int main(int argc, char **argv) {
     /* from the tray (ui/tray/tray.c), or a second launch's (EV_RAISE): a thread to show, or the settings */
     const char *arg = argc > 1 ? argv[1] : NULL;
     int64_t open_thread = arg && !strncmp(arg, "--open-thread=", 14) ? atoll(arg + 14) : 0;
+    int64_t open_list = arg && !strncmp(arg, "--open-list=", 12) ? atoll(arg + 12) : 0;   /* a project's list of work (plan 30) */
     bool open_settings = arg && !strcmp(arg, "--open-settings");
     /* batch 9: an environment to show (`--env=<id>`, `ycode://env/<id>`): switched to once this computer's core lists it */
     if (arg && !strncmp(arg, "--env=", 6)) ui_env_want(arg + 6);
@@ -254,6 +255,7 @@ int main(int argc, char **argv) {
             cui_app_activate(app);
             const char *ra = M.raise_args;
             if (ra && !strncmp(ra, "--open-thread=", 14)) { open_thread = atoll(ra + 14); started = yb_now(); }
+            if (ra && !strncmp(ra, "--open-list=", 12)) { open_list = atoll(ra + 12); started = yb_now(); }
             if (ra && !strcmp(ra, "--open-settings")) open_settings = true;
             if (ra && !strncmp(ra, "--env=", 6)) ui_env_want(ra + 6);
             if (ra && !strncmp(ra, "ycode://env/", 12)) ui_env_want(ra + 12);
@@ -262,6 +264,9 @@ int main(int argc, char **argv) {
         if (M.front) { M.front = false; cui_app_activate(app); }   /* (a notification clicked: ui_go_to_thread) */
         if (open_thread && model_thread(open_thread)) { ui_select_thread(open_thread); open_thread = 0; }
         else if (open_thread && yb_now() - started > 10) open_thread = 0;   /* (not there: deleted meanwhile) */
+        const ui_lead *list = open_list ? ui_lead_of(open_list) : NULL;
+        if (list && (!list->keeper || model_thread(list->keeper))) { ui_lead_open(open_list); open_list = 0; }
+        else if (open_list && yb_now() - started > 10) open_list = 0;
         ui_env_frame_begin();   /* an environment switch asked last frame: here, the frame before it painted (env.h) */
         ui_env_focus(cui_window_focused(ui));
         ui_waker_frame(cui_window_focused(ui), cui_window_visible(ui));

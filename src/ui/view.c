@@ -51,6 +51,12 @@ static void shortcuts(cui_ctx *ui) {
     if (t && ui_key(ui, UI_K_FILES_BESIDE)) { if (M.diff_open && M.panel == PANEL_FILES) M.diff_open = false; else ui_show_files(t->root); }
 }
 
+/* Plan 30: what comes of its turn the list of work says, when it is the person's to know: one that does an item of it, one its main conversation
+ * sent out, and that one itself for what the list woke it (a turn of the person's own is not seen until they look at it). An error of it is told */
+static bool list_says(const ui_thread *t) {
+    return t->listed || ui_lead_kept_by(t->driven) || (!t->unseen && t->status != TH_ERROR && ui_lead_kept_by(t->id));
+}
+
 /* Badge = approvals waiting anywhere; bounce when one appears or a turn ends
  * while the window is in the background. */
 static void attention(cui_ctx *ui) {
@@ -58,9 +64,10 @@ static void attention(cui_ctx *ui) {
     int pending = 0, busy = 0;
     for (int i = 0; i < M.nthreads; i++) {
         ui_thread *t = M.threads[i];
-        busy += ui_thread_busy(t);
+        busy += ui_thread_busy(t) && !list_says(t);
         pending += t->pending;   /* the core's count: a thread's items may not be here */
     }
+    pending += ui_leads_waiting();   /* plan 30: and what of the lists of work waits */
     bool away = !cui_window_focused(ui);
     if (pending != last_pending || busy < last_busy)
         yb_attention(pending, away && (pending > last_pending || busy < last_busy));
@@ -71,7 +78,10 @@ static void attention(cui_ctx *ui) {
 /* System notifications (os/notify.h; PREF_NOTIFY): a turn done, a turn failed, a request waiting, for a thread the
  * person is not looking at (the window in the background, or another thread shown). A request alone in its
  * thread, with an allow and a reject, gets those as the notification's buttons; answered there, it is answered
- * here as the card would. Ids: "ask-<thread>-<seq>", "end-<thread>". */
+ * here as the card would. Ids: "ask-<thread>-<seq>", "end-<thread>".
+ * A project's list of work (plan 30, docs/design/lead/lead.md LD8) has one, "lead-<project>", the last thing it had to say: that
+ * something of it waits for the person, or that nothing of it goes on without them any more. What it has done one after another is
+ * no news: the ends of its conversations' turns are not told, nor those of the main one that its reports began. */
 static void (*notify_sink)(const char *id, const char *title, const char *body, bool ask);   /* self test: posts go here */
 static struct { char id[64]; int action; } test_answer;
 
@@ -107,8 +117,50 @@ static void notify_answer(const char *id, int action) {
         for (int k = 0; k < n; k++)
             if (o[k].role == (action == YB_NOTIFY_ALLOW ? UI_ASK_ALLOW : UI_ASK_REJECT)) { ui_ask_answer(t, o[k].id); return; }
     } else if (sscanf(id, "end-%lld", &th) == 1 && model_thread(th)) ui_go_to_thread(th);   /* 12-10: its project switched to */
+    else if (sscanf(id, "lead-%lld", &th) == 1 && model_project(th)) {
+        const ui_lead *l = ui_lead_of(th);
+        if (l && l->keeper) ui_go_to_thread(l->keeper);
+        ui_lead_open(th);
+        M.front = true;
+    }
     else if (sscanf(id, "bot-%lld-%lld", &bot, &th) == 2) { if (th && model_thread(th)) ui_go_to_thread(th); else if (model_bot(bot)) ui_bot_page_open(bot); }
     else if (sscanf(id, "term-%lld-%d", &th, &seq) == 2) { ui_go_to_root(th); ui_term_show(true); term_focus(th, seq); }   /* its folder's project first */
+}
+
+/* what a list of work has to say while the person looks elsewhere: the one that came to wait for them last; else that it rests */
+static void lead_notes(bool away, const ui_thread *shown, bool on_wait, bool on_done) {
+    ui_lead *l;
+    for (int i = 0; (l = ui_lead_at(i)) != NULL; i++) {
+        const bool first = !l->told.any, looking = !away && ui_lead_page_of(shown) == l->project;
+        const bool waits = l->since > l->told.since || (l->since && l->since == l->told.since && l->call != l->told.call), rests = l->rests && !l->told.rests;
+        const int n = ui_lead_waiting(l);
+        char id[64], title[300], body[600];
+        yb_snprintf(id, sizeof id, "lead-%lld", (long long)l->project);
+        const ui_project *p = model_project(l->project);
+        const char *name = p && p->name ? p->name : "";
+        if (!first && waits && !looking && on_wait && ui_lead_calls(l, body, sizeof body)) {
+            TRF(title, sizeof title, notify_ask, TS("title", name));
+            if (n > 1) {
+                char more[80];
+                TRF(more, sizeof more, lead_note_more, TN("n", n));
+                yb_snprintf(body + strlen(body), sizeof body - strlen(body), "\n%s", more);
+            }
+            post(id, title, body, false);
+            l->told.posted = true;
+        } else if (!first && !waits && rests && away && on_done && !n) {   /* (the window in front: its row says it) */
+            TRF(title, sizeof title, lead_note_rests, TS("project", name));
+            if (l->left) TRF(body, sizeof body, lead_note_left, TN("n", l->left));
+            else yb_snprintf(body, sizeof body, "%s", TR(lead_note_over));
+            post(id, title, body, false);
+            l->told.posted = true;
+        } else if (l->told.posted && ((looking && !waits) || (!n && !l->rests))) {   /* looked at; or answered, and it goes on */
+            l->told.posted = false;
+            if (!notify_sink) yb_notify_remove(id);
+        }
+        l->told.any = true;
+        l->told.rests = l->rests;
+        if (l->since) { l->told.since = l->since; l->told.call = l->call; }
+    }
 }
 
 static void notifications(cui_ctx *ui) {
@@ -133,6 +185,7 @@ static void notifications(cui_ctx *ui) {
         else if (!shown || shown->id != M.bot_notes[i].thread) { yb_replace(&M.toast_text, title); M.toast_tone = M.bot_notes[i].tone; }
     }
     M.nbot_notes = 0;
+    lead_notes(away, shown, on_wait, on_done);
     /* batch 14 D1: a turn's end looked at (the window in front, on its thread): no longer "done, not seen" in its project's
      * summary (the core keeps it: another window, and the next start, know it too) */
     static int64_t seen_on;   /* the thread looked at: come to again, its end is said seen again (it may have been marked unread since;
@@ -182,7 +235,7 @@ static void notifications(cui_ctx *ui) {
             yb_notify_remove(id);
         }
         bool was = t->note_status == TH_RUNNING || t->note_status == TH_STARTING, now = t->status == TH_RUNNING || t->status == TH_STARTING;
-        if (was && !now && !looking && ((t->status == TH_IDLE && on_done) || (t->status == TH_ERROR && on_failed))) {   /* a turn's end */
+        if (was && !now && !looking && !list_says(t) && ((t->status == TH_IDLE && on_done) || (t->status == TH_ERROR && on_failed))) {   /* a turn's end */
             const ui_project *p = model_project(t->project);
             yb_snprintf(id, sizeof id, "end-%lld", (long long)t->id);
             if (t->status == TH_ERROR) TRF(title, sizeof title, notify_failed, TS("title", name));
@@ -238,7 +291,9 @@ static void pane_leaf(cui_ctx *ui, int leaf) {
     else if (tab && tab->kind == TAB_THREAD) ui_conversation_of(ui, model_thread(tab->thread), false);
     else if (tab && tab->kind == TAB_DRAFT) {
         ui_project *p = model_root_project(tab->root);
-        ui_conversation_of(ui, p ? model_draft(p->id, true) : NULL, false);
+        ui_thread *d = p ? model_draft(p->id, true) : NULL;
+        if (d && d->draft_list) cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) { kit_text(ui, TR(lead_title), .tone = KIT_TONE_DIM); }
+        else ui_conversation_of(ui, d, false);
     }
     else if (tab)
         cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
@@ -476,6 +531,7 @@ void view_frame(cui_ctx *ui) {
     ui_paste_drain(ui);     /* U19: pastes made PNG on their thread (whether or not a composer is on screen) */
     ui_menubar_frame(ui);   /* L7: the macOS menus kept up with the language and the shortcuts; a pick run */
     ui_bot_page_dialogs(ui);
+    ui_lead_dialogs(ui);    /* plan 30: the list of work's */
     ui_conflicts_dialog(ui);
     ui_setup_dialog(ui);
     ui_auto_dialog(ui);
