@@ -5,6 +5,7 @@
 ## 大文件和停放的文档
 
 - 大文件：超过 1MB 的文本文件，core 只回 `FILE_LARGE`，不读内容；编辑器在自己的线程（`uv_thread`）里打开，期间显示转圈。不超过 64MB 的读进内存，可以编辑，磁盘上被原地改写也碰不到打开的文本；更大的只读，用 mmap 映射，磁盘上改动后重新打开（原地截断时，在重新打开之前读到被截掉的部分仍可能 SIGBUS）。1.3 GB、1677 万行的文件冷启动约 2 秒，不卡界面。超过 2MB 的文件不算代码块，所以没有折叠和粘滞行。
+- **不是文本的文件**（第 32 批 C3，2026-12-28；`files.c` 的 `bytes_view`）：以前只说一句“二进制文件”，现在显示大小和十六进制（YKit 的 `kit_hex`：偏移、字节、对应的文字；点、拖、方向键选中，Cmd/Ctrl+C 复制成十六进制，加 Shift 复制成文字；只看不改）。数据是资源 `RK_FILEBYTES`（IO 车道，父文件夹变了就重算）：只读开头的 `YC_FILEBYTES_MAX` 1 MB，更大的写明只显示开头多少。和大文本文件给手机的开头（`RK_FILEHEAD`）共用读文件的一段（`core/fs/files.c` 的 `file_start`）。自测 HEXVIEW。
 
 ## （续）
 
@@ -78,7 +79,6 @@ ycode 留下的是和 core 打交道、和会话打交道的部分：`edhost.c`�
 
 ## 磁盘上的问题和本机的检查工具（lint 第 2 步，2026-11-30）
 
-- **不是文本的文件**（第 32 批 C3，2026-12-28；`files.c` 的 `bytes_view`）：以前只说一句“二进制文件”，现在显示大小和十六进制（YKit 的 `kit_hex`：偏移、字节、对应的文字；点、拖、方向键选中，Cmd/Ctrl+C 复制成十六进制，加 Shift 复制成文字；只看不改）。数据是资源 `RK_FILEBYTES`（IO 车道，父文件夹变了就重算）：只读开头的 `YC_FILEBYTES_MAX` 1 MB，更大的写明只显示开头多少。和大文本文件给手机的开头（`RK_FILEHEAD`）共用读文件的一段（`core/fs/files.c` 的 `file_start`）。自测 HEXVIEW。
 - **`RK_PROBLEMS`**（root、路径；BULK 车道，`WATCH_PARENT` 文件变了就重算；`core/fs/checkers.c`）：读文件（2 MB 以内、不是二进制），先跑 ycode 自己的检查，再找这个扩展名第一个装了的检查工具（登录 shell 的 PATH 里）：Python 是 `ruff check --output-format=concise`，没有就 `python3 -I -c`（只 `ast.parse`，不运行文件）；JavaScript 是 `node --check`；Shell 是 `shellcheck -f gcc`，没有就 `bash -n`；Go 是 `gofmt -e -l`。都只解析、不执行项目的代码、不读项目的配置（ruff 的配置是纯数据），所以不需要信任确认；每个 10 秒截止，输出最多 256 KB。工具在某行报了错误时，ycode 自己在同一行的错误不再列出。输出的解析器是纯函数（`yc_checker_parse`：类似 gcc 的 `路径:行:列: 级别: 文字`，Windows 的 `C:` 不会被当成行号；`node --check` 的 “路径:行” 加 “SyntaxError: …”；`bash -n` 的 “: line N: …”；ruff 的语法错误不带 “error:”，按开头的 `SyntaxError` 或 0.15 的 `invalid-syntax:` 认成错误），`fuzz_checkers`。设置 `editor.problemTools` 在 loop 上读好，经资源的 extra 交给线程池（设置不是线程安全的）。
 - **编辑器显示哪一份**（`fold.c` 的 `ed_problems`）：文档和磁盘一致时显示 `RK_PROBLEMS`（含工具的），有未保存改动时只显示自己算的；悬停时工具的问题写成“工具名：原话”。设置 `editor.problems`（编辑器页“问题”组）关掉就都不显示。`ed_problems` 每次用时现取，不存进 `ed_doc`：两个来源都会在指针底下被释放，`D.probs` 在下一次收分析结果时（`ed_an_collect`，任何窗格的构建、查找栏、`kit_editor_symbols` 都会收），`RK_PROBLEMS` 的数据在下一个版本 drain 进来时。以前在编辑器构建时把它存成 `D.sp`，状态栏在同一帧稍后读到已释放的数组闪退（2026-12-03）；自测 LINT 的 `after_free` 复现这一步（改一下、取符号、再读状态栏）。同一处的另外两个缓存（状态栏的行尾和缩进、`matching_bracket`）以前只按 `yb_text *` 地址判断是不是同一份文本，关掉的文件的地址会被下一个文件复用，现在一起比文档的 `uid`。
 - **问题列表**：快速打开以 `!` 开头列出当前文件的问题，错误和警告在前，可以按文字过滤，选中跳到那一行那一列。

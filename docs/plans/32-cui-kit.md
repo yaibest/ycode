@@ -22,9 +22,9 @@
 | A3 | `kit_pairs`：一行一行的名字和值 | MCP 的环境变量和请求头、自定义 agent 的环境变量用它；重名和不合法的名字当场说；密钥默认遮住。自测 PAIRS | 做完 |
 | B1 | 合并（不是 rebase）上游 CUI 最新的提交 | CUI 的测试全过（窗口位置那项除外）；中文输入手动试过 | 做完；中文输入还没有手动试 |
 | B2 | YKit 跟上新的 CUI | `tools/check.sh` 过；截图的差别一页一页看过 | 做完（YKit 0.29.0） |
-| B3 | ycode 换指针，不改功能 | 全量 `tests/run.sh`、`tests/bench.sh`、交叉检查 | |
+| B3 | ycode 换指针，不改功能 | 全量 `tests/run.sh`、`tests/bench.sh`、交叉检查 | 做完（数字在 `docs/testing.md`） |
 | B4 | 用上新接口：帧函数、“选中的行总看得见”、跨线程唤醒、Windows 的贴靠布局 | 每项单独提交，YKit 全部截图对比 | 做完；Windows 上没有真机试 |
-| B5 | YRemote 对齐到同一个 CUI 和 YKit | `tools/sub.sh` 说一致 | |
+| B5 | YRemote 对齐到同一个 CUI 和 YKit | `tools/sub.sh` 说一致 | 做完：CUI、YKit、ybase 三个一致（libyremote 两边本来就不同，ycode 的旧，没有动）（YRemote 的分支 `yremote/cui-sync-32`，没推送；它的检查全过，六项要设 `YREMOTE_LAB_UNLOCKED=1`，因为当时屏幕锁着） |
 | C1 | `kit_image_compare`：Git 里改了的图片 | 不再是一行英文 `(binary file)`。自测 DIFFPIC | 做完（YKit 0.30.0） |
 | C2 | `kit_commit_graph`：历史里的分叉和合并 | `RK_LOG` 带上父提交和引用。自测 GITHIST | 做完（YKit 0.31.0） |
 | C3 | `kit_hex`：二进制文件 | core 只读开头的 1 MB（`RK_FILEBYTES`）。自测 HEXVIEW | 做完（YKit 0.32.0） |
