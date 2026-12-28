@@ -97,20 +97,21 @@ static void test_tool_output(const char *dir) {
 }
 
 /* SC20 (core/lanes.c): two checks of automations going for as long as they like: files are opened as before */
-static double waited[100];
-static int nwaited;
+enum { READS = 100 };
+static double waited[READS];
+static int nasked, nwaited;
 static void check_like(void *u) { (void)u; uv_sleep(700); }
 static void nothing(void *u) { (void)u; }
 static void nothing_after(void *u, bool ran) { (void)u; (void)ran; }
 static void read_after(void *u, bool ran) { (void)ran; waited[nwaited++] = yb_now() - *(double *)u; free(u); }
 static int by_size(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return x < y ? -1 : x > y; }
 static void reads(uv_timer_t *t) {   /* 10 at once, each 50 ms: a folder's tree opened */
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 10; i++, nasked++) {
         double *at = malloc(sizeof *at);
         *at = yb_now();
         yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE }, nothing, read_after, at);
     }
-    if (nwaited >= 80) uv_close((uv_handle_t *)t, NULL);
+    if (nasked == READS) uv_close((uv_handle_t *)t, NULL);   /* (by what was asked: on a busy machine more is on its way than has come) */
 }
 /* plan 29 BR1: what search_threads is asked with */
 static void test_search_words(const char *dir) {
@@ -139,7 +140,7 @@ static void test_lanes(const char *dir) {
     double t0 = yb_now();
     uv_run(&CORE.loop, UV_RUN_DEFAULT);
     CHECK(yb_now() - t0 >= 1.3);   /* (one place of the lane is kept for what someone waits for: one check after the other) */
-    CHECK(nwaited == 100 || nwaited == 90);
+    CHECK(nwaited == READS);
     qsort(waited, (size_t)nwaited, sizeof *waited, by_size);
     double p95 = waited[nwaited * 95 / 100];
     printf("  %d reads while two checks run: p95 %.1f ms\n", nwaited, p95 * 1000);
