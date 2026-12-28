@@ -213,7 +213,8 @@ enum {
     CMD_NEW_THREAD,        /* project, s1 agent id, i1 use worktree, s2 its first message, s3 that message's files (as CMD_PROMPT's s2),
                               s4 the draft's choices of the agent's options, JSON {"model": "opus", ...}, in effect from the first turn:
                               the UI's draft becomes a thread when its first message is sent (no s2: only made); "bot_home": true in
-                              them, in a bot's home without a main conversation: it becomes that (docs/design/bot/page.md P1) */
+                              them, in a bot's home without a main conversation: it becomes that (docs/design/bot/page.md P1); "keeps": true:
+                              it is its project's main conversation from its first message on, whoever was (plan 30, CMD_LEAD's KEEPER) */
     CMD_DELETE_THREAD,     /* thread; i1 1: its worktree too, when ycode made it and no other thread uses it (RK_WTSUMMARY):
                               snapshotted, removed, its branch deleted only when it has nothing of its own; i1 2: the
                               branch deleted even so (the dialog's "and its branch", its commits with it). s1 the attached

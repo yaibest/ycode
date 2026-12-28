@@ -141,6 +141,7 @@ char *yc_lead_stays(const struct ya_conv *t, const struct ya_conv *by);   /* the
 void yc_lead_goes(const struct ya_conv *t);     /* ... and does: one that waited for the person's word has it by that */
 void yc_lead_answer(int seq, int64_t project, int64_t item, int why, const char *files, int n);   /* EV_LEAD_DONE, to the client that asked; files: of DIRTY, MAYBE, n in all */
 void yc_lead_cmd(const yc_msg *m);              /* CMD_LEAD */
+void yc_lead_keep(const struct ya_conv *t);     /* it keeps its project's list from now on, where it can (CMD_NEW_THREAD's "keeps") */
 void yc_work_cmd(const yc_msg *m);              /* CMD_WORK */
 /* set_work, whoever calls it (whose: YC_BY_*): done, written, and those it is about told; or false, nothing done, and every mistake a line
  * each in *no. *first: the first item added, 0 none. *did (NULL: not asked for): what came of each, a line each, for an agent */

@@ -1066,6 +1066,15 @@ static bool given_as(const char *begins, const char *ends) {   /* ends NULL: it 
 }
 #define GIVES(t, text, whole) (send_to(t, text, NULL), given_as(whole, NULL))
 
+static bool kept_anew(void) { return given != NULL && yc_lead_of(lp)->thread == CORE.threads->id; }
+static void opened_to_keep(int64_t project, const char *choices, const char *text) {   /* the draft's first message */
+    yb_replace(&given, NULL);
+    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+    m->project = project; m->s1 = yb_strdup("claude-code"); m->s2 = yb_strdup(text); m->s4 = yb_strdup(choices);
+    yc_core_handle(m);
+    yc_msg_free(m);
+}
+
 static void test_reminder(const char *dir) {
     char path[1100], root[1100];
     snprintf(path, sizeof path, "%s/reminder.db", dir);
@@ -1150,6 +1159,21 @@ static void test_reminder(const char *dir) {
         g->drv = NULL;
         g->status = TH_IDLE;
     }
+
+    /* one opened to keep it: the main conversation before its first words, so its agent begins with its part (in its system prompt: nothing but the line stands
+     * before them); whoever it was before is told with its next message. Not asked for: a conversation as any */
+    ya_agent *its = (ya_agent *)yc_agent_find("claude-code");
+    const ya_driver *real = its->driver;
+    its->driver = &keeps_it;
+    opened_to_keep(lp, "{\"model\":\"haiku\",\"keeps\":true}", "Make it pink.");
+    CHECK(loop_until(kept_anew) && given_as(REMINDS "Make it pink.", NULL) && CORE.threads->keeps && tells(yc_lead_brief(CORE.threads), "You keep this project's list of work", NULL));
+    k->handoff_from = -1;   /* (its session came back) */
+    they_say(k, "Make it blue.", NULL, false);   /* (its turn is not ended: what waits in its queue would begin, by that timer) */
+    CHECK(loop_until(was_given) && given_as("[From ycode: you no longer keep this project's list of work", "]\n\nMake it blue."));
+    const int64_t keeper = yc_lead_of(lp)->thread;
+    opened_to_keep(lp, "{\"model\":\"haiku\"}", "Make it black.");
+    CHECK(loop_until(was_given) && given_as("Make it black.", NULL) && yc_lead_of(lp)->thread == keeper && CORE.threads->id != keeper);
+    its->driver = real;
     yb_replace(&given, NULL);
     yc_leads_close();
     yc_leads_free();

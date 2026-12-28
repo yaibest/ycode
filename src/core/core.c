@@ -1355,9 +1355,11 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     else if (how == MADE_OWNER) bot_mode_start(t, chosen);
     free(chosen);
     bool bot_home = false;   /* the bot page's draft: its main conversation when it has none */
+    bool keeps = false;      /* plan 30: opened to keep its project's list of work */
     if (choices && *choices == '{') {
         yyjson_doc *cd = yyjson_read(choices, strlen(choices), 0);
         bot_home = yyjson_is_true(yyjson_obj_get(yyjson_doc_get_root(cd), "bot_home"));
+        keeps = yyjson_is_true(yyjson_obj_get(yyjson_doc_get_root(cd), "keeps"));
         yyjson_doc_free(cd);
     }
     if (named_first) { named_set(t, named_first); free(named_first); if (t->nnamed) yb_replace(&t->named_text, prompt); }
@@ -1381,6 +1383,7 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     else yc_thread_branch_later(t);
     yc_emit_checkpoints(t);
     if (bot_home) yc_bot_home_claim(t);   /* (before its message: a queue carried over goes after it) */
+    if (keeps) yc_lead_keep(t);           /* (before its message: its agent begins knowing its part) */
     if (prompt && *prompt) cmd_prompt(t, prompt, files_json);
     return t;
 }

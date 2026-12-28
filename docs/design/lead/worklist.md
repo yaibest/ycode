@@ -449,6 +449,7 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 | `RK_LEADLOG`（项目，第几页） | 记录 |
 | `EV_LEAD` | 项目、主会话、哪一档、停没停、在做的、等你的（其中几件是会话停在权限上，那个会话自己也算了一次）、没做完的、要你看的各几件，还有它是不是歇着（没有一件在等程序、主会话或者干活的）。侧栏、Dock、通知用，不用订资源 |
 | `CMD_LEAD` | 设主会话（`KEEPER`）、改设置（`SET`：同时几件、默认给谁做）、换档（`MODE`）、停和继续（`PAUSE`）。以后加合到主分支 |
+| `CMD_NEW_THREAD` | 选择里写 `"keeps": true`：新开的这个会话从第一句话起就是主会话（先设上，再发那句话，agent 一开始就知道自己的职责）；原来的主会话下一条消息会听到已经不归它管 |
 | `CMD_WORK` | `SET` 和 `set_work` 同样的参数：加、改、挪、现在就做、放下、表态；`YES` 点头，`LATER` / `READY` 先不做、又要做了，`LOOKED` 看过了，`SAY` 对做它的会话说话，`AGREE` 同意 setup 的命令，`MERGED` 已经在主分支里了，`HAND` 交给主会话 |
 | `EV_LEAD_DONE` | 上面两个的结果：哪一件，或者为什么没做成。`HAND` 有三种要你看一眼再来的：自己写的没提交（带上文件）；可能是它的、没提交（带上文件，`i2` 加 `YC_HAND_SURE` 照样交）；你说过先别动手（带上那句话，`YC_HAND_NOW` 现在开始，`YC_HAND_LATER` 先放着） |
 

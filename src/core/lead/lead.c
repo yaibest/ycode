@@ -275,6 +275,8 @@ static int keep(int64_t project, int64_t thread) {
     return YC_LEADNO_OK;
 }
 
+void yc_lead_keep(const yc_thread *t) { keep(t->project, t->id); }   /* (one that cannot is a conversation as any: EV_LEAD says who keeps it) */
+
 static int set(int64_t project, const char *json) {
     yyjson_doc *d = json && strlen(json) <= ASKED_MOST ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *o = yyjson_doc_get_root(d), *together = yyjson_obj_get(o, "together"), *who = yyjson_obj_get(o, "who");
