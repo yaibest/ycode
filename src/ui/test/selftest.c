@@ -4918,8 +4918,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_GITHIST") && yb_now() - S.step_t > 1.5) {
             /* F7 (a repository left mid-merge by run.sh: README.md in conflict): the recent commits listed and one's patch
-             * shown (shot history); the conflict listed, both sides kept: the file has both, no markers, and is staged */
-            static int phase, listed, patch, found, merged;
+             * shown (shots history-list: a merge made by run.sh, its branch's line, and history); the conflict listed, both sides kept: the file has both, no markers, and is staged */
+            static int phase, listed, patch, found, merged, merges;
             static double at;
             static int64_t root;
             if (phase == 0) {
@@ -4931,7 +4931,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             int lines = 0;
             if (phase == 1) {
                 if (STILL_WAITING(ui_history_test(&lines) < 2, at, 15)) break;   /* init, main */
+                if (yb_now() - at < 0.6) break;   /* (the dialog in place) */
                 listed = 1;
+                merges = ui_history_test_merges();
+                shot("history-list");
+                phase = 10; break;
+            }
+            if (phase == 10) {
+                if (S.shot_pending) break;
                 ui_history_test_show(0);
                 at = yb_now(); phase = 2; break;
             }
@@ -4980,7 +4987,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 merged = 1;
                 phase = 7; break;
             }
-            fprintf(stderr, "selftest: githist listed=%d patch=%d found=%d merged=%d\n", listed, patch, found, merged);
+            fprintf(stderr, "selftest: githist listed=%d merges=%d patch=%d found=%d merged=%d\n", listed, merges, patch, found, merged);
             clear_env("YCODE_SELFTEST_GITHIST");
             S.step_t = yb_now() - 1.0;
             break;

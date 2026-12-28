@@ -954,7 +954,8 @@ enum {
 #define YC_PROMPT_BYTES (16u << 10)
 #define YC_BGOUT_TAIL (64u << 10)
 #define YC_BG_CMD_MAX (8u << 10)   /* RK_BGCMD: a background task's command kept whole up to this; past it cut and marked */
-/* F7 (core/git/history.c): RK_LOG id a root: "oid \t short \t author \t time \t subject" a line (the last 50); RK_COMMIT id a
+/* F7 (core/git/history.c): RK_LOG id a root: "oid \t short \t author \t time \t parents' oids (spaces between) \t
+ * branches and tags (", " between) \t subject" a line (the last 50); RK_COMMIT id a
  * root, path an oid: git show of it (stat and patch, cut at 512 KB); RK_CONFLICTS id a root, path a file: JSON
  * [{line, ours, theirs}] */
 /* CMD_TRANSLATE's i1. SEND_RETRY, SEND_ORIGINAL (docs/design/agent/translation-send.md TS4): seq the person's message

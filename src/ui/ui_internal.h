@@ -1481,6 +1481,7 @@ int ui_conflicts_test_built(void);
 void ui_history_open(int64_t root);                     /* the recent commits, one's patch */
 void ui_history_dialog(cui_ctx *ui);
 int ui_history_test(int *patch_lines);
+int ui_history_test_merges(void);
 void ui_history_test_show(int i);
 int ui_history_test_stashes(void);   /* self test: F7's stashes listed last frame */
 void ui_history_test_stash(int op, const char *ref);   /* self test: CMD_GIT_STASH as its buttons send it */
