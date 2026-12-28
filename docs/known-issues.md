@@ -9,6 +9,9 @@
 - **libnpf 绕开 VPN 时连不到另一块本地网卡上的对端**（2026-12-14，`tools/orb-e2e.sh` 发现）：VPN 占着默认路由时，libnpf 内置的钩子（`vpnbypass.c`）把它的 UDP 套接字绑到物理网卡（macOS 的 `IP_BOUND_IF`）。这样到虚拟机网桥（OrbStack、Parallels）或别的本地网卡上的对端的包出不去，直连一直“没有回应”。现在只有测试用的开关 `YCODE_NPF_NO_BYPASS=1`（窗口和主机两边：`npf_udp_hook_set` 换成什么都不做的钩子，跟着路由表走）。该在 libnpf 里修：目的地址在某块非隧道网卡的直连网段里时不绑；或者 ycode 自己的钩子按对端地址决定。 原因（2026-12-23）：钩子建套接字时不知道目的地址，只能按默认路由选网卡（`vpnbypass.c` 的 `npf_vpn_bypass`），所以要改接口才能按对端决定。
 
 
+- **刚打开就改的文件，被挤出停放区以后再打开，改动可能不在**（2026-12-28 查清，没修；PARKFULL 忙时败的就是它）：打开文件时窗口向 core 问它有没有备份（`RK_BACKUP`），回话没到就换走的话，窗口里会留着一份“没有备份”的旧副本；之后它被挤出停放区（没存的改动写进备份）、很快又打开，`backup_check` 先看到的是那份旧副本，就当没有备份。备份还在盘上，但下一次改动会盖掉它。停放区平时放 32 个，所以很难碰到。改法是 `park.c` 的 `evict_doc` 写完备份以后 `ui_res_forget` 这个键，下次打开重新问（core 那边读排在写后面）；让 core 慢 0.3 秒回时，不加这一行每次都败，加了就过。
+- **`git diff` 会占一下 `index.lock`**（2026-12-28）：core 跑的 git 都带 `GIT_OPTIONAL_LOCKS=0`，`git status` 因此不写 index；但 `git diff` 跟工作区比时不看它，只要有“时间变了、内容没变”的文件，就重写一次 index。正好同时提交的人或 agent 会看到 “index.lock: File exists”。窗口很小：旁边一直跑这种 diff，150 次提交一次也没撞上。`-c diff.autoRefreshIndex=false` 不能用：那样只碰过时间的文件会被当成改过列出来。真要避开，得让 diff 用 index 的一份拷贝（`GIT_INDEX_FILE`）。
+
 - **没在 Claude Code 里信任过的项目，它的会话读不到这个项目的 `CLAUDE.md`**（2026-12-25，2.1.355 用 `claude -p` 实测：信任过的仓库会读，新文件夹不读，也没有提示）。ycode 加项目时问过信任，但那是 ycode 的记录，不会告诉 CLI。bot 的文件夹已经另外处理（`docs/bots.md`）；普通项目还没有：可以在信任过、CLI 却没信任时提示用户，在 CLI 里点一次。
 
 **悬空指针和地址复用排查（2026-12-03）之后还剩的**（排查到的都修了，见 git 记录；下面是修法留下的边界）
