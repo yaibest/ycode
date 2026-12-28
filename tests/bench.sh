@@ -126,7 +126,7 @@ print('%.0f' % ((time.time() - t) * 1000))" "$WORK/proj/huge.log")
         "$ROOT/tools/package-macos.sh" >/dev/null 2>&1 || true
         if [ -d "$ROOT/build-release/dist/YCode.app" ]; then
             kb=$(du -sk "$ROOT/build-release/dist/YCode.app" | cut -f1)
-            check size "$(awk "BEGIN { printf \"%.1f\", $kb / 1024 }")" 12 MB   # (the user, 12-23)
+            check size "$(awk "BEGIN { printf \"%.1f\", $kb / 1024 }")" 14 MB   # (the user, 12-28; 12 from 12-23 on)
         else echo "FAIL  size: no app (tools/package-macos.sh)"; over=1; fi ;;
     tree)   # 300 folders of 10 files, every one open: 3,300 rows
         mkdir -p "$WORK/proj/big"

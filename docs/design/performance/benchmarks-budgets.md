@@ -50,7 +50,7 @@
 |---|---|---|---|---|
 | K11（已做 11-30） | 冷启动预算 200 ms，长期 OVER（大头是 AppKit 建窗口） | 拆成两条：ycode 自己的部分（core、字体、第一帧）不超过 40 ms（12-23 改：第一次取事件的等待也是 AppKit 的，不算在内，见 docs/testing.md），这一条超了才算回归；总时间只记录。不再去压 AppKit。长期 OVER 的基准会让人习惯忽略它 | P3 | 小 |
 | K10（内存）（已查 11-30：系统多留两块窗口大小的 IOSurface，见 docs/testing.md） | 144 MB，预算 150，多出的约 19 MB 来源没有记录 | 用 `research/bench/` 的方式在几个提交上各测一次，二分出是哪次改动。固定开销不压；这 19 MB 要有出处，否则下一个功能就超预算 | P2 | 中 |
-| K10（体积，已做 12-23：预算 12 MB，发布的包不带自测，见 docs/packaging.md） | 5.8 MB；自测和基准的代码编进了 Release（`selftest.c` 的目标文件 327 KB） | **预算已定为 8 MB**（2026-11-30，`tests/bench.sh` 的 `size` 已改）。Release 加 `-DYCODE_SELFTEST=OFF` 把 `ui/test/` 和测试钩子（T5）编译掉仍然值得做（发布的二进制里不该带测试钩子），但不再是为了挤进预算，降为 P3 | P3 | 中 |
+| K10（体积，已做 12-23：预算 12 MB，12-28 调到 14 MB，发布的包不带自测，见 docs/packaging.md） | 5.8 MB；自测和基准的代码编进了 Release（`selftest.c` 的目标文件 327 KB） | **预算已定为 8 MB**（2026-11-30，`tests/bench.sh` 的 `size` 已改）。Release 加 `-DYCODE_SELFTEST=OFF` 把 `ui/test/` 和测试钩子（T5）编译掉仍然值得做（发布的二进制里不该带测试钩子），但不再是为了挤进预算，降为 P3 | P3 | 中 |
 
 ## 规则
 
