@@ -30,8 +30,6 @@
 static struct {
     int view_from;          /* the view the raised segment slides from */
     kit_clock view_clock;
-    bool drag_down;         /* the bar was pressed last frame */
-    double last_press;      /* for double clicks on the bar */
 } C;
 
 #define VIEW_ICON 0.93f   /* the view icons' scale in the switch (Winc's) */
@@ -56,20 +54,9 @@ void ui_set_view(cui_ctx *ui, int view) {
 
 /* ---- the empty parts of the top bar move the window ---- */
 
-/* the window moves only from these (CUI's view tells AppKit it never moves it, so a press on a button
- * that slips does not drag); every bar in the title bar's band marks its empty parts with them */
-void ui_drag_area(cui_ctx *ui, const char *id, cui_size w) {
-    cui_canvas_result r = cui_canvas(ui, id, w, CUI_FILL, NULL, NULL, 0);
-    if (r.pressed && !C.drag_down) {
-        double now = cui_time(ui);
-        if (now - C.last_press < 0.35) { cui_app_titlebar_double_click(NULL); C.last_press = 0; C.drag_down = true; return; }
-        C.last_press = now;
-        cui_app_drag_window(NULL);
-        C.drag_down = false;   /* native drag consumes the press until mouse-up */
-        return;
-    }
-    C.drag_down = r.pressed;
-}
+/* the window moves only from these, by the system (CUI's title bar hit test: its double click and Windows' snapping
+ * too); every bar in the title bar's band marks its empty parts with them, sixteen in a frame at most */
+void ui_drag_area(cui_ctx *ui, const char *id, cui_size w) { cui_window_drag_area(ui, id, w, CUI_FILL); }
 
 #ifndef __APPLE__
 static bool win_titlebar(void) { return true; }
@@ -136,6 +123,7 @@ static void win_caption_bar(cui_ctx *ui) {
             for (int i = 0; i < 3; i++) {
                 win_cap_paint cp = { i, kit_hovering(ui, ids[i]), maxed };
                 cui_canvas_result r = kit_painted(ui, ids[i], CUI_PX(WIN_CAP_W), CUI_FILL, paint_win_cap, &cp, sizeof cp);
+                if (i == 1) cui_window_maximize_button(ui);   /* (Windows 11: its snap layouts open over it) */
                 if (r.hovered) kit_tooltip(ui, tips[i], UI_K_NONE);
                 if (r.clicked) {
                     if (i == 0) cui_app_minimize(NULL);
