@@ -126,19 +126,19 @@ void     ya_llm_cancel(uint64_t id);                                   /* 之后
 - 服务端不理 `stream`、直接回一个完整 JSON 的（有的本地服务这样做）：按 `choices[0].message` 一次性出事件。
 - 不认识的字段一律忽略。
 
-**怪癖表**（`llm_quirks.c`，按 models.dev 的供应商 id，认不出供应商就全用默认）：
+**怪癖表**（`llm_quirks.c`，按主机，认不出就全用默认）：
 
 | 差别 | 默认 | 例外（开工时逐家核实） |
 |---|---|---|
 | 输出上限的字段名 | `max_tokens` | OpenAI 官方的新模型要 `max_completion_tokens` |
-| 关掉思考 | models.dev 的 `reasoning_options` 是 effort 且有 `none` / `minimal`：发 `reasoning_effort` 取最低档 | toggle 型按供应商发各自的开关（例如智谱 `thinking:{type:"disabled"}`、通义 `enable_thinking:false`）；表里没有的就不发，思考的文字丢掉 |
+| 关掉思考 | 表里没有的主机不发，思考的文字丢掉 | OpenAI 官方：这个模型最低的 `reasoning_effort`，按名字分 `none`、`minimal`、`low`，pro 和 chat 的不发（12-28 改，原来一律 `minimal`，gpt-5 之后的都不收）；OpenRouter 发 `low`；智谱 `thinking:{type:"disabled"}`，通义、硅基流动 `enable_thinking:false` |
 | `stream_options` | 发 | 回 400 并提到它的：同一个档案记下“不认”，去掉它重发一次（只在收到第一个字节之前） |
 
 **默认模型**：文本任务没指定模型时，在这个档案的模型里按 models.dev 的价格挑最便宜、且 `reasoning` 为假的；没有价格就沿用现在的 `cheap_name`（名字里带 mini、flash、haiku……）；都没有就用第一个。
 
 ## AP6 Anthropic Messages
 
-**请求**：`{model, system, messages:[{role:"user", content}], max_tokens, stream:true}`。`max_tokens` 是必填的。不发 `thinking` 就是关；只能开着的模型（怪癖表标出）给最小的 `budget_tokens`。
+**请求**：`{model, system, messages:[{role:"user", content}], max_tokens, stream:true}`。`max_tokens` 是必填的。关掉思考按模型的名字说（12-28 改，原来什么都不发）：4.8 和更早的不发 `thinking` 就是关；5 起的不发就是开，Opus 5、Sonnet 5、Haiku 5.5 要发 `thinking:{type:"disabled"}`，Sonnet 5.5 发 `{type:"between_tools"}`，其余的关不掉（写了 `disabled` 是 400），发最低的 `output_config:{effort:"low"}`。
 
 **解码**（`event:` 加 `data:`）：
 
