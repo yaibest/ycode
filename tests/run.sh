@@ -813,7 +813,10 @@ if grep -q "selftest: rewrite after=rewritten 1 lines=60000" <<<"$out" && grep -
 then echo "ok    large file written over while open"
 else echo "FAIL  large file written over while open"; grep "selftest: rewrite\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 rm -f "$WORK/proj/big.log"
+mkdir -p "$WORK/proj/many"; for i in $(seq 1 20); do echo "$i" > "$WORK/proj/many/note-$i.txt"; done   # (more rows than the list shows)
 run "@ mentions"                         YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_MENTION=mai
+grep -qE "selftest: mention last=[1-9][0-9]+ seen=1" <<<"$LAST" || { echo "FAIL  @ mentions: the picked row scrolls into view"; fail=1; }
+rm -rf "$WORK/proj/many"
 grep -q "selftest: mention picked=1" <<<"$LAST" || { echo "FAIL  @ mentions: Return takes the match"; fail=1; }
 grep -q "selftest: mention return-takes=1" <<<"$LAST" || { echo "FAIL  @ mentions: Return on the list takes the row, sends nothing"; fail=1; }
 grep -q "selftest: mention click-takes=1" <<<"$LAST" || { echo "FAIL  @ mentions: a click on an agent row takes it, sends nothing"; fail=1; }

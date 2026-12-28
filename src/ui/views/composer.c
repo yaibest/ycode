@@ -333,6 +333,7 @@ static bool float_list(cui_ctx *ui, const char *id, bool shown) { return kit_flo
 static struct { int64_t thread; int hits[MENTION_MAX], n, hl; char query[128], dismissed[160]; bool moved;
                 char who_id[MENTION_WHO][48], who_name[MENTION_WHO][80], who_agent[MENTION_WHO][64]; char who_kind[MENTION_WHO]; int nwho; } MN;
 enum { WHO_AGENT, WHO_ROLE, WHO_BOT };
+static bool mention_seen;   /* self test: the picked row was in view last frame */
 
 /* a role that can be given work: its agent here, or none of its own (the one asking's) */
 static bool role_runs(const ui_role *r) {
@@ -523,7 +524,7 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
     mention_up = false;
     if (!on) { MN.n = MN.nwho = 0; float_list(ui, "mention-list", false); free(q); return; }   /* (both: a stale who took Return) */
     uint64_t sig = mention_folders(t);   /* the folder's files, while @ is typed */
-    if (MN.thread != t->id || strcmp(MN.query, q)) { MN.thread = t->id; MN.hl = 0; yb_snprintf(MN.query, sizeof MN.query, "%s", q); }
+    if (MN.thread != t->id || strcmp(MN.query, q)) { MN.thread = t->id; MN.hl = 0; MN.moved = true; yb_snprintf(MN.query, sizeof MN.query, "%s", q); }
     if (mention_rank(sig, q)) cui_request_wakeup(ui, 0);
     mention_who(q);
     mention_up = true;
@@ -536,14 +537,8 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
         if (MN.hl >= all) MN.hl = all ? all - 1 : 0;
     }
     int rows = all < MENTION_ROWS ? all : MENTION_ROWS;
-    if (MN.moved) {   /* the picked one in view */
-        cui_scroll_info si = cui_scroll_get(ui, "mention-scroll");
-        float y = (float)MN.hl * MENTION_ROW;
-        if (y < si.y) cui_scroll_jump(ui, "mention-scroll", y);
-        else if (y + MENTION_ROW > si.y + (float)rows * MENTION_ROW) cui_scroll_jump(ui, "mention-scroll", y + MENTION_ROW - (float)rows * MENTION_ROW);
-        MN.moved = false;
-    }
     if (float_list(ui, "mention-list", all > 0)) {
+        if (MN.moved) { kit_reveal_row(ui, "mention-scroll", MN.hl, MENTION_ROW, (float)rows * MENTION_ROW); MN.moved = false; }
         cui_scroll(ui, .id = "mention-scroll", .width = CUI_FILL, .height = CUI_PX((float)rows * MENTION_ROW)) {
             for (int k = 0; k < MN.nwho; k++) {
                 cui_push_id_int(ui, 900 + k);
@@ -574,6 +569,8 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
                 cui_pop_id(ui);
             }
         }
+        cui_scroll_info si = cui_scroll_get(ui, "mention-scroll");
+        mention_seen = (float)MN.hl * MENTION_ROW >= si.y - 1 && (float)(MN.hl + 1) * MENTION_ROW <= si.y + si.view_h + 1;
         kit_popover_end(ui);
     }
     free(q);
@@ -1448,9 +1445,9 @@ static void slash_menu(cui_ctx *ui, ui_thread *t) {
     slash_built = 0;
     const char *q = slash_query(t);
     if (!q) { SL.n = 0; float_list(ui, "slash-float", false); return; }
-    if (SL.thread != t->id) { SL.thread = t->id; SL.hl = 0; }
+    if (SL.thread != t->id) { SL.thread = t->id; SL.hl = 0; SL.moved = true; }
     static char last_q[64];
-    if (strcmp(last_q, q)) { yb_snprintf(last_q, sizeof last_q, "%s", q); SL.hl = 0; }
+    if (strcmp(last_q, q)) { yb_snprintf(last_q, sizeof last_q, "%s", q); SL.hl = 0; SL.moved = true; }
     slash_collect(t, q);
     if (!SL.n) { float_list(ui, "slash-float", false); return; }
     if (cui_key_pressed(ui, CUI_KEY_DOWN)) { SL.hl = (SL.hl + 1) % SL.n; SL.moved = true; }
@@ -1460,14 +1457,8 @@ static void slash_menu(cui_ctx *ui, ui_thread *t) {
     static const int group_ids[UI_CMD_GROUPS] = { TR_cmd_group_ycode, TR_cmd_group_builtin, TR_cmd_group_project, TR_cmd_group_user,
                                                   TR_cmd_group_skill, TR_cmd_group_plugin, TR_cmd_group_other };
     int rows = SL.n < SLASH_ROWS ? SL.n : SLASH_ROWS;
-    if (SL.moved) {   /* the picked one in view */
-        cui_scroll_info si = cui_scroll_get(ui, "slash-list");
-        float y = (float)SL.hl * SLASH_ROW;
-        if (y < si.y) cui_scroll_jump(ui, "slash-list", y);
-        else if (y + SLASH_ROW > si.y + (float)rows * SLASH_ROW) cui_scroll_jump(ui, "slash-list", y + SLASH_ROW - (float)rows * SLASH_ROW);
-        SL.moved = false;
-    }
     if (float_list(ui, "slash-float", true)) {
+        if (SL.moved) { kit_reveal_row(ui, "slash-list", SL.hl, SLASH_ROW, (float)rows * SLASH_ROW); SL.moved = false; }
         cui_scroll(ui, .id = "slash-list", .width = CUI_FILL, .height = CUI_PX((float)rows * SLASH_ROW)) {
             for (int k = 0; k < SL.n; k++) {
                 slash_paint w;
@@ -1761,6 +1752,7 @@ static void send(ui_thread *t) {
 
 void ui_composer_test_send(ui_thread *t) { send(t); }   /* self test: as the send button */
 bool ui_composer_test_mention_accept(ui_thread *t) { return mention_accept(t); }   /* self test: Return taken by the @ list */
+int ui_composer_test_mention_picked(bool *seen) { *seen = mention_seen; return MN.hl; }
 int ui_composer_test_mention_who(void) { return MN.nwho; }
 bool ui_composer_test_mention_first(char *out, size_t cap) {   /* self test: the first file listed, as shown */
     const char *p = NULL;

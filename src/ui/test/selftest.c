@@ -1482,9 +1482,26 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("02-mention-bare");
                 fprintf(stderr, "selftest: mention bare who=%d\n", ui_composer_test_mention_who());
                 t->want_focus = true;
+                S.frames = 15;
+            }
+            else if (yb_now() - S.step_t > 3.9 && S.frames == 15) {   /* Up from the first row: the last one, which comes into view */
+                cui_input_key(ui, CUI_KEY_UP, true, 0);
+                cui_input_key(ui, CUI_KEY_UP, false, 0);
+                S.frames = 16;
+            }
+            else if (yb_now() - S.step_t > 4.2 && S.frames == 16) {
+                bool seen;
+                int hl = ui_composer_test_mention_picked(&seen);
+                fprintf(stderr, "selftest: mention last=%d seen=%d\n", hl, seen);
+                shot("02-mention-last");
+                S.frames = 17;
+            }
+            else if (yb_now() - S.step_t > 4.5 && S.frames == 17) {   /* and Down: the first again */
+                cui_input_key(ui, CUI_KEY_DOWN, true, 0);
+                cui_input_key(ui, CUI_KEY_DOWN, false, 0);
                 S.frames = 7;
             }
-            else if (yb_now() - S.step_t > 3.8 && S.frames == 7) {   /* a real Return on the list: the first row taken, nothing sent */
+            else if (yb_now() - S.step_t > 4.8 && S.frames == 7) {   /* a real Return on the list: the first row taken, nothing sent */
                 S.items = t->nitems;
                 cui_input_key(ui, CUI_KEY_ENTER, true, 0);
                 cui_input_key(ui, CUI_KEY_ENTER, false, 0);

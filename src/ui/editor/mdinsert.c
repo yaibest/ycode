@@ -162,13 +162,7 @@ static void slash_view(cui_ctx *ui, cui_rect view) {
     float h = (float)(SL.n < ROWS ? SL.n : ROWS) * ROW;
     int pick = -1;
     kit_popover(ui, "md-slash", .placement = CUI_PLACE_BOTTOM_START, .width = LIST_W, .pad = 6, .anchor = SL.where, .keep_open = true) {
-        if (SL.moved) {   /* the picked one in view */
-            cui_scroll_info si = cui_scroll_get(ui, "md-slash-list");
-            float y = (float)SL.hl * ROW;
-            if (y < si.y) cui_scroll_jump(ui, "md-slash-list", y);
-            else if (y + ROW > si.y + h) cui_scroll_jump(ui, "md-slash-list", y + ROW - h);
-            SL.moved = false;
-        }
+        if (SL.moved) { kit_reveal_row(ui, "md-slash-list", SL.hl, ROW, h); SL.moved = false; }
         cui_scroll(ui, .id = "md-slash-list", .width = CUI_FILL, .height = CUI_PX(h)) {
             for (int k = 0; k < SL.n; k++) {
                 int i = SL.hit[k];

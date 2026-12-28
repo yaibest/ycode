@@ -282,13 +282,8 @@ static void lang_list(cui_ctx *ui) {
         if (LG.hl >= n) LG.hl = 0;
         if (!n) cui_box(ui, .width = CUI_FILL, .pad = 8) { kit_text(ui, TR(md_lang_no_match), .small = true, .tone = KIT_TONE_DIM); }
         else {
-            float h = (float)(n < LANG_ROWS ? n : LANG_ROWS) * LANG_ROW, y = (float)LG.hl * LANG_ROW;
-            if (LG.moved) {
-                cui_scroll_info si = cui_scroll_get(ui, "md-lang-list");
-                if (y < si.y) cui_scroll_jump(ui, "md-lang-list", y);
-                else if (y + LANG_ROW > si.y + h) cui_scroll_jump(ui, "md-lang-list", y + LANG_ROW - h);
-                LG.moved = false;
-            }
+            float h = (float)(n < LANG_ROWS ? n : LANG_ROWS) * LANG_ROW;
+            if (LG.moved) { kit_reveal_row(ui, "md-lang-list", LG.hl, LANG_ROW, h); LG.moved = false; }
             cui_virtual_list(ui, "md-lang-list", n, LANG_ROW, CUI_PX(h), &first, &last)
                 for (int i = first; i < last; i++) {
                     lang_paint w = { .hl = i == LG.hl, .current = row[i].name && !strcasecmp(row[i].word, LG.now) };
