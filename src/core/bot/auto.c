@@ -877,6 +877,20 @@ void yc_auto_delete(int64_t id) {
         }
 }
 
+/* RK_CRONNEXT: when a schedule being typed would run next, by the core's clock (it is the core that runs it) */
+#define CRONNEXT 3
+char *yc_res_cronnext_now(yc_rkey key, size_t *n, char **err) {
+    (void)err;
+    yb_cron c;
+    if (!key.path || !yb_cron_parse(key.path, strlen(key.path), &c)) { *n = 1; return yb_strdup("-"); }
+    char out[CRONNEXT * 24] = "";
+    size_t len = 0;
+    int64_t t = yc_bot_now();
+    for (int i = 0; i < CRONNEXT && (t = yb_cron_next(&c, t, &CLOCK)) > 0; i++) len += (size_t)yb_snprintf(out + len, sizeof out - len, "%s%lld", i ? " " : "", (long long)t);
+    *n = len;
+    return yb_strdup(out);
+}
+
 void yc_auto_run_now(int64_t id) {   /* CMD_AUTOMATION_RUN: now, whatever its schedule (its check and the hour's limit still) */
     yc_auto *a = auto_get(id);
     if (a) fire(a, yc_bot_now());

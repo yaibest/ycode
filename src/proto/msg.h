@@ -940,6 +940,8 @@ enum {
                           done, said, returned, tokens, lead_tokens, waited}]}. path "decided": of those alone, total too */
     RK_WORK,           /* id an item: as in RK_LEAD, with {done, brief, touches, watch, files, branch, tree, base, on: [ids], said: [{text, thread, seq}]},
                           its report whole, log: [... as rows above, the first first] */
+    RK_CRONNEXT,       /* path a schedule (five fields of cron): "t1 t2 t3", when it would run next by this computer's clock (Unix s; fewer:
+                          it is over then), "" never, "-" it is not a schedule (core/bot/auto.c) */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

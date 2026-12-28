@@ -1415,6 +1415,9 @@ int ui_bot_look_test(int64_t bot, int *state, bool *looking, int64_t ids[5], con
 void ui_bot_look_test_do(int64_t bot, int op, int64_t id);
 bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
 int64_t ui_bot_test_auto_id(int64_t bot, int i);
+enum { UI_AUTO_WEEKLY = 4, UI_AUTO_CUSTOM };   /* (bots.c PRESET_*) */
+void ui_bot_test_auto_fill(const char *name, int preset, unsigned days, int minute, const char *cron);
+bool ui_bot_test_auto_form(int *preset, unsigned *days, int *minute, const char **next, bool *bad);
 bool ui_bot_test_auto_on(int64_t bot, int i);
 int ui_bot_test_runs(int64_t bot, const char *name, int status);
 int ui_bot_test_recent(int64_t bot, int kind);

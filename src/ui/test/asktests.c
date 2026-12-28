@@ -32,7 +32,82 @@ static void press(int k) {
     kit_test_press(k == ASK_ROLE || k == ASK_MCP ? "delete" : k == ASK_PROVIDER ? TR(settings_provider_remove) : TR(settings_agent_delete), skip);
 }
 
+/* AUTOWHEN: an automation on several days of a week at a time: when it runs next is said, by the core; a cron text that is not
+ * one is said at once and cannot be saved; saved, it is in words in the list's way and comes back into the form as it was;
+ * deleted after the question. Shots auto-weekly, auto-bad, auto-again, auto-delete */
+static bool when_test(void) {
+    static int phase, next3, bad, words, kept, gone;
+    static double at;
+    static int64_t bid;
+    int preset, minute, na, nr, last;
+    unsigned days;
+    const char *next;
+    bool isbad;
+    double now = yb_now();
+    if (selftest_shooting()) return true;
+    const ui_bot *bot = M.nbots ? &M.bots[0] : NULL;
+    bool form = ui_bot_test_auto_form(&preset, &days, &minute, &next, &isbad);
+    switch (phase) {
+    case 0: ui_bot_test_create("Cron", "mock", "You run on a schedule."); at = now; phase = 1; break;
+    case 1:
+        if (STILL_WAITING(!bot || bot->project <= 0, at, 20)) break;
+        bid = bot->id;
+        ui_bot_automation_edit(bid, 0);
+        at = now; phase = 2; break;
+    case 2:
+        if (STILL_WAITING(!form, at, 10)) break;
+        ui_bot_test_auto_fill("Tidy up", UI_AUTO_CUSTOM, 0, 0, "61 9 * * *");
+        at = now; phase = 3; break;
+    case 3:
+        if (STILL_WAITING(!isbad, at, 5) || now - at < 0.5) break;
+        bad = isbad;
+        kit_test_press("auto-save", 0);   /* (off: nothing happens) */
+        selftest_shot("auto-bad");
+        at = now; phase = 4; break;
+    case 4:
+        if (now - at < 0.5) break;
+        bad = bad && ui_bot_page_test_view(-1) == BOT_VIEW_AUTO;
+        ui_bot_test_auto_fill("Tidy up", UI_AUTO_WEEKLY, 0x2a, 9 * 60 + 5, NULL);   /* Monday, Wednesday, Friday 09:05 */
+        at = now; phase = 5; break;
+    case 5: {
+        if (STILL_WAITING(!next[0], at, 5) || now - at < 0.5) break;
+        int times = 0;
+        for (const char *p = next; (p = strstr(p, "09:05")); p++) times++;
+        next3 = times == 3 && !isbad;
+        if (!next3) fprintf(stderr, "selftest: autowhen next: %s\n", next);
+        selftest_shot("auto-weekly");
+        phase = 6; break;
+    }
+    case 6: kit_test_press("auto-save", 0); at = now; phase = 7; break;
+    case 7: {
+        if (STILL_WAITING(!ui_bot_test_automations(bid, &na, &nr, &last) || na != 1, at, 10)) break;
+        char w[200];
+        ui_bot_when_words("5 9 * * 1,3,5", 0, w, sizeof w);
+        words = !strcmp(w, "Mon, Wed, Fri 09:05");
+        if (!words) fprintf(stderr, "selftest: autowhen words: %s\n", w);
+        ui_bot_automation_edit(bid, ui_bot_test_auto_id(bid, 0));
+        at = now; phase = 8; break;
+    }
+    case 8:
+        if (STILL_WAITING(!form, at, 10) || now - at < 1) break;
+        kept = preset == UI_AUTO_WEEKLY && days == 0x2a && minute == 9 * 60 + 5;
+        selftest_shot("auto-again");
+        phase = 9; break;
+    case 9: kit_test_press("auto-delete", 0); at = now; phase = 10; break;
+    case 10: if (now - at < 0.6) break; selftest_shot("auto-delete"); phase = 11; break;
+    case 11: kit_test_press("kit-yes", 0); at = now; phase = 12; break;
+    case 12:
+        if (STILL_WAITING(!ui_bot_test_automations(bid, &na, &nr, &last) || na, at, 10)) break;
+        gone = !na;
+        fprintf(stderr, "selftest: autowhen bad=%d next=%d words=%d kept=%d gone=%d\n", bad, next3, words, kept, gone);
+        selftest_done("YCODE_SELFTEST_AUTOWHEN");
+        break;
+    }
+    return true;
+}
+
 bool selftest_asks(void) {
+    if (getenv("YCODE_SELFTEST_AUTOWHEN")) return when_test();
     if (!getenv("YCODE_SELFTEST_ASKS")) return false;
     static int k, phase, kept, gone;
     static double at;

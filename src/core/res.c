@@ -107,6 +107,7 @@ static const provider PROVIDERS[] = {
     { RK_LEADDONE, YC_LANE_DB, false, yc_res_leaddone, NULL, WATCH_NONE, ID_NONE, 0 },
     { RK_LEADLOG, YC_LANE_DB, false, yc_res_leadlog, NULL, WATCH_NONE, ID_NONE, 0 },
     { RK_WORK, YC_LANE_DB, false, yc_res_work, NULL, WATCH_NONE, ID_NONE, 0 },            /* extra: an unfinished one, as it is in memory */
+    { RK_CRONNEXT, YC_LANE_IO, false, NULL, yc_res_cronnext_now, WATCH_NONE, ID_NONE, 0 },   /* the automation form's (bot/auto.c): a sum */
     { RK_STATS, YC_LANE_IO, false, NULL, yc_res_stats_now, WATCH_NONE, ID_NONE, 0 },   /* V3: in memory, as of its subscription */
     { RK_DIRSIZE, YC_LANE_BULK, false, yc_res_dirsize, NULL, WATCH_NONE, ID_NONE, 0 },
     { RK_USAGE, YC_LANE_DB, false, yc_res_usage, NULL, WATCH_NONE, ID_NONE, 0 },        /* batch 13 (usage/uquery.c): invalidated as batches go in */

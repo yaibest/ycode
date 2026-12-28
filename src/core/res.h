@@ -87,6 +87,7 @@ YC_RES_COMPUTE(yc_res_wtcan);        /* (worktree step 3: can one be made here) 
 YC_RES_COMPUTE(yc_res_conflicts);
 YC_RES_COMPUTE(yc_res_themes);
 YC_RES_COMPUTE(yc_res_syntaxes);     /* core/fs/syntaxes.c (Y4) */
+char *yc_res_cronnext_now(yc_rkey key, size_t *n, char **err);   /* core/bot/auto.c */
 YC_RES_COMPUTE(yc_res_shells);       /* core/term/termhost.c: the shells installed */
 YC_RES_COMPUTE(yc_res_netimage);     /* core/fs/files.c (F10) */
 YC_RES_COMPUTE(yc_res_usage);        /* core/usage/uindex.c (batch 13): extra the index's (yc_usage_extra) */

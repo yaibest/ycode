@@ -695,7 +695,7 @@ static void add_when(doc *d, val *x, yyjson_val *a) {   /* its time: {watch: tru
     val *w = yyjson_mut_obj_add_obj(d, x, "when");
     if (at) { yyjson_mut_obj_add_sint(d, w, "at", at); return; }
     yc_cron_say s = yc_cron_words(cron);
-    if (s.how == YC_SAY_RAW) { add_str(d, w, "cron", cron); return; }
+    if (s.how == YC_SAY_RAW || s.day == YC_SAY_DAYS) {   /* (several days: the apps have no words for them yet) */ add_str(d, w, "cron", cron); return; }
     yyjson_mut_obj_add_int(d, w, "day", s.day);
     if (s.h >= 0) yyjson_mut_obj_add_int(d, w, "h", s.h);
     if (s.how == YC_SAY_AT) yyjson_mut_obj_add_int(d, w, "m", s.m);
