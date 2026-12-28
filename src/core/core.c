@@ -1203,6 +1203,19 @@ void yc_thread_handed(yc_thread *t, int64_t keeper, int64_t item) {
     yc_emit_summary(t);   /* (and the main conversation's) */
 }
 
+/* ... and what they handed over is done, or was put away: it is theirs again, in their list. What it came to was looked at as the item, so
+ * nothing of it waits to be looked at there (one they had taken over: that they see to themselves) */
+void yc_thread_theirs(yc_thread *t) {
+    yc_thread *was = t->driven > 0 ? yc_thread_get(t->driven) : NULL;
+    const int seen = turn_runs(t) ? t->turn - 1 : t->turn;   /* (one still at work: how that ends is theirs to see) */
+    if (t->driven > 0 && t->seen_turn < seen) yc_store_thread_seen(t->id, t->seen_turn = seen);
+    driven_by(t, 0);
+    yc_project_dirty(t->project);
+    yc_emit_thread(t);
+    yc_emit_summary(t);
+    if (was) yc_emit_summary(was);
+}
+
 void yc_limit_off(yc_thread *t) { if (t->limit_until) limit_done(t); }
 
 static void cmd_mark(yc_thread *t, int what, int64_t value) {

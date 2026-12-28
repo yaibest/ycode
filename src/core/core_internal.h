@@ -1398,6 +1398,7 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
 yc_thread *yc_work_thread(int64_t project, const char *agent, const char *choices, bool worktree, const char *wt_opts, const char *title, yc_thread *keeper, int64_t item);
 void yc_work_say(yc_thread *t, const char *text, const char *card);
 void yc_thread_handed(yc_thread *t, int64_t keeper, int64_t item);   /* a conversation of the person's is an item now, and goes on with it: sent out by keeper from now on */
+void yc_thread_theirs(yc_thread *t);               /* ... and theirs again: nothing is left to be done of it (lead/works.c) */
 void yc_limit_off(yc_thread *t);                   /* its turn that hit a usage limit does not go on by itself when that resets */
 bool yc_thread_can_dispatch(const yc_thread *t);   /* it can send others out, and keep a list: not one that was sent out itself, one whose agent takes no tools of ycode's */
 /* handoff.c: the first message to an agent taking a thread over: the conversation so far, then message */

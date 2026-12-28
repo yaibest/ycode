@@ -208,6 +208,17 @@ static void announce(yc_lead *l, bool written) {   /* (Windows has a tell of its
     if (written) yc_res_invalidate_kind(RK_LEADLOG);
 }
 
+/* What the person had handed over (handover.c) and nothing is left to be done of, merged or put away, is theirs again: only its item's conversations are kept
+ * out of their list, and there is none. (As it is read, too: the app went right then, or it was over before 2026-12-28, when it stayed out of sight) */
+static void back_to_them(void) {
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (t->work <= 0 || t->origin > 0 || (t->driven <= 0 && !t->taken)) continue;   /* (one the list began: not one of theirs) */
+        bool open = false;
+        for (const yc_lead *l = all; l && !open; l = l->next) open = yc_lead_work(l, t->work) != NULL;
+        if (!open) yc_thread_theirs(t);
+    }
+}
+
 void yc_lead_save(yc_lead *l) {
     ask_times(l);
     yc_lead_log_pause(l, YC_BY_APP);
@@ -216,6 +227,7 @@ void yc_lead_save(yc_lead *l) {
     const int wrote = write_out(l);
     if (over && wrote >= 0) {
         yc_lead_sweep(l);
+        back_to_them();
         yc_store_works_trim(l->id);
         yc_res_invalidate_kind(RK_LEADDONE);
     }
@@ -275,6 +287,7 @@ void yc_leads_load(int64_t project) {
         while (*p) p = &(*p)->next;
         *p = l;
     }
+    back_to_them();
 }
 
 yc_lead *yc_lead_made(int64_t project) {

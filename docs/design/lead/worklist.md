@@ -517,7 +517,7 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 | LEADASK | 问你、当场答、在对话里答；只算第一个 |
 | LEADPANEL | 五种清单（`tests/seed_lead.py` 写进库）：100 件没做完、500 件做完，各个视图、菜单、拖动、加一件，同时建的行不随总数涨；等你的挡着后面的，每种卡的按钮真的走；没有主会话的整页；连着三件停住；一件也没有。1100×600、900×700、900×500，看截图。怎么跑在 `docs/testing.md` |
 
-合并的场景在 [merge.md](merge.md)。不用界面的部分另在 `tests/core/test_core.c`（`test_leads`、`test_keeper`、`test_handover`、`test_reminder`、`test_uncommitted`、`test_silent`、`test_waits`、`test_going`）：命令和答复、存库再读回来、谁有哪些工具、什么能交什么不能、每条消息前面加什么、程序提交哪些、说明从哪来、提交不了怎么走、主会话不表态怎么走、等着你说开始的什么能让它走什么不能、换档和停下、连着停住、先记着。
+合并的场景在 [merge.md](merge.md)。不用界面的部分另在 `tests/core/test_core.c`（`test_leads`、`test_keeper`、`test_handover`、`test_reminder`、`test_uncommitted`、`test_silent`、`test_waits`、`test_going`）：命令和答复、存库再读回来、谁有哪些工具、什么能交什么不能、每条消息前面加什么、程序提交哪些、说明从哪来、提交不了怎么走、主会话不表态怎么走、交过来的做完或放下以后回到会话列表、等着你说开始的什么能让它走什么不能、换档和停下、连着停住、先记着。
 
 **fuzz**：`fuzz_work`（工具的参数、库里读回来的 JSON、原话的核对、git 给的文件名和改动，1b 写好）；`fuzz_runconfig` 的语料加 `check`。
 

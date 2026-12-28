@@ -1439,12 +1439,13 @@ static void on_row(void *u, const yc_thread_row *r) { (void)u; if (r->id == row.
 static bool no_items(void) { return !yc_lead_of(lp)->nworks; }
 
 static void test_waits(const char *dir) {
-    char path[1100], root[1100], tree[1200], other[1200], third[1200];
+    char path[1100], root[1100], tree[1200], other[1200], third[1200], fourth[1200];
     snprintf(path, sizeof path, "%s/waits.db", dir);
     snprintf(root, sizeof root, "%s/waits", dir);
     snprintf(tree, sizeof tree, "%s/waits-blue", dir);
     snprintf(other, sizeof other, "%s/waits-green", dir);
     snprintf(third, sizeof third, "%s/waits-teal", dir);
+    snprintf(fourth, sizeof fourth, "%s/waits-pink", dir);
     stage(dir);
     CORE.threads = NULL;
     CORE.projects = NULL;
@@ -1554,6 +1555,33 @@ static void test_waits(const char *dir) {
     ends(t, "It is teal.");
     CHECK(loop_until(w_whole) && says_git(third, "log -1 --format=%B", "teal"));
 #undef LATER_ON
+
+    /* over, however: put away, merged. The conversation they had handed over is theirs again, with nothing of it to be looked at; one the list began is not. One they had
+     * taken over is no more to be given back. As it is read, too: the app went right then, or it was over before that was so */
+    yc_thread *one[4] = { NULL };
+    for (int i = 1; i <= 3; i++) one[i] = yc_thread_get(yc_lead_work(l, i)->thread);
+    setup = NULL;
+    yc_thread *its = does_one(l, k, &keeps_it, "pink", root, fourth, "ycode/pink");
+    CHECK(one[1]->driven == k->id && one[2]->driven == k->id && one[3]->driven == k->id && its->driven == k->id);
+    one[2]->turn = 7; one[2]->seen_turn = 5;
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":2}]}") == YC_LEADNO_OK && !yc_lead_work(l, 2) && !one[2]->driven && one[2]->seen_turn == 7 && row_of(one[2]).driven == 0 && row_of(one[2]).seen == 7 && one[1]->driven == k->id && one[3]->driven == k->id);
+    yc_msg *m = yc_msg_new(CMD_TAKEOVER);
+    m->thread = one[3]->id;
+    yc_core_handle(m);
+    yc_msg_free(m);
+    one[3]->seen_turn = 0;
+    CHECK(!one[3]->driven && one[3]->taken && WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":3},{\"id\":4}]}") == YC_LEADNO_OK && !one[3]->taken && !row_of(one[3]).taken && !one[3]->seen_turn && its->driven == k->id);
+    one[1]->turn = 9; one[1]->seen_turn = 1;
+    run_git(root, "git merge -q --no-ff -m merged ycode/blue");
+    yc_lead_turn_ended(k);
+    CHECK(loop_until(no_items) && !one[1]->driven && one[1]->seen_turn == 9);
+    one[1]->turn = 11; one[1]->status = TH_RUNNING;   /* (at work: how that ends is theirs to see) */
+    one[1]->driven = k->id;
+    yc_store_set_driven(one[1]->id, k->id);
+    yc_leads_free();
+    yc_leads_load(0);
+    CHECK(!one[1]->driven && one[1]->seen_turn == 10 && !row_of(one[1]).driven && its->driven == k->id);
+    one[1]->status = TH_IDLE;
 
     yb_replace(&given, NULL);
     yc_mcp_stop();
