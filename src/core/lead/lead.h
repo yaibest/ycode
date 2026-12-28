@@ -248,6 +248,9 @@ typedef struct {
     int nleft;                         /* how many of them in all */
 } yc_order;
 char *yc_work_order(const yc_work *w, const yc_order *o);   /* the message its conversation starts with */
+/* for the system prompt of a conversation begun for it: which language the person reads, by their words. NULL those do not say (its order asks for "the
+ * language of the person's words" then) */
+char *yc_work_reads(const yc_work *w);
 char *yc_work_before(const yc_work *done);                  /* one that is merged, to those that build on it */
 /* to its conversation, in the middle of it or after: what is wrong with what it did, or how to go on (wrong; NULL nothing), and what of its item is
  * other than it was told (untold, told); person: they say it themselves */

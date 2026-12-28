@@ -111,6 +111,8 @@ static void call(uint8_t how, const char *json, size_t n) {
         text(yc_work_word(w, how & 8 ? "wrong" : NULL, how & 16), 128u << 10);
         text(yc_work_before(w), 4096);
         text(yc_work_begin(w), 128u << 10);
+        char *reads = yc_work_reads(w);
+        if (reads) text(reads, 512);
         shown(w);
     }
     size_t at, len;

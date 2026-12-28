@@ -240,14 +240,16 @@ char *yc_session_instructions(yc_thread *t) {
     const char *bg = yc_role_background(t), *mem = yc_bot_memory_of(t);
     char *group = yc_group_brief(t);   /* plan 26 step 3: a project group's (never a bot's home) */
     char *lead = yc_lead_brief(t);     /* plan 30: it keeps the project's list of work */
+    const yc_work *item = yc_lead_work_of(t, NULL);
+    char *reads = item ? yc_work_reads(item) : NULL;   /* ... it does an item of it: the language its account is read in */
     yc_knows_began(t, false);
-    if (!bg && !mem && !lead) return group;
+    if (!bg && !mem && !lead && !reads) return group;
     /* Claude Code reads a folder's CLAUDE.md only where its person trusted that folder in it (2.1.355, seen 12-25), and nobody did
      * so for one ycode made: AGENTS.md's words are given to it here. The other CLIs read the file */
     const char *name = mem && t->driver && !strcmp(t->driver->id, "claude") ? yc_bot_name(yc_bot_of_project(t->project)) : NULL;
     char *rules = name ? yc_bot_agents_md(name) : NULL, *skills = mem ? yc_botskill_list(t) : NULL;
     yb_buf b = { 0 };
-    const struct { const char *head, *text; } PART[] = { { "", bg }, { "", group }, { "", lead }, { "", rules }, { SKILLS_HEAD, skills }, { MEM_HEAD, mem } };
+    const struct { const char *head, *text; } PART[] = { { "", bg }, { "", group }, { "", lead }, { "", reads }, { "", rules }, { SKILLS_HEAD, skills }, { MEM_HEAD, mem } };
     for (size_t i = 0; i < sizeof PART / sizeof PART[0]; i++) {
         if (!PART[i].text) continue;
         if (b.len) yb_buf_puts(&b, "\n\n");
@@ -260,6 +262,7 @@ char *yc_session_instructions(yc_thread *t) {
     free(skills);
     free(group);
     free(lead);
+    free(reads);
     return all;
 }
 

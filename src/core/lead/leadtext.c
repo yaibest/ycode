@@ -119,7 +119,7 @@ char *yc_lead_role_text(bool group, bool can_look) {
         "- The code of an item is in its worktree until it is merged, not in the project's folder: look there, and have look_into begin there (start_at, its "
         "whole path).\n\n"
         "## Merging\n\n"
-        "What you passed is merged when the person says so. Then merge its branch, in ");
+        "What you passed is merged when the person says so. Then merge its branch yourself, in ");
     yb_buf_puts(&b, group ? "its member's folder" : "the project's folder");
     yb_buf_puts(&b, ", with git; ycode sees that it is there. " SANDBOX ". On a conflict "
         "abort the merge, and have the item's conversation bring the main branch into its own and settle it (send_to_thread). Pushing and releasing are asked for "
@@ -534,6 +534,22 @@ static void said_besides(yb_buf *b, const yc_work *w) {
     if (n) yb_buf_puts(b, "\n");
 }
 
+/* What the person reads of an item in the list is its conversation's last message. The order is in English, but for their words, and so was the account of Claude's haiku then: 11
+ * times of 12 with "in the language of the person's words", 10 to 12 with that put in five other ways and places, the language named or not. Named in the system prompt as well
+ * it was in Chinese 11 times of 12 (10 there alone, put as here; 2 and 8 in two other ways; none with Claude Code's own setting for it). Low effort, 2026-12-28; Codex's luna
+ * needed none of this. The numbers are in docs/design/lead/lead.md */
+static const char *tongue(const yc_work *w) {
+    const char *seen = NULL;
+    for (int i = 0; i < w->nsaid && !seen; i++) seen = yc_lang_seen(w->said[i].text, strlen(w->said[i].text));
+    return seen || !w->title ? seen : yc_lang_seen(w->title, strlen(w->title));
+}
+
+char *yc_work_reads(const yc_work *w) {
+    const char *in = tongue(w);
+    return in ? yb_printf("The person you work for reads %s. The last message of each of your turns is what they read: write it in %s, whatever language the messages you get, the "
+                          "code and the commit message are in.", in, in) : NULL;
+}
+
 char *yc_work_order(const yc_work *w, const yc_order *o) {
     yb_buf b = { 0 };
     put(&b, yb_printf(o->same ? "[From ycode: the person handed this conversation over to the main conversation: it is item #%lld of this project's list of work from now on. This is not a message of the person.]\n\n# "
@@ -578,7 +594,10 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
     yb_buf_puts(&b, "- Run the tests of what you changed.\n"
                     "- Start services on ports that are free, send requests only to those you started, and stop yours when you are done.\n\n"
                     "End your turn when it is done, with an account for the one who judges it: what you did, what you did not do or did not try, what you decided for the "
-                    "person and how that is changed back, what else you saw. In the language of the person's words.\n");
+                    "person and how that is changed back, what else you saw. ");
+    const char *in = tongue(w);
+    if (in) put(&b, yb_printf("Write it in %s, as the person does: they read it in the list.\n", in));
+    else yb_buf_puts(&b, "In the language of the person's words.\n");
     if (o->git) yb_buf_puts(&b, "\nWhenever you end a turn and have changed files, the message to commit them with stands at the very end, after a line \"Commit message:\". Write it as this repository's own are written (git log).\n");
     if (o->theirs && o->told) {
         yb_buf_puts(&b, "\n## What was said and done in the conversation before\n\n");

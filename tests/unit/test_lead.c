@@ -1025,7 +1025,30 @@ static void texts(void) {
     s = yc_work_order(w, &o);
     CHECK(strstr(s, "item #12") && strstr(s, "> 加个标签筛选\n> 点一下就行\n") && strstr(s, "Start at list.ts.") && strstr(s, "tell_driver") && strstr(s, "- Leave your changes in the files and do not commit them: when your turn ends, ycode commits them to this worktree's branch") && strstr(s, "after a line \"Commit message:\"") && !strstr(s, "sandbox") && strstr(s, "thread 44") &&
           strstr(s, "#11 Tags") && strstr(s, "  watch recordings.") && strstr(s, "\"record-web\""));
+    /* its account in their language: named where their words say which, in the order and for the system prompt */
+    CHECK(strstr(s, "what else you saw. Write it in Chinese, as the person does: they read it in the list.\n") && !strstr(s, "In the language of"));
     free(s);
+    s = yc_work_reads(w);
+    CHECK(s && !strncmp(s, "The person you work for reads Chinese. ", 39) && strstr(s, "write it in Chinese, whatever language"));
+    free(s);
+    yc_lead *en = list_new(YC_LEAD_HAND, 7);
+    yc_work *e = put(en, 13, YC_WORK_DOING, "Filter by tag");
+    s = yc_work_order(e, &o);
+    CHECK(strstr(s, "what else you saw. In the language of the person's words.\n") && !strstr(s, "Write it in ") && !yc_work_reads(e));
+    free(s);
+    e->said[e->nsaid++] = (yc_said){ yb_strdup("filter by tag, please"), 7, 3 };
+    CHECK(!yc_work_reads(e));
+    e->said[e->nsaid++] = (yc_said){ yb_strdup("点一下就行"), 7, 4 };   /* (any of what they said) */
+    s = yc_work_reads(e);
+    CHECK(s && strstr(s, "reads Chinese"));
+    free(s);
+    e->nsaid = 1;
+    free(e->said[1].text);
+    yb_replace(&e->title, "タグで絞り込む");   /* (their words do not say it: its title, which is in their language) */
+    s = yc_work_reads(e);
+    CHECK(s && strstr(s, "reads Japanese"));
+    free(s);
+    yc_lead_free(en);
     s = yc_work_order(w, &(yc_order){ .git = false });
     CHECK(strstr(s, "in the project's own folder") && !strstr(s, "tell_driver") && !strstr(s, "thread ") && !strstr(s, "sandbox") && !strstr(s, "go-ahead"));
     free(s);

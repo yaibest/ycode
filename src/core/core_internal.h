@@ -1056,6 +1056,9 @@ void yc_seltr_shutdown(void);
 char *yc_translate_prompt(const char *lang, const char *text, size_t n, bool *cut);   /* the message (agent/textparse.c: pure) */
 const char *yc_translate_system(void);
 const char *yc_lang_name(const char *code);               /* "zh-CN": "Simplified Chinese"; one not known as it is */
+/* the language that text is in where its letters say so: "Chinese", "Japanese", "Korean". NULL they do not: one that shares its letters with others, or a
+ * few characters among another one's words (textparse.c: pure) */
+const char *yc_lang_seen(const char *text, size_t n);
 uint64_t yc_translate_hash(const char *text, size_t n);   /* FNV-1a 64 */
 /* the settings' agent, model and level for a translation (translation.agent, .model, .effort): *agent the agent's id; all
  * malloc'd (model, effort NULL: the CLI's own). NULL when there is one, else why not (a message id) */

@@ -709,6 +709,12 @@ static void test_keeper(const char *dir) {
     CHECK(push_stops(does, NULL) && does->no_push && push_stops(does, "'core.pager=cat'") && !push_stops(k, NULL) && !push_stops(sent, "'core.pager=cat'"));
     does->driven = 0;
     CHECK(!push_stops(does, NULL) && !does->no_push);
+    /* its session is told which language the person reads, where their words say it */
+    CHECK(!yc_session_instructions(does));
+    char *in_english = l->works[0]->said[0].text;
+    l->works[0]->said[0].text = "\xe5\xaf\xbc\xe5\x87\xba\xe6\x88\x90\xe6\x96\x87\xe4\xbb\xb6";   /* 导出成文件 */
+    CHECK(tells(yc_session_instructions(does), "The person you work for reads Chinese.", "# You keep") && tells(yc_session_instructions(k), "# You keep this project's list of work", "reads Chinese"));
+    l->works[0]->said[0].text = in_english;
 
     /* what it made is looked into where it is */
     does->worktree = yb_printf("%s/.worktrees/one", root);

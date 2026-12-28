@@ -97,6 +97,18 @@ void test_textjob(void) {
     CHECK(NEEDS("en", "\xff\xfe 中文 \xe4\xb8"));                      /* not UTF-8, a cut character: read past */
     CHECK(!yc_send_needs_translation("en", NULL, 0) && !yc_send_needs_translation(NULL, "x", 1));
 #undef NEEDS
+    /* the language that a text's letters say (what an item of the list has its account written in: lead/leadtext.c) */
+    static const struct { const char *text, *is; } SEEN[] = {
+        { "python3 notes.py list 打出来的最后多一行，说还有几条没做完", "Chinese" }, { "README 里加一节", "Chinese" }, { "修复这个测试", "Chinese" }, { "`make test` 失败了", "Chinese" },
+        { "このテストを直してください", "Japanese" }, { "ログインできない", "Japanese" }, { "이 테스트를 고쳐 주세요", "Korean" },
+        { "rename the label 保存 to 存储 wherever it is", NULL }, { "rename the label `保存` to Save", NULL }, { "Fix the failing test", NULL }, { "corrige le café", NULL },
+        { "Пожалуйста, исправь тест", NULL },   /* (more than one language has these letters) */
+        { "see https://例子.cn/页面 and @张三", NULL }, { "123 + 456 🙂", NULL }, { "", NULL }, { "\xe4\xb8", NULL } };
+    for (size_t i = 0; i < sizeof SEEN / sizeof SEEN[0]; i++) {
+        const char *is = yc_lang_seen(SEEN[i].text, strlen(SEEN[i].text));
+        CHECK(SEEN[i].is ? is && !strcmp(is, SEEN[i].is) : !is);
+    }
+    CHECK(!yc_lang_seen(NULL, 0));
     /* TS6: the item's detail */
     char *d = yc_send_detail(YC_SEND_DONE, "en", "Fix it", 6, "claude-code", "haiku", NULL), *sent = NULL;
     CHECK(yc_send_state(d, strlen(d), &sent) == YC_SEND_DONE && sent && !strcmp(sent, "Fix it"));
