@@ -73,6 +73,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | agent 建的工作树也归到会话：加 `create_worktree` 工具，别的办法建的从 `git worktree list` 发现；会话的主文件夹不变，工作树附带在上面；谁建的和谁清理分开记（第 25 批，做完；四条取舍按建议做） | 12-23 | [`worktree/agent-made.md`](worktree/agent-made.md) |
 | 项目组：一个产品由几个项目组成，是带成员名单的特殊项目，和空间是两样东西；主会话挑项目、定接口约定、直接派活，用户只看最终结果；看代码和查资料派“跑腿”的去做；每个项目记一份介绍；会话默认完全访问，介绍存在 ycode 里（设计写成；试验和真实仓库上的对比做完：派活不当默认；跑腿、项目介绍、项目组的数据和界面写完） | 12-23 | [`group/group.md`](group/group.md) |
 | 派活由项目的主会话排，不为了同时跑很多：一个项目一份清单，一件事一个会话，由程序往下推；手动、自动、全自动三档；做完先合到清单自己的分支，合到本地主分支是开关，推送一直先问；bot 只看和转达；排在最后做（取代项目组里的派活设计） | 12-25 | [`lead/lead.md`](lead/lead.md)、[第 30 批](../plans/30-lead.md) |
+| 自研 agent：YAgent 里自己做一个 agent（三大协议、循环、会话文件、审批、内置工具），扩展只走进程外（MCP、钩子命令、技能）；接进 ycode 当第五个 agent 是最后一步，那之前会话仍只由 CLI 驱动；钩子没答清楚当拒绝；第一版没有沙箱，默认先问 | 12-28 | [`yagent/library.md`](yagent/library.md)、[第 31 批](../plans/31-yagent.md) |
 | 布局拆成三层：组件、容器（分栏、区块栈、标签宿主、浮层）、预设（几何树静态数据 + 行为策略）；树不开放给用户；先重构再加布局，重构前后 A、C 截图逐像素一致 | 12-09 | [`product/layout-composition.md`](product/layout-composition.md) |
 | 第三种布局“工作台”：左栏 Bots + 当前项目的会话 + 文件/搜索/Git，主区对话 + 右侧编辑区（自动开合），Dock 必需；会话列表不加“所有项目”开关；C 保留且仍是默认 | 12-09 | [`product/layout-bench.md`](product/layout-bench.md) |
 | 空间（给项目分组）：一个项目最多在一个空间，数据归 core；Dock 是按空间分行的项目面板，设置里能关成一条（12-24 改）；拖进空间、拖进框里新建；会话布局切换空间，底部“动态”列所有空间 | 12-23 | [`product/spaces.md`](product/spaces.md) |
@@ -159,6 +160,10 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 主会话和清单 | [`lead/lead.md`](lead/lead.md) | LD1–LD10 主会话和清单：三样东西、三档、合并开关、谁能决定什么、主会话、和 bot 的分工、界面、和原来的派活设计对照（第 30 批，没开工） |
 | | [`lead/worklist.md`](lead/worklist.md) | WL1–WL12 清单怎么走：一件事记什么、是不是你说的、在等谁、工具、推进的规则、开工和任务书、交活和检查、退回、问和答、上限、恢复、几个数 |
 | | [`lead/merge.md`](lead/merge.md) | MG1–MG7 合并和撤回：清单分支、到主分支、撤回、子模块、一件事动几个仓库、清理；命令都试过 |
+| 自研 agent（第 31 批） | [`yagent/library.md`](yagent/library.md) | AL1–AL7 总览：现在缺什么、三层、和已有代码的关系、怎么接进 ycode、怎么保证对（没开工） |
+| | [`yagent/protocol.md`](yagent/protocol.md) | MP1–MP14 协议层：消息的形状、要原样带回去的、三个协议各要什么、各家的差异表、协议和地址跟着模型走、换模型、缓存、出错、用量、文本任务换过来（写过原型） |
+| | [`yagent/loop.md`](yagent/loop.md) | LP1–LP12 循环、会话文件、断了接着走、模式和审批、内置工具、提示词、压缩、接口、命令行程序 |
+| | [`yagent/extend.md`](yagent/extend.md) | EX1–EX8 外挂：钩子命令（没答清楚就是拒绝）、MCP 客户端、技能、信任、以后的长驻插件 |
 
 ## 领域之间的依赖
 
@@ -178,6 +183,7 @@ G40–G46（多 agent，已做）──► 第 8 批的派出去的会话和调�
 第 6 批 bot 的数据 ──► 第 8 批第 6 步（bot 引用角色，改 bot 的表）──► 第 7 步（bot 和角色合一）──► 第 21 批（又分开，bot 重做）
 第 8 批的调度 ──► 第 6 批第 5 步（bot 去项目里干活）
 第 26 批（项目组）、第 29 批的问主人 ──► 第 30 批（主会话和清单；取代项目组的派活）
+第 18 批的 YAgent ──► 第 31 批（自研 agent）；第 30 批 ──► 它的最后一步（接进 ycode）
 ```
 
 ## 所有设计都要守的
@@ -187,7 +193,7 @@ G40–G46（多 agent，已做）──► 第 8 批的派出去的会话和调�
 - 新的显示数据做成资源（`RK_*`），不加“请求 + 回复 + loading”。
 - core 的耗时工作经 `os/sched.c`（车道表在 `core/lanes.c`） 的车道；loop 上不 `yb_run`、不读写文件。
 - 每个队列、表、缓存有上限，旁边写明到上限时怎么办，并带计数。
-- 解析外部输入的新代码都有 fuzz target（本组新增：`fuzz_lint`、`fuzz_checkers`、`fuzz_wtinclude`、`fuzz_cron`、`fuzz_telegram`、`fuzz_feishu`、`fuzz_pbwire`、`fuzz_ghnotify`、`fuzz_theme`、`fuzz_synlang`；远程：`fuzz_bridge_banner`、`fuzz_zc`，紧凑编码并进 `fuzz_wire`，libnpf 自带的 fuzz 目标接进 `tools/fuzz.sh`）。
+- 解析外部输入的新代码都有 fuzz target（本组新增：`fuzz_lint`、`fuzz_checkers`、`fuzz_wtinclude`、`fuzz_cron`、`fuzz_telegram`、`fuzz_feishu`、`fuzz_pbwire`、`fuzz_ghnotify`、`fuzz_theme`、`fuzz_synlang`；YAgent（第 31 批）：`fuzz_dec`、`fuzz_encode`、`fuzz_session`、`fuzz_rule`、`fuzz_hook`、`fuzz_mcp`；远程：`fuzz_bridge_banner`、`fuzz_zc`，紧凑编码并进 `fuzz_wire`，libnpf 自带的 fuzz 目标接进 `tools/fuzz.sh`）。
 - core 不发英文；界面不写英文字面量。
 - 浮层和列表：不超出窗口、长列表虚拟化、在小窗口和多数据下截图看。
 - 每完成一个plan，记得将plan/plan文件标记为完成

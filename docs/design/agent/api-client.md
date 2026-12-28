@@ -60,7 +60,7 @@ third_party/ybase/src/os/（SSE 解析、宿主） → os/http_*（[os 网络层
 |---|---|---|---|
 | Chat Completions | `POST {url}/chat/completions` | 档案基于 codex-cli 且 `wire` 是 chat；只用于直连的档案选了它；Ollama、LM Studio、OpenRouter、DeepSeek、硅基流动、智谱、Groq…… | 做，第一个 |
 | Anthropic Messages | `POST {url}/v1/messages` | 档案基于 claude-code（它的 `url` 本来就是 Anthropic 形状的端点：MiniMax、Kimi、GLM、DeepSeek 的 anthropic 入口……） | 做，第二个 |
-| OpenAI Responses | `POST {url}/responses` | 档案基于 codex-cli 且 `wire` 是 responses | 不做。这类档案在文本任务里不能选，并说明原因 |
+| OpenAI Responses | `POST {url}/responses` | 档案基于 codex-cli 且 `wire` 是 responses | 不做。这类档案在文本任务里不能选，并说明原因。12-28 定要做：第 31 批第 1 步，[协议层](../yagent/protocol.md) |
 
 - 协议由档案推出来，不让用户再选一次。只用于直连的档案（“要定的”第 1 条）在添加时选协议。
 - **有的端点只认 CLI**：OpenCode Go 会检查 Claude Code、Codex 自带的会话头，直接请求会报 `MissingSessionID`（`docs/testing.md`）。这类档案不能直连。供应商对话框加一个“测试直连”按钮：按档案的协议发一个最小请求（`max_tokens` 1），结果记在档案上（`direct: ok | refused | untested`）；被拒的在文本任务的选择里置灰，并写上服务端的原话。
@@ -195,6 +195,8 @@ void     ya_llm_cancel(uint64_t id);                                   /* 之后
 - 模型的输出只在界面上显示（译文、提交信息的草稿），不执行任何东西。这一版即使模型回了工具调用，也只解析、计数、丢掉。
 
 ## AP11 以后的自研 agent 还要加什么
+
+**12-28：整套设计写完了，见[自研 agent 库](../yagent/library.md)（第 31 批）。** 下面是当时留的口子。
 
 这一版刻意不做，但上面的形状要能直接接上：
 

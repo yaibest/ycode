@@ -86,7 +86,7 @@ ycode 和 YRemote（`../yremote`）用的是同一套底层和界面部件，以
 |---|---|
 | 第一期 | `core/llm/`、`core/net/` 的 SSE 和 WebSocket 编解码、`acp.c`（JSON-RPC）、`jsonl.c`、`mcplib.c`（MCP 客户端）、`tooldetail.c`、`acp_meta.c`、`modelmeta.c`、`client/toolrow.c`（工具行的说法，纯数据） |
 | 第二期 | 驱动接口 `ya_driver` / `ya_host`，以及四个驱动（`drv_claude`、`drv_codex`、`drv_acp`、`drv_pi`） |
-| 第三期 | 自研 agent 的运行时：工具循环、工具注册、审批策略、上下文管理（[api-client.md](../agent/api-client.md) 的 AP11），从一开始就写在 YAgent 里 |
+| 第三期 | 自研 agent 的运行时：工具循环、工具注册、审批策略、上下文管理（[api-client.md](../agent/api-client.md) 的 AP11），从一开始就写在 YAgent 里。最小版的循环 12-21 做了；全部的设计 12-28 写完，见[自研 agent 库](../yagent/library.md)（第 31 批） |
 
 - **不 include ycode 的 `proto/msg.h`。** YAgent 定义自己的事件结构和错误码，`yc_msg` 只在 ycode 的适配层里出现。
 - **库里不放文字。** 给人看的文字由 YAgent 给出 id（枚举），由应用翻译；外部程序的原话照原样传。YAgent 附一份 en-US 的 `.ftl` 片段，由应用的 `gen-i18n.py` 合并。
