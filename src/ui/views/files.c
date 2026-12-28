@@ -1132,6 +1132,33 @@ static void csv_row(cui_ctx *ui, int i, bool head) {
 static int csv_test_rows = -1, csv_test_cols = -1;   /* self test */
 void ui_files_test_csv(int *rows, int *cols) { *rows = csv_test_rows; *cols = csv_test_cols; }
 
+/* a file that is not text (RK_FILEBYTES): its size and its bytes in hex, the first ones of a large file (said) */
+static size_t bytes_test_shown;   /* self test: the bytes there were to show last frame */
+size_t ui_files_test_bytes(void) { return bytes_test_shown; }
+
+static void bytes_view(cui_ctx *ui, int64_t root, const char *path) {
+    const ui_res *r = ui_res_use((yc_rkey){ RK_FILEBYTES, root, 0, path }, YC_PRIO_VISIBLE);
+    const char *nl = r->blob ? memchr(r->blob, '\n', r->n) : NULL;
+    bytes_test_shown = 0;
+    if (ui_res_wait(ui, r, "bytes-wait", 12, UI_CODE_LINE, 0)) return;
+    if (!nl) { kit_empty(ui, TR(files_binary), CUI_ICON_FILE, TR(files_binary_desc), NULL); return; }
+    const long long size = atoll(r->blob);
+    const size_t n = r->n - (size_t)(nl + 1 - r->blob);
+    char all[32], first[32];
+    ui_srvfile_size(all, sizeof all, (double)size);
+    ui_srvfile_size(first, sizeof first, (double)n);
+    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 8) {
+        cui_box(ui, .width = CUI_FILL, .pad_x = 4) {
+            kit_text(ui, (long long)n < size ? TRS(files_binary_first, TS("size", all), TS("first", first)) : TRS(files_binary_size, TS("size", all)),
+                     .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        }
+        cui_push_id(ui, path);   /* (each file its own place and selection) */
+        kit_hex(ui, "hex", (const unsigned char *)nl + 1, n, NULL);
+        cui_pop_id(ui);
+    }
+    bytes_test_shown = n;
+}
+
 static void csv_preview(cui_ctx *ui, int64_t root, const char *path) {
     /* the document's words when an editor has it (it took the file's copy; unsaved edits too), else the file's: as the
      * Markdown preview's */
@@ -1142,7 +1169,7 @@ static void csv_preview(cui_ctx *ui, int64_t root, const char *path) {
     if (!text) {
         ui_file_state fs = model_file(root, path, YC_PRIO_VISIBLE);
         if (fs.error) { cui_box(ui, .width = CUI_FILL, .pad = 16) { kit_alert(ui, fs.error, NULL, KIT_TONE_WARNING); } return; }
-        if (fs.kind == FILE_BINARY) { kit_empty(ui, TR(files_binary), CUI_ICON_FILE, TR(files_binary_desc), NULL); return; }
+        if (fs.kind == FILE_BINARY) { bytes_view(ui, root, path); return; }
         if (fs.kind == FILE_LARGE) { cui_box(ui, .width = CUI_FILL, .pad = 16) { kit_alert(ui, TR(files_csv_too_large), NULL, KIT_TONE_WARNING); } return; }
         text = shown_text(root, path, &fs);
         if (!text) { cui_box(ui, .width = CUI_FILL, .pad = 12) { kit_skeleton(ui, "csv-wait", 8, CSV_ROW, 0, KIT_AT_ONCE(fs.since > 0 ? fs.since : text_wait_since(ui))); } return; }
@@ -1263,7 +1290,7 @@ static void preview(cui_ctx *ui, int64_t root) {
         if (fs.error) { kit_alert(ui, fs.error, NULL, KIT_TONE_WARNING); continue; }
         if (fs.loading) { kit_skeleton_box(ui, "preview-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(fs.since > 0 ? fs.since : cui_time(ui))); continue; }
         if (fs.kind == FILE_IMAGE) { image_preview(ui, root, F->path); continue; }
-        if (fs.kind == FILE_BINARY) { kit_empty(ui, TR(files_binary), CUI_ICON_FILE, TR(files_binary_desc), NULL); continue; }
+        if (fs.kind == FILE_BINARY) { bytes_view(ui, root, F->path); continue; }
         if (fs.kind == FILE_LARGE) { ui_editor_view(ui, root); continue; }
         const char *text = shown_text(root, F->path, &fs);
         if (!text) { kit_skeleton_box(ui, "preview-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(text_wait_since(ui))); continue; }

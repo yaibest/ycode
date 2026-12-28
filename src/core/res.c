@@ -70,6 +70,7 @@ static const provider PROVIDERS[] = {
     { RK_IMPORTS, YC_LANE_BULK, false, yc_res_imports, NULL, WATCH_NONE, ID_NONE, 0 },   /* the home folder's session files, read */
     { RK_IMAGE, YC_LANE_IO, false, yc_res_image, NULL, WATCH_PARENT, ID_ROOT, 0 },
     { RK_FILEBODY, YC_LANE_IO, false, yc_res_filebody, NULL, WATCH_NONE, ID_ROOT, 0 },
+    { RK_FILEBYTES, YC_LANE_IO, false, yc_res_filebytes, NULL, WATCH_PARENT, ID_ROOT, 500 },   /* plan 32 C3 (files.c) */
     { RK_FILEHEAD, YC_LANE_IO, false, yc_res_filehead, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* a large file's start, for a phone (files.c) */   /* a large file for a remote editor (files.c) */   /* a picture of a Markdown file, decoded */
     { RK_PROJECT_ICON, YC_LANE_IO, false, yc_res_project_icon, NULL, WATCH_NONE, ID_NONE, 0 },   /* batch 14 D6: extra its folder, its choice */
     { RK_PERMS, YC_LANE_IO, false, yc_res_perms, NULL, WATCH_NONE, ID_NONE, 0 },   /* no prompt: whose they are, Full Disk Access */

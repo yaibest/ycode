@@ -857,23 +857,30 @@ char *yc_res_filebody(const char *root, yc_rkey key, const char *extra, size_t *
     return body;
 }
 
-/* RK_FILEHEAD (plan 17 D5): a large text file's start, n bytes at most (YC_FILEHEAD_MAX), ended at its last whole line */
-char *yc_res_filehead(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
-    (void)extra;
-    const char *rel = key.path ? key.path : "";
-    if (!*rel || !yc_safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
-    size_t want = key.n > 0 && (size_t)key.n < YC_FILEHEAD_MAX ? (size_t)key.n : YC_FILEHEAD_MAX;
+/* a file's first bytes, `want` at most, malloc'd after `room` bytes left for the caller (one more after them, for a NUL);
+ * *size the whole file's. NULL: why in *err */
+static char *file_start(const char *root, const char *rel, size_t want, size_t room, size_t *got, long long *size, char **err) {
+    if (!rel || !*rel || !yc_safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
     char *path = yb_printf("%s/%s", root, rel);
     FILE *f = fopen(path, "rb");
     free(path);
-    if (!f) { *err = yb_strdup(YC_T("core-unreadable")); return NULL; }
-    char head[64];
-    char *b = malloc(want + sizeof head);
-    if (!b) { fclose(f); *err = yb_strdup(YC_T("core-unreadable")); return NULL; }
-    size_t got = fread(b + sizeof head, 1, want, f);
-    long long size = 0;
-    if (!fseek(f, 0, SEEK_END)) size = (long long)ftell(f);
+    char *b = f ? malloc(room + want + 1) : NULL;
+    if (!b) { if (f) fclose(f); *err = yb_strdup(YC_T("core-unreadable")); return NULL; }
+    *got = fread(b + room, 1, want, f);
+    *size = !fseek(f, 0, SEEK_END) ? (long long)ftell(f) : 0;
     fclose(f);
+    if (*size < (long long)*got) *size = (long long)*got;
+    return b;
+}
+
+/* RK_FILEHEAD (plan 17 D5): a large text file's start, n bytes at most (YC_FILEHEAD_MAX), ended at its last whole line */
+char *yc_res_filehead(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra;
+    size_t want = key.n > 0 && (size_t)key.n < YC_FILEHEAD_MAX ? (size_t)key.n : YC_FILEHEAD_MAX, got = 0;
+    char head[64];
+    long long size = 0;
+    char *b = file_start(root, key.path, want, sizeof head, &got, &size, err);
+    if (!b) return NULL;
     bool cut = (long long)got < size;
     size_t keep = got;
     if (cut) {   /* (ended at a line's end, and never inside a character) */
@@ -884,6 +891,22 @@ char *yc_res_filehead(const char *root, yc_rkey key, const char *extra, size_t *
     memmove(b + hn, b + sizeof head, keep);
     memcpy(b, head, (size_t)hn);
     *n = (size_t)hn + keep;
+    b[*n] = 0;
+    return b;
+}
+
+/* RK_FILEBYTES (plan 32 C3): the start of a file that is not text, as it is */
+char *yc_res_filebytes(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra;
+    size_t got = 0;
+    char head[64];
+    long long size = 0;
+    char *b = file_start(root, key.path, YC_FILEBYTES_MAX, sizeof head, &got, &size, err);
+    if (!b) return NULL;
+    int hn = yb_snprintf(head, sizeof head, "%lld\n", size);
+    memmove(b + hn, b + sizeof head, got);
+    memcpy(b, head, (size_t)hn);
+    *n = (size_t)hn + got;
     b[*n] = 0;
     return b;
 }

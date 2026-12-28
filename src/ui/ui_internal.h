@@ -1343,6 +1343,7 @@ void ui_quota_summary_of(const char *json, size_t n, char *out, size_t cap);   /
 int ui_storage_test(int *loose);
 int64_t ui_storage_test_id(const char *path);
 int64_t ui_storage_test_id_state(const char *path, int *state);                         /* self test: the worktree rows built, the loose folders listed */
+size_t ui_files_test_bytes(void);   /* self test: the bytes of a file that is not text, shown in hex last frame */
 void ui_files_test_csv(int *rows, int *cols);           /* files.c (F14), self test: the table's rows and columns as last built */
 void ui_export_thread(ui_thread *t);                    /* actions.c (F9): its conversation as Markdown, to a file chosen */
 void ui_new_bot(void);                                  /* bots.c: the dialog that makes one */

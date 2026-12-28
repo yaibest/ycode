@@ -1836,6 +1836,8 @@ enum {
     TR_files_agent_changed,
     TR_files_binary,
     TR_files_binary_desc,
+    TR_files_binary_first,
+    TR_files_binary_size,
     TR_files_copy_path,
     TR_files_copy_paths,
     TR_files_copy_relative,

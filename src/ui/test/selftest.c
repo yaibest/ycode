@@ -5415,6 +5415,30 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_HEXVIEW") && yb_now() - S.step_t > 1.5) {
+            /* plan 32 C3: files that are not text, in hex: a small one whole (shot hex-small), then one of 1.5 MB, its first
+             * 1 MB (shot hex-large) */
+            static int phase;
+            static size_t n[2];
+            static double at;
+            if (phase == 0 || phase == 2) {
+                if (S.shot_pending || !t) break;
+                ui_tab_open_file(t->root, phase ? "large.bin" : "small.bin", false);
+                at = yb_now(); phase++; break;
+            }
+            if (phase == 1 || phase == 3) {
+                const size_t was = phase == 3 ? n[0] : 0, now = ui_files_test_bytes();
+                if (STILL_WAITING(!now || now == was || yb_now() - at < 0.6, at, 15)) break;
+                n[phase / 2] = now;
+                shot(phase == 1 ? "hex-small" : "hex-large");
+                phase++; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: hexview small=%zu large=%zu\n", n[0], n[1]);
+            clear_env("YCODE_SELFTEST_HEXVIEW");
+            S.step_t = yb_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_WTSETUP") && yb_now() - S.step_t > 1.5) {
             /* worktree step 6 (run.json: "worktree": {"setup": ...}): a new worktree's draft asks first; agreed, the setup runs
              * in it (it wrote its branch) before the agent; then a setup that fails: the card (shot wt-setup-failed), "go on

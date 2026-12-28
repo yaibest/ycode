@@ -3069,6 +3069,16 @@ rm -f "$WORK/proj/pic.png"
 if grep -q "selftest: imgpreview shown=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a picture's preview decoded by the core"
 else echo "FAIL  picture preview"; grep "selftest: imgpreview\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+# plan 32 C3: files that are not text shown in hex: a small one whole, a large one's first 1 MB, said (shots hex-small, hex-large)
+"$PY" -I -c 'import sys
+open(sys.argv[1] + "/small.bin", "wb").write(b"\x7fELF\x02\x01\x01" + bytes(9) + bytes(range(256)) * 4)
+open(sys.argv[1] + "/large.bin", "wb").write((b"\x00demo\xff\xfe\x01") * (3 << 16))' "$WORK/proj"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_HEXVIEW=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/small.bin" "$WORK/proj/large.bin"
+if grep -q "selftest: hexview small=1040 large=1048576" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
+then echo "ok    files that are not text, in hex"
+else echo "FAIL  files that are not text, in hex"; grep "selftest: hexview\|Sanitizer\|gave up\|share id" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # plan 32 C1: changed pictures in the diff: before and after, beside each other or under a divider; what is not a picture said (shots diffpic-*)
 "$PY" -I "$ROOT/tests/make_pictures.py" "$WORK/proj/art" before && git -C "$WORK/proj" add art && git -C "$WORK/proj" -c user.email=t@t -c user.name=t commit -qm art
 "$PY" -I "$ROOT/tests/make_pictures.py" "$WORK/proj/art" after; cp "$ROOT/tests/unit/data/images/r16.jpg" "$WORK/proj/art/new.jpg"

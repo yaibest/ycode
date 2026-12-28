@@ -947,9 +947,12 @@ enum {
     RK_DIFFIMAGE,      /* plan 32 C1 (core/git/jobs.c): id, n and path as RK_DIFFFILE's, of a picture (PNG, JPEG): it before and after, "kind \t length
                           \t kind \t length" and a newline, then the two of those lengths, each YC_DIFFIMAGE_*: a picture as RK_IMAGE's (its longer
                           side at most YC_DIFFIMAGE_SIDE), or why it cannot be shown (a message id) */
+    RK_FILEBYTES,      /* plan 32 C3 (core/fs/files.c): id a root, path a file that is not text: "size" and a newline, then its first
+                          YC_FILEBYTES_MAX bytes as they are. RES_ERROR: not there, not readable */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)
+#define YC_FILEBYTES_MAX (1u << 20)   /* a file that is not text: its start shown in hex, more than this is not (said) */
 #define YC_PROMPTS_MAX 300
 #define YC_PROMPT_BYTES (16u << 10)
 #define YC_BGOUT_TAIL (64u << 10)
