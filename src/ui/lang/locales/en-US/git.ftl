@@ -13,6 +13,7 @@ git-tick-all = Tick every file
 git-untick-all = Untick every file
 git-what-to-show = What to show
 git-working-tree = Working tree
+git-since-start = All since it began
 git-changed-in-turn = Changed in turn { $n }
 git-review-summary = Turn { $turn } changed { $files ->
     [one] { $files } file

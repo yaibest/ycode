@@ -124,6 +124,7 @@ void yc_emit_worktree(yc_thread *t) {
     m->thread = t->id;
     m->i1 = t->wt_state;
     m->i2 = t->wt_merging;
+    m->ver = (uint64_t)t->wt_id;
     m->s1 = yb_strdup(t->wt_error);
     yc_emit(m);
 }

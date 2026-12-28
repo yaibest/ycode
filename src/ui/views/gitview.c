@@ -380,9 +380,10 @@ static ui_thread *shown_thread(int64_t root) {
     return t && t->root == root ? t : NULL;
 }
 
-/* the attached worktree whose changes are shown (plan 25), t's; NULL none */
+/* the worktree all of whose changes are shown, one attached to t (plan 25) or its own; NULL none */
 static const ui_tree *shown_tree(const ui_thread *t) {
-    const ui_tree *w = t && M.diff_turn == YC_TURN_TREE && M.diff_thread == t->id ? model_tree(M.diff_tree, NULL) : NULL;
+    if (!t || M.diff_turn != YC_TURN_TREE || M.diff_thread != t->id) return NULL;
+    const ui_tree *w = M.diff_tree == t->wt_id ? model_tree_own(t) : model_tree(M.diff_tree, NULL);
     return w && w->state == YC_WT_READY ? w : NULL;
 }
 
@@ -397,6 +398,8 @@ void ui_git_tools(cui_ctx *ui, int64_t root) {
     }
     kit_dropdown(ui, "git-source", .icon = CUI_ICON_ELLIPSIS, .tip = TR(git_what_to_show)) {
         if (kit_menu_item(ui, TR(git_working_tree), .checked = M.diff_turn == 0)) ui_load_root_changes(root);
+        const ui_tree *own = model_tree_own(t);   /* (its worktree's: committed or not) */
+        if (own && kit_menu_item(ui, TR(git_since_start), .checked = M.diff_turn == YC_TURN_TREE && M.diff_tree == own->id)) ui_load_tree_changes(t, own);
         if (t && t->turns) kit_menu_separator(ui);
         for (int k = t ? t->turns : 0; k >= 1 && k > t->turns - 20; k--) {
             char label[32];
@@ -884,7 +887,7 @@ static void git_view(cui_ctx *ui) {
         if (ctx.clicked) cui_popover_toggle(ui, "git-where");
         kit_menu(ui, "git-where", .anchor = ctx.rect, .width = 300) {
             kit_menu_label(ui, TR(tree_where));
-            if (kit_menu_item(ui, own, .checked = !w, .shortcut = branch) && w) ui_load_changes(t, 0);
+            if (kit_menu_item(ui, own, .checked = !w || w->id == t->wt_id, .shortcut = branch) && w) ui_load_changes(t, 0);
             for (int i = 0; i < t->ntrees; i++) {
                 if (t->trees[i].state != YC_WT_READY) continue;
                 char name[96];

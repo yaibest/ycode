@@ -1947,7 +1947,7 @@ void model_apply(yc_msg *m) {
     }
     case EV_WORKTREE: {
         ui_thread *t = model_thread(m->thread);
-        if (t) { t->wt_state = m->i1; t->wt_merging = m->i2 != 0; yb_replace(&t->wt_error, m->s1); }
+        if (t) { t->wt_state = m->i1; t->wt_id = (int64_t)m->ver; t->wt_merging = m->i2 != 0; yb_replace(&t->wt_error, m->s1); }
         break;
     }
     case EV_TREES: {

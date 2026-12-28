@@ -3258,7 +3258,7 @@ static void emit_thread_all(yc_thread *t) {
     yc_emit_usage(t);
     if (t->nqueue) queue_emit(t);
     if (t->pinned || t->archived || t->snooze_until) marks_emit(t);
-    if (t->wt_state != YC_WT_NONE && t->wt_state != YC_WT_READY) yc_emit_worktree(t);
+    if (t->wt_state != YC_WT_NONE) yc_emit_worktree(t);
     if (t->agent_next) agent_next_emit(t);
     if (yc_trees_any(t)) yc_trees_emit(t);
     yc_emit_checkpoints(t);

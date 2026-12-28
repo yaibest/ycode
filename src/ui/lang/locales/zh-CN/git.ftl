@@ -10,6 +10,7 @@ git-tick-all = 勾选所有文件
 git-untick-all = 取消勾选所有文件
 git-what-to-show = 显示什么
 git-working-tree = 工作区
+git-since-start = 从开工起的全部改动
 git-review-summary = 第 { $turn } 轮改了 { $files } 个文件
 git-review-undo = 回退这一轮
 git-review-apply-tip = 把它的改动作为未提交的改动放进项目目录

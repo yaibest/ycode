@@ -135,6 +135,7 @@ typedef struct {
     bool wt_merging;              /* worktree step 5: an update to its base left conflicts in it */
     struct ui_tree *trees;        /* plan 25: the worktrees attached to it besides its own (ui/trees.h), first attached first */
     int ntrees;
+    int64_t wt_id;                /* its row, 0 none (model_tree_own) */
     int64_t snooze_until;         /* out of the list until then (Unix s), 0 not */
     int reveal_seq, reveal_frames;   /* the conversation goes to this item (a sub-agent's card) for so many frames, 0 none */
     uint64_t opts_ver;

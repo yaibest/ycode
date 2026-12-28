@@ -1868,6 +1868,7 @@ enum {
     TR_git_review_undo_tip,
     TR_git_select_thread,
     TR_git_side_by_side,
+    TR_git_since_start,
     TR_git_stage,
     TR_git_stage_all,
     TR_git_stage_all_tip,

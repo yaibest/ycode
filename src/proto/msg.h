@@ -102,7 +102,8 @@ enum {
     EV_AGENT_AUTH,     /* a subscription agent's login (core/agent/login.c), to every client: s1 the agent, i1 YC_AUTH_*, s2 JSON
                           {email, plan, method, expires, url (a login's page), user_code, needs_code, error, codex} */
     EV_WORKTREE,       /* thread, i1 its worktree's YC_WT_* (below), s1 why it failed (git's own words), NULL none: a thread whose
-                          worktree is made when it is (docs/design/worktree/model-create.md), its first message waiting meanwhile */
+                          worktree is made when it is (docs/design/worktree/model-create.md), its first message waiting meanwhile.
+                          ver its row (RK_CHANGES' id with YC_TURN_TREE: all it changed since it began), 0 none */
     EV_AGENT_NEXT,     /* thread, s1 the agent that takes it over with the next message (G20: chosen, not done yet; NULL none),
                           s2 its model (NULL: its default) */
     EV_BOT,            /* a bot (core/bot/bot.c, docs/design/bot/bot.md), to every client: ver its id, project its folder's project
