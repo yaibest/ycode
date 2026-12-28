@@ -166,7 +166,8 @@ static void library_rows(cui_ctx *ui, yyjson_val *arr) {
                 yc_core_send(m);
             }
             if (kit_link(ui, "edit", TR(role_edit))) edit_open(o);
-            if (kit_link(ui, "delete", TR(role_delete))) {
+            if (kit_link(ui, "delete", TR(role_delete))) cui_popover_open(ui, "delete-ask");
+            if (kit_confirm(ui, "delete-ask", .title = TRS(mcp_delete_title, TS("name", name ? name : "?")), .description = TR(mcp_delete_desc), .action = TR(role_delete))) {
                 yc_msg *m = yc_msg_new(CMD_MCP);
                 m->i1 = YC_MCP_DELETE;
                 m->s1 = yb_strdup(name);

@@ -1199,7 +1199,11 @@ static void agent_row(cui_ctx *ui, int i) {
     char login[400];
     if (!a->disabled && login_command(a, login, sizeof login)) copy_button(ui, login);
     bool native = a->builtin && a->driver && (!strcmp(a->driver, "claude") || !strcmp(a->driver, "codex"));   /* (one you added on their protocol: its own settings) */
-    if (a->user && !a->builtin && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_agent_delete))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
+    if (a->user && !a->builtin) {
+        if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_agent_delete))) cui_popover_open(ui, "agent-ask");
+        if (kit_confirm(ui, "agent-ask", .title = TRS(settings_agent_remove_title, TS("name", a->name)), .description = TR(settings_agent_delete_desc), .action = TR(settings_agent_delete)))
+            ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
+    }
     const char *state = a->disabled ? TR(settings_agent_off) : a->available ? TR(settings_agent_available)
                       : a->missing ? TRS(settings_agent_needs, TS("name", a->missing)) : TR(settings_agent_missing);
     kit_text(ui, state, .small = true, .tone = !a->disabled && a->available ? KIT_TONE_ADDED : KIT_TONE_DIM, .nowrap = true);

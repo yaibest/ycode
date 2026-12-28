@@ -824,27 +824,10 @@ static int bg_timed, bg_limited, bg_ended_built;   /* self test: background rows
 int ui_chat_test_background_timed(void) { return bg_timed; }
 int ui_chat_test_background_limited(void) { return bg_limited; }
 int ui_chat_test_background_ended(void) { return bg_ended_built; }
-static char bg_confirm[48];       /* a background task's stop clicked once: the button asks again (BG_CONFIRM_S), then stops */
-static int64_t bg_confirm_thread;
-static double bg_confirm_at;
-#define BG_CONFIRM_S 3.0
-void ui_chat_test_bg_stop_click(int64_t thread, const char *id) {   /* self test: as the stop's first click */
-    yb_snprintf(bg_confirm, sizeof bg_confirm, "%s", id ? id : "");
-    bg_confirm_thread = thread;
-    bg_confirm_at = yb_now();
-}
-bool ui_chat_test_bg_stop_asking(void) { return bg_confirm[0] && yb_now() - bg_confirm_at < BG_CONFIRM_S; }
-
-/* the stop's second ask: "Stop" in the error color on a tint of it, a pill the row's height */
-typedef struct { char label[64]; bool hovered; } stop_sure_paint;
-static void paint_stop_sure(cui_ctx *ui, cui_rect r, void *user) {
-    const stop_sure_paint *g = user;
-    const kit_palette *p = kit_pal();
-    cui_rect pill = { r.x, r.y + 2, r.w, r.h - 4 };
-    cui_draw_rect(ui, pill, CUI_CORNERS(5), kit_c(kit_alpha(p->error, g->hovered ? 0.26f : 0.16f)));
-    float tw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, g->label, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ pill.x + (pill.w - tw) / 2, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, pill.y, pill.h) }, kit_c(p->error), g->label, -1);
-}
+static char bg_ask[48];           /* self test: the background task whose stop is pressed */
+static bool bg_asking;            /* its question was on screen when its row was last built */
+void ui_chat_test_bg_stop_click(int64_t thread, const char *id) { (void)thread; yb_snprintf(bg_ask, sizeof bg_ask, "%s", id ? id : ""); }
+bool ui_chat_test_bg_stop_asking(void) { return bg_asking; }
 
 /* field k of a background line (n bytes): its start and length, NULL (0) past its fields */
 static const char *bg_field(const char *line, size_t n, int k, size_t *len) {
@@ -1130,24 +1113,12 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
                     open = !open;
                 }
                 if (rp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, TR(chat_background_output), 0); }
-                /* stop: a second click within BG_CONFIRM_S (the square sits by the row that opens the output) */
-                bool sure = bg_confirm_thread == t->id && !strcmp(bg_confirm, id) && yb_now() - bg_confirm_at < BG_CONFIRM_S;
-                if (stoppable && sure) {
-                    stop_sure_paint sp;
-                    memset(&sp, 0, sizeof sp);
-                    yb_snprintf(sp.label, sizeof sp.label, "%s", TR(chat_background_stop_confirm));
-                    sp.hovered = kit_hovering(ui, "bg-stop-sure");
-                    float sw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, sp.label, -1).width + 16;
-                    if (kit_painted(ui, "bg-stop-sure", CUI_PX(sw), CUI_PX(KIT_TREE_ROW), paint_stop_sure, &sp, sizeof sp).clicked) {
-                        ui_cmd(CMD_BG_STOP, 0, t->id, id, NULL, 0, 0);
-                        bg_confirm[0] = 0;
-                    }
-                    if (sp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
-                    kit_tooltip(ui, TR(chat_background_stop_sure), 0);
-                } else if (stoppable && kit_icon_button(ui, CUI_ICON_SQUARE, TR(chat_background_stop))) {
-                    yb_snprintf(bg_confirm, sizeof bg_confirm, "%s", id);
-                    bg_confirm_thread = t->id;
-                    bg_confirm_at = yb_now();
+                if (stoppable) {   /* stop: asked first (the square sits by the row that opens the output) */
+                    if (kit_icon_button(ui, CUI_ICON_SQUARE, TR(chat_background_stop)) || !strcmp(bg_ask, id)) { cui_popover_open(ui, "bg-ask"); bg_ask[0] = 0; }
+                    char cmd[200];
+                    yb_snprintf(cmd, sizeof cmd, "%.*s", f[2] ? (int)(len[2] < sizeof cmd ? len[2] : sizeof cmd - 1) : 0, f[2] ? f[2] : "");
+                    bg_asking = cui_popover_is_open(ui, "bg-ask");
+                    if (kit_confirm(ui, "bg-ask", .title = TR(chat_background_stop_title), .description = cmd, .action = TR(chat_background_stop_confirm))) ui_cmd(CMD_BG_STOP, 0, t->id, id, NULL, 0, 0);
                 }
             }
             bg_detail(ui, t, id, f[2], f[2] ? len[2] : 0, has_out, fold, open);

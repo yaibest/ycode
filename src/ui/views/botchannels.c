@@ -389,7 +389,8 @@ static void card(cui_ctx *ui, const chan_row *c) {
         cui_box(ui, .width = CUI_FILL) { kit_input(ui, "bc-member-id", BC.member, sizeof BC.member, .framed = true, .placeholder = c->k >= 0 ? yc_tr_core_rot(BC.k[c->k].person) : ""); }
         if (kit_button(ui, "bc-member-add", TR(botch_member_add), KIT_BUTTON_NEUTRAL, BC.member[0] != 0)) { send(c, &(change){ .add = BC.member, .enabled = -1 }); BC.member[0] = 0; }
     }
-    if (kit_link(ui, "bc-delete", TR(botch_delete))) { yc_msg *m = yc_msg_new(CMD_BOT_CHANNEL); m->ver = (uint64_t)BC.bot; m->i1 = 1; m->s1 = yb_printf("{\"id\":%lld}", (long long)c->id); yc_core_send(m); }
+    if (kit_link(ui, "bc-delete", TR(botch_delete))) cui_popover_open(ui, "bc-ask");
+    if (kit_confirm(ui, "bc-ask", .title = TR(botch_delete_title), .description = TR(botch_delete_desc), .action = TR(role_delete))) { yc_msg *m = yc_msg_new(CMD_BOT_CHANNEL); m->ver = (uint64_t)BC.bot; m->i1 = 1; m->s1 = yb_printf("{\"id\":%lld}", (long long)c->id); yc_core_send(m); }
     cui_pop_id(ui);
 }
 

@@ -938,7 +938,7 @@ int ui_chat_test_background_timed(void);                   /* of them, those sho
 int ui_chat_test_background_limited(void);                 /* ... and their time limit */
 int ui_chat_test_background_ended(void);                   /* those just ended, shown with how */
 void ui_chat_test_bg_stop_click(int64_t thread, const char *id);   /* as a background task's stop clicked once */
-bool ui_chat_test_bg_stop_asking(void);                    /* its stop asks for the second click */
+bool ui_chat_test_bg_stop_asking(void);                    /* its stop's question is on screen */
 void ui_chat_reveal(ui_thread *t, int seq);                 /* the conversation goes to that item (a sub-agent's card), open */
 void ui_chat_open_agent(ui_thread *t, int seq);             /* a sub-agent: its conversation beside this one (else its card, open) */
 int ui_chat_test_sub_items(void);                           /* items built in the sub-agent conversation beside, last frame */

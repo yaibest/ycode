@@ -13241,7 +13241,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.0;
             break;
         }
-        if (getenv("YCODE_SELFTEST_BGLIMIT") && yb_now() - S.step_t > 1.5) {   /* a background task's limit, its stop asked twice, how it ended */
+        if (getenv("YCODE_SELFTEST_BGLIMIT") && yb_now() - S.step_t > 1.5) {   /* a background task's limit, its stop asked about, how it ended */
             static int phase, limited = -1, asking = -1, ended = -1, timeout_row = -1, timeout_note = -1, gone_row = -1, gone_note = -1;
             static int64_t th;
             static double at;
@@ -13266,11 +13266,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 3) {
                 limited = ui_chat_test_background_limited() > 0;
-                ui_chat_test_bg_stop_click(th, "bg1");   /* its stop clicked once: it asks again, nothing stopped */
+                ui_chat_test_bg_stop_click(th, "bg1");   /* its stop pressed: it asks first, nothing stopped */
                 shot("bg-limit");
-                phase = 4; S.step_t = yb_now() - 1.3; break;
+                at = yb_now(); phase = 4; break;
             }
             if (phase == 4) {
+                if (STILL_WAITING(!ui_chat_test_bg_stop_asking(), at, 1.0) || yb_now() - at < 0.4) break;
                 asking = ui_chat_test_bg_stop_asking() && w && w->nbg == 1;
                 shot("bg-stop-confirm");
                 at = yb_now(); phase = 5; break;

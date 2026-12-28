@@ -116,7 +116,6 @@ static struct {
     const char *patch;          /* the resource's text, set again each frame from the one used (a kept one may be freed) */
     int lines[PATCH_LINES + 1]; /* each line's start */
     int nlines;
-    char drop[24];              /* F7's stash: the one whose Drop was clicked once (a second click drops it) */
     int stashes;                /* self test: the stashes listed last frame */
 } H;
 
@@ -181,7 +180,7 @@ static void stash_cmd(int op, const char *arg) {
     yc_core_send(m);
 }
 
-/* F7's stash: "stash changes", then each stash (its message, ref and time): show its patch, apply, pop, drop (asked again) */
+/* F7's stash: "stash changes", then each stash (its message, ref and time): show its patch, apply, pop, drop (asked first) */
 static void stash_section(cui_ctx *ui) {
     const ui_res *r = ui_res_use((yc_rkey){ RK_STASHES, H.root, 0, NULL }, YC_PRIO_VISIBLE);
     H.stashes = 0;
@@ -214,10 +213,8 @@ static void stash_section(cui_ctx *ui) {
             if (kit_link(ui, "show", TR(history_show))) yb_snprintf(H.shown, sizeof H.shown, "%s", ref);
             if (kit_link(ui, "apply", TR(history_stash_apply))) stash_cmd(YC_STASH_APPLY, ref);
             if (kit_link(ui, "pop", TR(history_stash_pop))) stash_cmd(YC_STASH_POP, ref);
-            bool asked = !strcmp(H.drop, ref);
-            if (kit_link(ui, "drop", asked ? TR(history_stash_drop_sure) : TR(history_stash_drop))) {
-                if (asked) { stash_cmd(YC_STASH_DROP, ref); H.drop[0] = 0; } else yb_snprintf(H.drop, sizeof H.drop, "%s", ref);
-            }
+            if (kit_link(ui, "drop", TR(history_stash_drop))) cui_popover_open(ui, "drop-ask");
+            if (kit_confirm(ui, "drop-ask", .title = TRS(history_stash_drop_title, TS("name", msg)), .description = TR(history_stash_drop_desc), .action = TR(history_stash_drop))) stash_cmd(YC_STASH_DROP, ref);
         }
         cui_pop_id(ui);
         H.stashes++;

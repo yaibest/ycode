@@ -131,7 +131,8 @@ static void skill_line(cui_ctx *ui, const skill_row *x) {
             m->s1 = yb_strdup(x->name);
             yc_core_send(m);
         }
-        if (x->ours && kit_link(ui, "remove", TR(skills_remove))) {   /* only ycode's own (and its links) */
+        if (x->ours && kit_link(ui, "remove", TR(skills_remove))) cui_popover_open(ui, "remove-ask");   /* only ycode's own (and its links) */
+        if (x->ours && kit_confirm(ui, "remove-ask", .title = TRS(skills_remove_title, TS("name", x->name)), .description = TR(skills_remove_desc), .action = TR(skills_remove))) {
             yc_msg *m = yc_msg_new(CMD_SKILL);
             m->i1 = YC_SKILL_REMOVE;
             m->s1 = yb_strdup(x->name);

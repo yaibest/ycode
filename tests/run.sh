@@ -1482,14 +1482,14 @@ if grep -q "selftest: background listed=1 running=1 gone=1 timed=1" <<<"$out" &&
 then echo "ok    background tasks: listed past the turn, gone when they end"
 else echo "FAIL  background tasks: listed past the turn, gone when they end"; grep "selftest: background\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a background task's time limit (tests/mock_claude.py "with a timeout": its Bash call's timeout, killed at it): its row
-# says "ran / limit"; its stop asks for a second click; ended, a row says how for a while (the bar does not just go) and
+# says "ran / limit"; its stop asks first; ended, a row says how for a while (the bar does not just go) and
 # a note stays in the conversation; one running when going back ends with the agent's process, its note after the
 # turns cut. Shots bg-limit, bg-stop-confirm, bg-ended
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BGLIMIT=1 "$BIN" 2>&1)
 if grep -q "selftest: bglimit limited=1 asking=1 ended=1 timeout_row=1 timeout_note=1 gone_row=1 gone_note=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    background tasks: their limit, a stop asked twice, how they ended"
-else echo "FAIL  background tasks: their limit, a stop asked twice, how they ended"; grep "selftest: bglimit\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+then echo "ok    background tasks: their limit, a stop asked about, how they ended"
+else echo "FAIL  background tasks: their limit, a stop asked about, how they ended"; grep "selftest: bglimit\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a sub-agent (Claude Code's Agent tool, scripted by tests/mock_claude.py): one row, "Delegated look around · 2 tools",
 # the sub-agent's tool calls under it, not rows of their own; its row in the tray opens its conversation beside (the card
 # not opened in place), closed again in 160 ms. Shots agents-tray, subagent-conversation
@@ -1831,6 +1831,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: owntools told=1 late=1 unsaid=1 plain=1 words=1 cards=1 many=1 beside=1 swapped=1 shut=1 listed=1 sub=1 back=1 counted=1 gone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    ycode's own tools: what each call was about, cards, the conversation beside"
 else echo "FAIL  ycode's own tools: what each call was about, cards, the conversation beside"; grep "selftest: owntools\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+# what cannot be taken back is asked about first: a role, an MCP server, a provider and an agent deleted on their settings pages,
+# Cancel leaves each, the question's own button deletes it. Shots ask-role, ask-mcp, ask-provider, ask-agent
+out=$(env YCODE_WINDOW=1100x600 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ASKS=1 "$BIN" 2>&1)
+if grep -q "selftest: asks kept=4 gone=4" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
+then echo "ok    deleting asks first"
+else echo "FAIL  deleting asks first"; grep "selftest: asks\|gave up\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
 # fifty conversations listed in a small window: the list's rows scroll in their own room, only those in view built. Shot ownmany
 out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_OWNMANY=1 "$BIN" 2>&1)
