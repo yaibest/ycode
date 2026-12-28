@@ -57,10 +57,10 @@ static void words(yb_buf *b, const yc_work *w, size_t max) {   /* the person's, 
 #define GO_ON_OR_WAIT "What comes next depends on what they said here:\n\n" TO_WAIT("this") "says what they are to decide.\n" \
                       "- Anything else: go on with what they asked for here until it is done; what you have done already counts. Where all of it is done, say so in your account.\n\n"
 /* To another one: a sentence for both had luna wait where nobody had said so, 5 times of 10: a question of the one before was open. As this 5 times of 30, and 19 of 20 where they had; what
- * they are to choose from is in that answer (it was not, 4 times of 5). FAR stands behind the conversation before, which comes last and ends with words such as "I will look at it first":
+ * they are to choose from is in that answer (it was not, 4 times of 5). SO_FAR stands behind the conversation before, which comes last and ends with words such as "I will look at it first":
  * without it luna often left it at such words too, and did nothing. With it, it waited 20 times of 20 where it had to and did the work 13 of 20 where not (14 of 30 without); told to go
  * ahead, 19 of 20 (5 of 10). "Now do it, in this turn" there: waited no more than 12 of 15 */
-#define FAR "\nThat is how far it had come. What comes next is said at the top of this message"
+#define SO_FAR "\nThat is how far it had come. What comes next is said at the top of this message"
 #define DO_OR_WAIT "What comes next depends on what they said there:\n\n" \
                    "- They asked for it, and said nothing of waiting: do it in this turn. A question of yours that they left open does not hold it up: read the code, and decide.\n" \
                    TO_WAIT("it") "has the plan or the choices in full: it is all they read.\n\n"
@@ -169,7 +169,7 @@ static void waits(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_v
     case YC_WAIT_PAUSE: yb_buf_puts(b, "waits: the list is stopped"); break;
     case YC_WAIT_PILE: yb_buf_puts(b, "starts when those that are back have been judged"); break;
     case YC_WAIT_ROOM: yb_buf_puts(b, "starts when one being done is finished"); break;
-    case YC_WAIT_CLASH: put(b, yb_printf("starts after #%lld, which is changing the same", (long long)q.item)); break;
+    case YC_WAIT_CLASH: put(b, yb_printf("starts after #%lld, which may change the same files", (long long)q.item)); break;
     case YC_WAIT_NOW: yb_buf_puts(b, "starts now"); break;
     case YC_WAIT_TREE: yb_buf_puts(b, "its worktree is being made"); break;
     case YC_WAIT_LIMIT: yb_buf_puts(b, "its agent's account is at its limit: it goes on by itself"); break;
@@ -583,7 +583,7 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
     if (o->theirs && o->told) {
         yb_buf_puts(&b, "\n## What was said and done in the conversation before\n\n");
         yb_buf_puts(&b, o->told);
-        yb_buf_puts(&b, w->flags & YC_WORKF_GOAHEAD ? FAR ".\n" : FAR ": one of the two, by what they said here.\n");
+        yb_buf_puts(&b, w->flags & YC_WORKF_GOAHEAD ? SO_FAR ".\n" : SO_FAR ": one of the two, by what they said here.\n");
     }
     return yb_buf_take(&b);
 }
