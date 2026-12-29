@@ -26,6 +26,10 @@ void test_handoff(void) {
     seqs(items, 4);
     char *s = yc_handoff_text(items, 4, 0, "Claude Code", "fix x");
     CHECK(strstr(s, "(Claude Code)") != NULL);
+    char *told = yc_handoff_told(items, 4, 0, 42);   /* plan 30: to another one that does what it was about: the same, with no new message */
+    CHECK(told && !strncmp(told, "It is context: ", 15) && strstr(told, "  - Bash: make (failed)\n") && strstr(told, "[user]\nmake it build") && !strstr(told, "The new message") && !strstr(told, "left out") && told[strlen(told) - 1] == '\n');
+    free(told);
+    CHECK(!yc_handoff_told(items + 1, 1, 0, 42) && !yc_handoff_told(NULL, 0, 0, 42));   /* (only a thought; nothing) */
     const char *u = strstr(s, "[user]\nmake it build"), *tool = strstr(s, "- tool: Bash: make (failed) -> error: x\n"), *a = strstr(s, "[assistant]\nIt fails on x.");
     CHECK(u && tool && a && u < tool && tool < a);
     CHECK(!strstr(s, "secret thinking") && !strstr(s, "more\n"));   /* no thoughts, the output's first line only */
@@ -34,6 +38,19 @@ void test_handoff(void) {
     CHECK(strstr(s, "What was done so far:\n") && strstr(s, "  - Bash: make (failed)\n"));   /* G23: the command in the ledger */
     free(s);
     drop(items, 4);
+
+    /* what was put into a running turn: the files the person sent with it, by name; another conversation's cards are no files */
+    yc_item put_in[3] = { item(IT_USER, "one", NULL, NULL, 0), item(IT_STEER, "with a picture", NULL, NULL, 0), item(IT_STEER, "from the other one", NULL, NULL, 0) };
+    put_in[1].input = (char *)"[{\"path\":\"/a.png\"}]";
+    put_in[2].input = (char *)"[{\"kind\":\"more\",\"thread\":4}]";
+    seqs(put_in, 3);
+    s = yc_handoff_text(put_in, 3, 0, NULL, "go on");
+    CHECK(strstr(s, "with a picture\n[attachments: [{\"path\":\"/a.png\"}]]") && strstr(s, "[user]\nfrom the other one\n") && !strstr(s, "\"kind\""));
+    CHECK(!yc_item_carded(&put_in[0]) && !yc_item_carded(&put_in[1]) && yc_item_carded(&put_in[2]));
+    put_in[2].input = (char *)"[{\"kind\":";
+    CHECK(!yc_item_carded(&put_in[2]));
+    free(s);
+    drop(put_in, 3);
 
     /* G22: long: 200 replies of 1 KB after the first message; the first message and the newest kept whole, the
      * middle left out and said where, within the default budget (16 KB) */
@@ -51,6 +68,9 @@ void test_handoff(void) {
     CHECK(strstr(s, "THE ORIGINAL TASK") && strstr(s, "reply 200 ") && !strstr(s, "reply 1 "));
     CHECK(o.omitted > 100 && strstr(s, "left out here: items 2 to ") && strstr(s, "thread_id 42"));
     CHECK(strlen(s) < (20u << 10));
+    told = yc_handoff_told(many, N, 0, 42);
+    CHECK(strlen(told) < (20u << 10) && strstr(told, "THE ORIGINAL TASK") && strstr(told, "reply 200 ") && strstr(told, "thread_id 42") && strstr(told, "only if you need them"));
+    free(told);
     /* whole items: every reply in it is complete (its 1000 zeros, then the newline) */
     for (const char *p = strstr(s, "reply "); p; p = strstr(p + 1, "reply ")) {
         const char *nl = strchr(p, '\n');
@@ -93,6 +113,26 @@ void test_handoff(void) {
     CHECK(yc_fence_len("ab", 2, '<', 4) == 4 && yc_fence_len("<<<<<<", 6, '<', 4) == 7);
     free(s);
     drop(tricky, 2);
+    static char ruler[301];   /* a line of them, far longer than a fence: still in, and nothing written past the fence */
+    memset(ruler, '<', 150);
+    memset(ruler + 150, '>', 150);
+    yc_item ruled[2] = { item(IT_USER, "hi", NULL, NULL, 0), item(IT_TEXT, ruler, NULL, NULL, 0) };
+    seqs(ruled, 2);
+    s = yc_handoff_text(ruled, 2, 0, NULL, "x");
+    CHECK(strstr(s, "[assistant]\n<<<<<<<<") && strstr(s, "The new message:\n\nx") && strlen(s) < 2000);
+    yc_fences f;
+    char cut[301];
+    memcpy(cut, ruler, sizeof cut);
+    size_t left = 300;
+    yc_fence_text(cut, &left, &f);
+    CHECK(left == 2 * YC_FENCE_RUN && strlen(cut) == left && cut[YC_FENCE_RUN - 1] == '<' && cut[YC_FENCE_RUN] == '>' && strlen(f.open) == YC_FENCE_RUN + 1 && strlen(f.close) == YC_FENCE_RUN + 1);
+    char words[] = "a <<< b\n==========================================================================\n", same[sizeof words];
+    memcpy(same, words, sizeof words);
+    left = sizeof words - 1;
+    yc_fence_text(words, &left, &f);
+    CHECK(left == sizeof words - 1 && !strcmp(words, same) && !strcmp(f.open, "<<<<") && !strcmp(f.close, ">>>>"));   /* other lines as they are */
+    free(s);
+    drop(ruled, 2);
 
     /* G23: edits and the plan in the ledger */
     yc_item done[3] = { item(IT_TOOL, "edit", "Edit src/a.c", NULL, TS_DONE), item(IT_PLAN, "[{\"content\":\"write tests\",\"status\":\"completed\"},"

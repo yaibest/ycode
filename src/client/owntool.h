@@ -19,6 +19,7 @@ enum {   /* the tools by what their rows are; the names are the core's (core/mcp
     YC_OWN_LOOK,   /* plan 26: agents sent to find something out (threads: their conversations, in the order asked) */
     YC_OWN_SSH_HOSTS, YC_OWN_SSH_EXEC, YC_OWN_SSH_WAIT, YC_OWN_SSH_INPUT, YC_OWN_SSH_STOP, YC_OWN_SSH_OUTPUT, YC_OWN_SSH_LIST,
     YC_OWN_SSH_DOWNLOAD, YC_OWN_SSH_UPLOAD,
+    YC_OWN_WORKLIST, YC_OWN_SET_WORK,   /* plan 30: the project's list of work */
     YC_OWN_AUTOS, YC_OWN_AUTO_NEW, YC_OWN_AUTO_CHANGE, YC_OWN_AUTO_DELETE, YC_OWN_ASK, YC_OWN_PURPOSE, YC_OWN_REMEMBER, YC_OWN_FORGET, YC_OWN_INTRO, YC_OWN_REPLY,   /* a bot's */
     YC_OWN_COUNT
 };
@@ -27,6 +28,8 @@ enum {   /* the tools by what their rows are; the names are the core's (core/mcp
 #define YC_OWN_SRV 24             /* a server's id and its NUL (core/ssh/ssh.h) */
 #define YC_OWN_ASKS 8              /* look_into's questions kept (its call takes no more) */
 #define YC_OWN_IDS 50             /* a list's threads kept; the rest counted (more) */
+#define YC_OWN_WORKS 20           /* items added to the list of work in a call (it takes no more changes: core/lead/lead.h YC_WORK_CHANGES), and ... */
+#define YC_OWN_WORK_NAME 60       /* ... bytes of each one's title */
 #define YC_OWN_JSON_MAX (4u << 10)   /* "own" at most: past it the core shortens the list, then leaves the name out */
 #define YC_OWN_INPUT_MAX (256u << 10)   /* arguments longer than this are not read (their row stays the plain one) */
 
@@ -41,7 +44,11 @@ typedef struct {
     char srv[YC_OWN_SRV];                    /* the server's id */
     char srvs[YC_OWN_IDS][YC_OWN_SRV];       /* ssh_hosts': more counts these too */
     int nsrvs;
-    int count;                    /* a folder's entries, -1 not said */
+    int count;                    /* a folder's entries, how many of what set_work did; -1 not said */
+    char did[8];                  /* set_work's, most of all: "add", "return", "pass", "again", "start", "change", "drop", "decide", or how the list goes on: "stop", "go", "hand", "auto"; more: other changes */
+    int64_t item;                 /* the item of the list of work it was about, the first when several */
+    struct { int64_t id; char name[YC_OWN_WORK_NAME + 1]; } works[YC_OWN_WORKS];   /* those it added */
+    int nworks;
     char name[YC_OWN_NAME + 1];   /* the thing's title when it was called */
     char asks[YC_OWN_ASKS][YC_OWN_NAME + 1];   /* look_into's questions, each one's first line; as many as nasks */
     int nasks;
@@ -73,7 +80,7 @@ void yc_own_project_read(const char *line, size_t n, yc_own_project *out);
 
 /* only which tool (YC_OWN_*, 0 not one of ycode's): kept with a row as its content comes, asked of it every frame */
 int yc_own_tool_of(const char *title, const char *detail);
-/* a row that is work handed to another conversation (a sub-agent: its text's kind; a thread started: own), a worktree made, or
- * a bot's automation or question (its detail says which one): a card, it stays in sight whatever is folded or left out around it */
+/* a row that is work handed to another conversation (a sub-agent: its text's kind; a thread started: own), a worktree made, what was
+ * put on the list of work, or a bot's automation or question (its detail says which one): it stays in sight whatever is folded or left out around it */
 bool yc_own_hands_out(const char *text, size_t n, int own, const char *detail);
 #endif

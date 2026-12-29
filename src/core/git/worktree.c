@@ -54,7 +54,9 @@ typedef struct {
     bool setup_wait, setup_failed;
     int slot;
     bool tool;                    /* plan 25 AW1: an agent asked for it: attached to its conversation, whose own folder stays */
-    bool setup_left;              /* ... run.json's setup is one the person has not agreed to: not run */
+    bool by_agent;                /* opts' "by": a conversation an agent or ycode started, its own (yc_new_thread) */
+    bool setup_left;              /* these two: run.json's setup is one the person has not agreed to: not run */
+    bool setup_done;              /* its task ran (setup_go) */
     int ncopied, nleft;           /* .worktreeinclude: files copied, left */
     bool env_left;                /* ignored .env files not copied */
 } wt_job;
@@ -75,6 +77,7 @@ static void read_opts(wt_job *j, const char *opts) {
     if (j->base == BASE_BRANCH) j->base_name = yb_strdup(ref);
     j->carry = yyjson_get_bool(yyjson_obj_get(o, "carry"));
     if (from && *from) j->from = yb_strdup(from);
+    j->by_agent = yyjson_is_str(yyjson_obj_get(o, "by"));
     const char *setup = yyjson_get_str(yyjson_obj_get(o, "setup"));
     yyjson_val *wait = yyjson_obj_get(o, "wait");
     if (setup && *setup && strlen(setup) < 1000) { j->setup = yb_strdup(setup); j->setup_wait = !yyjson_is_bool(wait) || yyjson_get_bool(wait); }
@@ -121,6 +124,7 @@ void yc_emit_worktree(yc_thread *t) {
     m->thread = t->id;
     m->i1 = t->wt_state;
     m->i2 = t->wt_merging;
+    m->ver = (uint64_t)t->wt_id;
     m->s1 = yb_strdup(t->wt_error);
     yc_emit(m);
 }
@@ -303,23 +307,28 @@ static void free_name(wt_job *j) {
     free(want);
 }
 
-/* an agent's: run.json's setup only when the person agreed to this very command before, in this project (the window asks,
- * then a worktree made with it has it in its row's options) */
+/* nobody was asked in the window: run.json's setup only when the person agreed to this very command before, in this project */
 static void agreed_setup(wt_job *j) {
     char *cmd = yc_run_setup(j->repo);
-    if (cmd && yc_store_wt_setup_agreed(j->project, cmd)) { j->setup = cmd; return; }
+    if (cmd && yc_store_consented(j->project, YC_CONSENT_SETUP, cmd)) { j->setup = cmd; return; }
     j->setup_left = cmd != NULL;
     free(cmd);
 }
 
-static void create_work(void *u) {
-    wt_job *j = u;
+/* NULL, or why nothing can start there: no repository, one with no commit, or git did not get to say */
+static char *no_start(const char *src) {
+    char *argv[] = { "git", "rev-parse", "--verify", "--quiet", "HEAD", NULL }, *out = NULL, *why = NULL;
+    const int rc = yb_run(src, argv, NULL, &out, 4096);
+    free(out);
+    if (rc == 1) return yb_strdup(YC_T("core-worktree-no-commit"));
+    if (rc == YB_RUN_CANCELLED || rc == YB_RUN_TIMEOUT) return yb_strdup(YC_T("core-worktree-cancelled"));
+    if (rc && !(why = yc_git_failure(src, rc))) why = yb_strdup(YC_T("core-not-git"));
+    return why;
+}
+
+static void make_it(wt_job *j) {
     const char *src = j->from ? j->from : j->repo;   /* where the start (HEAD) and the carried changes come from */
-    if (j->tool && !yc_git_ref_exists(src, "HEAD")) {   /* said apart: no repository, or one with no commit */
-        char *argv[] = { "git", "rev-parse", "--git-dir", NULL };
-        j->err = yb_strdup(yb_run(src, argv, NULL, NULL, 0) == 0 ? YC_T("core-worktree-no-commit") : YC_T("core-not-git"));
-        return;
-    }
+    if (j->tool && (j->err = no_start(src))) return;
     if (j->base == BASE_BRANCH) {
         j->oid = yc_git_resolve_commit(j->tool ? src : j->repo, j->base_name);   /* (an agent's words: HEAD~2 is its folder's) */
         if (j->oid) j->ref = !j->tool || names_branch(j->repo, j->base_name) ? yb_strdup(j->base_name) : NULL;
@@ -365,8 +374,14 @@ static void create_work(void *u) {
     if (j->carry) { char *del[] = { "git", "update-ref", "-d", j->carry_ref, NULL }; yb_run(j->repo, del, NULL, NULL, 0); }   /* used or not: gone */
     if (!j->err) copy_included(j, src);
     j->ok = !j->err;
-    if (j->ok && j->tool) agreed_setup(j);
-    if (j->ok && j->setup) j->setup_failed = !run_setup(j);   /* step 6: kept either way; a failure the card's */
+    if (j->ok && (j->tool || j->by_agent)) agreed_setup(j);
+}
+
+static void create_work(void *u) {
+    wt_job *j = u;
+    make_it(j);
+    /* stopped on the way: every git after that fails too, and what it looks like then (no such branch, no commit) is not why */
+    if (j->err && yb_cancel_is_set(yb_run_limits_now().cancel)) yb_replace(&j->err, YC_T("core-worktree-cancelled"));
 }
 
 /* made, a thread's own (its start): the thread told, its first message let go */
@@ -391,6 +406,8 @@ static void made_own(wt_job *j, yc_thread *t) {
             return;
         }
         if (j->setup) { char *n = yc_t(j->setup_failed ? "core-worktree-setup-failed-on" : "core-worktree-setup-done", j->setup, NULL); yc_add_note(t, IT_INFO, n); free(n); }
+        else if (j->setup_left) yc_add_note(t, IT_INFO, YC_T("core-worktree-setup-left"));
+        t->wt_setup = j->setup_left ? YC_SETUP_LEFT : !j->setup ? YC_SETUP_NONE : j->setup_failed ? YC_SETUP_FAILED : YC_SETUP_RAN;
         set_state(t, YC_WT_READY, NULL);
         yc_emit_thread(t);   /* its folder is there now: the files, the terminal */
         yc_wt_settled(t, true);
@@ -408,22 +425,33 @@ static void made_attached(const wt_job *j) {
     tell_asker(j, NULL);
 }
 
+static void setup_go(wt_job *j);
+
 static void create_after(void *u, bool ran) {
     wt_job *j = u;
     yc_thread *t = yc_thread_get(j->thread);
-    if (ran && j->ok && j->tool && t && yc_tree_how(yc_tree_get(j->wt), t->id)) {
-        made_attached(j);
-        job_free(j);
-        return;
-    }
-    if (ran && j->ok && t && t->wt_id == j->wt && t->wt_state == YC_WT_PREPARING) {
-        made_own(j, t);
+    bool wanted = ran && j->ok && t && (j->tool ? yc_tree_how(yc_tree_get(j->wt), t->id) != 0 : t->wt_id == j->wt && t->wt_state == YC_WT_PREPARING);
+    if (wanted && j->setup && !j->setup_done) { setup_go(j); return; }
+    if (wanted) {
+        if (j->tool) made_attached(j); else made_own(j, t);
         job_free(j);
         return;
     }
     /* failed, cancelled, timed out, or the thread went meanwhile: back to nothing */
     if (!j->err && ran && !j->ok) j->err = yb_strdup(YC_T("core-worktree-cancelled"));
     rollback(j);
+}
+
+/* step 6: git has made it, now its setup, minutes maybe: a task of its own on RUN, so that the repository's git (a checkpoint
+ * of the project's folder waits for the same serial key) goes on meanwhile. Kept either way: a failure is the card's. Its key
+ * the worktree's: a cancel stops it as it stops git. An agent's leaves a place of the lane to what the person waits for */
+static void first_setup(void *u) { wt_job *j = u; j->setup_done = true; j->setup_failed = !run_setup(j); }
+static void setup_go(wt_job *j) {
+    char *key = cancel_key(j->wt);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_RUN, .prio = j->tool || j->by_agent ? YC_PRIO_BACKGROUND : YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .key = key,
+                              .seconds = WT_ADD_SECONDS },
+             first_setup, create_after, j);
+    free(key);
 }
 
 /* one to be made in p for t: what every one has, whoever asked */
@@ -470,6 +498,7 @@ static void start(yc_thread *t, yc_project *p, const char *opts, const char *mes
     }
     j->wt = yc_store_wt_add(p->id, j->path, j->branch, YC_WT_PREPARING);
     yc_store_wt_set_opts(j->wt, opts);
+    if (j->setup) yc_store_consent(p->id, YC_CONSENT_SETUP, j->setup);   /* (the window asked: the ones agents make run it too from now on) */
     t->wt_id = j->wt;
     yc_store_set_thread_wt(t->id, j->wt);
     yb_replace(&t->worktree, j->path);
@@ -712,7 +741,7 @@ bool yc_wt_tree_back(yc_thread *t, int64_t id, int what, bool with_changes) {
     return w->busy = back_start(t, id, id, w->path, what, with_changes);
 }
 
-/* step 6: the setup again (its worktree there), on the GIT lane */
+/* step 6: the setup again (its worktree there) */
 static void setup_work(void *u) { wt_job *j = u; j->setup_failed = !run_setup(j); }
 static void setup_after(void *u, bool ran) {
     wt_job *j = u;
@@ -741,7 +770,7 @@ void yc_wt_command(yc_thread *t, int what) {
         j->branch = yb_strdup(t->branch ? t->branch : "");
         j->slot = 1;
         set_state(t, YC_WT_PREPARING, NULL);
-        yb_sched(&(yb_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .seconds = WT_ADD_SECONDS }, setup_work, setup_after, j);
+        yb_sched(&(yb_task_opts){ .lane = YC_LANE_RUN, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .seconds = WT_ADD_SECONDS }, setup_work, setup_after, j);
         return;
     }
     if (what == YC_WT_RECREATE && t->wt_state == YC_WT_MISSING) { recreate(t); return; }

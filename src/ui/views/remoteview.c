@@ -314,7 +314,9 @@ void ui_remote_page(cui_ctx *ui) {
                     if (kit_menu_item(ui, TR(remote_grade_full), .checked = scope != YC_SCOPE_VIEW)) home_cmd(CMD_DEVICE, YC_DEVICE_SCOPE, 0, key);
                     if (kit_menu_item(ui, TR(remote_grade_view), .checked = scope == YC_SCOPE_VIEW)) home_cmd(CMD_DEVICE, YC_DEVICE_SCOPE, YC_SCOPE_VIEW, key);
                 }
-                if (kit_link(ui, "revoke", TR(remote_device_revoke))) home_cmd(CMD_DEVICE, YC_DEVICE_REVOKE, 0, key);
+                if (kit_link(ui, "revoke", TR(remote_device_revoke))) cui_popover_open(ui, "revoke-ask");
+                if (kit_confirm(ui, "revoke-ask", .title = TRS(remote_device_revoke_title, TS("name", name && *name ? name : key)), .description = TR(remote_device_revoke_desc), .action = TR(remote_device_revoke)))
+                    home_cmd(CMD_DEVICE, YC_DEVICE_REVOKE, 0, key);
             } else if (kit_link(ui, "forget", TR(remote_device_forget))) home_cmd(CMD_DEVICE, YC_DEVICE_FORGET, 0, key);
             kit_setting_end(ui);
             cui_pop_id(ui);

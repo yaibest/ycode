@@ -21,7 +21,7 @@
 - **数据**：`<数据目录>/roles.json`（0600，可以手改），`{"roles": [...], "agents": {"<agent>": {"skill", "callable"}}}`。`core/agent/roles_json.c` 解析和写出（纯函数，`fuzz_roles`：解析任何字节，读出来的守规则，写出再读回一样）：id 是字母、数字、连字符，最长 32；名字不能空、不能有换行和 `/ . \ : @ "`，最长 64；背景最长 16 KB、擅长最长 200 字，超出的整个角色不收并说明原因（消息 id 一行一个，弹成提示）；同一个 id 第二次出现的不要；空字符串等于没设；最多 64 个。`agents` 里是隐含角色（每个 agent 本身）的“擅长”和“可以被派活”。
 - **core**（`core/agent/roles.c`）：启动时读一次（读坏了保留原来的并提示）；`RK_ROLES` 从内存算（`_now`），形状和文件一样；`CMD_ROLE`：`YC_ROLE_SET`（blob 是一个角色的 JSON 对象，同 id 替换，名字不分大小写不能重）、`YC_ROLE_DELETE`、`YC_ROLE_AGENT`（某个 agent 的擅长和开关）、`YC_ROLE_BOT_AGENT`（bot 页标题栏的选择：s1 bot、s2 agent；换了 agent 就清掉它的模型、强度、速度）。写文件在 IO 车道上（同一个串行键，按顺序，先写临时文件再改名）。角色是引用：改了下次启动会话时生效。
 - **线程的角色**：schema 21 给 threads 加 `role`；`EV_THREAD` 的 blob 带它，UI 的 `ui_thread.role`。新会话：草稿的选择里有 `"role"` 时，core 用这个角色的 agent，起始选项（模型、强度、速度）垫在草稿自己的选择下面（`yc_role_want`）。换人：`CMD_SET_AGENT` 的 agent 可以是 `role:<id>`；没说过话的会话直接换，说过话的照 G20 在下一条消息时换；续接身份变成“续接身份 + `#` + 角色”（没有角色时和原来一样，以前停放的会话还认得），同一个档案换角色就是换一个会话（J3）。
-- **背景交给 agent**（J2）：Claude Code 用 `--append-system-prompt-file <数据目录>/run/role-<线程>.md`（0600，每次启动重写，续接时用的也是新的；和 MCP 的配置文件一样在 loop 上写，最多 16 KB）；Codex 是 `thread/start` 和 `thread/resume` 的 `developerInstructions`；ACP 没有系统提示，新会话（`session/new`）的第一条消息前面加 `[ycode role: 名字]\n背景\n[/ycode role]\n\n`。
+- **背景交给 agent**（J2）：Claude Code 用 `--append-system-prompt-file <数据目录>/run/role-<线程>.md`（0600，每次启动重写；续接的会话看到的还是开头那份，改了的背景另外放进下一条消息，见 [agents-session.md](agents-session.md) 的“会话被告诉过什么”；和 MCP 的配置文件一样在 loop 上写，最多 16 KB）；Codex 是 `thread/start` 和 `thread/resume` 的 `developerInstructions`；ACP 没有系统提示，新会话（`session/new`）的第一条消息前面加 `[ycode role: 名字]\n背景\n[/ycode role]\n\n`。
 - **界面**：设置的“角色”页（`views/roles.c`）：每个角色一行（agent 的名字、编辑、删除）、“添加角色…”打开对话框（名字、agent、模型、强度、最多允许、背景、擅长、四个开关）；下面一节“作为角色的 agent”，每个 agent 一个擅长的输入框（离开或回车时存）和“别人可以把活派给它”。**和设计的不同**：agent 的擅长和开关放在角色页而不是 Agent 页，两样东西在一处。输入框的 agent 选择块（草稿和说过话的会话的切换菜单）在 agent 下面列出角色，选了角色时块上显示角色的名字。
 - 自测 ROLES（截图 `roles`）：存一个跑在 mock 上的角色，以它开一个会话：会话的 `role` 是它，mock 收到的第一条消息前面是背景。mock_acp 选回答方式前先去掉这段。单元测试 `test_roles`。
 
@@ -42,7 +42,7 @@
 - **两个新工具**（J16，`mcp.c`）：`send_to_thread(thread_id, message, steer)`（经 `cmd_message`：空闲马上开始，在跑就排队或插话；ACP 插不了话时排队并在答复里说明）、`stop_thread(thread_id)`（同停止）；只对自己驱动的会话，别的拒绝。`list_threads` 里标“(you drive it)”。`start_thread` 的说明里写明它由你驱动。
 - **来回的上限**（J17）：每个派出的会话记 `driven_turns`（内存里），`send_to_thread` 一次加一；到 10 次拒绝，主会话里加一条说明（`core-driven-cap`）；人在主会话里发消息时它驱动的会话全部清零。
 - **接管**（J18）：`CMD_TAKEOVER` 清掉 `driven`、不再报告（`report_quiet`），主 agent 收到最后一条报告“The person took over thread N…”。
-- **“等你”冒泡和会话列表**（J18、J19）：`EV_SUMMARY` 的 `base` 带上它驱动的会话里在等人的（0–15 位）、在跑的（16–31）、全部（32–47），子会话的摘要变了就再发一次主会话的。会话列表里派出去的会话不占行（`listed()`），主会话那一行的时间换成“N 个在跑”或“派出 N 个”，子会话等人时主会话那一行也算“等你”；侧栏的计数不重复算。
+- **“等你”冒泡和会话列表**（J18、J19）：`EV_SUMMARY` 的 `base` 带上它驱动的会话里在等人的（0–15 位）、在跑的（16–31）、全部（32–47），子会话的摘要变了就再发一次主会话的。会话列表里派出去的会话不占行（`listed()`），主会话那一行的时间换成“N 个在跑”或“派出 N 个”，子会话等人时主会话那一行也算“等你”；侧栏的计数不重复算。做清单上的事的会话（第 30 批，`ui_thread.work`）不数在这几个数里，也不在下面的面板列表和输入框上面那一条里：它们怎么样由清单说，主会话那一行写的是清单的数（`docs/ui.md` 的“清单的界面”）。
 - 自测 DRIVEN（截图 `driven`）：mock Claude 的“drive it”：`start_thread` 一个（它的任务要批准，所以在等人）、`send_to_thread` 再派一轮（排队）、对不是自己驱动的会话被拒、`list_threads` 里有标记；子会话不占行、人发的消息被拒、主会话的“等你”计数、接管后主 agent 收到报告。
 
 - **卡片和侧栏面板**（J19，12-01 补上）：主会话里 `start_thread` 的工具行（答复里的 “Started thread N”）画成一行卡片：“已派出 · 它的标题”，右边“等你”或“N 轮”，图标的颜色跟着它的状态（在跑时文字有扫光）；点一下在右侧打开它（`sub_view`，原生子 agent 的同一个面板：完整对话、只读，审批卡片能点），面板底部是“由 X 调度”和“接管”（面板里不再有“打开它”）。mock Claude 的 “drive it” 也像真的 Claude Code 一样把这次调用画成工具行和结果。自测 DRIVEN 断言了卡片和面板（截图 `driven-panel`，1100×600 里看过）。 2026-12-23（第 25 批）起卡片改画状态、分支、文件数和“看改动”“停止”，不再折进一组，见 `docs/ui.md` 的“YCode 自己的工具的行”。
@@ -109,7 +109,7 @@
 ## agent 之间的消息按卡片显示（J60a，第 12 批第 2 步，2026-12-05）
 
 - **core 存结构**：一条来自别的会话的消息，在用户条目的 `input` 里放一个卡片数组（JSON，`core.c` 的 `yc_card_json`）：`kind`（`report` 报告、`task` 任务、`more` 追加的指令、`taken` 人接管了）、来自哪个会话（`thread`、`title`、`role`、`agent`）、那边生效的模型和思考（取自 `config_now`，J59）、上下文（`used` / `size`）；报告还有结束方式（`end`：done / error / stopped / waiting）、这一轮用时（`secs`，`state.c` 结束一轮时记在 `last_turn_secs`）、工作树和分支（只在它有自己的工作树时写）、改过的文件数；`ended` 是 core 的时间；`body_at` / `body_len` 是正文（子会话最后一段回复，或任务原文）在条目文字里的位置，截断时 `cut` 是原长。正文不另存一份。
-  - 报告：`mcp.c` 的 `report()` 交出回复在它文字里的位置和文件数，`yc_queue_report(t, text, &card)` 合并时把后来的卡片接在数组后面、`body_at` 加上前面文字的长度。任务：`yc_new_thread` 用发起者做卡片；追加的指令：`yc_driven_send`；人接管：`take_over`。经 `msg_cards`（和 `msg_from` 一样的静态量）进队列条目的 `cards`，出队时 `cmd_prompt` 把它放进用户条目的 `input`（有附件时不放：两者不会同时有）。
+  - 报告：`mcp.c` 的 `report()` 交出回复在它文字里的位置和文件数，`yc_queue_report(t, text, &card)` 合并时把后来的卡片接在数组后面、`body_at` 加上前面文字的长度。任务：`yc_new_thread` 用发起者做卡片；追加的指令：`yc_driven_send`；人接管：`take_over`。经 `msg_cards`（和 `msg_from` 一样的静态量）进队列条目的 `cards`，出队时 `cmd_prompt` 把它放进用户条目的 `input`（有附件时不放：两者不会同时有）；插进正在跑的那一轮的，放进 `IT_STEER` 条目的 `input`（2026-12-28）。
   - 队列存盘时带上 `cards` 和 `reports`（之前重启后报告变成普通消息、不再合并；`notify` 等其余的链状态留给 J56）。
 - **界面**（`views/msgcard.c`，读卡片在 `client/msgcard.c`（窗口和手机共用），纯函数，`fuzz_msgcard`）：`chat.c` 画用户条目前先问 `ui_msgcard_item`，有卡片就不画人的气泡。每张卡片：
   - 头一行（窄时换行，不挤出去）：角色的头像或 agent 的标志和名字（任务、追加的指令写“来自 X”），种类，结束方式（完成绿、出错红、在等你黄），模型 · 思考，用时，上下文（`kit_count_text`）；

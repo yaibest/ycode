@@ -83,7 +83,10 @@ R1_EXCEPTIONS=(
     src/ui/test/bottests_look.c # ... what the mock wrote down
     src/ui/test/introtests.c # self tests
     src/ui/test/grouptests.c # self tests
+    src/ui/test/leadtests.c  # ... what the mock wrote down
+    src/ui/test/knowtests.c  # ... what the mock wrote down
     src/ui/test/bench.c      # benchmarks
+    src/ui/test/asktests.c   # a self test: what a form wrote into the data folder
     src/ui/test/mdlivetest.c # a self test: another program writing the file, the texts it walks through
     src/ui/test/record.c     # recording a video: frames to a FIFO or file, its size beside it (not the project's files)
 )

@@ -40,6 +40,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     /* translation-send.md TS3, TS6: the bytes as a message to send (any language's script), and as an item's detail */
     static const char *const langs[] = { "en", "zh-CN", "ja", "ko", "ru", "xx" };
     (void)yc_send_needs_translation(langs[size % 6], s, size);
+    const char *seen = yc_lang_seen(s, size);   /* (a language it names is one whose letters are there) */
+    if (seen && yc_send_needs_translation(!strcmp(seen, "Chinese") ? "zh" : !strcmp(seen, "Korean") ? "ko" : "ja", s, size)) abort();
     char *text = NULL;
     int st = yc_send_state(s, size, &text);
     if (st < -1 || st > YC_SEND_ORIGINAL || (text && st != YC_SEND_DONE)) abort();

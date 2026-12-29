@@ -153,6 +153,7 @@ core-unreadable = 无法读取这个文件。
 core-link-broken = 这个符号链接指向的东西不存在。
 core-image-unsupported = 这里只能显示 PNG 和 JPEG 图片。
 core-image-too-large = 图片太大，无法显示。
+core-image-broken = 图片已损坏，或者太大显示不了。
 core-write-failed = 无法写入 { $a }。
 core-write-failed-why = 无法写入 { $a }：{ $b }。
 core-not-git = 不是 git 仓库，或者没有安装 git。
@@ -309,6 +310,7 @@ core-image-fetch-failed = 图片取不下来。
 core-run-bad-worktree = .ycode/run.json 里的 "worktree" 应该是一个对象，带 "setup"（一条命令）和 "wait"（true 或 false）。
 core-worktree-setup-done = 工作树的 setup 已运行：{ $a }
 core-worktree-setup-failed-on = 工作树的 setup 失败了（agent 照常开始）：{ $a }
+core-worktree-setup-left = 这个项目给新工作树写了 setup 命令，这里没有运行：你还没有同意过它。你自己开一个用新工作树的会话时，YCode 会问你。
 core-worktree-busy = 有会话正在那个工作树里工作，没有删除。
 core-roles-unreadable = roles.json 读不了：保留原来的 bot。
 core-roles-save-failed = bot 没能保存。
@@ -540,3 +542,15 @@ core-bot-skill-why-taken = 你已经给它装了同名的技能。
 core-bot-skill-why-full = 它已经有 32 个技能了。
 core-bot-look-title = 看一看
 core-bot-look-unread = 它说的话读不出建议。
+
+## 项目的清单（core/lead/）：一件事为什么停住
+
+core-work-no-project = 它的项目已经不在 YCode 里了。
+core-work-no-agent = 要做它的 agent 或角色已经不在了。换一个，再重新开始。
+core-work-lost = 做它的会话被删掉了。
+core-work-no-folder = 它的工作树文件夹不见了。
+core-work-stopped = 主会话把它停下了。
+core-work-cut = 做到一半时 YCode 退出了，之后没有自己接着做下去。
+core-work-failed = 它出错结束了，没有说是什么错。
+core-work-unread = 读不出清单。
+core-work-handed = 已经交给主会话：清单上的第 { $a } 件。由另一个会话在新的工作树里从这里接着做。

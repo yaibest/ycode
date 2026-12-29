@@ -26,4 +26,8 @@ bool yc_wt_cmd_about(const char *cmd, size_t n);   /* ... has "worktree" at all:
 /* path is in the folder `dir` (or is it); neither with a slash at its end */
 bool yc_wt_within(const char *path, const char *dir);
 
+/* the files text names as they are seen from the worktree `dir`: its folder taken off their paths ("./" it itself), written whole or, NULL
+ * for not, as `rel`, from the project's folder. NULL: none of them is in it. malloc'd */
+char *yc_wt_seen_from(const char *text, const char *dir, const char *rel);
+
 #endif

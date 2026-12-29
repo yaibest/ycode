@@ -3,8 +3,10 @@
  * loop. Installed once, before a driver starts (core.c). */
 #include "core/core_internal.h"
 #include "core/agent/errand.h"
+#include "core/mcp/leadtool.h"
 #include "core/mcp/mcp.h"
 #include "core/git/wttrees.h"
+#include "core/lead/leads.h"
 
 /* the values both sides use: YAgent's are ycode's */
 typedef char yc_yahost_values_match[(YA_TS_PENDING == TS_PENDING && YA_TS_RUNNING == TS_RUNNING && YA_TS_DONE == TS_DONE && YA_TS_FAILED == TS_FAILED
@@ -17,10 +19,16 @@ typedef char yc_yahost_values_match[(YA_TS_PENDING == TS_PENDING && YA_TS_RUNNIN
 static bool quitting(void) { return CORE.quitting; }
 static const char *answer_reason(void) { return yc_answer_reason; }
 static bool own_tools(void) { return yc_setting_bool("agents.ycodeTools", true); }   /* (PREF_AGENT_TOOLS) */
-static bool own_tool(const ya_conv *t, const char *name) { (void)t; return yc_srvtool_is(name); }   /* plan 22: the core asks the person itself (ssh/srvperm.c) */
+/* not asked about by the agent: the core asks the person itself (plan 22, ssh/srvperm.c), or it is the main conversation's own list (plan 30) */
+static bool own_tool(const ya_conv *t, const char *name) { return yc_srvtool_is(name) || yc_leadtool_unasked(t, name); }
 
 /* a thread's fields (the driver reads them as they are; writes only drv, session, resume_at) */
 #define TH(t) ((yc_thread *)(t))
+static char **agent_env(const yc_agent *a, const ya_conv *t, char **extra, char **err) {
+    char **env = yc_agent_env(a, extra, err);
+    if (t) TH(t)->no_push = yc_lead_no_push(t);   /* plan 30 */
+    return env && t && TH(t)->no_push ? yc_lead_no_push_env(env) : env;
+}
 static void **c_drv(const ya_conv *t) { return &TH(t)->drv; }
 static char **c_session(const ya_conv *t) { return &TH(t)->session; }
 static char **c_resume_at(const ya_conv *t) { return &TH(t)->resume_at; }
@@ -62,7 +70,7 @@ void yc_yahost_install(void) {
         .add_note = yc_add_note,
         .agent_argv = yc_agent_argv,
         .agent_codex_args = yc_agent_codex_args,
-        .agent_env = yc_agent_env,
+        .agent_env = agent_env,
         .agent_full_arg = yc_agent_full_arg,
         .agent_find = yc_agent_find,
         .agent_gone = yc_agent_gone,
@@ -127,6 +135,7 @@ void yc_yahost_install(void) {
         .save_resume = yc_save_resume,
         .save_thread = yc_save_thread,
         .session_instructions = yc_session_instructions,
+        .instructed = yc_knows_instructed,
         .session_lost = yc_session_lost,
         .setting_bool = yc_setting_bool,
         .skill_report_add = yc_skill_report_add,

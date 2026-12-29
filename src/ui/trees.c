@@ -58,6 +58,15 @@ const ui_tree *model_tree_at(const ui_thread *t) {
     return NULL;
 }
 
+const ui_tree *model_tree_own(const ui_thread *t) {
+    static ui_tree own;
+    const char *path = t && t->wt_id && t->wt_state == YC_WT_READY ? model_root_path(t->root) : NULL;
+    if (!path) return NULL;
+    own = (ui_tree){ .id = t->wt_id, .root = t->root, .state = YC_WT_READY, .managed = true, .merging = t->wt_merging,
+                     .path = (char *)path, .branch = t->branch ? t->branch : (char *)"", .base = (char *)"" };
+    return &own;
+}
+
 int model_trees_there(const ui_thread *t) {
     int n = 0;
     for (int i = 0; i < t->ntrees; i++) n += t->trees[i].state != YC_WT_DELETED;

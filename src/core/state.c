@@ -12,6 +12,7 @@
 #include "core/res.h"
 #include "proto/items.h"
 #include "core/lanes.h"
+#include "core/lead/leads.h"
 #include "core/store.h"
 #include "core/git/turnfolders.h"
 #include "core/git/wttrees.h"
@@ -65,7 +66,7 @@ bool yc_root_in_use(int64_t id) {
 
 void yc_emit(yc_msg *m) {
     switch (m->kind) {   /* batch 14 D1: a thread changed: its project's EV_PROJECT_SUMMARY counted again at the end of this turn */
-    case EV_THREAD: case EV_THREAD_GONE: yc_project_dirty(m->project); break;
+    case EV_THREAD: case EV_THREAD_GONE: case EV_LEAD: yc_project_dirty(m->project); break;
     case EV_STATUS: case EV_SUMMARY: { yc_thread *t = yc_thread_get(m->thread); if (t) yc_project_dirty(t->project); break; }
     default: break;
     }
@@ -138,10 +139,13 @@ void yc_emit_thread(yc_thread *t) {
     m->ver = (uint64_t)(t->parent > 0 ? t->parent : 0);
     m->seq = t->parent_seq;
     m->base = (uint64_t)(t->origin > 0 ? t->origin : 0);   /* G44: the thread that started it */
-    /* batch 8: blob "role \x1f driver": the role it runs as ("" none), the thread that drives it (J15; none: nothing after) */
-    if (t->role || t->driven || t->taken) {   /* J53: "role \x1f driver \x1f the one it can be given back to" when taken over */
-        m->blob = t->taken && t->origin > 0 ? yb_printf("%s\x1f" "0\x1f%lld", t->role ? t->role : "", (long long)t->origin)
-                : t->driven ? yb_printf("%s\x1f%lld", t->role ? t->role : "", (long long)t->driven) : yb_strdup(t->role);
+    const int64_t back = t->taken && t->origin > 0 ? t->origin : 0;
+    if (t->role || t->driven || back || t->work) {   /* (msg.h: what is after the last that is there is left out) */
+        const char *role = t->role ? t->role : "";
+        const long long by = back ? 0 : (long long)t->driven;
+        m->blob = t->work ? yb_printf("%s\x1f%lld\x1f%lld\x1f%lld", role, by, (long long)back, (long long)t->work)
+                : back ? yb_printf("%s\x1f" "0\x1f%lld", role, (long long)back)
+                : t->driven ? yb_printf("%s\x1f%lld", role, by) : yb_strdup(role);
         m->nblob = strlen(m->blob);
     }
     yc_emit(m);
@@ -456,6 +460,7 @@ static char *summary_tasks(yc_thread *t) {
 
 void yc_emit_summary(yc_thread *t) {
     yc_bot_summary_changed(t);   /* (a bot's home: its "waiting for you" again) */
+    yc_lead_changed(t);   /* plan 30: the item it does */
     yc_msg *m = yc_msg_new(EV_SUMMARY);
     m->thread = t->id;
     m->i1 = t->pending;
@@ -482,6 +487,7 @@ void yc_emit_summary(yc_thread *t) {
         m->base = (waiting & 0xffff) | ((running & 0xffff) << 16) | ((all & 0xffff) << 32);
     }
     if (t->turn > t->seen_turn) m->base |= YC_SUMMARY_UNSEEN;
+    if (yc_lead_tells(t)) m->base |= YC_SUMMARY_LISTED;   /* plan 30: its item's to tell of */
     if (t->auto_approve) m->base |= YC_SUMMARY_AUTO;   /* batch 15 AA: its switch, and how many it answered */
     m->base |= (uint64_t)(t->auto_approved < YC_SUMMARY_AUTO_MAX ? t->auto_approved : YC_SUMMARY_AUTO_MAX) << YC_SUMMARY_AUTO_SHIFT;   /* 12-11: to review, an error not seen (the UI's ui_thread_to_review) */
     if (ask) {
@@ -543,6 +549,7 @@ yc_thread *yc_thread_alloc(int64_t id, int64_t project) {
     t->revert_turn = -1;    /* no rollback asked */
     t->next_seq = 1;
     t->loaded = true;   /* a new thread has all its items: none; one from the database is not */
+    t->unwatched_since = yb_now();
     t->items_ver = 1;
     t->spent = t->turn_spent = YC_SPENT_NONE;   /* J54: nothing spent, no money said */
     t->chain_saved = -1;
@@ -583,7 +590,8 @@ void yc_thread_free(yc_thread *t) {
     yc_bg_free(t);
     for (int i = 0; i < t->nitems; i++) item_free(&t->items[i]);
     free(t->items);
-    free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree); free(t->mem_seen); free(t->skills_seen); free(t->group_seen);
+    free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree); free(t->list_seen);
+    yc_knows_free(t);
     free(t->config_json);
     free(t->parked);
     free(t->want_config);
@@ -830,15 +838,14 @@ void yc_flush_all(void) {
     /* the items of threads nobody looks at go from memory a while after (all written now) */
     double now = yb_now();
     for (yc_thread *t = CORE.threads; t; t = t->next)
-        if (t->loaded && t->id > 0 && t->nitems && !t->items_watched && !t->drv && !t->deferred && t->unwatched_since > 0 && t->dirty_from < 0 &&
+        if (t->loaded && t->id > 0 && t->nitems && !t->items_watched && !t->drv && !t->deferred && !t->limit_until && t->unwatched_since > 0 && t->dirty_from < 0 &&
             now - t->unwatched_since > YC_UNLOAD_SECONDS && (t->status == TH_IDLE || t->status == TH_ERROR)) {
             for (int i = 0; i < t->nitems; i++) item_free(&t->items[i]);
             free(t->items);
             t->items = NULL;
             t->nitems = t->cap = 0;
             t->loaded = false;
-            yc_bot_memory_seen(t, NULL);   /* (no session: the next one is given its memory whole) */
-            yb_replace(&t->skills_seen, NULL);
+            yc_knows_free(t);
             /* the index and the pages come from the database now, whose items' versions are 0: a UI that holds the index
              * of memory (versions above 0) must not be told RES_SAME, or every page it asks the database for is older
              * than its entries (model.c page_fill) and never fills in */
@@ -852,6 +859,9 @@ static void close_streams(yc_thread *t) { t->text_seq = t->thought_seq = -1; }
 
 void yc_ev_session(yc_thread *t, const char *session_id) {
     if (!session_id) return;
+    const bool other = t->session && strcmp(t->session, session_id);
+    if (other) yc_lead_unseen(t);   /* (Claude Code's /clear) */
+    yc_knows_session(t, other);
     yb_replace(&t->session, session_id);
     yc_save_thread(t);
 }
@@ -866,7 +876,9 @@ char *yc_session_lost(yc_thread *t, const char *note) {
     yc_save_thread(t);
     int user = -1;   /* the message being sent: the last one of the user's */
     for (int i = t->nitems - 1; i >= 0 && user < 0; i--) if (t->items[i].kind == IT_USER) user = i;
-    char *msg = yb_strdup(user >= 0 && t->items[user].text.p ? t->items[user].text.p : "");
+    const bool report = user >= 0 && t->items[user].title && !strcmp(t->items[user].title, "report");
+    const char *part = user < 0 || report ? NULL : yc_lead_reminder(t);   /* plan 30: before the words, as core.c prompt_to_agent */
+    char *msg = yb_printf("%s%s", part ? part : "", user >= 0 && t->items[user].text.p ? t->items[user].text.p : "");
     int window = 0;   /* G25: the same agent: its window as it last said ("used size\tcost") */
     if (t->usage) sscanf(t->usage, "%*d %d", &window);
     yc_handoff_opts ho = { .message = msg, .budget = yc_handoff_budget(window, strlen(msg)), .thread_id = t->id };
@@ -875,6 +887,8 @@ char *yc_session_lost(yc_thread *t, const char *note) {
     yc_add_note(t, IT_INFO, note);
     t->handoff_from = 0;
     t->handoff_sent = true;
+    char *list = t->status == TH_RUNNING || t->status == TH_STARTING ? yc_lead_delta(t) : NULL;   /* plan 30: the message had what the old one was to be told; the new one has seen no list. (Stopped meanwhile: this goes nowhere) */
+    if (list) { char *with = yb_printf("%s%s", list, text); free(text); free(list); text = with; }
     return text;
 }
 
@@ -1713,6 +1727,7 @@ void yc_ev_compact(yc_thread *t, int state, const char *trigger, int before, int
     it->text.len = 0;
     yb_buf_puts(&it->text, line);
     it->status = state == 0 ? TS_RUNNING : state == 1 ? TS_DONE : TS_FAILED;
+    if (state == 1) { yc_lead_unseen(t); yc_knows_compacted(t); }   /* told again with its next message: the list, whole; what its instructions do not say */
     yc_item_emit(t, it);
 }
 
@@ -1739,6 +1754,7 @@ void yc_ev_turn_unasked(yc_thread *t) {
     if (!t->parent && t->id > 0) { t->turn_open = t->turn > 0 ? t->turn : 1; yc_store_set_turn_open(t->id, t->turn_open); }   /* J50 */
     t->turn_spent = YC_SPENT_NONE;   /* J54: from here */
     yc_autos_turn_began(t);   /* J51 */
+    yc_lead_turn_began(t, false, NULL);   /* plan 30 */
 }
 
 void yc_agent_stop(yc_thread *t) {
@@ -1806,8 +1822,16 @@ void yc_ev_account_stop(yc_thread *t, const char *why) {
     }
 }
 
+/* nothing came from the agent since the last message: it may never have got that, nor what went before it */
+static bool never_heard(const yc_thread *t) {
+    int i = t->nitems - 1;
+    while (i >= 0 && t->items[i].kind == IT_INFO) i--;
+    return i >= 0 && t->items[i].kind == IT_USER;
+}
+
 void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     if (t->errand) { yc_errand_ended(t, stop, error); return; }
+    if ((error || (stop && !strcmp(stop, "cancelled"))) && never_heard(t)) { yc_lead_unseen(t); yc_knows_unheard(t); }
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     if (t->nnamed) yc_named_turn_ended(t);   /* J12: a named role it did not send work to: said */
     yc_autos_turn_ended(t, stop, error);   /* an automation's run: done or failed */
@@ -1886,6 +1910,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     yc_set_status(t, error ? TH_ERROR : TH_IDLE);
     yc_queue_turn_ended(t, !error && (!stop || strcmp(stop, "cancelled")));   /* the next message waiting, or held */
     t->last_end = error ? YC_END_ERROR : stop && !strcmp(stop, "cancelled") ? YC_END_STOPPED : YC_END_DONE;
+    yc_lead_turn_ended(t);   /* plan 30 */
     yc_owncall_turn_ended(t);
     yc_mcp_turn_ended(t);   /* an agent waiting for this thread (wait_thread) answered; else its origin told (G41) */
 }
@@ -1994,6 +2019,19 @@ static void load_work(void *u) {
     j->ok = yc_store_read_items(j->thread, load_row, j);
 }
 
+void yc_items_free(yc_item *items, int n) {
+    for (int i = 0; i < n; i++) item_free(&items[i]);
+    free(items);
+}
+
+bool yc_items_read(int64_t thread, yc_item **items, int *n) {
+    load_job j = { .thread = thread };
+    const bool ok = yc_store_read_items(thread, load_row, &j);
+    *items = j.items;
+    *n = j.n;
+    return ok;
+}
+
 static void send_snapshot(yc_thread *t, uint64_t have);
 
 /* what was open when the app last quit cannot go on: a permission asked then has expired, a tool
@@ -2010,6 +2048,7 @@ static void install(yc_thread *t, yc_item *items, int n) {
     t->items = items;
     t->nitems = t->cap = n;
     t->loaded = true;
+    if (!t->items_watched) t->unwatched_since = yb_now();   /* (read for a command: here as long as after a window let go of them) */
     /* the items are the truth: the row's counts follow them (a row written by an older ycode, or by hand) */
     int users = 0;
     for (int i = 0; i < n; i++) users += items[i].kind == IT_USER;
@@ -2037,8 +2076,7 @@ static void install(yc_thread *t, yc_item *items, int n) {
 }
 
 static void load_free(load_job *j) {
-    for (int i = 0; i < j->n; i++) item_free(&j->items[i]);
-    free(j->items);
+    yc_items_free(j->items, j->n);
     free(j);
 }
 

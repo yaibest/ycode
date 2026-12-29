@@ -1,0 +1,816 @@
+/* The list itself (lead_internal.h): what is for the person first, as cards; what is to look at; what is done and not in the main branch; then what is being
+ * done, what is next in its order (dragged to another place), what an agent found and nobody decided; put off and over, folded. A row's height
+ * is known beforehand (one line or two): only those in view are built, and one whose place changes glides there. */
+#include "ui/views/lead_internal.h"
+#include "ui/views/threadlist_internal.h"
+#include "proto/link.h"
+#include <stdlib.h>
+#include <string.h>
+
+/* the parts. The first two and the pile have a box each; being done, next and not decided share one, so that what goes from one to another glides */
+enum { YOURS = 0, LOOK, PILE, DOING, NEXT, IDEAS, LATER, PARTS, FOUND, OVER };
+#define BOXES(part) ((part) == NEXT || (part) == IDEAS ? DOING : (part))
+
+#define ROW1 30.0f
+#define ROW2 46.0f         /* ... with a line under its title */
+#define HEAD_H 34.0f       /* a part's heading, the space over it included */
+#define DAY_H 26.0f
+#define MORE_H 26.0f
+#define NOTE_H 22.0f
+#define TEXT_X 38.0f       /* a row's text; its mark's middle at MARK_X */
+#define MARK_X 22.0f
+#define STEP 12            /* cards, and rows to look at: so many, "N more" shows as many again */
+#define FIND_FROM 20       /* more unfinished ones than this, or so many over: a field that finds one */
+#define FIND_OVER 50
+#define PAGES 10           /* pages of those over, at most (the core's 50 each): the older ones are found by their words */
+#define LINES (UI_WORKS_MAX + 16)
+#define OVER_LINES (PAGES * YC_LEAD_PAGE * 2 + 2)   /* each with a day over it, at worst */
+#define GLIDE 0.2f         /* seconds */
+static const int FIRST[PARTS] = { STEP, STEP, 4, UI_WORKS_MAX, 12, 4, UI_WORKS_MAX };   /* a part's first ones shown */
+
+static int part_of(const ui_work *w) {
+    if (w->asked) return YOURS;
+    if (w->why == YC_WAIT_LATER) return LATER;
+    switch (w->state) {
+    case YC_WORK_IDEA: return IDEAS;
+    case YC_WORK_QUEUED: return NEXT;
+    case YC_WORK_DONE: return w->why == YC_WAIT_LOOK ? LOOK : PILE;
+    default: return DOING;
+    }
+}
+
+/* ---- how the list is looked at: this window's, for the project shown last ---- */
+static struct {
+    int64_t project;
+    int shown[PARTS];
+    bool later, over;        /* unfolded */
+    int pages;               /* of those over */
+    char find[120], asked[120];   /* what is typed; what the core was asked for: once it rests */
+    double typed;
+} UI_L;
+
+static void look_at(int64_t project) {
+    if (UI_L.project == project) return;
+    memset(&UI_L, 0, sizeof UI_L);
+    UI_L.project = project;
+    UI_L.pages = 1;
+    memcpy(UI_L.shown, FIRST, sizeof UI_L.shown);
+}
+
+/* ---- rows that came: they fade in ---- */
+#define BORN 24
+static struct { int64_t item; kit_clock c; } B[BORN];
+static struct { int64_t project; uint64_t ver; int n; struct { int64_t item; int box; } was[UI_WORKS_MAX]; } WAS;
+
+static void bear(cui_ctx *ui, int64_t item) {
+    static unsigned next;
+    const unsigned k = next++ % BORN;
+    B[k].item = item;
+    B[k].c = kit_clock_start(ui, GLIDE);
+}
+
+static void came(cui_ctx *ui, const lead_view *v, const ui_lead_list *l, uint64_t ver) {
+    if (WAS.project == v->project && WAS.ver == ver) return;
+    if (WAS.project == v->project && WAS.ver) {
+        for (int i = 0; i < l->n; i++) {
+            int box = -1;
+            for (int k = 0; k < WAS.n; k++) if (WAS.was[k].item == l->works[i].id) box = WAS.was[k].box;
+            if (box != BOXES(part_of(&l->works[i]))) bear(ui, l->works[i].id);
+        }
+        for (int k = 0; k < WAS.n; k++) if (!ui_work_in(l, WAS.was[k].item)) bear(ui, WAS.was[k].item);   /* (over now) */
+    }
+    WAS.project = v->project;
+    WAS.ver = ver;
+    WAS.n = 0;
+    for (int i = 0; i < l->n && WAS.n < UI_WORKS_MAX; i++) { WAS.was[WAS.n].item = l->works[i].id; WAS.was[WAS.n++].box = BOXES(part_of(&l->works[i])); }
+}
+
+static float seen(cui_ctx *ui, int64_t item) {   /* how much of it shows */
+    for (int i = 0; i < BORN; i++) if (item && B[i].item == item) return 0.1f + 0.9f * kit_clock_progress(ui, B[i].c);
+    return 1;
+}
+
+/* ---- another order of what is next: dragged, or by the menu ---- */
+static struct {
+    int64_t item;            /* 0 none */
+    bool on;                 /* on its way (pressed only, until it has moved) */
+    float from, grab, y;     /* where it was pressed; the pointer's place in the row; its top in the box */
+    int to;                  /* among those next */
+    double sent;             /* let go: shown there until the core's list says so, two seconds at most */
+    uint64_t ver, frame;     /* the list's version then; the frame it was let go in (no click) */
+} DR;
+#define DRAG_FROM 4.0f
+#define DRAG_WAIT 2.0
+#define DRAG_EDGE 28.0f      /* so near the end of what is seen the list goes on under it */
+static cui_rect view_r;      /* what is seen of the list, last frame */
+
+/* the place set_work knows: among those queued and not put off, itself taken out; behind `after`, 0 before them all */
+static int place_behind(const ui_lead_list *l, int64_t item, int64_t after) {
+    int n = 0;
+    for (int i = 0; after && i < l->n; i++) {
+        const ui_work *w = &l->works[i];
+        if (w->state != YC_WORK_QUEUED || (w->flags & YC_WORKF_LATER) || w->id == item) continue;
+        n++;
+        if (w->id == after) break;
+    }
+    return n + 1;
+}
+
+/* what is next, in the order it is shown in */
+static int next_in_order(cui_ctx *ui, const ui_lead_list *l, uint64_t ver, const ui_work **q) {
+    int n = 0, at = -1;
+    for (int i = 0; i < l->n; i++) {
+        if (part_of(&l->works[i]) != NEXT) continue;
+        if (l->works[i].id == DR.item) at = n;
+        q[n++] = &l->works[i];
+    }
+    if (!DR.item) return n;
+    if (at < 0 || (DR.sent > 0 && (DR.ver != ver || cui_time(ui) > DR.sent + DRAG_WAIT))) { DR.item = 0; DR.on = false; return n; }
+    if (DR.on || DR.sent > 0) {
+        const ui_work *w = q[at];
+        const int to = DR.to >= n ? n - 1 : DR.to;
+        memmove(&q[at], &q[at + 1], (size_t)(n - at - 1) * sizeof *q);
+        memmove(&q[to + 1], &q[to], (size_t)(n - 1 - to) * sizeof *q);
+        q[to] = w;
+    }
+    return n;
+}
+
+static void put_at(cui_ctx *ui, const lead_view *v, uint64_t ver, const ui_work *w, int to) {   /* w to the to-th of those next */
+    const ui_work *q[UI_WORKS_MAX];
+    int n = 0;
+    for (int i = 0; i < v->list->n; i++) if (part_of(&v->list->works[i]) == NEXT && v->list->works[i].id != w->id) q[n++] = &v->list->works[i];
+    if (to < 0 || to > n) return;
+    int before = 0;
+    for (int i = 0; i < v->list->n && v->list->works[i].id != w->id; i++) before += part_of(&v->list->works[i]) == NEXT;
+    if (before == to) { DR.item = 0; DR.on = false; return; }   /* (back where it was) */
+    ui_work_place(v->project, w->id, place_behind(v->list, w->id, to ? q[to - 1]->id : 0));
+    DR.item = w->id;
+    DR.on = false;
+    DR.to = to;
+    DR.sent = cui_time(ui);
+    DR.ver = ver;
+    cui_request_wakeup(ui, (float)DRAG_WAIT);
+}
+
+/* ---- what is said of one ---- */
+
+static void drop(const lead_view *v, const ui_work *w) { ui_work_drop(v->project, w->id); }
+
+void lead_menu(cui_ctx *ui, const lead_view *v, const ui_work *w) {
+    if (!v->list) return;
+    const bool taken = w->flags & YC_WORKF_TAKEN, going = w->state == YC_WORK_DOING || w->state == YC_WORK_CHECK, there = lead_can_open(w->thread);
+    const int part = part_of(w);
+    if (w->why == YC_WAIT_LATER) { if (kit_menu_item(ui, TR(lead_put_back), .icon = CUI_ICON_UNDO_2)) ui_work_send(v->project, YC_WORKCMD_READY, w->id, NULL); }
+    else if (part == NEXT) {
+        int at = 0, n = 0;
+        for (int i = 0; i < v->list->n; i++) if (part_of(&v->list->works[i]) == NEXT) { if (v->list->works[i].id == w->id) at = n; n++; }
+        if (kit_menu_item(ui, v->hand ? TR(lead_start) : TR(lead_now), .icon = CUI_ICON_PLAY, .disabled = v->hand && (w->flags & YC_WORKF_GO))) ui_work_start(v->project, w->id);
+        if (kit_menu_item(ui, TR(lead_up), .icon = CUI_ICON_ARROW_UP, .disabled = !at)) put_at(ui, v, WAS.ver, w, at - 1);
+        if (kit_menu_item(ui, TR(lead_down), .icon = CUI_ICON_ARROW_DOWN, .disabled = at + 1 >= n)) put_at(ui, v, WAS.ver, w, at + 1);
+        if (kit_menu_item(ui, TR(lead_not_now), .icon = CUI_ICON_CLOCK)) ui_work_send(v->project, YC_WORKCMD_LATER, w->id, NULL);
+    } else if (w->state == YC_WORK_IDEA) {
+        if (kit_menu_item(ui, TR(lead_yes), .icon = CUI_ICON_CHECK)) ui_work_send(v->project, YC_WORKCMD_YES, w->id, NULL);
+    } else if (w->state == YC_WORK_DONE && !taken) {
+        if (w->why == YC_WAIT_LOOK && kit_menu_item(ui, TR(lead_fine), .icon = CUI_ICON_CHECK)) ui_work_send(v->project, YC_WORKCMD_LOOKED, w->id, NULL);
+        if (kit_menu_item(ui, TR(lead_merged), .icon = CUI_ICON_GIT_BRANCH)) ui_work_send(v->project, YC_WORKCMD_MERGED, w->id, NULL);
+    }
+    if (there) {
+        if (kit_menu_item(ui, TR(lead_open_thread), .icon = CUI_ICON_MESSAGE_SQUARE)) lead_show_thread(w->thread);
+        if (taken) { if (kit_menu_item(ui, TR(lead_give_back), .icon = CUI_ICON_UNDO_2)) ui_cmd(CMD_HANDBACK, 0, w->thread, NULL, NULL, 0, 0); }
+        else {
+            if (w->state != YC_WORK_QUEUED && kit_menu_item(ui, TR(lead_take_over), .icon = CUI_ICON_USER)) ui_cmd(CMD_TAKEOVER, 0, w->thread, NULL, NULL, 0, 0);
+            if (going && !(w->flags & YC_WORKF_HALT) && kit_menu_item(ui, TR(lead_halt), .icon = CUI_ICON_SQUARE)) ui_cmd(CMD_CANCEL, 0, w->thread, NULL, NULL, 0, 0);
+        }
+    }
+    if (!taken && (going || w->state == YC_WORK_STUCK || w->state == YC_WORK_BACK || part == NEXT) && kit_menu_item(ui, TR(lead_swap), .icon = CUI_ICON_USER)) lead_ask_swap(v, w);
+    if (!taken) {
+        kit_menu_separator(ui);
+        if (kit_menu_item(ui, w->state == YC_WORK_IDEA ? TR(lead_no) : TR(lead_drop), .icon = CUI_ICON_X, .danger = true)) drop(v, w);
+    }
+}
+
+/* ---- the lines of a box ---- */
+enum { L_HEAD = 1, L_WORK, L_NOTE, L_MORE, L_DAY };
+typedef struct {
+    int kind, part, n;       /* n: a heading's number, a row's place among those next, how many more */
+    const ui_work *w;
+    const char *text, *note; /* note: at a heading's right */
+    int64_t day;
+    float y, h;
+} line;
+typedef struct { line *l; int n, most; float h; } lines;
+
+static line *put(lines *q, int kind, int part, float h) {
+    static line none;        /* (past the most there can be: a mistake of this file's, and not a crash) */
+    line *l = q->n < q->most ? &q->l[q->n++] : &none;
+    *l = (line){ .kind = kind, .part = part, .y = q->h, .h = h };
+    if (l != &none) q->h += h;
+    return l;
+}
+static void put_head(lines *q, int part, const char *text, int n, const char *note) { line *l = put(q, L_HEAD, part, HEAD_H); l->text = text; l->n = n; l->note = note; }
+
+/* what is under its title: why it goes on or not, where that is not said by its place in the list; "" nothing */
+static const char *under(const lead_view *v, const ui_work *w, int part, char *out, size_t cap) {
+    char s[320] = "";
+    switch (part) {
+    case DOING: if (w->why != YC_WAIT_WORK || w->fails || w->backs) lead_waits(v, w, s, sizeof s); break;
+    case NEXT:
+        if (w->why == YC_WAIT_AFTER || w->why == YC_WAIT_CLASH || w->why == YC_WAIT_PILE || w->why == YC_WAIT_TREE || w->why == YC_WAIT_LIMIT || (v->hand && (w->flags & YC_WORKF_GO)))
+            lead_waits(v, w, s, sizeof s);
+        break;
+    case IDEAS: yb_snprintf(s, sizeof s, "%s", TR(lead_found)); break;
+    case LOOK: lead_cut(yc_tr_core_rot(w->report), 200, s, sizeof s); break;
+    case FOUND: lead_waits(v, w, s, sizeof s); break;
+    case OVER: if (w->state != YC_WORK_MERGED) lead_waits(v, w, s, sizeof s); break;
+    default: break;
+    }
+    lead_join(out, cap, lead_repo(v, w->project), s);
+    return out;
+}
+
+static line *put_work(lines *q, const lead_view *v, const ui_work *w, int part, int n) {
+    char s[400];
+    line *l = put(q, L_WORK, part, *under(v, w, part, s, sizeof s) ? ROW2 : ROW1);
+    l->w = w;
+    l->n = n;
+    return l;
+}
+static void put_more(lines *q, int part, int left) { if (left > 0) put(q, L_MORE, part, MORE_H)->n = left; }
+
+/* ---- a row ---- */
+enum { M_RUN = 1, M_NUMBER, M_GRIP, M_ICON };
+typedef struct { char title[204], under[400], right[24], number[8]; const char *icon; int mark, tone; float room; bool hovered, dim, lifted; } row_paint;   /* room: what its buttons take */
+
+static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
+    const row_paint *r = user;
+    const kit_palette *p = kit_pal();
+    if (r->lifted) kit_card(ui, (cui_rect){ row.x + 8, row.y + 1, row.w - 16, row.h - 2 }, KIT_RADIUS_ROW, 1);
+    else kit_row_band(ui, row, false, false, r->hovered);
+    const kit_color below = r->lifted ? p->popup_bg : r->hovered ? kit_item_color(false, false, true) : p->editor_bg;
+    const cui_rect one = r->under[0] ? (cui_rect){ row.x, row.y + 4, row.w, 20 } : row;
+    const float cx = row.x + MARK_X, cy = one.y + one.h / 2;
+    const cui_color tone = kit_c(r->tone == KIT_TONE_WARNING ? p->warning : r->tone == KIT_TONE_ADDED ? p->git[KIT_GIT_ADDED] : p->text_dim);
+    if (r->mark == M_RUN) ui_state_icon(ui, TILE_RUNNING, (cui_vec2){ cx, cy }, 14, 1);
+    else if (r->mark == M_NUMBER) {
+        const float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->number, -1).width;
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ cx - w / 2, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, one.y, one.h) }, kit_c(p->text_dim), r->number, -1);
+    } else if (r->icon) cui_draw_icon(ui, r->mark == M_GRIP ? CUI_ICON_GRIP_VERTICAL : r->icon, (cui_rect){ cx - 7, cy - 7, 14, 14 }, 14, r->mark == M_GRIP ? kit_c(p->text_dim) : tone);
+    float right = row.x + row.w - LEAD_PAD - r->room;
+    if (r->right[0]) {
+        const float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->right, -1).width;
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - w, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, one.y, one.h) }, kit_c(p->text_dim), r->right, -1);
+        ui_faded_text(ui, row.x + TEXT_X, right - w - 8, one, KIT_FONT, r->dim ? p->text_muted : p->text, below, r->title);
+    } else ui_faded_text(ui, row.x + TEXT_X, right, one, KIT_FONT, r->dim ? p->text_muted : p->text, below, r->title);
+    if (r->under[0]) ui_faded_text(ui, row.x + TEXT_X, right, (cui_rect){ row.x, row.y + 23, row.w, 17 }, KIT_FONT_SMALL, p->text_dim, below, r->under);
+}
+
+static void mark(const ui_work *w, int part, int n, bool hovered, row_paint *r) {
+    r->mark = M_ICON;
+    r->icon = CUI_ICON_CLOCK;
+    switch (part) {
+    case DOING: if (w->why != YC_WAIT_LIMIT) r->mark = M_RUN; break;
+    case NEXT:
+        r->mark = hovered ? M_GRIP : M_NUMBER;
+        yb_snprintf(r->number, sizeof r->number, "%d", n);
+        break;
+    case IDEAS: r->icon = CUI_ICON_PLUS; break;
+    case LOOK: r->icon = CUI_ICON_EYE; break;
+    case PILE: r->icon = CUI_ICON_CHECK; break;
+    case YOURS: r->icon = CUI_ICON_MESSAGE_SQUARE; r->tone = KIT_TONE_WARNING; break;
+    case OVER:
+        r->icon = w->state == YC_WORK_MERGED ? CUI_ICON_CHECK : w->state == YC_WORK_UNDONE ? CUI_ICON_UNDO_2 : CUI_ICON_X;
+        if (w->state == YC_WORK_MERGED) r->tone = KIT_TONE_ADDED;
+        else r->dim = true;
+        break;
+    default: break;
+    }
+}
+
+typedef struct { const char *id, *label; int style, does; } row_button;
+enum { DO_START, DO_YES, DO_NO, DO_FINE };
+
+static int buttons_of(const lead_view *v, const ui_work *w, int part, row_button b[2]) {
+    int n = 0;
+    if (part == NEXT && v->hand && !(w->flags & YC_WORKF_GO)) b[n++] = (row_button){ "start", TR(lead_start), KIT_BUTTON_NEUTRAL, DO_START };
+    if (part == IDEAS) { b[n++] = (row_button){ "yes", TR(lead_yes), KIT_BUTTON_NEUTRAL, DO_YES }; b[n++] = (row_button){ "no", TR(lead_no), KIT_BUTTON_GHOST, DO_NO }; }
+    if (part == LOOK) b[n++] = (row_button){ "fine", TR(lead_fine), KIT_BUTTON_NEUTRAL, DO_FINE };
+    return n;
+}
+
+static void act(const lead_view *v, const ui_work *w, int does) {
+    if (does == DO_START) ui_work_start(v->project, w->id);
+    else if (does == DO_NO) drop(v, w);
+    else ui_work_send(v->project, does == DO_YES ? YC_WORKCMD_YES : YC_WORKCMD_LOOKED, w->id, NULL);
+}
+
+/* the row under the pointer, by last frame's place: it stays so while the pointer is on the buttons laid over it (threadlist.c's) */
+static struct { int64_t item; int part; cui_rect r; } hot, hot_next;
+
+/* the rows built this frame and the last, for the self test */
+static struct { int64_t item; int part; cui_rect r; } rows_now[LINES], rows_was[LINES];
+static int nrows_now, nrows_was, built;
+
+static void work_row(cui_ctx *ui, const lead_view *v, const line *l, uint64_t ver, float box_y) {
+    const ui_work *w = l->w;
+    const int part = l->part == FOUND ? part_of(w) : l->part;
+    const cui_vec2 m = cui_mouse_pos(ui);
+    const bool drags = DR.on, lifted = drags && DR.item == w->id && l->part == NEXT, menu = cui_popover_is_open(ui, "more-menu") || cui_popover_is_open(ui, "work-menu");
+    const bool on = hot.item == w->id && hot.part == l->part && m.x >= hot.r.x && m.x < hot.r.x + hot.r.w && m.y >= hot.r.y && m.y < hot.r.y + hot.r.h;
+    const bool hovered = !drags && (kit_hovering(ui, "row") || on || menu), sent = l->part != OVER && lead_sent(ui, v, w->id);
+    const bool more = hovered && (part == NEXT || part == LATER || part == PILE || part == DOING) && l->part != FOUND, now = hovered && l->part == NEXT && !v->hand;
+    row_button b[2];
+    const int nb = l->part == FOUND ? 0 : buttons_of(v, w, part, b);
+    row_paint r;
+    memset(&r, 0, sizeof r);
+    lead_cut(w->title, sizeof r.title - 4, r.title, sizeof r.title);
+    under(v, w, l->part, r.under, sizeof r.under);
+    r.hovered = hovered;
+    r.lifted = lifted;
+    mark(w, part, l->n, (hovered || lifted) && l->part == NEXT, &r);
+    if (l->part == FOUND && r.mark == M_NUMBER) { r.mark = M_ICON; r.icon = CUI_ICON_CLOCK; }
+    for (int i = 0; i < nb; i++) r.room += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, b[i].label, -1).width + 24 + 4;
+    r.room += (more ? KIT_BUTTON_SMALL + 2 : 0) + (now ? KIT_BUTTON_SMALL + 2 : 0);
+    if (part == DOING && !more && w->started && (w->state == YC_WORK_DOING || w->state == YC_WORK_CHECK)) {
+        const int64_t s = lead_now() - w->started;
+        kit_duration_text(r.right, sizeof r.right, s < 0 ? 0 : s > INT32_MAX ? INT32_MAX : (int)s);
+        cui_request_wakeup(ui, 1);
+    } else if (l->part == OVER && w->ended) lead_time(w->ended, r.right, sizeof r.right);
+    if (r.mark == M_RUN) kit_wake_anim(ui, UI_STATE_FPS);
+    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(l->h)) {
+        const cui_canvas_result c = kit_painted(ui, "row", CUI_FILL, CUI_PX(l->h), paint_row, &r, sizeof r);
+        if (nrows_now < LINES) { rows_now[nrows_now].item = w->id; rows_now[nrows_now].part = l->part; rows_now[nrows_now++].r = c.rect; }
+        if (hovered && !menu) { hot_next.item = w->id; hot_next.part = l->part; hot_next.r = c.rect; }
+        if (c.hovered && !menu && cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, r.title, -1).width > c.rect.w - TEXT_X - LEAD_PAD - r.room) kit_tooltip(ui, w->title, UI_K_NONE);
+        if (l->part == NEXT && c.hovered && !DR.on && cui_mouse_clicked(ui, CUI_MOUSE_LEFT)) {   /* (a drag, once it has moved) */
+            memset(&DR, 0, sizeof DR);
+            DR.item = w->id;
+            DR.from = m.y;
+            DR.grab = m.y - c.rect.y;
+            DR.y = c.rect.y - box_y;
+            DR.to = l->n - 1;
+            DR.ver = ver;
+        }
+        if (c.clicked && !drags && DR.frame != cui_frame_count(ui)) lead_show_item(w->id);
+        if (l->part != OVER) kit_context_menu(ui, "work-menu") { lead_menu(ui, v, w); }
+        if (nb || more || now)
+            cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = more || now ? 11 : LEAD_PAD, .gap = 4) {
+                for (int i = 0; i < nb; i++) if (kit_button(ui, b[i].id, b[i].label, b[i].style, !sent)) act(v, w, b[i].does);
+                if (now && kit_icon_button_on(ui, CUI_ICON_PLAY, TR(lead_now_tip), !sent)) ui_work_start(v->project, w->id);
+                if (more) kit_dropdown(ui, "more", .icon = CUI_ICON_ELLIPSIS, .tip = TR(common_more), .placement = CUI_PLACE_BOTTOM_END, .width = 200) { lead_menu(ui, v, w); }
+            }
+    }
+}
+
+static void show_more(int part, int pages_most) {
+    if (part == OVER) { if (UI_L.pages < pages_most) UI_L.pages++; }
+    else if (part < PARTS) UI_L.shown[part] = part <= LOOK ? UI_L.shown[part] + STEP : UI_WORKS_MAX;
+}
+
+static void one_line(cui_ctx *ui, const lead_view *v, const line *l, uint64_t ver, float box_y) {
+    char s[120];
+    switch (l->kind) {
+    case L_HEAD:
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(l->h), .pad_x = LEAD_PAD, .pad_top = 14, .gap = 6, .align = CUI_ALIGN_CENTER) {
+            lead_head(ui, l->text, l->n, KIT_TONE_MUTED);
+            if (l->note) { cui_box(ui, .width = CUI_FILL) {} kit_text(ui, l->note, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
+        }
+        break;
+    case L_WORK: work_row(ui, v, l, ver, box_y); break;
+    case L_NOTE: cui_row(ui, .width = CUI_FILL, .height = CUI_PX(l->h), .pad_x = LEAD_PAD, .align = CUI_ALIGN_CENTER) { kit_text(ui, l->text, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); } break;
+    case L_DAY:
+        lead_day(l->day, s, sizeof s);
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(l->h), .pad_x = LEAD_PAD, .pad_top = 8, .align = CUI_ALIGN_CENTER) { kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
+        break;
+    case L_MORE: {
+        const bool last = l->part == OVER && UI_L.pages >= PAGES;
+        if (l->part != OVER) TRF(s, sizeof s, lead_more, TN("n", l->n));
+        else if (last) TRF(s, sizeof s, lead_older_find, TN("n", l->n));
+        else TRF(s, sizeof s, lead_older, TN("n", l->n));
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(l->h), .pad_left = last ? TEXT_X : TEXT_X - 8, .align = CUI_ALIGN_CENTER) {
+            if (last) kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+            else if (kit_link(ui, "more", s)) show_more(l->part, PAGES);
+        }
+        break;
+    }
+    default: break;
+    }
+}
+
+/* the lines of a box, those in view: each a layer of the box as high as its end, the line at that layer's foot, so that it can glide over the others */
+static void draw(cui_ctx *ui, const lead_view *v, const char *id, const lines *q, uint64_t ver) {
+    if (!q->n) return;
+    const cui_rect r = cui_get_rect(ui, cui_make_id(ui, id));
+    float top = -100, bottom = 1000;   /* (its first frame: about a screen of them) */
+    if (r.h > 0 && view_r.h > 0) { top = view_r.y - r.y - 100; bottom = view_r.y + view_r.h - r.y + 100; }
+    cui_box(ui, .id = id, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(q->h)) {
+        const line *over = NULL;       /* the one that is dragged: last, over the others */
+        for (int i = 0; i < q->n; i++) {
+            const line *l = &q->l[i];
+            if (l->kind == L_WORK && l->part == NEXT && DR.on && DR.item == l->w->id) { over = l; continue; }
+            if (l->y + l->h < top || l->y > bottom) continue;
+            built++;
+            if (l->w) cui_push_id_int(ui, (int)l->w->id);
+            else { cui_push_id_int(ui, -(l->kind * PARTS * 2 + l->part)); if (l->day) cui_push_id_int(ui, (int)(l->day / 3600)); }
+            const float y = cui_animate_ease(ui, cui_make_id(ui, "y"), l->y, GLIDE);
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(y + l->h), .pad_top = y, .opacity = l->w ? seen(ui, l->w->id) : 1) { one_line(ui, v, l, ver, r.y); }
+            if (l->day) cui_pop_id(ui);
+            cui_pop_id(ui);
+        }
+        if (over) {
+            built++;
+            cui_push_id_int(ui, (int)over->w->id);
+            cui_animate_ease(ui, cui_make_id(ui, "y"), DR.y, 0);   /* (let go, it glides from there) */
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(DR.y + over->h), .pad_top = DR.y) { one_line(ui, v, over, ver, r.y); }
+            cui_pop_id(ui);
+        }
+    }
+}
+
+/* ---- the drag, each frame, before the lines are laid: first: where those next begin in their box ---- */
+static void dragged(cui_ctx *ui, const lead_view *v, uint64_t ver, float first) {
+    if (!DR.item || DR.sent > 0) return;
+    const cui_vec2 m = cui_mouse_pos(ui);
+    const cui_rect box = cui_get_rect(ui, cui_make_id(ui, "ld-rows"));
+    const bool down = cui_mouse_down(ui, CUI_MOUSE_LEFT);
+    if (!DR.on) {
+        if (!down) { DR.item = 0; return; }
+        if (m.y - DR.from < DRAG_FROM && DR.from - m.y < DRAG_FROM) return;
+        DR.on = true;
+    }
+    if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { DR.item = 0; DR.on = false; DR.frame = cui_frame_count(ui); return; }
+    cui_set_cursor(ui, CUI_CURSOR_MOVE);
+    DR.y = m.y - DR.grab - box.y;
+    if (DR.y < first) DR.y = first;
+    if (DR.y > box.h - ROW1) DR.y = box.h - ROW1;
+    float y = first, own = ROW1;
+    char s[400];
+    int to = 0, n = 0;
+    for (int i = 0; i < v->list->n; i++) if (v->list->works[i].id == DR.item) own = *under(v, &v->list->works[i], NEXT, s, sizeof s) ? ROW2 : ROW1;
+    const float middle = DR.y + own / 2;
+    const ui_work *w = NULL;
+    for (int i = 0; i < v->list->n; i++) {
+        const ui_work *x = &v->list->works[i];
+        if (x->id == DR.item) w = x;
+        if (x->id == DR.item || part_of(x) != NEXT) continue;
+        const float h = *under(v, x, NEXT, s, sizeof s) ? ROW2 : ROW1;
+        n++;
+        if (middle > y + h / 2) to = n;
+        y += h;
+    }
+    const int most = UI_L.shown[NEXT] - 1 < n ? UI_L.shown[NEXT] - 1 : n;
+    DR.to = to > most ? most : to;
+    if (down) {   /* near an end of what is seen: the list goes on under it */
+        const cui_scroll_info sc = cui_scroll_get(ui, "ld-scroll");
+        const float up = view_r.y + DRAG_EDGE - m.y, past = m.y - (view_r.y + view_r.h - DRAG_EDGE), by = (up > 0 ? -up : past > 0 ? past : 0) * 12 * cui_delta_time(ui);
+        if (by) { cui_scroll_jump(ui, "ld-scroll", sc.y + by < 0 ? 0 : sc.y + by); cui_request_wakeup(ui, 0); }
+        return;
+    }
+    DR.on = false;
+    DR.frame = cui_frame_count(ui);
+    if (w && part_of(w) == NEXT) put_at(ui, v, ver, w, DR.to);
+    else DR.item = 0;
+}
+
+/* ---- the boxes ---- */
+
+bool lead_own_doing(const ui_work *w) { return w->why == YC_WAIT_TAKEN || w->why == YC_WAIT_STOPPED; }
+
+static int by_asked(const void *a, const void *b) {
+    const ui_work *x = *(const ui_work *const *)a, *y = *(const ui_work *const *)b;
+    if (lead_own_doing(x) != lead_own_doing(y)) return lead_own_doing(x) ? 1 : -1;
+    return x->asked != y->asked ? (x->asked < y->asked ? -1 : 1) : (x->id > y->id) - (x->id < y->id);
+}
+
+int lead_yours(const ui_lead_list *l, const ui_work **w, bool *broken) {
+    int n = 0;
+    bool paused = false;
+    for (int i = 0; i < l->n; i++) {
+        if (part_of(&l->works[i]) == YOURS) w[n++] = &l->works[i];
+        paused |= l->works[i].why == YC_WAIT_PAUSE;
+    }
+    yb_qsort(w, (size_t)n, sizeof w[0], by_asked);
+    *broken = paused && l->pause == YC_LEAD_BROKEN;
+    return n;
+}
+
+static void yours(cui_ctx *ui, const lead_view *v, const ui_work **w, int n, bool broken) {
+    if (!n && !broken) return;
+    cui_column(ui, .width = CUI_FILL, .pad_x = LEAD_PAD) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(HEAD_H), .pad_top = 14, .align = CUI_ALIGN_CENTER) { lead_head(ui, TR(lead_yours), n + broken, KIT_TONE_WARNING); }
+        cui_column(ui, .width = CUI_FILL, .gap = 8) {
+            if (broken) lead_broken_card(ui, v);
+            for (int i = 0; i < n && i < UI_L.shown[YOURS]; i++) {
+                cui_push_id_int(ui, (int)w[i]->id);
+                cui_box(ui, .width = CUI_FILL, .opacity = seen(ui, w[i]->id)) { lead_card(ui, v, w[i], false); }
+                cui_pop_id(ui);
+            }
+            if (n > UI_L.shown[YOURS]) {
+                char s[64];
+                TRF(s, sizeof s, lead_more, TN("n", n - UI_L.shown[YOURS]));
+                if (kit_link(ui, "yours-more", s)) show_more(YOURS, 0);
+            }
+        }
+    }
+}
+
+/* done, and not in the main branch: the main conversation is told to merge them (ycode does it itself from plan 30's step 2b on) */
+static struct { int64_t project; double at; } told;
+#define TOLD_WAIT 2.0
+static void pile(cui_ctx *ui, const lead_view *v, const ui_work *const *w, int n) {
+    if (!n) return;
+    const bool keeper = v->l && v->l->keeper;
+    const double left = told.project == v->project ? told.at + TOLD_WAIT - cui_time(ui) : 0;
+    if (left > 0) cui_request_wakeup(ui, (float)left);
+    cui_column(ui, .width = CUI_FILL, .pad_x = LEAD_PAD, .pad_top = 14, .pad_bottom = 4) {
+        cui_column(ui, .width = CUI_FILL, .pad_left = 12, .pad_right = 8, .pad_y = 8, .gap = 4, .bg = kit_c(kit_pal()->group_bg), .border = 1,
+                   .border_color = kit_over(kit_pal()->group_bg, kit_pal()->popup_border), .radius = 8) {
+            cui_row(ui, .width = CUI_FILL, .height = CUI_PX(26), .gap = 8, .align = CUI_ALIGN_CENTER) {
+                char s[64];
+                TRF(s, sizeof s, lead_pile, TN("n", n));
+                kit_text(ui, s, .medium = true, .nowrap = true, .fill = true);
+                TRF(s, sizeof s, lead_merge, TN("n", n));
+                if (keeper && kit_button(ui, "ld-merge", s, KIT_BUTTON_NEUTRAL, left <= 0)) {
+                    int64_t id[UI_WORKS_MAX];
+                    for (int i = 0; i < n; i++) id[i] = w[i]->id;
+                    lead_ask_merge(v, id, n);
+                    told.project = v->project;
+                    told.at = cui_time(ui);
+                }
+            }
+            kit_text(ui, keeper ? TR(lead_pile_judged) : TR(lead_pile_done), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        }
+    }
+}
+
+/* why nothing is being done, where that is not plain from what is over it; NULL it is */
+static const char *idle(const lead_view *v) {
+    if (v->l && v->l->pause) return TR(lead_idle_stopped);
+    if (v->hand) return NULL;   /* (said at the top: what they start is done) */
+    return v->l && v->l->yours ? TR(lead_idle_yours) : TR(lead_idle_none);
+}
+
+static void main_rows(cui_ctx *ui, const lead_view *v, uint64_t ver) {   /* being done, next, not decided */
+    static line at[LINES];
+    lines q = { at, 0, LINES, 0 };
+    const ui_lead_list *l = v->list;
+    int n[PARTS] = { 0 };
+    for (int i = 0; i < l->n; i++) n[part_of(&l->works[i])]++;
+    if (n[DOING]) {
+        put_head(&q, DOING, TR(lead_doing), n[DOING], NULL);
+        for (int i = 0; i < l->n; i++) if (part_of(&l->works[i]) == DOING) put_work(&q, v, &l->works[i], DOING, 0);
+    } else if (n[NEXT] && idle(v)) {
+        put_head(&q, DOING, TR(lead_doing), 0, NULL);
+        put(&q, L_NOTE, DOING, NOTE_H)->text = idle(v);
+    }
+    if (n[NEXT]) {
+        put_head(&q, NEXT, TR(lead_next), n[NEXT], NULL);
+        dragged(ui, v, ver, q.h);
+        const ui_work *next[UI_WORKS_MAX];
+        const int k = next_in_order(ui, l, ver, next);
+        for (int i = 0; i < k && i < UI_L.shown[NEXT]; i++) put_work(&q, v, next[i], NEXT, i + 1);
+        put_more(&q, NEXT, k - UI_L.shown[NEXT]);
+    } else DR.item = 0;
+    if (n[IDEAS]) {
+        put_head(&q, IDEAS, TR(lead_ideas), n[IDEAS], NULL);
+        int k = 0;
+        for (int i = 0; i < l->n; i++) if (part_of(&l->works[i]) == IDEAS && k++ < UI_L.shown[IDEAS]) put_work(&q, v, &l->works[i], IDEAS, 0);
+        put_more(&q, IDEAS, k - UI_L.shown[IDEAS]);
+    }
+    draw(ui, v, "ld-rows", &q, ver);
+}
+
+static void later(cui_ctx *ui, const lead_view *v, int n, uint64_t ver) {
+    if (!n) return;
+    static line at[LINES];
+    lines q = { at, 0, LINES, 0 };
+    float fold;
+    char count[16];
+    yb_snprintf(count, sizeof count, "%d", n);
+    cui_box(ui, .width = CUI_FILL, .height = CUI_PX(10)) {}
+    if (kit_group(ui, "ld-later", UI_L.later, &fold, .title = TR(lead_later), .count = count, .box = KIT_NO_BOX, .height = ROW1) == KIT_HIT_ROW) UI_L.later = !UI_L.later;
+    for (int i = 0; i < v->list->n; i++) if (part_of(&v->list->works[i]) == LATER) put_work(&q, v, &v->list->works[i], LATER, 0);
+    if (!kit_fold_begin(ui, fold, UI_L.later, q.h)) return;
+    draw(ui, v, "ld-later-rows", &q, ver);
+    kit_fold_end(ui);
+}
+
+/* those over, by the day they were: their first page is asked for all the time (how many there are), the others as they are scrolled for */
+static lines over_lines(const lead_view *v, const char *find, int pages, int *total, bool *here) {
+    static line at[OVER_LINES];
+    lines q = { at, 0, OVER_LINES, 0 };
+    int64_t from = INT64_MAX;    /* the day's midnight */
+    int n = 0;
+    *total = 0;
+    *here = false;
+    for (int i = 0; i < pages; i++) {
+        const ui_lead_over *p = ui_lead_over_use(v->project, find, i, NULL);
+        if (!p) break;
+        *here = true;
+        *total = p->total;
+        for (int k = 0; k < p->n; k++, n++) {
+            if (p->works[k].ended < from) { from = ui_midnight(p->works[k].ended); put(&q, L_DAY, OVER, DAY_H)->day = from; }
+            put_work(&q, v, &p->works[k], OVER, 0);
+        }
+        if ((i + 1) * YC_LEAD_PAGE >= p->total) break;
+    }
+    if (*total > n) put_more(&q, OVER, *total - n);
+    return q;
+}
+
+static void over(cui_ctx *ui, const lead_view *v, const lines *q, int total, uint64_t ver) {
+    if (!total) return;
+    float fold;
+    char count[16];
+    yb_snprintf(count, sizeof count, "%d", total);
+    cui_box(ui, .width = CUI_FILL, .height = CUI_PX(10)) {}
+    if (kit_group(ui, "ld-over", UI_L.over, &fold, .title = TR(lead_over), .count = count, .box = KIT_NO_BOX, .height = ROW1) == KIT_HIT_ROW) UI_L.over = !UI_L.over;
+    if (!kit_fold_begin(ui, fold, UI_L.over, q->h)) return;
+    draw(ui, v, "ld-over-rows", q, ver);
+    kit_fold_end(ui);
+}
+
+/* ---- one found by its words ---- */
+
+static bool has(const char *text, const char *word) {   /* as the core looks among those over: a small letter is a capital one, of the Latin ones */
+    const size_t n = strlen(word);
+    for (; *text; text++) {
+        size_t i = 0;
+        while (i < n && text[i]) {
+            const char a = text[i], b = word[i];
+            if ((a >= 'A' && a <= 'Z' ? a + 32 : a) != (b >= 'A' && b <= 'Z' ? b + 32 : b)) break;
+            i++;
+        }
+        if (i == n) return true;
+    }
+    return !n;
+}
+
+static const char *wanted(void) {   /* what is typed, without the spaces round it; the frame's */
+    static char s[sizeof UI_L.find];
+    const char *a = UI_L.find;
+    while (*a == ' ') a++;
+    size_t n = strlen(a);
+    while (n && a[n - 1] == ' ') n--;
+    memcpy(s, a, n);
+    s[n] = 0;
+    return s;
+}
+
+#define TYPED_REST 0.15
+static void find_field(cui_ctx *ui) {
+    char was[sizeof UI_L.find];
+    memcpy(was, UI_L.find, sizeof was);
+    cui_box(ui, .width = CUI_FILL, .pad_x = LEAD_PAD, .pad_top = 10) { kit_search_field(ui, "ld-find", UI_L.find, sizeof UI_L.find, TR(lead_find), false, NULL); }
+    if (strcmp(was, UI_L.find)) UI_L.typed = cui_time(ui);
+    if (!strcmp(UI_L.asked, wanted())) return;
+    const double left = UI_L.typed + TYPED_REST - cui_time(ui);
+    if (left > 0) cui_request_wakeup(ui, (float)left);
+    else { yb_snprintf(UI_L.asked, sizeof UI_L.asked, "%s", wanted()); UI_L.pages = 1; }
+}
+
+static void found(cui_ctx *ui, const lead_view *v, uint64_t ver) {
+    static line at[LINES];
+    lines q = { at, 0, LINES, 0 };
+    const char *find = wanted();
+    int n = 0, total = 0;
+    bool here = true;
+    for (int i = 0; i < v->list->n; i++) n += has(v->list->works[i].title, find);
+    if (n) put_head(&q, FOUND, TR(lead_not_over), n, NULL);
+    for (int i = 0; i < v->list->n; i++) if (has(v->list->works[i].title, find)) put_work(&q, v, &v->list->works[i], FOUND, 0);
+    draw(ui, v, "ld-found", &q, ver);
+    lines o = { 0 };
+    if (*UI_L.asked) o = over_lines(v, UI_L.asked, UI_L.pages, &total, &here);
+    if (total) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(HEAD_H), .pad_x = LEAD_PAD, .pad_top = 14, .align = CUI_ALIGN_CENTER) { lead_head(ui, TR(lead_over), total, KIT_TONE_MUTED); }
+        draw(ui, v, "ld-found-over", &o, ver);
+    }
+    if (!n && !total && here && !strcmp(UI_L.asked, find)) {
+        char s[240];
+        TRF(s, sizeof s, lead_find_none, TS("q", find));
+        cui_box(ui, .width = CUI_FILL, .pad_x = LEAD_PAD, .pad_top = 14) { kit_text(ui, s, .tone = KIT_TONE_DIM, .fill = true, .anywhere = true); }
+    }
+}
+
+/* ---- all of it ---- */
+
+static struct { int64_t item; int frames; } seek;   /* one just added: scrolled to, once it is there */
+void lead_list_seek(int64_t item) { seek.item = item; seek.frames = 120; UI_L.find[0] = 0; }
+void lead_list_forget(void) {
+    look_at(0);
+    memset(&WAS, 0, sizeof WAS);
+    memset(&DR, 0, sizeof DR);
+    seek.item = 0;
+}
+
+static void sought(cui_ctx *ui, const lead_view *v) {
+    if (!seek.item) return;
+    const ui_work *w = ui_work_in(v->list, seek.item);
+    if (w && part_of(w) == NEXT) UI_L.shown[NEXT] = UI_WORKS_MAX;
+    for (int i = 0; i < nrows_was; i++) {
+        if (rows_was[i].item != seek.item || rows_was[i].r.h <= 0) continue;
+        const cui_scroll_info s = cui_scroll_get(ui, "ld-scroll");
+        const float y = rows_was[i].r.y - view_r.y;
+        if (y < 0 || y + rows_was[i].r.h > view_r.h) cui_scroll_to(ui, "ld-scroll", s.y + y - view_r.h / 2 > 0 ? s.y + y - view_r.h / 2 : 0);
+        seek.item = 0;
+        return;
+    }
+    if (w && part_of(w) == NEXT) {   /* not in view, so not built: towards it, by its place */
+        const cui_scroll_info s = cui_scroll_get(ui, "ld-scroll");
+        const cui_rect box = cui_get_rect(ui, cui_make_id(ui, "ld-rows"));
+        int at = 0;
+        for (int i = 0; i < v->list->n && v->list->works[i].id != w->id; i++) at += part_of(&v->list->works[i]) == NEXT || part_of(&v->list->works[i]) == DOING;
+        if (box.h > 0) cui_scroll_to(ui, "ld-scroll", s.y + box.y - view_r.y + (float)at * ROW1 - view_r.h / 2 > 0 ? s.y + box.y - view_r.y + (float)at * ROW1 - view_r.h / 2 : 0);
+    }
+    if (--seek.frames <= 0) seek.item = 0;
+    else cui_request_wakeup(ui, 0.05f);
+}
+
+static float test_y = -1;    /* self test: the scroll moved there */
+static int test_frames;
+static double spent;
+
+void lead_list(cui_ctx *ui, const lead_view *v) {
+    const double from = yb_now();
+    const ui_res *r;
+    const ui_lead_list *l = ui_lead_list_use(v->project, &r);
+    look_at(v->project);
+    memcpy(rows_was, rows_now, sizeof rows_now[0] * (size_t)nrows_now);
+    nrows_was = nrows_now;
+    nrows_now = built = 0;
+    hot = hot_next;
+    memset(&hot_next, 0, sizeof hot_next);
+    if (!l) {
+        cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad_x = LEAD_PAD, .pad_top = 12) { ui_res_wait(ui, r, "ld-wait", 7, 40, 0); }
+        return;
+    }
+    came(ui, v, l, r->ver);
+    const ui_work *w[UI_WORKS_MAX], *ripe[UI_WORKS_MAX];
+    int n[PARTS] = { 0 }, nripe = 0, total = 0;
+    bool here, broken;
+    for (int i = 0; i < l->n; i++) {
+        const int part = part_of(&l->works[i]);
+        if (part == PILE) ripe[nripe++] = &l->works[i];
+        n[part]++;
+    }
+    lead_yours(l, w, &broken);
+    const lines o = over_lines(v, NULL, UI_L.over ? UI_L.pages : 1, &total, &here);
+    if (l->n > FIND_FROM || total > FIND_OVER || UI_L.find[0]) find_field(ui);
+    cui_push_id_int(ui, (int)v->project);   /* (another project's lines do not glide from this one's) */
+    if (test_y >= 0 && test_frames > 0) { test_frames--; cui_scroll_jump(ui, "ld-scroll", test_y); }
+    view_r = cui_get_rect(ui, cui_make_id(ui, "ld-scroll"));
+    if (!UI_L.find[0]) sought(ui, v);
+    cui_scroll(ui, .id = "ld-scroll", .width = CUI_FILL, .height = CUI_FILL) {
+        cui_column(ui, .width = CUI_FILL, .pad_bottom = 14) {
+            if (wanted()[0]) found(ui, v, r->ver);
+            else if (!l->n && !total && here) {
+                cui_column(ui, .width = CUI_FILL, .pad_x = 30, .pad_top = 40, .gap = 6, .align = CUI_ALIGN_CENTER) {
+                    kit_text(ui, TR(lead_none), .medium = true, .center = true);
+                    kit_text(ui, v->whole ? TR(lead_none_hand) : TR(lead_none_says), .tone = KIT_TONE_MUTED, .center = true, .fill = true);
+                }
+            } else {
+                yours(ui, v, w, n[YOURS], broken);
+                if (n[LOOK]) {
+                    static line at[LINES];
+                    lines q = { at, 0, LINES, 0 };
+                    int k = 0;
+                    put_head(&q, LOOK, TR(lead_look), n[LOOK], TR(lead_look_note));
+                    for (int i = 0; i < l->n; i++) if (part_of(&l->works[i]) == LOOK && k++ < UI_L.shown[LOOK]) put_work(&q, v, &l->works[i], LOOK, 0);
+                    put_more(&q, LOOK, n[LOOK] - UI_L.shown[LOOK]);
+                    draw(ui, v, "ld-looks", &q, r->ver);
+                }
+                pile(ui, v, ripe, nripe);
+                if (nripe) {
+                    static line at[LINES];
+                    lines q = { at, 0, LINES, 0 };
+                    for (int i = 0; i < nripe && i < UI_L.shown[PILE]; i++) put_work(&q, v, ripe[i], PILE, 0);
+                    put_more(&q, PILE, nripe - UI_L.shown[PILE]);
+                    draw(ui, v, "ld-pile", &q, r->ver);
+                }
+                main_rows(ui, v, r->ver);
+                if (l->more) {
+                    char s[80];
+                    TRF(s, sizeof s, lead_left_out, TN("n", l->more));
+                    cui_box(ui, .width = CUI_FILL, .pad_x = LEAD_PAD, .pad_top = 10) { kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .fill = true); }
+                }
+                later(ui, v, n[LATER], r->ver);
+                over(ui, v, &o, total, r->ver);
+            }
+        }
+    }
+    cui_pop_id(ui);
+    spent = (yb_now() - from) * 1000;
+}
+
+/* ---- self test ---- */
+int ui_lead_test_built(double *ms) { *ms = spent; return built; }
+cui_rect ui_lead_test_row(int64_t item) {   /* where its row was last frame; h 0: not built */
+    for (int i = 0; i < nrows_was; i++) if (rows_was[i].item == item) return rows_was[i].r;
+    return (cui_rect){ 0 };
+}
+void ui_lead_test_list(const char *find, int later_open, int over_open, float y) {   /* -1: as it is */
+    if (find) { yb_snprintf(UI_L.find, sizeof UI_L.find, "%s", find); UI_L.typed = 0; }
+    if (later_open >= 0) UI_L.later = later_open;
+    if (over_open >= 0) UI_L.over = over_open;
+    if (y >= 0) { test_y = y; test_frames = 20; }
+}

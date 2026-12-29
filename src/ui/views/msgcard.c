@@ -117,6 +117,7 @@ static const char *kind_label(const yc_card_view *c) {
     if (!strcmp(c->kind, "progress")) return TR(chat_card_progress);
     if (!strcmp(c->kind, "ask")) return TR(chat_card_ask);
     if (!strcmp(c->kind, "look")) return TR(chat_card_look);
+    if (!strcmp(c->kind, "left")) return TR(chat_card_left);
     return TR(chat_card_report);
 }
 
@@ -143,9 +144,13 @@ static void fold_link(cui_ctx *ui, int64_t key) {
 
 typedef struct { ui_thread *t; const yc_card_view *c; const char *name; bool from_driver; } card_links;
 
-static void card_actions(cui_ctx *ui, void *u) {   /* after the fold link: the thread it is from, or one it drives */
+static void card_actions(cui_ctx *ui, void *u) {   /* after the fold link: the thread it is from, or one it drives; the item of the list it is about */
     const card_links *l = u;
     const ui_thread *x = l->c->thread ? model_thread(l->c->thread) : NULL;
+    if (l->c->work ? kit_link(ui, "item", TR(chat_card_item)) : !strcmp(l->c->kind, "left") && kit_link(ui, "item", TR(lead_open))) {
+        if (l->c->work) ui_lead_open_item(l->t->project, l->c->work);
+        else ui_lead_open(l->t->project);
+    }
     if (!x || x == l->t) return;
     if (l->from_driver) {   /* the thread driving it: there */
         char o[200];
@@ -267,8 +272,10 @@ int ui_msgcard_queued(cui_ctx *ui, ui_thread *t, const yc_card_view *cards, int 
     return act;
 }
 
+static bool a_message(const ui_item *it) { return it->kind == IT_USER || it->kind == IT_STEER; }
+
 bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {
-    if (it->kind != IT_USER || !it->text.p) return false;
+    if (!a_message(it) || !it->text.p) return false;
     const card_cache *cc = cards_of(t, it);
     bool legacy = !cc && it->title && !strcmp(it->title, "report");
     if (!cc && !legacy) return false;
@@ -309,7 +316,7 @@ bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {
  * text up to the folded height; 0 not cards. Read here each time (only until measured once) */
 #define MSG_CARD_FRAME 24.0f + 30.0f + 8.0f + 28.0f + 8.0f   /* pads, the header, a gap, the actions row, the gap to the next */
 float ui_msgcard_estimate(const ui_item *it, float width) {
-    if (!it || it->kind != IT_USER || !it->input || it->input[0] != '[' || !it->text.p) return 0;
+    if (!it || !a_message(it) || !it->input || it->input[0] != '[' || !it->text.p) return 0;
     yc_card_view c[YC_CARDS_MAX];
     int n = yc_cards_read(it->input, strlen(it->input), it->text.len, c, YC_CARDS_MAX);
     if (!n) return 0;
@@ -322,9 +329,19 @@ float ui_msgcard_estimate(const ui_item *it, float width) {
     return h;
 }
 
+const char *ui_msgcard_title(const ui_thread *t, const ui_item *it) {
+    const card_cache *cc = it->loaded ? cards_of(t, it) : NULL;
+    for (int i = 0; cc && i < cc->n; i++) {
+        if (!cc->c[i].work) continue;
+        const ui_thread *x = cc->c[i].thread ? model_thread(cc->c[i].thread) : NULL;
+        return x && x->title && *x->title ? x->title : cc->c[i].title;
+    }
+    return "";
+}
+
 bool ui_msgcard_is(const ui_item *it) {
     yc_card_view one;
-    return it && it->kind == IT_USER && it->input && yc_cards_read(it->input, strlen(it->input), it->text.len, &one, 1) > 0;
+    return it && a_message(it) && it->input && yc_cards_read(it->input, strlen(it->input), it->text.len, &one, 1) > 0;
 }
 
 int ui_msgcard_test_drawn(bool legacy) {   /* self test: the cards drawn in the last item that had them; old reports drawn */

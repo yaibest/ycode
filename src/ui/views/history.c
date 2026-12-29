@@ -13,6 +13,8 @@
 
 #define CONFLICT_ROWS 6        /* a side shown: its first lines, the rest "…" */
 #define LOG_ROWS 50
+#define LOG_HEIGHT 362.0f     /* the commits: twelve rows, more scroll */
+#define LOG_REFS 2            /* branches and tags named on a row, the rest counted */
 #define PATCH_LINES 40000      /* a patch's lines indexed (its 512 KB at most); past it not shown */
 #define PATCH_ROW 18.0f
 
@@ -103,20 +105,20 @@ void ui_conflicts_dialog(cui_ctx *ui) {
 int ui_conflicts_test_built(void) { return C.built; }
 
 /* ---- the recent commits, one's patch ---- */
-typedef struct { char oid[48], shortid[16], author[64], subject[200]; int64_t at; } commit_row;
+typedef struct { char oid[72], parent[2][72], author[64], subject[200], refs[256], when[24]; } commit_row;   /* (oids: 64 digits with SHA-256) */
 static struct {
     bool open;
     int64_t root;
     uint64_t ver;
     commit_row rows[LOG_ROWS];
-    int n;
-    char shown[48];             /* the commit whose patch is shown, "" the list */
+    kit_commit graph[LOG_ROWS]; /* the same, as shown: made with them, once a version */
+    int n, picked;
+    char shown[72];             /* the commit whose patch is shown, "" the list */
     uint64_t patch_ver, patch_epoch;
-    char patch_of[48];          /* the commit the lines were indexed for (each commit's versions start at 1) */
+    char patch_of[72];          /* the commit the lines were indexed for (each commit's versions start at 1) */
     const char *patch;          /* the resource's text, set again each frame from the one used (a kept one may be freed) */
     int lines[PATCH_LINES + 1]; /* each line's start */
     int nlines;
-    char drop[24];              /* F7's stash: the one whose Drop was clicked once (a second click drops it) */
     int stashes;                /* self test: the stashes listed last frame */
 } H;
 
@@ -124,28 +126,56 @@ void ui_history_open(int64_t root) {   /* (0: closed) */
     memset(&H, 0, sizeof H);
     H.open = root != 0;
     H.root = root;
+    H.picked = -1;
+}
+
+static void when_text(int64_t at, char *out, size_t cap) {   /* this year's without the year: the column is narrow */
+    struct tm tm, now;
+    yb_localtime(at, &tm);
+    yb_localtime((int64_t)time(NULL), &now);
+    strftime(out, cap, tm.tm_year == now.tm_year ? "%m-%d %H:%M" : "%Y-%m-%d", &tm);
+}
+
+static int row_of(const char *oid) {
+    for (int i = 0; *oid && i < H.n; i++) if (!strcmp(H.rows[i].oid, oid)) return i;
+    return -1;
 }
 
 static void decode_log(const ui_res *r) {
     if (!r->blob || r->ver == H.ver) return;
     H.ver = r->ver;
+    char was[72];
+    yb_snprintf(was, sizeof was, "%s", H.picked >= 0 && H.picked < H.n ? H.rows[H.picked].oid : "");
     H.n = 0;
     for (const char *line = r->blob; *line && H.n < LOG_ROWS;) {
         const char *end = strchr(line, '\n');
         size_t len = end ? (size_t)(end - line) : strlen(line);
-        const char *f[5] = { line };
+        const char *f[7] = { line };
         int k = 1;
-        for (const char *p = line; p < line + len && k < 5; p++) if (*p == '\t') f[k++] = p + 1;
-        if (k == 5) {
+        for (const char *p = line; p < line + len && k < 7; p++) if (*p == '\t') f[k++] = p + 1;
+        if (k == 7) {
             commit_row *c = &H.rows[H.n++];
             yb_snprintf(c->oid, sizeof c->oid, "%.*s", (int)(f[1] - f[0] - 1), f[0]);
-            yb_snprintf(c->shortid, sizeof c->shortid, "%.*s", (int)(f[2] - f[1] - 1), f[1]);
             yb_snprintf(c->author, sizeof c->author, "%.*s", (int)(f[3] - f[2] - 1), f[2]);
-            c->at = atoll(f[3]);
-            yb_snprintf(c->subject, sizeof c->subject, "%.*s", (int)(line + len - f[4]), f[4]);
+            when_text((int64_t)atoll(f[3]), c->when, sizeof c->when);
+            const char *p = f[4], *pe = f[5] - 1;   /* (a merge of more than two: its first two) */
+            for (int j = 0; j < 2; j++) {
+                const char *sp = p < pe ? memchr(p, ' ', (size_t)(pe - p)) : NULL, *e = sp ? sp : pe;
+                yb_snprintf(c->parent[j], sizeof c->parent[j], "%.*s", (int)(e - p), p);
+                p = sp ? sp + 1 : pe;
+            }
+            char refs[1024];
+            yb_snprintf(refs, sizeof refs, "%.*s", (int)(f[6] - f[5] - 1), f[5]);
+            kit_commit_refs(c->refs, sizeof c->refs, refs, LOG_REFS);
+            yb_snprintf(c->subject, sizeof c->subject, "%.*s", (int)(line + len - f[6]), f[6]);
         }
         line = end ? end + 1 : line + len;
     }
+    for (int i = 0; i < H.n; i++) {
+        const commit_row *c = &H.rows[i];
+        H.graph[i] = (kit_commit){ c->oid, c->subject, c->author, c->when, c->refs, { row_of(c->parent[0]), row_of(c->parent[1]) } };
+    }
+    H.picked = row_of(was);   /* (a commit made meanwhile moves the rows) */
 }
 
 static void index_patch(const ui_res *r) {
@@ -181,7 +211,7 @@ static void stash_cmd(int op, const char *arg) {
     yc_core_send(m);
 }
 
-/* F7's stash: "stash changes", then each stash (its message, ref and time): show its patch, apply, pop, drop (asked again) */
+/* F7's stash: "stash changes", then each stash (its message, ref and time): show its patch, apply, pop, drop (asked first) */
 static void stash_section(cui_ctx *ui) {
     const ui_res *r = ui_res_use((yc_rkey){ RK_STASHES, H.root, 0, NULL }, YC_PRIO_VISIBLE);
     H.stashes = 0;
@@ -214,10 +244,8 @@ static void stash_section(cui_ctx *ui) {
             if (kit_link(ui, "show", TR(history_show))) yb_snprintf(H.shown, sizeof H.shown, "%s", ref);
             if (kit_link(ui, "apply", TR(history_stash_apply))) stash_cmd(YC_STASH_APPLY, ref);
             if (kit_link(ui, "pop", TR(history_stash_pop))) stash_cmd(YC_STASH_POP, ref);
-            bool asked = !strcmp(H.drop, ref);
-            if (kit_link(ui, "drop", asked ? TR(history_stash_drop_sure) : TR(history_stash_drop))) {
-                if (asked) { stash_cmd(YC_STASH_DROP, ref); H.drop[0] = 0; } else yb_snprintf(H.drop, sizeof H.drop, "%s", ref);
-            }
+            if (kit_link(ui, "drop", TR(history_stash_drop))) cui_popover_open(ui, "drop-ask");
+            if (kit_confirm(ui, "drop-ask", .title = TRS(history_stash_drop_title, TS("name", msg)), .description = TR(history_stash_drop_desc), .action = TR(history_stash_drop))) stash_cmd(YC_STASH_DROP, ref);
         }
         cui_pop_id(ui);
         H.stashes++;
@@ -246,23 +274,8 @@ void ui_history_dialog(cui_ctx *ui) {
         } else {
             if (ui_res_wait(ui, log, "log-wait", 6, 34, 0)) {}
             else if (!H.n) kit_text(ui, TR(history_none), .tone = KIT_TONE_DIM, .fill = true);
-            for (int i = 0; i < H.n; i++) {
-                commit_row *c = &H.rows[i];
-                cui_push_id_int(ui, i);
-                char when[32], meta[160];
-                struct tm tm;
-                yb_localtime(c->at, &tm);
-                strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
-                yb_snprintf(meta, sizeof meta, "%s \xc2\xb7 %s \xc2\xb7 %s", c->shortid, c->author, when);
-                cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .pad_y = 2) {
-                    cui_column(ui, .width = CUI_FILL, .gap = 1) {
-                        kit_text(ui, c->subject, .nowrap = true, .fill = true);
-                        kit_text(ui, meta, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
-                    }
-                    if (kit_link(ui, "show", TR(history_show))) yb_snprintf(H.shown, sizeof H.shown, "%s", c->oid);
-                }
-                cui_pop_id(ui);
-            }
+            const int open = kit_commit_graph(ui, "log", H.graph, H.n, &H.picked, LOG_HEIGHT);
+            if (open >= 0) yb_snprintf(H.shown, sizeof H.shown, "%s", H.rows[open].oid);
             stash_section(ui);
         }
         kit_dialog_footer(ui) {
@@ -273,6 +286,11 @@ void ui_history_dialog(cui_ctx *ui) {
 }
 
 /* self test */
+int ui_history_test_merges(void) {   /* commits with both their parents in the list */
+    int k = 0;
+    for (int i = 0; i < H.n; i++) k += H.graph[i].parent[0] > i && H.graph[i].parent[1] > i;
+    return k;
+}
 int ui_history_test(int *patch_lines) { *patch_lines = H.shown[0] ? H.nlines : 0; return H.n; }
 void ui_history_test_show(int i) { if (i >= 0 && i < H.n) yb_snprintf(H.shown, sizeof H.shown, "%s", H.rows[i].oid); }
 int ui_history_test_stashes(void) { return H.stashes; }

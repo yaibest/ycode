@@ -689,9 +689,9 @@ static kept *of_thread(const yc_thread *t) {   /* t is the bot itself in its own
     return ref && t->role && !strcmp(ref, t->role) ? kept_of(yc_bot_of_project(t->project), false) : NULL;
 }
 
-void yc_botskill_seen(yc_thread *t) {   /* a session starting: it loads what is live now */
-    kept *k = of_thread(t);
-    if (k && k->view) yb_replace(&t->skills_seen, k->view);
+const char *yc_botskill_view(const yc_thread *t) {
+    const kept *k = of_thread(t);
+    return k ? k->view : NULL;
 }
 
 /* for its system prompt: what it has, each with when to use it. Its CLI lists them too, but one with many skills lists names
@@ -701,18 +701,12 @@ char *yc_botskill_list(yc_thread *t) {
     return k ? yc_bsk_list(k->view) : NULL;
 }
 
-/* before a message: what is live that its session (running) did not start with, and what is wrong with what it wrote */
-char *yc_botskill_delta(yc_thread *t) {
+char *yc_botskill_untaken(yc_thread *t) {   /* what is wrong with what it wrote */
     kept *k = of_thread(t);
-    if (!k) return NULL;
-    char *d = t->drv && k->view ? yc_bsk_delta(t->skills_seen, k->view) : NULL, *s = d;
-    if (t->drv && k->view) yb_replace(&t->skills_seen, k->view);
-    if (k->told) {
-        s = yb_printf("[ycode: in your skills/, not taken as skills of yours:\n%s]\n\n%s", k->told, d ? d : "");
-        free(k->told);
-        k->told = NULL;
-        free(d);
-    }
+    if (!k || !k->told) return NULL;
+    char *s = yb_printf("[ycode: in your skills/, not taken as skills of yours:\n%s]\n\n", k->told);
+    free(k->told);
+    k->told = NULL;
     return s;
 }
 

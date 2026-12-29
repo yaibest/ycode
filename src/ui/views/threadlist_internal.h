@@ -15,7 +15,6 @@ enum { UI_ROW_WAIT = 0,        /* the waiting group's: two lines, answered in pl
        UI_ROW_ACT,             /* the activity's; and one waiting there: two lines, answered in place */
        UI_ROW_ACT_WAIT };
 bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time_t now);   /* place: said before its title (its project, its space), NULL none; true: it was opened */
-bool ui_thread_waits(const ui_thread *t);   /* for the person: a request of its own, or of one it drives */
 bool ui_line_row(cui_ctx *ui, const char *id, const char *text, float x);   /* a dim line that can be clicked, its text x from the left */
 
 /* the activity: every space's threads waiting, stopped on an error, running, to review (activity.c); most: how high its rows

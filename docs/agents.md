@@ -105,7 +105,7 @@
 - **哪些能直连**（`agents.c` 的 `yc_direct_api` / `yc_direct_resolve`）：`agents.json` 里带 `api`（`"chat"` / `"messages"`）、没有 `base` 和 `command` 的条目，即“仅直连”的端点，单独一张表（`g_direct`，最多 32 个），**不是 agent**，开会话的地方都看不到它（界面在 `M.direct`，不在 `M.agents`）；以及带 `url` 的供应商档案：基于 Claude Code 的用 Anthropic Messages，基于 Codex 的一律用 Chat Completions，不管它的 `wire`（大多数中转和厂商两种都给；行不行由“测试直连”说）。
 - **协议**（`llm_chat.c`、`llm_messages.c`，纯函数，`fuzz_llm`）：请求体、流里的每个事件、不流式时整个 JSON 都变成同一组事件：正文、思考、工具调用（开始 / 参数 / 结束，按 index 拼；这一版只解析不执行）、用量、结束原因、错误。认不出的字段跳过；连续 16 行不是 JSON 算协议错误；用量里离谱的数（负数、超过 10^15）当 0，位置超过 10^6 当没有（fuzz 抓到过把巨大浮点转 int64 的未定义行为）。
 - **各家的差别**（`llm_quirks.c`，按主机的表）：OpenAI 官方 `max_completion_tokens`（gpt-4 和更早的 `max_tokens`）；Anthropic 官方 `x-api-key`，其余 Messages 端点用 `Authorization: Bearer`（和 Claude Code 用 `ANTHROPIC_AUTH_TOKEN` 时一样）；智谱 `thinking:{type:disabled}`；通义、硅基流动 `enable_thinking:false`；OpenRouter `reasoning_effort: low`。不在表里的照协议原样发，思考的文字丢掉不显示。
-- **关掉思考按模型的名字说**（`llm_quirks.c`，YAgent 0.10.3，2026-12-28）：没有一个词是所有模型都收的，发错一档就是 400。
+- **关掉思考按模型的名字说**（`llm_quirks.c`，YAgent 0.12.1，2026-12-28）：没有一个词是所有模型都收的，发错一档就是 400。
   - OpenAI 官方：这个模型最低的 `reasoning_effort`，`none`、`minimal`（只有 gpt-5、它的 mini 和 nano）或 `low`；pro、chat 和不思考的不发，不认识的新模型给 `low`。之前一律 `minimal`，gpt-5 之后的都不收。
   - Claude（Messages，不管在谁那里）：4.8 和更早的不发就是关；Opus 5、Sonnet 5、Haiku 5.5 发 `thinking: {type: disabled}`；Sonnet 5.5 发 `{type: between_tools}`；其余 5 起的关不掉，发最低的 `output_config: {effort: low}`。之前什么都不发，5 起的照样思考，还占掉 `max_tokens`。
   - 依据是两家 12-28 的文档，和 models.dev 的表比过；没有向这两家真发过请求（手上没有它们的 key）。

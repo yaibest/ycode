@@ -243,7 +243,7 @@ void ui_new_thread(int64_t project, bool worktree) {
     ui_project *p = model_project(project);
     const ui_bot *bot = p && p->bot ? model_bot(p->bot) : NULL;
     if (bot && bot->agent) yb_replace(&d->agent, bot->agent);   /* a bot's folder: its agent unless one is picked (P5b), in its folder */
-    d->draft_agent_own = false;
+    d->draft_agent_own = d->draft_keeps = d->draft_list = false;
     if (!d->agent) yb_replace(&d->agent, default_agent());
     d->draft_worktree = !bot && worktree;   /* the project's folder unless a new worktree was asked for (12-10: the last
                                               * choice is not carried over; a new worktree is the rarer one) */
@@ -284,6 +284,8 @@ static char *draft_wt_opts(const ui_thread *d, const char *setup, bool setup_wai
     yyjson_mut_doc_free(doc);
     return s;
 }
+
+const char *ui_draft_title(const ui_thread *d) { return d && d->draft_keeps ? TR(lead_draft) : d && d->draft_list ? TR(lead_title) : TR(draft_title); }
 
 void ui_show_draft(int64_t project) {
     ui_project *p = model_project(project);
@@ -383,12 +385,14 @@ static void send_draft_with(ui_thread *d, const char *files_json, const char *se
  * not stopped on an error, not waiting. Looking at it ends it (changes are accepted by default; a turn can be reverted).
  * The core's bit (EV_SUMMARY's YC_SUMMARY_UNSEEN); the core counts the same for the project (projsum.c) */
 bool ui_thread_to_review(const ui_thread *t) {
-    return t && t->unseen && t->pending == 0 && t->sent_waiting == 0 && !ui_thread_busy(t) && t->status != TH_ERROR;
+    return t && t->unseen && !ui_thread_waits(t) && !ui_thread_busy(t) && t->status != TH_ERROR;
 }
+
+bool ui_thread_waits(const ui_thread *t) { return t->pending > 0 || t->sent_waiting > 0 || ui_lead_waiting(ui_lead_kept_by(t->id)) > 0; }   /* (the core's counts: EV_SUMMARY, EV_LEAD) */
 
 /* stopped on an error the person has not looked at yet (one looked at and left is not gone back to) */
 bool ui_thread_error_new(const ui_thread *t) {
-    return t && t->unseen && t->status == TH_ERROR && t->pending == 0 && t->sent_waiting == 0;
+    return t && t->unseen && t->status == TH_ERROR && !ui_thread_waits(t);
 }
 
 /* the threads a switch to a project may go to: not a sub-agent's conversation, not one another drives, not archived */
@@ -407,7 +411,7 @@ static int64_t bench_focus(int64_t project) {
         for (int i = 0; i < M.nthreads; i++) {
             const ui_thread *t = M.threads[i];
             if (!focusable(t, project)) continue;
-            bool waits = t->pending > 0 || t->sent_waiting > 0;
+            bool waits = ui_thread_waits(t);
             bool in = tier == 0 ? ui_thread_error_new(t) : tier == 1 ? waits : tier == 2 ? ui_thread_to_review(t) : !waits && ui_thread_busy(t);
             if (!in) continue;
             if (tier == 1) pick = t->id;   /* the list is newest first: the last one met has waited longest */

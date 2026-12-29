@@ -73,6 +73,9 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
 ## 自动化
 
 - **什么时候**：cron 五段（ybase 的 `text/cron.c`），或者只一次的时间（`at`），可以有结束时间（`until`）、运行一次就结束（`once`）。时间是这台电脑的；夏令时跳过的那一刻当天不触发。
+- **表单里怎么选**（`views/bots.c`，第 32 批）：每小时、每天、工作日、每周的某几天（`kit_weekdays`）加时间（`kit_time_field`），或者自己写 cron；只一次和结束时间是日期（`kit_date_field`）加时间。没有单独的“日程”部件，cron 只有 ycode 认识。
+  - 下面一行写着接下来三次是什么时候：core 算（`RK_CRONNEXT`，路径是 cron，答 `t1 t2 t3`；空是再也不会到，`-` 是写错了），窗口不自己推。写错的当场说，保存按不了。
+  - cron 和人话的对应在 `proto/cronsay.c`（“周一、三、五 09:05”），认得出来的打开时回到对应的选项，认不出来的显示原样的 cron。手机上“某几天”的还是显示 cron。自测 AUTOWHEN。
 - **到点的判断**（`yc_auto_decide`）：没到就等；到了且在宽限内（默认 12 小时）跑一次，只补最近的那一次；超出宽限记“错过”。每 60 秒看一次（`YCODE_BOT_TICK` 可改）；两次看之间隔得太久（机器睡过）先等 2 分钟。有能触发的自动化时 core 不因空闲退出。
 - **检查命令**：在 bot 的文件夹里、IO 车道、60 秒。两种用法：退出码不是 0 就跳过；`check_when: changed` 是输出和上次给它看的不一样才叫它，只把新的行放进围栏里带过去。没变化记一条“没有变化”，不起会话、不花 token。
 - **一直运行的命令**（`watch`、`match`，第 29 批 BR3；代替 `schedule` / `at`，不带检查命令）：
@@ -136,7 +139,7 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
 - **工具** `remember`、`forget`：主人的条目只有主人的轮次能拿掉。对话里的行写记了什么、忘了什么，要等主人确认的在行尾写明；点行打开记忆面板。`list_automations` 的行打开自动化面板，`reply` 的行写发到哪个渠道。
 - **历史**每个 bot 留 1000 行，可以撤销没被后来的改动碰过的；等确认的最多 50 行。
 - **整理**（每个 bot 一个开关，每天 4 点，也能手动）：只能删掉编号的事实和加最多 6 行；连着 3 次读不出就关掉。14 天内整理掉的，不是主人的轮次又写回来时进 `memory/archive.md`。
-- **怎么送到会话**：会话启动、续接时随系统提示整份给（前 200 行、最多 32 KB）：Claude 是 `--append-system-prompt-file`，Codex 是 `developerInstructions`，pi 是 `--append-system-prompt`，ACP 拼在第一条消息前面。已经在跑的会话，下一条消息前补一段加了什么、拿掉什么（`yc_bot_memory_delta`）；它自己写的不回发。
+- **怎么送到会话**：会话开始时随系统提示整份给（前 200 行、最多 32 KB）：Claude 是 `--append-system-prompt-file`，Codex 是 `developerInstructions`，pi 是 `--append-system-prompt`，ACP 拼在第一条消息前面。以后变了的，下一条消息前补一段加了什么、拿掉什么（`yc_bot_memory_news`），会话睡过、程序重启过也一样；它自己写的不回发。它是谁、规则、技能变了走同一条路（[agents-session.md](agents-session.md) 的“会话被告诉过什么”）。
   - 不能放进 `AGENTS.md`：CLI 只在会话开始时读它，续接也不重读，长期的主对话会一直看着旧的。
 - 没做：关掉 CLI 自己的记忆（Claude 的 auto memory、Codex 的 memories），ycode 的保护管不到那里。
 

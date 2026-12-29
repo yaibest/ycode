@@ -20,8 +20,8 @@ keep_out() {   # keep_out <line>: a failed check's whole output, in tmp/logs/fai
     local gn=${g:-top}; gn=${gn##*/}; gn=${gn%.sh}
     printf '%s\n' "${out:-}" "${out2:-}" > "$ROOT/tmp/logs/fail-$gn-$1.txt" 2>/dev/null || true
 }
-fresh() {   # a git repository and a data dir that knows the mock agent
-    rm -rf "$WORK/proj" "$WORK/data" "$WORK/trash" && mkdir -p "$WORK/proj/src" "$WORK/data" "$WORK/shots" "$WORK/trash"
+fresh() {   # a git repository and a data dir that knows the mock agent (the worktrees of the one before gone too: threads count from 1 again, theirs would be in the way)
+    rm -rf "$WORK/proj" "$WORK/data" "$WORK/trash" "$WORK/worktrees" && mkdir -p "$WORK/proj/src" "$WORK/data" "$WORK/shots" "$WORK/trash"
     (cd "$WORK/proj" && printf '# demo\n' > README.md && printf 'int main(void) { return 0; }\n' > src/main.c &&
         git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
     git -C "$WORK/proj" config user.email t@t && git -C "$WORK/proj" config user.name t
@@ -70,9 +70,9 @@ if [ -z "$bad" ]; then echo "ok    placeholders fade in from when the wait began
 else echo "FAIL  KIT_AT_ONCE(cui_time(ui)) each frame"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c, bottests.c, spacetests.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="NPFBENCH CLAIM DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET BOTLEARN BOTLOOKREAL OWNREAL WTREAL LOOKREAL INTROREAL GROUPREAL"   # GROUPREAL: a real agent works across a project group; INTROREAL: a real agent writes the introductions of the folders in YCODE_INTRO_DIRS (docs/testing.md); OWNREAL, WTREAL, LOOKREAL: a real agent calls ycode's own tools, makes a worktree with one, costs turns (docs/testing.md); BOTREAL, BOTWATCH, BOTMEET, BOTLEARN: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
+manual="NPFBENCH CLAIM DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET BOTLEARN BOTLOOKREAL OWNREAL WTREAL LOOKREAL INTROREAL GROUPREAL LEADREAL KNOWSREAL"   # KNOWSREAL: a role changed while a real agent's session sleeps, costs four turns (docs/testing.md); LEADREAL: a real agent keeps the project's list of work, and does its items (docs/testing.md); GROUPREAL: a real agent works across a project group; INTROREAL: a real agent writes the introductions of the folders in YCODE_INTRO_DIRS (docs/testing.md); OWNREAL, WTREAL, LOOKREAL: a real agent calls ycode's own tools, makes a worktree with one, costs turns (docs/testing.md); BOTREAL, BOTWATCH, BOTMEET, BOTLEARN: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
 unrun=""
-for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" "$ROOT/src/ui/test/owntests.c" "$ROOT/src/ui/test/treetests.c" "$ROOT/src/ui/test/looktests.c" "$ROOT/src/ui/test/introtests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
+for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" "$ROOT/src/ui/test/owntests.c" "$ROOT/src/ui/test/treetests.c" "$ROOT/src/ui/test/looktests.c" "$ROOT/src/ui/test/introtests.c" "$ROOT/src/ui/test/leadtests.c" "$ROOT/src/ui/test/leadpaneltests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n |^ *spaces $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
 done
 if [ -z "$unrun" ]; then echo "ok    every self-test option is run here"
@@ -259,6 +259,69 @@ trees "made with ycode's tool, rolled back by the next core" "selftest: wtleft r
 trees "what cannot be made says why" "selftest: wtfail start=1 bare=1 reads=1 many=1 left=1" YCODE_SELFTEST_WTTOOLFAIL=1
 # its conversation deleted: what goes too, what stays. Shot wtkids
 trees "a conversation deleted, with its worktrees" "selftest: wtkids asked=1 gone=1 kept=1 shared=1 found=1" YCODE_WINDOW=900x700 YCODE_SELFTEST_WTKIDS=1
+# plan 30, the list of work (leadtests.c; docs/design/lead/): its first item started, back, returned, passed, merged and found; the second's
+# report to the main conversation. Shot worklist. Then the core gone in the middle of an item: the next one goes on with it
+lists() {   # lists <name> <the line it must say> VAR=value ...
+    local name=$1 want=$2; shift 2
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_CORE_LINGER=0 \
+          YCODE_SELFTEST_FILE=README.md "$@" "$BIN" 2>&1)
+    if grep -q "$want" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    the list of work: $name"
+    else echo "FAIL  the list of work: $name"; grep "selftest: worklist\|selftest: worksaid\|selftest: leadswap\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -6; keep_out "${BASH_LINENO[0]}"; fail=1; fi
+}
+fresh
+run "the list of work: the folder's first run"
+lists "started, back, returned, passed, merged; a report" "selftest: worklist added=1 started=1 order=1 back=1 files=1 called=1 returned=1 since=1 passed=1 merged=1 freed=1 told=1 dropped=1 log=1 counts=1" YCODE_WINDOW=1100x600 YCODE_SELFTEST_WORKLIST=1
+fresh
+run "the list of work: another folder's first run"
+lists "the core gone in the middle of an item" "selftest: worklist left=1" YCODE_SELFTEST_WORKLIST=left
+lists "gone on with by the next core" "selftest: worklist again on=1 back=1 over=1" YCODE_SELFTEST_WORKLIST=after
+# by its agent's own hand: the main conversation adds and starts with set_work, is told what is other than when it last looked, passes, stops, goes on;
+# another conversation of the project only adds
+fresh
+run "the list of work: the tools, the folder's first run"
+lists "the main conversation by its agent" "selftest: worklist tools began=1 did=1 unasked=1 came=1 row=1 silent=1 quiet=1 news=1 passed=1 looked=1 stopped=1 goes_on=1 beside=1 less=1 pushes=1" YCODE_SELFTEST_WORKLIST=tools
+# two conversations of the person's handed over to the main one: one goes on in its worktree, another takes over from the one in the project's folder,
+# once what that wrote is committed. Shots handed, takeover
+fresh
+run "the list of work: conversations handed over, the folder's first run"
+lists "conversations handed over" "selftest: worklist hand refused=1 goes_on=1 told=1 back=1 asked=1 moved=1 knows=1 note=1 once=1 held=1" YCODE_WINDOW=1100x600 YCODE_SELFTEST_WORKLIST=hand
+# what the person said is checked against what they did say, also what they said in the middle of the turn; started again, the list is whole
+fresh
+run "the list of work: what was said, the folder's first run"
+lists "what the person said" "selftest: worksaid theirs=1 refused=1 agreed=1 steered=1 reported=1" YCODE_SELFTEST_WORKSAID=1
+lists "what the person said, the core started again" "selftest: worksaid again told=1 whole=1 found=1" YCODE_SELFTEST_WORKSAID=after
+# another conversation made the main one, its agent changed for one of ACP's, a command of the CLI's own, a compaction
+fresh
+run "the list of work: handed over, the folder's first run"
+lists "handed over" "selftest: leadswap first=1 moved=1 told=1 left=1 acp=1 forgot=1 bare=1 compacted=1" YCODE_SELFTEST_LEADSWAP=1
+#@ group 39
+# plan 30, the list of work as the person sees it (leadpaneltests.c; docs/design/lead/lead.md LD8): the panel beside the conversation, the cards over the
+# message box, the turns it was woken for, the menus; on the lists tests/seed_lead.py puts in the data folder. Shots lead-*, few-*, bare-*, stood-*, empty-*, group-*
+panels() {   # panels <the list> <layout> <window> <the line it must say> [an argument of the program]
+    local kind=$1 lay=$2 win=$3 want=$4 how=$1; shift 4
+    [ "$kind" = whole ] && how=1
+    fresh
+    run "the list of work seen: $kind, the folder's first run"
+    if ! "$PY" -I "$ROOT/tests/seed_lead.py" "$WORK/data" "$kind" > "$WORK/seed.out" 2>&1
+    then echo "FAIL  the list of work seen: $kind, its data"; tail -3 "$WORK/seed.out"; fail=1; return; fi
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_CORE_LINGER=0 \
+          YCODE_SELFTEST_TIMEOUT=400 YCODE_SELFTEST_FILE=README.md YCODE_WINDOW="$win" YCODE_LEAD_LAYOUT="$lay" YCODE_SELFTEST_LEADPANEL="$how" "$BIN" "$@" 2>&1)
+    if grep -q "$want" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
+    then echo "ok    the list of work seen: $kind"
+    else echo "FAIL  the list of work seen: $kind"; grep "selftest: leadpanel\|gave up\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out "${BASH_LINENO[0]}"; fail=1; fi
+}
+# a hundred that are not over, five hundred that are: what is built stays what is in view; the pointer opens one and puts one in another place; what no word came back about
+# is in its field again, and nothing half done is kept for another computer's lists
+panels whole C 1100x600 "selftest: leadpanel came=1 few=1 over=1 log=1 draft=1 bar=1 folds=1 put=1 menus=1 opened=1 moved=1 added=1 stopped=1 lost=1 forgot=1"
+# what waits holds up what comes after it: the cards' buttons
+panels few B 900x700 "selftest: leadpanel few shown=1 allowed=1 freed=1 begun=1"
+# no main conversation: a page of its own, by hand; come to as the menu bar starts the window
+panels bare C 1100x700 "selftest: leadpanel bare page=1 passed=1 begun=1 again=1" --open-list=1
+# it stopped by itself: said first over the message box, a card higher than its room; gone on with, a turn the main conversation is woken for while that runs
+panels stood C 900x500 "selftest: leadpanel stood shown=1 first=1 tall=1 went=1 now=1 active=1"
+# none yet: its first item, its first main conversation, a project group's
+panels empty A 900x700 "selftest: leadpanel empty none=1 first=1 draft=1 keeper=1 member=1 group=1"
 #@ group 1
 fresh
 run "turn, permission, plan, diff"
@@ -750,7 +813,10 @@ if grep -q "selftest: rewrite after=rewritten 1 lines=60000" <<<"$out" && grep -
 then echo "ok    large file written over while open"
 else echo "FAIL  large file written over while open"; grep "selftest: rewrite\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 rm -f "$WORK/proj/big.log"
+mkdir -p "$WORK/proj/many"; for i in $(seq 1 20); do echo "$i" > "$WORK/proj/many/note-$i.txt"; done   # (more rows than the list shows)
 run "@ mentions"                         YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_MENTION=mai
+grep -qE "selftest: mention last=[1-9][0-9]+ seen=1" <<<"$LAST" || { echo "FAIL  @ mentions: the picked row scrolls into view"; fail=1; }
+rm -rf "$WORK/proj/many"
 grep -q "selftest: mention picked=1" <<<"$LAST" || { echo "FAIL  @ mentions: Return takes the match"; fail=1; }
 grep -q "selftest: mention return-takes=1" <<<"$LAST" || { echo "FAIL  @ mentions: Return on the list takes the row, sends nothing"; fail=1; }
 grep -q "selftest: mention click-takes=1" <<<"$LAST" || { echo "FAIL  @ mentions: a click on an agent row takes it, sends nothing"; fail=1; }
@@ -1219,9 +1285,10 @@ else echo "FAIL  stopped while its checkpoint is made"; grep "selftest: stopearl
 # G2: a stop with no turn running (the Codex mock's session idle), then a message: it is answered, not interrupted
 run "a late stop, then a message"        YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_LATESTOP=1
 grep -q "selftest: latestop agent=mock-codex answered=1" <<<"$LAST" && echo "ok    a late stop does not stop the next turn" || { echo "FAIL  a late stop stopped the next turn"; grep "latestop" <<<"$LAST"; fail=1; }
-# A3: a park area of two and four unsaved documents: the ones pushed out keep their edits (in their backups)
+# A3: a park area of two and four unsaved documents: the ones pushed out keep their edits (in their backups). The core slow to say
+# that there is no backup yet: that answer comes once the document is put away, and must not be the one it is opened again with
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PARKFULL=1 "$BIN" 2>&1)
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PARKFULL=1 YCODE_TEST_BACKUP_SLOW_MS=300 "$BIN" 2>&1)
 rm -f "$WORK/proj"/park[0-3]-*.txt
 if grep -q "selftest: parkfull kept=4 of 4 pushed_out=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    editor: a full park area loses no unsaved edits"
@@ -1418,14 +1485,14 @@ if grep -q "selftest: background listed=1 running=1 gone=1 timed=1" <<<"$out" &&
 then echo "ok    background tasks: listed past the turn, gone when they end"
 else echo "FAIL  background tasks: listed past the turn, gone when they end"; grep "selftest: background\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a background task's time limit (tests/mock_claude.py "with a timeout": its Bash call's timeout, killed at it): its row
-# says "ran / limit"; its stop asks for a second click; ended, a row says how for a while (the bar does not just go) and
+# says "ran / limit"; its stop asks first; ended, a row says how for a while (the bar does not just go) and
 # a note stays in the conversation; one running when going back ends with the agent's process, its note after the
 # turns cut. Shots bg-limit, bg-stop-confirm, bg-ended
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BGLIMIT=1 "$BIN" 2>&1)
 if grep -q "selftest: bglimit limited=1 asking=1 ended=1 timeout_row=1 timeout_note=1 gone_row=1 gone_note=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    background tasks: their limit, a stop asked twice, how they ended"
-else echo "FAIL  background tasks: their limit, a stop asked twice, how they ended"; grep "selftest: bglimit\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+then echo "ok    background tasks: their limit, a stop asked about, how they ended"
+else echo "FAIL  background tasks: their limit, a stop asked about, how they ended"; grep "selftest: bglimit\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a sub-agent (Claude Code's Agent tool, scripted by tests/mock_claude.py): one row, "Delegated look around · 2 tools",
 # the sub-agent's tool calls under it, not rows of their own; its row in the tray opens its conversation beside (the card
 # not opened in place), closed again in 160 ms. Shots agents-tray, subagent-conversation
@@ -1535,6 +1602,14 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: limits shown=1,1 marked=1,1 went_on=1 called_off=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    usage limits shown; going on after a limit resets"
 else echo "FAIL  usage limits shown; going on after a limit resets"; grep "selftest: limits\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# the app gone before the reset (the margin keeps this run's core from going on): the next core goes on, its items not in memory then
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_CORE_LINGER=0 \
+      YCODE_SELFTEST_FILE=README.md YCODE_LIMIT_MARGIN=100000 YCODE_SELFTEST_LIMITS=left "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_CORE_LINGER=0 \
+      YCODE_SELFTEST_FILE=README.md YCODE_LIMIT_MARGIN=0 YCODE_SELFTEST_LIMITS=after "$BIN" 2>&1)
+if grep -q "selftest: limits left=1" <<<"$out" && grep -q "selftest: limits after a restart went_on=1" <<<"$out2" && [ "$(grep -c "selftest: passed" <<<"$out$out2")" = 2 ] && ! grep -q Sanitizer <<<"$out$out2"
+then echo "ok    going on after a limit resets, over a restart"
+else echo "FAIL  going on after a limit resets, over a restart"; grep "selftest: limits\|Sanitizer\|ERROR\|gave up" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
 # F11: the settings' Usage page: the limits the mock Claude and Codex just reported (kept by the core), a row a window
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_USAGE=1 "$BIN" 2>&1)
@@ -1759,12 +1834,39 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: owntools told=1 late=1 unsaid=1 plain=1 words=1 cards=1 many=1 beside=1 swapped=1 shut=1 listed=1 sub=1 back=1 counted=1 gone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    ycode's own tools: what each call was about, cards, the conversation beside"
 else echo "FAIL  ycode's own tools: what each call was about, cards, the conversation beside"; grep "selftest: owntools\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+# what cannot be taken back is asked about first: a role, an MCP server, a provider and an agent deleted on their settings pages,
+# Cancel leaves each, the question's own button deletes it. Shots ask-role, ask-mcp, ask-provider, ask-agent
+out=$(env YCODE_WINDOW=1100x600 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ASKS=1 "$BIN" 2>&1)
+if grep -q "selftest: asks kept=4 gone=4" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
+then echo "ok    deleting asks first"
+else echo "FAIL  deleting asks first"; grep "selftest: asks\|gave up\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+# an automation on some days of a week: when it runs next, a schedule that is not one, saved and opened again, deleted once
+# asked. Shots auto-bad, auto-weekly, auto-again, auto-delete
+out=$(env YCODE_WINDOW=1100x600 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_AUTOWHEN=1 "$BIN" 2>&1)
+if grep -q "selftest: autowhen bad=1 next=1 words=1 kept=1 gone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
+then echo "ok    an automation on some days of a week"
+else echo "FAIL  an automation on some days of a week"; grep "selftest: autowhen\|gave up\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+# names and values in a form: an MCP server's headers ("Name:value" kept, one twice not saved, a stored value unchanged, renamed
+# asked for), an agent's variables (a key and a value of two lines kept). Shots pairs-new, pairs-twice, pairs-kept, pairs-agent
+out=$(env YCODE_WINDOW=1100x600 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PAIRS=1 "$BIN" 2>&1)
+if grep -q "selftest: pairs colon=1 twice=1 kept=1 renamed=1 agent=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
+then echo "ok    names and values in a form"
+else echo "FAIL  names and values in a form"; grep "selftest: pairs\|gave up\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
 # fifty conversations listed in a small window: the list's rows scroll in their own room, only those in view built. Shot ownmany
 out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_OWNMANY=1 "$BIN" 2>&1)
 if grep -q "selftest: ownmany named=48 told=1 built=[0-9]* ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    fifty conversations listed: only the rows in view built"
 else echo "FAIL  fifty conversations listed: only the rows in view built"; grep "selftest: ownmany\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+# eight started in one turn, the ninth refused; once they are done and the person has spoken it starts more
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_OWNSTARTS=1 "$BIN" 2>&1)
+if grep -q "selftest: ownstarts eight=1 refused=1 again=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    ycode's own tools: how many threads one may start"
+else echo "FAIL  ycode's own tools: how many threads one may start"; grep "selftest: ownstarts\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
 # the request to call one of them (OT10): five of ycode's own in words, each argument of each said, one ycode does not know
 # too, the task whole in room of its own; another server's by its server and tool; Codex's the same. Shots ownask-start,
 # -send, -tree, -other, -codex ...
@@ -2496,7 +2598,7 @@ else echo "FAIL  bot memory"; grep "selftest: botmem\|Sanitizer\|ERROR\|timeout 
 WORK_BH="$WORK/bothome"; rm -rf "$WORK_BH"; mkdir -p "$WORK_BH/data" "$WORK_BH/trash"; cp -R "$WORK/proj" "$WORK_BH/proj"; cp "$WORK/data/agents.json" "$WORK_BH/data/"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BH/proj" YCODE_DATA_DIR="$WORK_BH/data" YCODE_TRASH_DIR="$WORK_BH/trash" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTHOME=1 "$BIN" 2>&1)
-if grep -q "selftest: bothome homed=1 side=1 renewed=1 kept_old=1 into_home=1 run_done=1 activity=1 waiting=1 cleared=1" <<<"$out" \
+if grep -q "selftest: bothome homed=1 side=1 renewed=1 kept_old=1 into_home=1 run_done=1 activity=1 waiting=1 cleared=1 days=1" <<<"$out" \
    && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot home: its main conversation made, renewed; an automation run in it; activity; waiting counted"
 else echo "FAIL  bot home"; grep "selftest: bothome\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
@@ -2536,6 +2638,12 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BD/proj" YCODE_DATA_DIR="$WORK_
 if grep -q "selftest: botdelta given=1 fresh_clean=1 told=1 own_quiet=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot memory to its sessions: in the system prompt, its changes told once, its own not told back"
 else echo "FAIL  bot memory to its sessions"; grep "selftest: botdelta\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# ... and to one that slept, over an end of the app: who it is and its memory changed meanwhile are told before the next message (core/agent/knows.h)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BD/proj" YCODE_DATA_DIR="$WORK_BD/data" YCODE_TRASH_DIR="$WORK_BD/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTWAKE=1 "$BIN" 2>&1)
+if grep -q "selftest: botwake told=1 once=1 quiet=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a bot's conversation that slept: who it is and what it remembers now, with the next message, once"
+else echo "FAIL  a bot's conversation that slept"; grep "selftest: botwake\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # a bot's channel (docs/bots.md), against a pretend Telegram (tests/mock_telegram.py): no owner yet, the first to write waits
 # and is confirmed on the desktop; the owner's message answered in a thread of its home, a stranger's request let in, a stranger told no, a group message answered only when it names the bot, a bot's ignored, the owner's next
 # message in the same thread
@@ -2725,13 +2833,13 @@ if grep -q "selftest: botsplit made=1" <<<"$out" && grep -q "selftest: botsplit 
 then echo "ok    bots from before split from the roles: definitions, permission, threads, what stays a role"
 else echo "FAIL  bots from before split from the roles"; grep "botsplit\|Sanitizer\|ERROR\|timeout at step\|gave up\|Error" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # the tray (bot step 2, plan 11): in the resident process the window starts (`ycode --core`: the core and the tray in
-# one); its menu: the background idle, the bot and its next time, a thread waiting with the icon's dot, the bot paused;
-# "quit" asks first while a bot has an automation (answered no)
+# one); its menu: the background idle, the bot and its next time, a thread waiting with the icon's dot, what waits of a list of work (plan 30; a
+# click starts the window at that list), the bot paused; "quit" asks first while a bot has an automation (answered no)
 WORK_TR="$WORK/tray"; rm -rf "$WORK_TR"; mkdir -p "$WORK_TR/data" "$WORK_TR/trash"; cp -R "$WORK/proj" "$WORK_TR/proj"; cp "$WORK/data/agents.json" "$WORK_TR/data/"
 out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TR/proj" YCODE_DATA_DIR="$WORK_TR/data" YCODE_TRASH_DIR="$WORK_TR/trash" \
       YCODE_SHOT_DIR="$WORK/shots" YCODE_TRAY_TEST="$WORK_TR/menu.txt" YCODE_TRAY_TEST_CONFIRM=no YCODE_LANG=en-US \
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TRAY=1 "$BIN" 2>&1)
-if grep -q "selftest: tray started=1 idle=1 listed=1 waiting=1 dot=1 paused=1 asked=1 alive=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" \
+if grep -q "selftest: tray started=1 idle=1 listed=1 waiting=1 dot=1 list=1 paused=1 asked=1 alive=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" \
    && grep -q "busy: 1" "$WORK_TR/menu.txt.log"   # a window connected: the process kept from App Nap (ykit/tray.h kit_tray_busy)
 then echo "ok    tray: in the resident process beside a socket window, its menu follows, quitting asks first, not napped"
 else echo "FAIL  tray"; grep "selftest: tray\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
@@ -2807,13 +2915,16 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: bgtasks shown=1 listed=1 stopped=1 claude_listed=1 claude_stopped=1 whole=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    background tasks: output shown, stopped"
 else echo "FAIL  background tasks: output shown, stopped"; grep "selftest: bgtasks\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
-# F7: the recent commits and one's patch; a merge conflict resolved (both sides kept, staged) (shots history, conflicts)
+# F7: the recent commits (a merge with both its parents) and one's patch; a merge conflict resolved (both sides kept, staged)
+# (shots history-list, history, conflicts)
 WORK_GH="$WORK/githist"; rm -rf "$WORK_GH"; mkdir -p "$WORK_GH/data"; cp -R "$WORK/proj" "$WORK_GH/proj"; cp "$WORK/data/agents.json" "$WORK_GH/data/"
+(cd "$WORK_GH/proj" && git checkout -q -b topic && echo topic > topic.txt && git add topic.txt && git commit -qm "topic: a file" && git tag t1 &&
+    git checkout -q - && echo main > main.txt && git add main.txt && git commit -qm "main: a file" && git merge -q --no-ff -m "Merge topic" topic) || true
 (cd "$WORK_GH/proj" && git checkout -q -b other && printf '# demo\nfrom other\n' > README.md && git commit -qam other &&
     git checkout -q - && printf '# demo\nfrom main\n' > README.md && git commit -qam main && git merge -q other >/dev/null 2>&1) || true
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_GH/proj" YCODE_DATA_DIR="$WORK_GH/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_GITHIST=1 "$BIN" 2>&1)
-if grep -q "selftest: githist listed=1 patch=1 found=1 merged=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: githist listed=1 merges=1 patch=1 found=1 merged=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    git: recent commits and a patch; a conflict resolved and staged"
 else echo "FAIL  git: history and conflicts"; grep "selftest: githist\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # F7's stash: README.md changed, stashed (back as committed, one stash), its patch shown, popped (the change back) (shot stash)
@@ -2958,6 +3069,25 @@ rm -f "$WORK/proj/pic.png"
 if grep -q "selftest: imgpreview shown=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a picture's preview decoded by the core"
 else echo "FAIL  picture preview"; grep "selftest: imgpreview\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+# plan 32 C3: files that are not text shown in hex: a small one whole, a large one's first 1 MB, said (shots hex-small, hex-large)
+"$PY" -I -c 'import sys
+open(sys.argv[1] + "/small.bin", "wb").write(b"\x7fELF\x02\x01\x01" + bytes(9) + bytes(range(256)) * 4)
+open(sys.argv[1] + "/large.bin", "wb").write((b"\x00demo\xff\xfe\x01") * (3 << 16))' "$WORK/proj"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_HEXVIEW=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/small.bin" "$WORK/proj/large.bin"
+if grep -q "selftest: hexview small=1040 large=1048576" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
+then echo "ok    files that are not text, in hex"
+else echo "FAIL  files that are not text, in hex"; grep "selftest: hexview\|Sanitizer\|gave up\|share id" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+# plan 32 C1: changed pictures in the diff: before and after, beside each other or under a divider; what is not a picture said (shots diffpic-*)
+"$PY" -I "$ROOT/tests/make_pictures.py" "$WORK/proj/art" before && git -C "$WORK/proj" add art && git -C "$WORK/proj" -c user.email=t@t -c user.name=t commit -qm art
+"$PY" -I "$ROOT/tests/make_pictures.py" "$WORK/proj/art" after; cp "$ROOT/tests/unit/data/images/r16.jpg" "$WORK/proj/art/new.jpg"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DIFFPIC=1 "$BIN" 2>&1)
+if grep -q "selftest: diffpic right=6 of 6" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
+then echo "ok    changed pictures in the diff: before and after"
+else echo "FAIL  changed pictures in the diff"; grep "selftest: diffpic\|Sanitizer\|gave up\|share id" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+git -C "$WORK/proj" checkout -q -- art; rm -f "$WORK/proj/art/new.jpg"
 # worktree step 6: run.json's setup asked for, run in the new worktree before the agent; a failing one's card, gone on
 # without it (shot wt-setup-failed)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -3154,7 +3284,7 @@ else echo "FAIL  start_thread's model and effort"; grep "selftest: pickmodel\|Sa
 # bubbles up, taken over and the driver told; send_to_thread and a refusal (mock_claude "drive it"; shot driven)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DRIVEN=1 "$BIN" 2>&1)
-if grep -q "selftest: driven tools=1 unlisted=1 bubbled=1 heard=1 taken=1 told=1 carded=1 paneled=1 barred=1 tokens=1 summed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: driven tools=1 unlisted=1 bubbled=1 heard=1 taken=1 told=1 carded=1 paneled=1 barred=1 tokens=1 summed=1 put_in=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    driven threads: no row, the person refused, waiting bubbles up, taken over"
 else echo "FAIL  driven threads"; grep "selftest: driven\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # batch 8 step 1, batch 21 step 3: a role saved, a thread started as it runs as it, the mock agent got its background (shot
@@ -3222,6 +3352,14 @@ if grep -q "selftest: codexperm asked=2 named=1 hosted=1" <<<"$out" \
    && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    Codex asks for more permissions; the host a command needs named"
 else echo "FAIL  Codex asks for more permissions"; grep "selftest: codexperm\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# a role changed under a conversation of Codex's: among its instructions, before the next turn; an older Codex, in front of the message (core/agent/knows.h)
+fresh
+run "base for a role changed under Codex" YCODE_AGENT=mock
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_KNOWSCODEX=1 "$BIN" 2>&1)
+if grep -q "selftest: knowscodex began=1 instructed=1 once=1 older=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a role changed under a conversation: Codex has it among its instructions, once"
+else echo "FAIL  a role changed under a conversation of Codex's"; grep "selftest: knowscodex\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the agents' catalog and the person's picks (research/ycode-agent选择与能力探测.html; catalog.c): mock-codex never ran here,
 # its draft has its models and levels from the probe (no turn; mock-claude's started with no settings of the person's
 # read); "small" has no levels, "default" its own; a level picked and sent is the next draft's; a switch after talking
@@ -3390,7 +3528,7 @@ else
     chmod +x "$ED/ssh"
     printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$ED/rproj" | "$WC" --spawn "$ED/ssh0" >/dev/null 2>&1
     run "remote: switching environments in the window" YCODE_SSH="$ED/ssh" YCODE_SELFTEST_ENVSWITCH=fake-host
-    grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1 switches=3 askpass=[1-9] remote_term=1 cached=1 upload=1" <<<"$LAST" && grep -q "selftest: envswitch menu open=1" <<<"$LAST" && grep -q "selftest: envswitch status path=1 net=-1 app=[0-9]* card=1" <<<"$LAST" && ls "$WORK"/data/remote/*/cache.bin "$WORK"/data/remote/*/backups/*.txt >/dev/null 2>&1 && echo "ok    remote: each environment's tabs, this computer's settings in both, ssh's password asked in the window, the status bar's SSH and its response time (the hover card), a remote terminal, the display cache, a dropped file uploaded, a remote file fetched to open here, unsaved backups' copies here sent back, a file over 1 MB opened" || { echo "FAIL  remote: environment switch"; grep "envswitch" <<<"$LAST" | head -3; fail=1; }
+    grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1 switches=3 askpass=[1-9] remote_term=1 cached=1 upload=1" <<<"$LAST" && grep -q "selftest: envswitch menu open=1" <<<"$LAST" && grep -q "selftest: envswitch notes=1 " <<<"$LAST" && grep -q "selftest: envswitch status path=1 net=-1 app=[0-9]* card=1" <<<"$LAST" && ls "$WORK"/data/remote/*/cache.bin "$WORK"/data/remote/*/backups/*.txt >/dev/null 2>&1 && echo "ok    remote: each environment's tabs, this computer's settings in both, ssh's password asked in the window, the status bar's SSH and its response time (the hover card), a remote terminal, the display cache, a dropped file uploaded, a remote file fetched to open here, unsaved backups' copies here sent back, a file over 1 MB opened" || { echo "FAIL  remote: environment switch"; grep "envswitch" <<<"$LAST" | head -3; fail=1; }
     # revoked there (plan 09 "安全底线"): the window is told, its display cache of that machine goes, it does not try again
     printf 'hello t\nsend CMD_PING\nexpect EV_PONG 5000\n' | "$WC" --spawn "$ED/ssh0" >/dev/null 2>&1   # (that core up)
     RDEV=$(grep -o '"key": *"device-[0-9a-f]*"' "$ED/rdata/remote/devices.json" | head -1 | grep -o 'device-[0-9a-f]*')

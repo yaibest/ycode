@@ -262,7 +262,7 @@
 | 档和版本 | wireclient 直连 endpoint 发 `CMD_BRIDGE view`：`CMD_ADD_PROJECT` 收到拒绝的 toast；另一个构建号的远程客户端不让 core retire；协议 5..9 收到固定格式的不兼容 |
 | 通知 | 两个远程客户端：都没用过时都发；A 发了命令，B 收到 `EV_NOTIFIER 0` |
 | ycoded | 假 ssh 跑 `ycoded --bridge`：加项目、mock agent 跑一轮、答审批、`mock-output.txt` 写出来 |
-| 切换环境 | 自测 `YCODE_SELFTEST_ENVSWITCH`：假 ssh 先经 `SSH_ASKPASS` 要密码（窗口的对话框答 `secret`），再跑另一个数据目录上的 bridge；切过去、回本机、再切过去：两边的标签各自恢复，远程打开的文件是那台机器的内容，本机设置两边一样。截图 `envswitch-askpass`、`envswitch-browse`、`envswitch-remote`、`envswitch-home` |
+| 切换环境 | 自测 `YCODE_SELFTEST_ENVSWITCH`：假 ssh 先经 `SSH_ASKPASS` 要密码（窗口的对话框答 `secret`），再跑另一个数据目录上的 bridge；切过去、回本机、再切过去：两边的标签各自恢复，远程打开的文件是那台机器的内容，本机设置两边一样；换之前的通知都收走，点到别的环境的通知不动这边的会话（`envswitch notes`）。截图 `envswitch-askpass`、`envswitch-browse`、`envswitch-remote`、`envswitch-home` |
 | 拖进的文件、用系统应用打开、备份副本 | 同一个自测：本机的一个文件当作拖进远程环境的输入框，内容传到那边 core 的 `attachments/<哈希>/upload-test.txt`，附件的路径是那边的；再取那边的 `REMOTE.md`，写进本机数据目录的 `open/`；一份备份的副本存在本机，切走再切回后发回那边；那边一个 1.5 MB 的文件在编辑器里打开（`RK_FILEBODY`） |
 | 装构建 | 同一个自测，假 ssh 用 `sh -c` 跑命令、临时 HOME：`ycoded` 被传上去、校验、装进 `~/.ycode/bin/<构建号>/` 并从那里跑 |
 | 下载主机的构建 | 同上，本机不用自己的构建：从假的 Release 下载 `.xz`（签名清单）、解开核对、存进 `hostbuilds/<机器>/` 和 `info.json`、删掉别的版本；没有 xz 的主机收到解开的，有 xz 的主机收到 `.xz`（第二次不再下载）；连接卡片的三步和进度 |

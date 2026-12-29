@@ -10,8 +10,8 @@
  *   projsum.c         EV_PROJECT_SUMMARY: what each project's threads are at, counted again at a loop turn's end (batch 14)
  *   spaces.c          batch 23: the spaces (groups of projects), CMD_SPACE, CMD_PROJECT_SPACE, EV_SPACES
  *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared); storewt.c its worktrees; storesearch.c what was
- *                     said, looked for; storelook.c a bot's looks and suggestions; storeturns.c what turns
- *                     changed in other folders
+ *                     said, looked for; storelook.c a bot's looks and suggestions; storelead.c the lists of work (plan 30);
+ *                     storeturns.c what turns changed in other folders
  *                     (store_internal.h: what the two share)
  *   lanes.c           the core's lanes on the thread pool (os/sched.h): every job goes through them, never uv_queue_work
  *   res.c             resources (res.h): who subscribes to which key, computing them, versions, EV_RES
@@ -34,6 +34,8 @@
  *     modes.c         the agents' permission modes compared: rank, which ask for nothing, the widest an agent has (G45, BT3)
  *     handoff.c       a thread's conversation as text for the agent it is switched to
  *     roles.c         batch 8: roles (roles.json, RK_ROLES, CMD_ROLE), what a session gets of its role
+ *     knows.c         what a conversation's session was told of itself (its role, a bot's rules, skills and memory, its group), and before a message what
+ *                     is otherwise now (knows.h; its row: `told`)
  *     sessfiles.c     the files a Claude session starts with (MCP configs, its role), written on the pool before it (SC21)
  *     roles_json.c    roles.json parsed and written (pure: fuzz_roles)
  *     skills.c        batch 8 step 4: RK_SKILLS, the skills on disk and who sees them
@@ -77,6 +79,7 @@
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
  *     treetool.c      plan 25: create_worktree: what it checks, what it answers, the core's messages said to an agent
+ *     leadtool.c      plan 30: worklist and set_work, for the conversation that keeps the list and the others of its project
  *     errandtool.c    plan 26: look_into: what it checks (the errands themselves: agent/errand.c)
  *     searchtool.c    plan 29: search_threads: a bot's search of its conversations, begun, answered
  *     owncall.c       plan 25: a call of these tools and its row in the conversation told together (owncall.h: the row's "own")
@@ -100,6 +103,18 @@
  *   group/            project groups (plan 26 step 3, docs/design/group/group.md)
  *     group.c         a group's members and its folder: made, changed, deleted; what its conversations are told of them (group.h)
  *     grouptext.c     that text: the members a line each, how to work across them (pure)
+ *   lead/             a project's list of work and the conversation that keeps it (plan 30, docs/design/lead/; the rules lead.h, the lists leads.h)
+ *     works.c         the lists in memory and in the database, EV_LEAD, RK_LEAD, RK_LEADDONE, RK_LEADLOG, RK_WORK
+ *     push.c          what the program does by itself: an item started, looked at when its conversation is done, found in the main branch
+ *     lead.c          what is asked of a list: CMD_LEAD, CMD_WORK, set_work done; a conversation taken over and given back
+ *     handover.c      a conversation of the person's handed over: an item it goes on with itself, or that another one takes over from it
+ *     keeper.c        the conversation that keeps a list: its part and the list told to its agent, what the person said in it
+ *     woke.c          a turn the list woke it for: what came of it, on the message that began it
+ *     commit.c        what an item's conversation changed, committed for it (the pool); uncommitted.c which of it, and the message it wrote (pure: fuzz_work)
+ *     pushrule.c      whom each item waits for, and so which one is started next (pure)
+ *     workstep.c      what becomes of an item: everything that changes where one stands (pure)
+ *     workargs.c      set_work's arguments read against the list, every mistake named (pure: fuzz_work); said.c whose words they are
+ *     workjson.c      the columns of an item's row that are JSON (pure); leadtext.c what agents are told of the list (pure)
  *   bot/              bots (docs/design/bot/bot.md)
  *     bot.c           a bot's record and folder (a project of its own): made, deleted, its AGENTS.md before each turn
  *     botfiles.c      a bot's name checked, its AGENTS.md's text, when a schedule runs (pure)
@@ -169,6 +184,7 @@
 #ifndef YC_CORE_INTERNAL_H
 #define YC_CORE_INTERNAL_H
 
+#include "proto/envname.h"
 #include "proto/msg.h"
 #include "proto/items.h"   /* yc_review */
 #include "base/util.h"
@@ -191,7 +207,7 @@ struct yb_pty;
 
 /* ---- state ---- */
 
-#define YC_UNLOAD_SECONDS 30.0   /* a thread's items stay in memory this long after the UI let go of them (and no agent runs) */
+#define YC_UNLOAD_SECONDS 30.0   /* a thread's items stay in memory this long with no window looking at them (and no agent running) */
 
 struct yc_botpack;   /* bot/botpack.h */
 typedef struct ya_item {
@@ -226,6 +242,8 @@ typedef struct ya_item {
 typedef ya_spent yc_spent;
 #define YC_SPENT_NONE YA_SPENT_NONE
 #define yc_spent_tokens ya_spent_tokens
+
+enum { YC_SETUP_NONE = 0, YC_SETUP_RAN, YC_SETUP_FAILED, YC_SETUP_LEFT /* not agreed to: not run */ };   /* yc_thread's wt_setup (worktree.c) */
 
 typedef struct ya_conv {
     int64_t id, project;
@@ -263,7 +281,7 @@ typedef struct ya_conv {
     uint32_t items_watched;                /* the clients subscribed to RK_ITEMS (a bit each): changes to its items go to them */
     uint64_t items_ver;                    /* goes up with every change to its items */
     uint64_t snapshot_have;                /* the version the last subscriber holds, for the snapshot once loaded */
-    double unwatched_since;                /* when the UI let go of its items (yb_now), 0 while it holds them */
+    double unwatched_since;                /* since when no window has its items (yb_now): one let go of them, or they were made or read with none looking; 0 while one does */
     int total_items, last_seq;             /* kept in its row (store.h) */
     bool counts_dirty;
     int pending;                           /* permission requests not answered */
@@ -287,6 +305,7 @@ typedef struct ya_conv {
     struct { int id; char *text, *files; int reports, from; char *cards; } queue[YC_QUEUE];   /* reports: G41's merged into it (0 the person's);
                                             * from: YC_FROM_*; cards: J60's, a JSON array, one per message from another thread in it */
     int nqueue, queue_ids;
+    int steer_seq, steer_from;           /* the last row put into a turn that was not from the person, YC_FROM_* (should it come too late: kept as that one's) */
     bool queue_held, queue_due;
     bool rename_pending;                   /* renamed in ycode while its agent was not running: told the agent when its session is
                                             * ready (yc_driver.rename); till then the agent's own name for it is not taken. Not kept */
@@ -328,13 +347,20 @@ typedef struct ya_conv {
     char *agent_next_config;               /* the choices for that agent (JSON {id: value}), its session's start takes them; NULL none */
     char *pref_pending;                    /* the person's picks its agent has not taken yet (catalog.c), JSON {id: value}; not kept */
     char *role;                            /* batch 8: the role it runs as (roles.c), NULL the agent's own */
-    char *group_seen;                      /* plan 26 step 3: a project group's members as its session was told them last (group/group.c) */
-    char *skills_seen;                     /* ... and its skills (botskill.c): what its session has, NULL not known */
-    char *mem_seen;                        /* a bot's home: the memory view its session was given last (its instructions, a
-                                              change told, its own turn's writes), NULL not known; at most a view's size */
+    struct yc_knows *knows;                /* what its session was told of itself (agent/knows.h): its role's background, a bot's rules, skills and memory, its
+                                            * group's members; read from its row when it is first asked for */
+    bool cut_off;                          /* ... its turn was cut off when the app went, and that row not written since */
+    char *list_seen;                       /* plan 30: it keeps its project's list of work: the list as its session was told it last
+                                            * (lead/keeper.c), NULL not at all, or lost from its context; at most YC_LEAD_TEXT */
+    int part_told;                         /* ... and what its agent was told last of keeping one: YC_PART_* (lead/leads.h), in its row */
+    bool keeps;                            /* ... and its agent began knowing that it keeps one (its instructions, its tools) */
+    bool no_push;                          /* plan 30: its agent began with what it pushes going nowhere (yc_lead_no_push) */
     int turn_from;                         /* YC_FROM_*: who started its current (or last) turn (bot memory M1) */
     int64_t driven;                        /* J15: the thread that drives it (sent out by start_thread): no prompt of the person's */
+    int64_t work;                          /* plan 30: the item of a list it does or did, 0 none: what tells it from the others its driver sent out (the one it does
+                                            * now: yc_lead_work_of) */
     int driven_turns;                      /* J17: turns that thread sent it since the person last spoke there (in memory) */
+    int starts;                            /* threads it started since the person last spoke in it, or an automation began its turn (in memory; mcp.c MCP_STARTS) */
 #define YC_MENTIONS_MAX 4                  /* J10: roles named in a message; past it plain text */
     char named[YC_MENTIONS_MAX][40];       /* J10, J13: the roles (or agents) the person named in their last message */
     int nnamed;
@@ -349,6 +375,7 @@ typedef struct ya_conv {
     int wt_state;                          /* its worktree's YC_WT_* (worktree.c), YC_WT_NONE: none (the project's folder) */
     char *wt_error;                        /* why it could not be made (git's words), or NULL */
     int64_t wt_id;                         /* its row in the worktrees table, 0 none */
+    int wt_setup;                          /* YC_SETUP_*: what came of its setup when it was made, in memory: start_thread's answer says it */
     int64_t at_tree;                       /* plan 25: the attached worktree (git/wttrees.h) its agent works in now, 0 its own folder or
                                             * not known; kept in its row (threads.at_worktree) */
     unsigned at_gen;                       /* ... goes up with each word of its agent about it: a look finished late is dropped */
@@ -560,9 +587,9 @@ void yc_botskill_free(void);
 int yc_botskill_pack(int64_t bot, struct yc_botpack *p);   /* botmove.c, on the pool: its live ones into p; how many could not be taken */
 void yc_botskill_taken(int64_t bot);             /* it came from another computer: what is in its folder goes live */
 int yc_botskill_waiting(int64_t bot);            /* waiting for the owner */
-void yc_botskill_seen(yc_thread *t);             /* t's session starts with what is live now */
+const char *yc_botskill_view(const yc_thread *t);   /* what is live now (skillrule.h's view), NULL not read yet, or it is not the bot */
 char *yc_botskill_list(yc_thread *t);            /* a line a skill of its own, for its system prompt; NULL none */
-char *yc_botskill_delta(yc_thread *t);           /* before a message: what changed since, what was not taken; NULL nothing */
+char *yc_botskill_untaken(yc_thread *t);         /* before a message: what it wrote and was not taken, told once; NULL nothing */
 struct yyjson_mut_doc; struct yyjson_mut_val;
 void yc_botskill_waiting_json(struct yyjson_mut_doc *d, struct yyjson_mut_val *arr, int64_t bot);   /* the pool: RK_BOT_HOME's "skills" */
 void yc_mcp_memory_done(int64_t thread, const char *text, bool error, bool asked);   /* mcp.c: a memory tool's answer; asked: kept for its owner to confirm */
@@ -652,6 +679,7 @@ bool yc_sess_files(yc_thread *t, void (*then)(int64_t thread, void *u), void *u)
 bool yc_sess_file(int64_t thread, int which, const char *path, const char *text, size_t n);   /* one of them: there, with this text */
 extern unsigned long yc_sess_files_late;   /* written on the loop after all: changed since */
 extern bool yc_loop_may_write;             /* (the debug builds' check, core.c loop_write: that one let through) */
+#include "core/agent/knows.h"
 /* agent/roles.c (batch 8, docs/design/roles/roles.md) */
 void yc_roles_load(void);                        /* at start: roles.json */
 void yc_role_command(int op, const char *s1, const char *s2, const char *s3, const char *s4, int i2, const char *blob, size_t nblob);   /* CMD_ROLE */
@@ -717,7 +745,8 @@ bool yc_role_mcp_allowed(const yc_thread *t, const char *server);   /* roles.c, 
 bool yc_role_mcp_only(const yc_thread *t);
 bool yc_role_mcp_listed(const yc_thread *t, const char *server);   /* J44: named in the role's list */          /* agent/skills.c: the folders to scan and who reads each, on the loop */
 bool yc_role_worktree(const char *role_id);                  /* the roster, a line each (for the agents, English); malloc'd */
-char *yc_role_named_note(const char *const *ids, int n);   /* J10: what the main agent is told of the roles named */
+char *yc_role_named_note(const char *const *ids, int n, bool keeps);   /* J10: what the main agent is told of the roles named; keeps: it keeps a list of work, what they do goes on that */
+bool yc_still_ask(const char *words);          /* core.c: the person wants to be asked about these, whatever is answered by itself (Settings: agents.stillAsk) */
 bool yc_role_mode_allowed(const yc_thread *t, const char *option, const char *value);   /* its role's ceiling (J1) */
 /* agent/modes.c: the agents' own permission modes compared (G45, BT3) */
 #define YC_MODE_LOW 2                            /* the widest a thread others speak in may run in: edits its folder, asks for the rest */
@@ -753,8 +782,7 @@ bool yc_bot_name_ok(const char *name);          /* botfiles.c: letters, digits, 
 char *yc_bot_agents_md(const char *name);       /* its AGENTS.md: the rules of its folder */
 char *yc_bot_memory_view(const char *memory, size_t memory_n);   /* botfiles.c: what a bot is given of its MEMORY.md (its first lines, cut, noted) */
 const char *yc_bot_memory_of(const yc_thread *t);   /* bot.c: the memory view a thread of a home that is the bot gets, NULL none (or not yet read) */
-char *yc_bot_memory_delta(yc_thread *t);         /* bot.c: what changed in it since t's session saw it, as a message's opening; NULL nothing */
-void yc_bot_memory_seen(yc_thread *t, char *view);   /* bot.c: t's session has this view now (taken: freed here) */
+char *yc_bot_memory_news(const char *had, const char *now);   /* bot.c: what changed in it, as a message's opening; had NULL: all of it. NULL nothing to tell */
 char *yc_session_instructions(yc_thread *t);     /* roles.c: its role's background and (a bot's home) its memory, for a system prompt; NULL none */
 enum { YC_AUTO_WAIT, YC_AUTO_RUN, YC_AUTO_MISSED, YC_AUTO_GIVEN_UP, YC_AUTO_OVER };
 struct yb_cron; struct yb_cron_clock;
@@ -802,6 +830,8 @@ void yc_thread_load(yc_thread *t);                          /* on the pool; defe
 void yc_thread_defer(yc_thread *t, const yc_msg *cmd);      /* runs cmd (a copy) once its items are in */
 void yc_items_sub(int64_t thread, uint64_t have, int client);   /* RK_ITEMS subscribed by a client (res.c) */
 void yc_items_unsub(int64_t thread, int client);
+bool yc_items_read(int64_t thread, yc_item **items, int *n);   /* a conversation's as the database has them, on any thread (as one opened reads them); false: not read. Theirs who asked: yc_items_free */
+void yc_items_free(yc_item *items, int n);
 void yc_emit_summary(yc_thread *t);                         /* EV_SUMMARY */
 /* projsum.c (batch 14 D1): EV_PROJECT_SUMMARY, counted again for a project at the end of the loop's turn when one of its
  * threads changed */
@@ -833,6 +863,8 @@ void yc_save_resume(yc_thread *t);
 enum { YC_ROLLBACK_FAILED = 0, YC_ROLLBACK_DONE = 1, YC_ROLLBACK_ASKED = 2 };
 void yc_load_failed(yc_thread *t);     /* core.c SC8: its items cannot be read: what waited for them (a message goes to its queue, held) */
 void yc_queue_kick(yc_thread *t);      /* core.c: its items are here: a queue that waited for them goes on */
+void yc_queues_init(uv_loop_t *loop);  /* core.c: what starts the queued messages, on that loop; and closed */
+void yc_queues_close(void);
 void yc_rollback_lost(yc_thread *t, bool stopped);   /* core.c: the agent went (stopped: ended by ycode) before it answered one */
 void yc_rollback_answered(yc_thread *t, bool ok);   /* core.c: the agent's answer to a rollback asked (Codex's thread/revert) */   /* G8: resume_at, limit_until, limit_item into its row */   /* G9: its agent's process ended (each driver's exit): what it left open is settled */
 /* G3: the agent could not open the thread's stored session. Clears it, says so (note: a YC_T id), and returns
@@ -919,7 +951,6 @@ void yc_yahost_install(void);
 
 /* ---- agents ---- */
 
-#define YC_AGENT_ENV 16   /* a profile's own variables; more are left out */
 
 /* An agent ycode can start: a built-in CLI, or a profile of agents.json (research/ycode-多账号与多供应商设计.html 2):
  * another of them (`base`) with a config folder of its own (an account), variables (a provider's endpoint, `${NAME}`
@@ -1026,6 +1057,9 @@ void yc_seltr_shutdown(void);
 char *yc_translate_prompt(const char *lang, const char *text, size_t n, bool *cut);   /* the message (agent/textparse.c: pure) */
 const char *yc_translate_system(void);
 const char *yc_lang_name(const char *code);               /* "zh-CN": "Simplified Chinese"; one not known as it is */
+/* the language that text is in where its letters say so: "Chinese", "Japanese", "Korean". NULL they do not: one that shares its letters with others, or a
+ * few characters among another one's words (textparse.c: pure) */
+const char *yc_lang_seen(const char *text, size_t n);
 uint64_t yc_translate_hash(const char *text, size_t n);   /* FNV-1a 64 */
 /* the settings' agent, model and level for a translation (translation.agent, .model, .effort): *agent the agent's id; all
  * malloc'd (model, effort NULL: the CLI's own). NULL when there is one, else why not (a message id) */
@@ -1081,6 +1115,8 @@ typedef struct {
     int end;            /* a report's: YC_END_*, -1 none (a task) */
     bool waiting;       /* a report's: it waits for the person (a permission) */
     int files;          /* files it edited this turn, -1 not said */
+    int64_t work;       /* plan 30: the item of the list of work it is about, 0 none; name: its title, said where the thread is gone */
+    const char *name;
     size_t body_at, body_len, cut;
 } yc_card;
 #define YC_CARD_REPORT "report"
@@ -1095,6 +1131,7 @@ typedef struct {
 #define YC_CARD_PROGRESS "progress"         /* J57: what a thread it drives said of how it goes (tell_driver, wait false) */
 #define YC_CARD_ASK "ask"                   /* J57: a thread it drives asks it, waiting (tell_driver, wait true) */
 #define YC_CARD_LOOK "look"                 /* plan 26: what its errands found, come after it could wait (agent/errand.c) */
+#define YC_CARD_LEFT "left"                 /* plan 30: what of the list still waits for it, that keeps it (lead/push.c; no thread it is from) */
 #define YC_TELLS_MAX 3                      /* J57: tell_driver calls in one turn; past it refused */
 #define YC_ASK_WAIT 600                     /* J57: an ask waits this long (s) for its answer: then "no one answered" */
 #define YC_REPORT_THROTTLE 20               /* J58: reports that come this long (s) after the thread's turn ended wait till then */
@@ -1109,6 +1146,8 @@ void yc_chain_stats(unsigned *throttled, unsigned *asks, unsigned *answered, uns
 void yc_chain_answered(void);                /* J57: an ask answered (counted) */
 void yc_chain_save(yc_thread *t);   /* J56: the chain's state into its row, when it changed */
 char *yc_card_json(const yc_card *c, size_t base);
+bool yc_item_carded(const yc_item *it);   /* handoff.c: a message (IT_USER, IT_STEER) whose input is such cards: another thread's words, or ycode's; not the files a person sent with it */
+void yc_queue_read(yc_thread *t, const char *json);   /* core.c: its row's queue, into it (YC_QUEUE at most: the first ones) */
 char *yc_thread_facts(const yc_thread *t);   /* J54: its model, thinking, context, spending, last turn's time: a line for an agent */   /* J60: one card, a JSON object; base added to body_at (a merged message) */
 void yc_queue_report(yc_thread *t, const char *text, const yc_card *card);   /* card NULL: none (the text alone) */   /* core.c, G41: a report for the thread into its queue, merged, started when idle */
 enum { YC_END_DONE = 0, YC_END_ERROR, YC_END_STOPPED };
@@ -1125,6 +1164,9 @@ void yc_emit_usage(yc_thread *t);   /* the context as last said (t->usage), when
  * (never left half made), yc_wt_settled(t, false), the thread kept with the reason until retried or moved to the folder */
 void yc_wt_create(yc_thread *t, const char *opts, const char *message);
 void yc_wt_back(yc_thread *t, int what, bool with_changes);
+#define YC_IMAGE_FILE_MAX (20u << 20)      /* files.c: a picture's file read to be decoded, at most; past it: too large, said */
+char *yc_image_blob(uint8_t *bytes, size_t got, int want, size_t *n, char **err);   /* files.c: its bytes (taken) decoded, as RK_IMAGE's; NULL and *err */
+bool yc_safe_rel(const char *rel);         /* files.c: a path that stays in its folder */
 void yc_git_changed_at(const char *repo);   /* jobs.c: a folder's git resources computed again (it changed) */   /* step 5: YC_WT_APPLY, _UPDATE, _MERGE_ABORT */   /* opts: JSON (worktree.c), NULL the defaults; message: the branch's name from it */
 void yc_wt_cancel(yc_thread *t);        /* a stop while it is made */
 void yc_wt_command(yc_thread *t, int what);   /* CMD_WORKTREE: YC_WT_RETRY, YC_WT_IN_PROJECT */
@@ -1199,8 +1241,7 @@ char **yc_agent_env_at(const yc_agent *a, const char *home, bool command, char *
 char **yc_agent_command(const yc_agent *a, const char *const *words, char **err);
 char **yc_agent_command_env(const yc_agent *a, bool over, char **err);
 char *yc_agent_expand(const char *raw, char **missing);
-bool yc_env_name_secret(const char *name, size_t n);
-char *yc_key_hint(const char *key);              /* "••••abcd", or a ${NAME} as written; NULL none (malloc'd) */   /* KEY, TOKEN, SECRET, PASSWORD, AUTH in it: its value is not shown */   /* ${NAME} from the login shell; NULL and *missing when unset */
+char *yc_key_hint(const char *key);              /* "••••abcd", or a ${NAME} as written; NULL none (malloc'd) */   /* ${NAME} from the login shell; NULL and *missing when unset */
 /* providers.c: a provider's models (CMD_PROVIDER_MODELS, EV_PROVIDER_MODELS) */
 void yc_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);
 void yc_provider_sweep(void);
@@ -1354,6 +1395,14 @@ bool yc_term_busy(void);                   /* termhost.c: a terminal runs a prog
 void yc_greet(uint32_t client, const char *name);   /* core.c: everything a client shows, then EV_HELLO */
 yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, const char *prompt, int64_t origin, const char *choices,
                          const char *wt_opts);   /* core.c: made by the core (mcp.c) */
+/* plan 30 (core.c): the conversation that does an item of a list (lead/push.c), made and said nothing to yet, sent out by keeper (NULL nobody); NULL: no
+ * such project. Then what is said to it: card YC_CARD_TASK or _MORE from the main conversation, NULL the person's own words */
+yc_thread *yc_work_thread(int64_t project, const char *agent, const char *choices, bool worktree, const char *wt_opts, const char *title, yc_thread *keeper, int64_t item);
+void yc_work_say(yc_thread *t, const char *text, const char *card);
+void yc_thread_handed(yc_thread *t, int64_t keeper, int64_t item);   /* a conversation of the person's is an item now, and goes on with it: sent out by keeper from now on */
+void yc_thread_theirs(yc_thread *t);               /* ... and theirs again: nothing is left to be done of it (lead/works.c) */
+void yc_limit_off(yc_thread *t);                   /* its turn that hit a usage limit does not go on by itself when that resets */
+bool yc_thread_can_dispatch(const yc_thread *t);   /* it can send others out, and keep a list: not one that was sent out itself, one whose agent takes no tools of ycode's */
 /* handoff.c: the first message to an agent taking a thread over: the conversation so far, then message */
 typedef struct {
     int after;              /* back to an agent: only what came after this item's seq; 0 all */
@@ -1365,6 +1414,9 @@ typedef struct {
     int omitted;            /* out: items left out */
 } yc_handoff_opts;
 char *yc_handoff_make(const yc_item *items, int n, yc_handoff_opts *o);
+/* the same of another conversation (thread), as the last part of a message that says what is to be done: that it is context, what was done, what was said.
+ * malloc'd; NULL: nothing was said in it. budget: as above */
+char *yc_handoff_told(const yc_item *items, int n, size_t budget, int64_t thread);
 void yc_emit_checkpoints(yc_thread *t);
 void yc_reveal_later(const char *path);
 char *yc_backup_serial(const char *folder, const char *rel);   /* backup.c: its saves' serial key (RK_BACKUP waits behind them) */   /* core.c: a folder in the file manager, from the pool */   /* EV_CHECKPOINTS: turns, YC_REVERT_* bits, handoff_turn (core.c) */
@@ -1373,6 +1425,11 @@ size_t yc_handoff_budget(int window_tokens, size_t message);   /* G25: min(64 KB
 char *yc_handoff_page(const yc_item *items, int n, int before, size_t budget);   /* read_thread: the items before seq `before` (0 all) */
 char *yc_handoff_item(const yc_item *it, size_t offset);   /* read_thread: one item whole, 4000 bytes from offset */
 int yc_fence_len(const char *s, size_t n, char mark, int least);
+/* what others said, fenced for an agent: a line of '<' before it, one of '>' after it, each longer than any run of either mark in it. A run past
+ * YC_FENCE_RUN is cut to that in s itself, *n less then (such a line is a ruler, not words): so a fence has an end */
+#define YC_FENCE_RUN 60
+typedef struct { char open[YC_FENCE_RUN + 2], close[YC_FENCE_RUN + 2]; } yc_fences;
+void yc_fence_text(char *s, size_t *n, yc_fences *f);
 char *yc_thread_markdown(const char *title, const char *agent, const yc_item *items, int n);   /* handoff.c (F9): whole, as Markdown */   /* G27: one more than the longest run of mark in s, at least least */
 char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);   /* import_scan.c: RK_IMPORTS */
 char *yc_res_perms(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);     /* fs/perms.c: RK_PERMS */

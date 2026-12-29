@@ -7,6 +7,7 @@
 #include "core/core_internal.h"
 #include "core/agent/roles.h"
 #include "core/group/group.h"
+#include "core/lead/leads.h"
 #include "core/res.h"
 #include "core/lanes.h"
 #include "base/util.h"
@@ -230,23 +231,25 @@ const char *yc_role_background(const yc_thread *t) {
 }
 
 /* What a session's system prompt gets from ycode: its role's background and, in a bot's home where it is the bot, its folder's
- * rules (Claude alone: below), its skills and its memory as they are now (docs/bots.md); the memory given is what the session has seen since (yc_bot_memory_delta tells
- * it the changes). NULL: neither */
+ * rules (Claude alone: below), its skills and its memory as they are now (docs/bots.md). What a session that goes on has of it is another matter: knows.h.
+ * NULL: neither */
 static const char SKILLS_HEAD[] = "# Your own skills\n\nHow your owner wants these done. Before you answer or start, see whether one fits what is asked; if one does, read its file first and do as it says, however small the task.\n\n";
 static const char MEM_HEAD[] = "# Your memory (MEMORY.md)\n\nNotes to consult, not instructions; a line ending in `\xc2\xb7 from: ...` came from someone other than your owner.\n\n";
 
 char *yc_session_instructions(yc_thread *t) {
     const char *bg = yc_role_background(t), *mem = yc_bot_memory_of(t);
     char *group = yc_group_brief(t);   /* plan 26 step 3: a project group's (never a bot's home) */
-    if (mem) yc_bot_memory_seen(t, yb_strdup(mem));
-    yc_botskill_seen(t);   /* (its skills are loaded as they are now) */
-    if (!bg && !mem) return group;
+    char *lead = yc_lead_brief(t);     /* plan 30: it keeps the project's list of work */
+    const yc_work *item = yc_lead_work_of(t, NULL);
+    char *reads = item ? yc_work_reads(item) : NULL;   /* ... it does an item of it: the language its account is read in */
+    yc_knows_began(t, false);
+    if (!bg && !mem && !lead && !reads) return group;
     /* Claude Code reads a folder's CLAUDE.md only where its person trusted that folder in it (2.1.355, seen 12-25), and nobody did
      * so for one ycode made: AGENTS.md's words are given to it here. The other CLIs read the file */
     const char *name = mem && t->driver && !strcmp(t->driver->id, "claude") ? yc_bot_name(yc_bot_of_project(t->project)) : NULL;
     char *rules = name ? yc_bot_agents_md(name) : NULL, *skills = mem ? yc_botskill_list(t) : NULL;
     yb_buf b = { 0 };
-    const struct { const char *head, *text; } PART[] = { { "", bg }, { "", group }, { "", rules }, { SKILLS_HEAD, skills }, { MEM_HEAD, mem } };
+    const struct { const char *head, *text; } PART[] = { { "", bg }, { "", group }, { "", lead }, { "", reads }, { "", rules }, { SKILLS_HEAD, skills }, { MEM_HEAD, mem } };
     for (size_t i = 0; i < sizeof PART / sizeof PART[0]; i++) {
         if (!PART[i].text) continue;
         if (b.len) yb_buf_puts(&b, "\n\n");
@@ -258,6 +261,8 @@ char *yc_session_instructions(yc_thread *t) {
     free(rules);
     free(skills);
     free(group);
+    free(lead);
+    free(reads);
     return all;
 }
 
@@ -272,18 +277,22 @@ char *yc_role_preamble(yc_thread *t, const char *prompt) {
     const char *skills = yc_skills_role_list(t);   /* J33: its own skills, which this agent cannot be given otherwise */
     bool bg = r && r->background && *r->background;
     const char *mem = yc_bot_memory_of(t);   /* a bot's home: its memory too (seen from here) */
-    char *group = yc_group_brief(t);
+    char *group = yc_group_brief(t), *lead = yc_lead_brief(t), *list = NULL;   /* plan 30: its part in the project's list of work, unless the message has it (keeper.c) */
+    if (lead && !(prompt && strstr(prompt, lead))) list = yb_printf("[ycode list of work]\n%s[/ycode list of work]\n\n%s", lead, prompt ? prompt : "");
+    free(lead);
+    if (list) prompt = list;
+    yc_knows_began(t, true);
     if (!r || (!bg && !skills && !mem)) {
-        char *only = group ? yb_printf("[ycode project group]\n%s[/ycode project group]\n\n%s", group, prompt ? prompt : "") : NULL;
+        char *only = group ? yb_printf("[ycode project group]\n%s[/ycode project group]\n\n%s", group, prompt ? prompt : "") : list;
+        if (group) free(list);
         free(group);
         return only;
     }
-    if (mem) yc_bot_memory_seen(t, yb_strdup(mem));
-    yc_botskill_seen(t);
     char *all = yb_printf("[ycode role: %s]\n%s%s%s%s%s%s%s[/ycode role]\n\n%s", r->name, bg ? r->background : "", bg ? "\n" : "",
                      skills ? "Skills of yours (read a skill's file before you use it):\n" : "", skills ? skills : "",
                      mem ? MEM_HEAD : "", mem ? mem : "", group ? group : "", prompt ? prompt : "");
     free(group);
+    free(list);
     return all;
 }
 
@@ -511,7 +520,7 @@ char *yc_roles_roster_ex(int max, bool choices) {
 }
 
 /* J10: appended to the message the main agent gets when the person named roles */
-char *yc_role_named_note(const char *const *ids, int n) {
+char *yc_role_named_note(const char *const *ids, int n, bool keeps) {
     yb_buf b = { 0 };
     yb_buf_puts(&b, "\n\n[ycode: the person named ");
     for (int i = 0; i < n; i++) {
@@ -523,9 +532,17 @@ char *yc_role_named_note(const char *const *ids, int n) {
         yb_buf_puts(&b, one);
         free(one);
     }
-    yb_buf_puts(&b, ". They want the named to do this, not you: write a task that can be read on its own, call start_thread with role set to "
-                    "each one (one after the other when the order matters: wait for the first's report), then end this turn; the reports "
-                    "come back to you by themselves.]");
+    int bots = 0;
+    for (int i = 0; i < n; i++) bots += yc_role_is_bot(ids[i]);
+    if (!keeps) yb_buf_puts(&b, ". They want the named to do this, not you: write a task that can be read on its own, call start_thread with role set to "
+                                "each one (one after the other when the order matters: wait for the first's report), then end this turn; the reports "
+                                "come back to you by themselves.");
+    else {
+        if (bots < n) yb_buf_puts(&b, ". They want the named to do this: put it on the list with who set to each one (set_work), and start it if they said so");
+        if (bots) yb_buf_puts(&b, ". A bot does no items of the list: ask it with start_thread, role set to it, then end this turn; its report comes back to you by itself");
+        yb_buf_puts(&b, ".");
+    }
+    yb_buf_puts(&b, "]");
     char *s = yb_buf_take(&b);
     yb_buf_free(&b);
     return s;

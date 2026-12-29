@@ -346,7 +346,7 @@ static void mem_after(void *u, bool ran) {
     if (home) { yc_res_invalidate((yc_rkey){ RK_BOT_MEMORY, j->bot, 0, NULL }); yc_bot_home_changed(j->bot); yc_bot_changed(j->bot); }
     if (j->op == OP_TURN && ran && j->left) {   /* what the turn wrote is known to its session: not told back as a change */
         yc_thread *t = yc_thread_get(j->thread);
-        if (t && t->drv) { yc_bot_memory_seen(t, j->left); j->left = NULL; }
+        if (t) yc_knows_memory(t, j->left);
     }
     if (j->op == OP_SAVE) {   /* as files.c's save answers */
         yc_msg *m = yc_msg_new(EV_FILE_SAVED);

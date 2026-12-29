@@ -30,8 +30,6 @@
 static struct {
     int view_from;          /* the view the raised segment slides from */
     kit_clock view_clock;
-    bool drag_down;         /* the bar was pressed last frame */
-    double last_press;      /* for double clicks on the bar */
 } C;
 
 #define VIEW_ICON 0.93f   /* the view icons' scale in the switch (Winc's) */
@@ -56,20 +54,9 @@ void ui_set_view(cui_ctx *ui, int view) {
 
 /* ---- the empty parts of the top bar move the window ---- */
 
-/* the window moves only from these (CUI's view tells AppKit it never moves it, so a press on a button
- * that slips does not drag); every bar in the title bar's band marks its empty parts with them */
-void ui_drag_area(cui_ctx *ui, const char *id, cui_size w) {
-    cui_canvas_result r = cui_canvas(ui, id, w, CUI_FILL, NULL, NULL, 0);
-    if (r.pressed && !C.drag_down) {
-        double now = cui_time(ui);
-        if (now - C.last_press < 0.35) { cui_app_titlebar_double_click(NULL); C.last_press = 0; C.drag_down = true; return; }
-        C.last_press = now;
-        cui_app_drag_window(NULL);
-        C.drag_down = false;   /* native drag consumes the press until mouse-up */
-        return;
-    }
-    C.drag_down = r.pressed;
-}
+/* the window moves only from these, by the system (CUI's title bar hit test: its double click and Windows' snapping
+ * too); every bar in the title bar's band marks its empty parts with them, sixteen in a frame at most */
+void ui_drag_area(cui_ctx *ui, const char *id, cui_size w) { cui_window_drag_area(ui, id, w, CUI_FILL); }
 
 #ifndef __APPLE__
 static bool win_titlebar(void) { return true; }
@@ -118,7 +105,8 @@ static void paint_win_cap(cui_ctx *ui, cui_rect r, void *user) {
 static void nav_buttons(cui_ctx *ui, const char *where);
 
 static void win_caption_bar(cui_ctx *ui) {
-    bool maxed = cui_app_window_state(NULL) == CUI_WINDOW_MAXIMIZED;
+    cui_window_state state = cui_app_window_state(NULL);
+    bool maxed = state == CUI_WINDOW_MAXIMIZED || state == CUI_WINDOW_FULLSCREEN;   /* (the middle button restores from both) */
     cui_row(ui, .id = "win-titlebar", .width = CUI_FILL, .height = CUI_PX(KIT_WIN_TITLEBAR), .align = CUI_ALIGN_CENTER) {
         cui_row(ui, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_left = 10, .gap = 4) {
             cui_canvas(ui, "win-logo", CUI_PX(22), CUI_FILL, paint_win_logo, NULL, 0);
@@ -135,6 +123,7 @@ static void win_caption_bar(cui_ctx *ui) {
             for (int i = 0; i < 3; i++) {
                 win_cap_paint cp = { i, kit_hovering(ui, ids[i]), maxed };
                 cui_canvas_result r = kit_painted(ui, ids[i], CUI_PX(WIN_CAP_W), CUI_FILL, paint_win_cap, &cp, sizeof cp);
+                if (i == 1) cui_window_maximize_button(ui);   /* (Windows 11: its snap layouts open over it) */
                 if (r.hovered) kit_tooltip(ui, tips[i], UI_K_NONE);
                 if (r.clicked) {
                     if (i == 0) cui_app_minimize(NULL);
@@ -186,6 +175,7 @@ static void paint_button(cui_ctx *ui, cui_rect r, void *user) {
     case ICON_CLOSE: kit_icon_close(ui, cx, cy, 8, c); break;
     case ICON_NEW_THREAD: kit_icon_sessions(ui, cx, cy, 0.86f, c); break;
     case ICON_WORKTREE: kit_icon_git(ui, cx, cy, 0.86f, c); break;
+    case ICON_LIST: cui_draw_icon(ui, CUI_ICON_LIST_CHECKS, (cui_rect){ cx - 8, cy - 8, 16, 16 }, 16, c); break;
     case ICON_CODE: kit_icon_code(ui, cx, cy, c); break;
     case ICON_SPLIT: kit_icon_split(ui, cx, cy, c); break;
     case ICON_EYE: kit_icon_eye(ui, cx, cy, c); break;
@@ -1098,8 +1088,8 @@ void ui_frame_main_top(cui_ctx *ui) {
 void ui_window(cui_ctx *ui) {
     float frame_border = 0;
 #if !defined(__APPLE__) && !defined(_WIN32)
-    /* X11 borderless windows have no DWM frame border: keep a crisp 1px edge while unmaximized */
-    if (cui_app_window_state(NULL) != CUI_WINDOW_MAXIMIZED) frame_border = 1.0f;
+    /* X11 borderless windows have no DWM frame border: keep a crisp 1px edge while neither maximized nor fullscreen */
+    if (cui_app_window_state(NULL) == CUI_WINDOW_NORMAL) frame_border = 1.0f;
 #endif
     /* a stack: the window, and over it the bottom Dock (a layer of it, not a popover: dock.c) */
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {

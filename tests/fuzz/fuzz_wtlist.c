@@ -29,6 +29,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         bool adds = yc_wt_cmd_adds(s, cut, name);
         if (adds && !yc_wt_cmd_about(s, cut)) abort();
         yc_wt_within(s, name);
+        const char *rel = cut < n ? s + cut + 1 + strnlen(name, n - cut - 1) : name;   /* (what is after a second NUL, or nothing) */
+        if (cut < n && rel < s + n) rel++;
+        char *seen = yc_wt_seen_from(s, name, rel);
+        if (seen && strlen(seen) > 2 * cut) abort();   /* (two bytes at most for a folder's name) */
+        free(seen);
     } else {
         static yc_tree_info t[YC_TREES_MAX];
         int k = yc_trees_read(s, n, t, YC_TREES_MAX);

@@ -2,7 +2,7 @@
  * two gits for all of them (show_many), as one git a file gave them: unstaged, staged, both, untracked, deleted, binary.
  * A checkpoint's long-lived index (gitops.c yc_git_checkpoint, K2): one file changed again turn after turn, while it
  * differs from HEAD, keeps the index (no rebuild, which hashes every file again), and the tree is the one a fresh
- * index makes. The user's own index is not touched. */
+ * index makes. The user's own index is not touched. The first one sees what git itself sees (same_second). */
 #include "unit.h"
 #include "base/util.h"
 #include "os/fs.h"
@@ -43,6 +43,31 @@ static bool has(const seen_files *s, const char *want) {
     return false;
 }
 
+/* yc_git_bytes (RK_DIFFIMAGE's): a picture with NULs in it whole, at a commit and in the working tree; too large; not there */
+static void pictures(const char *dir) {
+    char *repo = yb_printf("%s/pic", dir), *cmd = yb_printf("mkdir pic && cd pic && git init -q && cp '%s/tests/unit/data/images/t.png' a.png && cp a.png gone.png && git add . && "
+                                                             "git -c user.email=t@t -c user.name=t commit -qm init && printf 'no picture' > a.png && rm gone.png", YCODE_SOURCE_DIR);
+    CHECK(sh(dir, cmd));
+    free(cmd);
+    size_t n = 0, m = 0;
+    int why = -1;
+    uint8_t *b = yc_git_bytes(repo, "HEAD", "a.png", 1u << 20, &n, &why);
+    CHECK(b && why == YC_BYTES_OK && n > 8 && !memcmp(b, "\x89PNG", 4));
+    free(b);
+    b = yc_git_bytes(repo, NULL, "a.png", 1u << 20, &m, &why);
+    CHECK(b && why == YC_BYTES_OK && m == 10);
+    free(b);
+    CHECK(!yc_git_bytes(repo, "HEAD", "a.png", 16, &n, &why) && why == YC_BYTES_LARGE && !n);
+    CHECK(!yc_git_bytes(repo, NULL, "a.png", 4, &n, &why) && why == YC_BYTES_LARGE);
+    CHECK(!yc_git_bytes(repo, "HEAD", "none.png", 16, &n, &why) && why == YC_BYTES_NONE);
+    CHECK(!yc_git_bytes(repo, NULL, "gone.png", 16, &n, &why) && why == YC_BYTES_NONE);
+    char *was, *now, *index;   /* one file's texts: a NUL at its ninth byte is seen in the commit's too */
+    yc_git_file(repo, NULL, NULL, "gone.png", &was, &now, &index);
+    CHECK(was && !strcmp(was, "(binary file)") && !now && !index);
+    free(was); free(now); free(index);
+    free(repo);
+}
+
 static void changes(const char *dir) {
     char *repo = yb_printf("%s/ch", dir);
     CHECK(sh(dir, "mkdir ch && cd ch && git init -q && printf 'a1\\n' > mod.txt && printf 's1\\n' > staged.txt && printf 'b1\\n' > both.txt && "
@@ -68,6 +93,25 @@ static void changes(const char *dir) {
     free(e);
     CHECK(t.n == 6 && has(&t, "both.txt M [b1\n] [b3\n] [-]") && has(&t, "new.txt A [] [n1\n] [-]") && has(&t, "gone.txt D [d1\n] [] [-]"));
     free(repo);
+}
+
+/* a file changed in the second it was committed in, its size the same. git reads it again because it is as new as the index;
+ * the first checkpoint's index is a copy of that one, and as new as it. (The times set by hand: in the past, so that no
+ * second has to be met) */
+static void same_second(const char *dir) {
+    char *repo = yb_printf("%s/sec", dir), *idx = yb_printf("%s/sec.index", dir);
+    CHECK(sh(dir, "mkdir sec && cd sec && git init -q && git config core.trustctime false && echo one > a.txt && echo b > b.txt && touch -t 202001010000 a.txt && git add . && "
+                  "git -c user.email=t@t -c user.name=t commit -qm init && echo two > a.txt && touch -t 202001010000 a.txt .git/index"));
+    char *git_sees = line(repo, "git diff --name-only");
+    CHECK(git_sees && !strcmp(git_sees, "a.txt"));
+    CHECK(sh(repo, "touch -t 202001010000 .git/index"));   /* (git may have written it) */
+    unsigned long before = yc_git_checkpoint_rebuilds();
+    char *err = yc_git_checkpoint(repo, "refs/ycode-test/sec/1", idx, true);
+    CHECK(err == NULL && yc_git_checkpoint_rebuilds() == before);
+    char *text = line(repo, "git show refs/ycode-test/sec/1:a.txt");
+    CHECK(text && !strcmp(text, "two"));
+    if (text && strcmp(text, "two")) fprintf(stderr, "  the first checkpoint has a.txt as [%s]\n", text);
+    free(err); free(text); free(git_sees); free(repo); free(idx);
 }
 
 void test_checkpoint(void) {
@@ -113,7 +157,9 @@ void test_checkpoint(void) {
     CHECK(names && !strcmp(names, "other "));
     if (names && strcmp(names, "other ")) fprintf(stderr, "  nested: [%s]\n", names);
     free(names);
+    same_second(dir);
     changes(dir);
+    pictures(dir);
     char *rm = yb_printf("rm -rf '%s'", dir);
     sh("/", rm);
     free(rm);

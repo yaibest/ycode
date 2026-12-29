@@ -182,10 +182,11 @@ static int lang_script(const char *lang) {
 
 static bool space_at(const unsigned char *s, size_t i) { return s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r'; }
 
-bool yc_send_needs_translation(const char *lang, const char *text, size_t n) {
-    if (!lang || !text) return false;
+/* how many letters text has, by script: those of code, URLs and mentions are no words */
+static size_t letters_of(const char *text, size_t n, size_t count[SC_OTHER + 1]) {
     const unsigned char *s = (const unsigned char *)text;
-    size_t count[SC_OTHER + 1] = { 0 }, letters = 0;
+    size_t letters = 0;
+    memset(count, 0, (SC_OTHER + 1) * sizeof *count);
     for (size_t i = 0; i < n;) {
         if (s[i] == '`') {   /* code: a fence to the next fence, a span to the next backtick (or its line's end) */
             if (n - i >= 3 && s[i + 1] == '`' && s[i + 2] == '`') {
@@ -209,6 +210,22 @@ bool yc_send_needs_translation(const char *lang, const char *text, size_t n) {
         if (sc != SC_NONE) { count[sc]++; letters++; }
         i += len;
     }
+    return letters;
+}
+
+const char *yc_lang_seen(const char *text, size_t n) {
+    size_t count[SC_OTHER + 1];
+    const size_t letters = text ? letters_of(text, n, count) : 0;
+    if (!letters) return NULL;
+    if (count[SC_KANA]) return (count[SC_KANA] + count[SC_HAN]) * 10 >= letters * 3 ? "Japanese" : NULL;
+    if (count[SC_HANGUL] * 10 >= letters * 3) return "Korean";
+    return count[SC_HAN] * 10 >= letters * 3 ? "Chinese" : NULL;
+}
+
+bool yc_send_needs_translation(const char *lang, const char *text, size_t n) {
+    if (!lang || !text) return false;
+    size_t count[SC_OTHER + 1];
+    const size_t letters = letters_of(text, n, count);
     if (!letters) return false;   /* code, paths, numbers only */
     switch (lang_script(lang)) {
     case SC_LATIN: return count[SC_LATIN] != letters;   /* a word of another script in it: translated */

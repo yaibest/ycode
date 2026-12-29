@@ -20,13 +20,14 @@ bool yc_group_delete(int64_t project);                  /* CMD_REMOVE_PROJECT of
 bool yc_group_is(int64_t project);
 bool yc_group_has(int64_t group, int64_t project);      /* a member, on the list now */
 int yc_group_members(int64_t group, int64_t *out);      /* those, in their order; out: YC_GROUP_MEMBERS */
-/* what a session in the group's folder is told at its start (malloc'd, NULL: not in one); what it was told of the members is kept */
+/* what a session in the group's folder is told at its start (malloc'd, NULL: not in one) */
 char *yc_group_brief(struct ya_conv *t);
-char *yc_group_delta(struct ya_conv *t);                /* before a message to a running session: the members, when they changed since. malloc'd, NULL */
+char *yc_group_told(const struct ya_conv *t);           /* ... of the members, as knows.c keeps it: another one when they changed. malloc'd, NULL */
+char *yc_group_news(struct ya_conv *t, bool changed);   /* before a message: the members, as they are now; changed false: all it is told at its start */
 
 char *yc_group_mentions(struct ya_conv *t, const char *text);   /* yc_group_mentions_text with its members; NULL: as it is */
 
-typedef struct { unsigned long made, failed, refused, told; int groups, members; } yc_group_stats;   /* told: changes of the members told to a running session */
+typedef struct { unsigned long made, failed, refused, told; int groups, members; } yc_group_stats;   /* told: changes of the members told before a message */
 void yc_group_get_stats(yc_group_stats *out);
 
 /* grouptext.c: pure */
@@ -37,5 +38,6 @@ char *yc_group_list_text(const yc_group_member *m, int n, bool what);
  * agent (it is not in that folder). malloc'd; NULL: none in it. At most YC_GROUP_NAMED of them, the rest as written */
 #define YC_GROUP_NAMED 64
 char *yc_group_mentions_text(const char *text, const yc_group_member *m, int n);
-char *yc_group_brief_text(const char *name, const char *folder, const yc_group_member *m, int n, bool can_look);
+/* keeps: it keeps the group's list of work (plan 30): what is changed is changed by those that do the items */
+char *yc_group_brief_text(const char *name, const char *folder, const yc_group_member *m, int n, bool can_look, bool keeps);
 #endif

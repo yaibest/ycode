@@ -29,12 +29,13 @@ typedef struct {
     int kind;                 /* YC_ERRAND_* */
     int64_t project;          /* whose code; 0: the sender's own, in the folder it works in */
     const char *question;
-    const char *start_at;     /* files to begin with, as the sender wrote them; NULL none */
+    const char *start_at;     /* files to begin with, as the sender wrote them; NULL none. In a worktree of another of the project's conversations: it looks there */
 } yc_errand_ask;
 
 /* n of them sent by a conversation (own: its call, owncall.h): the batch's number; 0: refused, *no why (malloc'd, for the agent) */
 int64_t yc_errands_send(struct ya_conv *from, const yc_errand_ask *ask, int n, unsigned own, char **no);
 bool yc_errands_back(int64_t batch);      /* all of it is (or the batch is gone) */
+bool yc_errands_of(const struct ya_conv *from);   /* it sent some out that are not answered yet */
 char *yc_errands_take(int64_t batch, bool *error);   /* what they found, for the agent; the batch is over. error: none found anything */
 /* nobody can wait for it any longer: its answer goes to the conversation as a message, once all are back */
 void yc_errands_later(int64_t batch);
@@ -47,6 +48,11 @@ void yc_errands_quit(void);               /* the core ends: a batch answered lat
  * loop, said what it said last (NULL nothing), why a failure's own words. false: not sent (no agent for it, or the queue is full) */
 typedef void (*yc_errand_look_back)(int64_t bot, int how, const char *said, const char *why, int64_t thread, int64_t tokens);
 bool yc_errand_look(struct ya_conv *home, int64_t bot, const char *title, const char *prompt, const char *folder, double seconds, int64_t tokens, yc_errand_look_back back);
+
+/* the conversation whose worktree start_at's files are in, when all that are in one are in the same: what it made and is not merged yet is nowhere else.
+ * Of project's; of any member's when a project group's own conversation asks and names none. *begin: those files as they are seen from there, malloc'd.
+ * NULL: none, or files of two. (yc_errands_send's; the unit test's) */
+const struct ya_conv *yc_errand_tree(const struct ya_conv *from, int64_t project, const char *start_at, char **begin);
 
 bool yc_errand_can(void);                 /* an agent for it is installed (Claude Code or Codex) */
 /* the settings' agent, model and level (errands.agent, .model, .effort; "" each: as text jobs choose); all malloc'd, *model may be

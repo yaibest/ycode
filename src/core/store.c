@@ -20,7 +20,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 47
+#define STORE_VERSION 49
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -78,7 +78,7 @@ void yc_db_step_done(sqlite3_stmt *st) {
 
 /* The statements written often (an item a second, threads, the window's state): prepared once and
  * kept, by the SQL text's address (each is a literal at one place). */
-#define CACHED_MAX 32   /* K7: 23 places keep theirs; full (a debug build asserts): prepared and finalized each time */
+#define CACHED_MAX 64   /* K7: about 45 places keep theirs; full (a debug build asserts): prepared and finalized each time */
 static struct { const char *sql; sqlite3_stmt *st; } cached[CACHED_MAX];
 
 sqlite3_stmt *yc_db_prep_kept(const char *sql) {
@@ -533,8 +533,41 @@ static void migrate(void) {
         "CREATE INDEX IF NOT EXISTS bot_suggestions_bot ON bot_suggestions(bot_id, state)",
         "PRAGMA user_version = 47",
     };
-    if (user_version() < 47) migrate_to(47, to47, sizeof to47 / sizeof to47[0]);
-    assert(STORE_VERSION == 47 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 47 && !migrate_to(47, to47, sizeof to47 / sizeof to47[0])) return;
+    /* 48 (plan 30 WL1): the commands from a repository that the person agreed to, in their project (YC_CONSENT_*). Until now a setup's was found
+     * in the options of a worktree made with it, forgotten with its row */
+    static const char *const to48[] = {
+        ("CREATE TABLE IF NOT EXISTS command_consents(project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, kind INTEGER NOT NULL,"
+         " cmd TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(project_id, kind, cmd))"),
+        ("INSERT OR IGNORE INTO command_consents(project_id, kind, cmd, at) SELECT project_id, 0, cmd, at FROM (SELECT project_id, COALESCE(created, 0) AS at,"
+         " CASE WHEN json_valid(opts) THEN json_extract(opts, '$.setup') END AS cmd FROM worktrees) WHERE typeof(cmd) = 'text' AND cmd != ''"
+         " AND project_id IN (SELECT id FROM projects) ORDER BY at DESC"),
+        "PRAGMA user_version = 48",
+    };
+    if (user_version() < 48 && !migrate_to(48, to48, sizeof to48 / sizeof to48[0])) return;
+    /* 49 (plan 30 WL1; storelead.c): a project's list of work, at most one; its items; what happened to them, and the numbers (n: tokens, seconds);
+     * what a conversation's agent was told last of keeping it (YC_PART_*, lead/leads.h); the item a conversation does or did; and what it was told of itself (agent/knows.c: only those that were told
+     * something; read when one is first sent a message) */
+    static const char *const to49[] = {
+        ("CREATE TABLE IF NOT EXISTS leads(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,"
+         " thread_id INTEGER NOT NULL DEFAULT 0, mode INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0, opts TEXT)"),
+        ("CREATE TABLE IF NOT EXISTS works(id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,"
+         " place INTEGER NOT NULL, state INTEGER NOT NULL, source INTEGER NOT NULL, project_id INTEGER NOT NULL, title TEXT NOT NULL,"
+         " said TEXT, done TEXT, brief TEXT, waits TEXT, touches TEXT, who TEXT, flags INTEGER NOT NULL DEFAULT 0, thread_id INTEGER NOT NULL DEFAULT 0,"
+         " fails INTEGER NOT NULL DEFAULT 0, backs INTEGER NOT NULL DEFAULT 0, result TEXT, git TEXT, tokens INTEGER NOT NULL DEFAULT 0,"
+         " created INTEGER NOT NULL, started INTEGER NOT NULL DEFAULT 0, ended INTEGER NOT NULL DEFAULT 0, asked INTEGER NOT NULL DEFAULT 0)"),
+        "CREATE INDEX IF NOT EXISTS works_lead ON works(lead_id, state)",
+        ("CREATE TABLE IF NOT EXISTS work_log(id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,"
+         " work_id INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, kind INTEGER NOT NULL, whose INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, text TEXT)"),
+        "CREATE INDEX IF NOT EXISTS work_log_lead ON work_log(lead_id, id)",
+        "CREATE INDEX IF NOT EXISTS work_log_work ON work_log(work_id)",
+        "ALTER TABLE threads ADD COLUMN part_told INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE threads ADD COLUMN work INTEGER NOT NULL DEFAULT 0",
+        "CREATE TABLE IF NOT EXISTS told(thread_id INTEGER PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE, what TEXT NOT NULL)",
+        "PRAGMA user_version = 49",
+    };
+    if (user_version() < 49) migrate_to(49, to49, sizeof to49 / sizeof to49[0]);
+    assert(STORE_VERSION == 49 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -1319,7 +1352,8 @@ bool yc_store_fts_backfill(void) {
     return next < last;
 }
 
-/* RK_PROMPTS: the person's messages in a project's conversations (not a sub-agent's, not a report of ycode's), newest first: its
+/* RK_PROMPTS: the person's messages in a project's conversations (not a sub-agent's, not a report of ycode's or another conversation's words: they
+ * have cards, core.c yc_card_json), newest first: its
  * threads by their last change, each one's from its last; on a connection of its own (the pool). limit messages at most, from
  * YC_PROMPT_THREADS threads at most (each one a seek on items' key); fn gets each one's thread and text */
 #define YC_PROMPT_THREADS 200
@@ -1332,6 +1366,7 @@ bool yc_store_prompts(int64_t project, int limit, void (*fn)(void *u, int64_t th
     bool ok = sqlite3_prepare_v2(rd, "SELECT id FROM threads WHERE project_id = ? AND deleted = 0 AND COALESCE(parent, 0) = 0"
                                      " ORDER BY updated DESC, id DESC LIMIT ?", -1, &th, NULL) == SQLITE_OK
            && sqlite3_prepare_v2(rd, "SELECT text FROM items WHERE thread_id = ? AND kind IN (1, 10) AND COALESCE(title, '') <> 'report'"
+                                     " AND COALESCE(input, '') NOT LIKE '[{\"kind\":%'"
                                      " AND text <> '' ORDER BY seq DESC LIMIT ?", -1, &it, NULL) == SQLITE_OK;
     int got = 0;
     if (ok) {
@@ -1449,7 +1484,7 @@ void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u)
     }
     sqlite3_finalize(st);
     st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until, handoff, handoff_from, parked, want_config, worktree_id, refs_ns, agent_next, origin, resume_at, limit_until, limit_item, (SELECT base_oid FROM worktrees WHERE worktrees.id = threads.worktree_id),"
-              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken, seen_turn, auto_approve, bot_low, at_worktree, account_ok FROM threads WHERE deleted = 0"
+              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken, seen_turn, auto_approve, bot_low, at_worktree, account_ok, part_told, work FROM threads WHERE deleted = 0"
               " AND project_id IN (SELECT id FROM projects WHERE deleted = 0) AND (?1 = 0 OR project_id = ?1)"   /* (not a set-aside project's) */
               " ORDER BY updated DESC, id DESC");
     if (st) sqlite3_bind_int64(st, 1, project);
@@ -1467,6 +1502,8 @@ void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u)
         r.bot_low = sqlite3_column_int(st, 44) != 0;
         r.at_worktree = sqlite3_column_int64(st, 45);
         r.account_ok = sqlite3_column_int(st, 46) != 0;
+        r.part_told = sqlite3_column_int(st, 47);
+        r.work = sqlite3_column_int64(st, 48);
         cb->thread(u, &r);
     }
     sqlite3_finalize(st);
@@ -1812,6 +1849,33 @@ void yc_store_set_account_ok(int64_t thread, bool ok) {
     sqlite3_stmt *st = prep_kept("UPDATE threads SET account_ok = ? WHERE id = ?");
     sqlite3_bind_int(st, 1, ok); sqlite3_bind_int64(st, 2, thread);
     step_kept(st);
+}
+
+void yc_store_set_part_told(int64_t thread, int part) {
+    sqlite3_stmt *st = prep_kept("UPDATE threads SET part_told = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, part); sqlite3_bind_int64(st, 2, thread);
+    step_kept(st);
+}
+
+void yc_store_set_work(int64_t thread, int64_t item) {
+    sqlite3_stmt *st = prep_kept("UPDATE threads SET work = ? WHERE id = ?");
+    sqlite3_bind_int64(st, 1, item); sqlite3_bind_int64(st, 2, thread);
+    step_kept(st);
+}
+
+char *yc_store_told(int64_t thread) {
+    sqlite3_stmt *st = prep("SELECT what FROM told WHERE thread_id = ?");
+    sqlite3_bind_int64(st, 1, thread);
+    char *s = sqlite3_step(st) == SQLITE_ROW ? yb_strdup(col(st, 0)) : NULL;
+    sqlite3_finalize(st);
+    return s;
+}
+
+void yc_store_set_told(int64_t thread, const char *what) {
+    sqlite3_stmt *st = prep(what ? "INSERT INTO told(thread_id, what) VALUES(?, ?) ON CONFLICT(thread_id) DO UPDATE SET what = excluded.what" : "DELETE FROM told WHERE thread_id = ?");
+    sqlite3_bind_int64(st, 1, thread);
+    if (what) bind_text(st, 2, what);
+    step_done(st);
 }
 
 void yc_store_set_parked(int64_t thread, int handoff_from, const char *parked) {

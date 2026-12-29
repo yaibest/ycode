@@ -51,8 +51,8 @@ chat-background-agent-stopped = agent 停止了它
 chat-background-killed = 被停止 · { $t }
 chat-background-gone = 随 agent 进程结束
 chat-background-left = 已结束 · { $t }
-chat-background-stop-confirm = 确认停止
-chat-background-stop-sure = 再点一次停止它
+chat-background-stop-confirm = 停止
+chat-background-stop-title = 停止这个后台任务？
 chat-tool-agent-now = 正在委派
 chat-tool-agent-done = 已委派
 chat-ask-agent = 子 agent
@@ -131,7 +131,7 @@ chat-queued-report = 这一轮结束后交给 agent
 chat-queue-edit = 编辑
 chat-queue-remove = 删除
 chat-queue-send-now = 立即发送
-chat-queue-held = 队列已暂停：上一轮被停止或出错了。
+chat-queue-held = 队列已暂停，等你点“继续”。
 chat-queue-resume = 继续
 chat-steered = 插话
 chat-steer-queued = 那一轮已经结束：改为排队
@@ -249,6 +249,8 @@ chat-card-back = 交还
 chat-card-progress = 进展
 chat-card-ask = 在问你
 chat-card-look = 派去查的带回来的
+chat-card-left = 清单里还没定的
+chat-card-item = 在清单里看
 chat-card-dirty = { $n } 个文件未提交
 chat-card-ahead = 分支上 { $n } 个提交
 chat-card-git-late = 改动数没算出来
@@ -333,6 +335,80 @@ chat-own-look-not = { $n } 个没查到结果
 chat-own-look-not-one = 没查到结果
 chat-own-look-waits = 排队中
 chat-own-look-web = 查网页
+# 清单：做得最多的那一样；只有一件时后面跟着它的标题
+chat-woke-now = { $n ->
+    [0] 正在看清单
+   *[other] 正在看 { $n } 件
+}
+chat-woke-now-one = 正在看“{ $title }”
+chat-woke-before = 看过 { $n } 件
+chat-woke-n = 看过 { $n } 件：{ $what }
+chat-woke-one = 看过“{ $title }”：{ $what }
+chat-woke-left = 提醒过它：清单里还有没定的
+chat-woke-passed = { $how ->
+    [one] 通过
+    [all] 都通过
+   *[some] { $n } 件通过
+}
+chat-woke-back = { $how ->
+    [one] 退回了
+    [all] 都退回了
+   *[some] { $n } 件退回
+}
+chat-woke-off = { $how ->
+    [one] 不做了
+    [all] 都不做了
+   *[some] { $n } 件不做了
+}
+chat-woke-undecided = { $how ->
+    [one] 还没定
+    [all] 都还没定
+   *[some] { $n } 件还没定
+}
+chat-own-worklist-now = 正在看清单
+chat-own-worklist-done = 看了清单
+chat-own-worklist-one = 看了清单里的
+chat-own-worklist-fail = 没能看清单：
+chat-own-work-now = 正在改清单
+chat-own-work-done = 改了清单
+chat-own-work-fail = 清单没改成：
+chat-own-work-add = { $n ->
+    [1] 加进清单：
+   *[other] 清单里加了 { $n } 件
+}
+chat-own-work-return = { $n ->
+    [1] 退回：
+   *[other] 退回了 { $n } 件
+}
+chat-own-work-pass = { $n ->
+    [1] 通过：
+   *[other] 通过了 { $n } 件
+}
+chat-own-work-again = { $n ->
+    [1] 重新开始：
+   *[other] 重新开始了 { $n } 件
+}
+chat-own-work-start = { $n ->
+    [1] 先做：
+   *[other] 先做 { $n } 件
+}
+chat-own-work-change = { $n ->
+    [1] 改了清单里的：
+   *[other] 改了清单里的 { $n } 件
+}
+chat-own-work-drop = { $n ->
+    [1] 不做了：
+   *[other] { $n } 件不做了
+}
+chat-own-work-decide = { $n ->
+    [1] 替你定了：
+   *[other] 替你定了 { $n } 件事
+}
+chat-own-work-stop = 停下了清单
+chat-own-work-go = 让清单接着走
+chat-own-work-hand = 把清单改成手动
+chat-own-work-auto = 把清单改成自动
+chat-own-work-more = 另有 { $n } 处
 chat-own-ssh-hosts-now = 正在列出服务器
 chat-own-ssh-hosts-done = 列出了 { $n } 台服务器
 chat-own-ssh-hosts-fail = 没能列出服务器：
@@ -425,6 +501,8 @@ chat-own-ask-worktree = 建一个工作树
 chat-own-ask-look = 派人去查
 chat-own-ask-look-code = 看代码
 chat-own-ask-look-web = 查网页
+chat-own-ask-worklist = 看清单
+chat-own-ask-work = 改清单
 chat-own-ask-other = 用 YCode 的 { $name }
 chat-own-ask-who = 派给
 chat-own-ask-mode = 权限

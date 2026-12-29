@@ -294,10 +294,12 @@ char *model_draft_choices(const ui_thread *d) {
     bool bot_home = hb && !hb->home_thread;   /* docs/design/bot/page.md: a bot's draft with no main conversation makes it */
     const ui_project *dp = d->is_draft ? model_project(d->project) : NULL;
     bool own = dp && dp->bot && d->draft_agent_own && d->agent;   /* P5b: the bot on the agent picked */
-    if (!d->nconfigs && !d->role && !bot_home && !own && !d->auto_approve && !strchr(ui_draft((ui_thread *)d), '@')) return NULL;
+    const bool keeps = d->is_draft && d->draft_keeps;   /* plan 30: its project's main conversation */
+    if (!d->nconfigs && !d->role && !bot_home && !own && !keeps && !d->auto_approve && !strchr(ui_draft((ui_thread *)d), '@')) return NULL;
     yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(doc);
     if (bot_home) yyjson_mut_obj_add_bool(doc, o, "bot_home", true);
+    if (keeps) yyjson_mut_obj_add_bool(doc, o, "keeps", true);
     if (own) yyjson_mut_obj_add_strcpy(doc, o, "bot_agent", d->agent);
     if (d->role) yyjson_mut_obj_add_strcpy(doc, o, "role", d->role);   /* batch 8: the draft's executor a role */
     char *named = d->is_draft ? ui_named_in(ui_draft((ui_thread *)d)) : NULL;   /* J10: the roles its first message names */
@@ -415,7 +417,9 @@ static void free_agent_list(ui_agent *list, int n) {
         ui_agent *a = &list[i];
         free(a->id); free(a->name); free(a->detail); free(a->brand); free(a->base); free(a->home); free(a->missing);
         free(a->url); free(a->wire); free(a->models_url); free(a->key_hint); free(a->models); free(a->provider); free(a->driver); free(a->quota);
-        free(a->args_text); free(a->env_text); free(a->cmd); free(a->api); free(a->direct_why); free(a->cli); free(a->login_cmd);
+        free(a->args_text);
+        for (int k = 0; k < a->nenv; k++) { free(a->env[k].name); free(a->env[k].value); }
+        free(a->env); free(a->cmd); free(a->api); free(a->direct_why); free(a->cli); free(a->login_cmd);
     }
     free(list);
 }
@@ -456,14 +460,23 @@ static void parse_agents(const char *json) {
             a->disabled = yyjson_get_bool(yyjson_obj_get(o, "disabled"));
             a->builtin = yyjson_get_bool(yyjson_obj_get(o, "builtin"));
             a->installed = yyjson_get_bool(yyjson_obj_get(o, "installed"));
-            yb_buf at = { 0 }, et = { 0 };
+            yb_buf at = { 0 };
             size_t q, qn;
             yyjson_val *x;
             yyjson_arr_foreach(yyjson_obj_get(o, "args"), q, qn, x) if (yyjson_is_str(x)) { if (at.len) yb_buf_puts(&at, " "); yb_buf_puts(&at, yyjson_get_str(x)); }
-            yyjson_arr_foreach(yyjson_obj_get(o, "env"), q, qn, x) if (yyjson_is_str(x)) { if (et.len) yb_buf_puts(&et, "\n"); yb_buf_puts(&et, yyjson_get_str(x)); }
+            yyjson_val *env = yyjson_obj_get(o, "env"), *y;
+            if (yyjson_arr_size(env) && !(a->env = calloc(yyjson_arr_size(env), sizeof *a->env))) abort();
+            yyjson_arr_foreach(env, q, qn, x) {
+                const char *kv = yyjson_get_str(x), *eq = kv ? strchr(kv, '=') : NULL;
+                if (!eq) continue;
+                a->env[a->nenv].name = yb_strndup(kv, (size_t)(eq - kv));
+                a->env[a->nenv].value = yb_strdup(eq + 1);
+                size_t w, wn;
+                yyjson_arr_foreach(yyjson_obj_get(o, "env_kept"), w, wn, y) if (yyjson_equals_str(y, a->env[a->nenv].name)) a->env[a->nenv].kept = true;
+                a->nenv++;
+            }
             a->args_text = at.len ? yb_buf_take(&at) : NULL;
-            a->env_text = et.len ? yb_buf_take(&et) : NULL;
-            yb_buf_free(&at); yb_buf_free(&et);
+            yb_buf_free(&at);
             a->driver = yb_strdup(js(o, "driver"));
             a->cli = yb_strdup(js(o, "cli"));
             a->login_cmd = yb_strdup(js(o, "login_cmd"));
@@ -854,18 +867,26 @@ static void use_page(ui_thread *t, int p, int prio) {
     ui_res_refresh(r->key);
 }
 
+static bool page_wanted(const ui_thread *t, int p) {   /* something of it is in sight, or its row says what is in it */
+    for (int i = p * YC_PAGE_ITEMS; i < (p + 1) * YC_PAGE_ITEMS && i < t->nitems; i++) if (!t->items[i].away) return true;
+    return false;
+}
+
 void model_items_window(ui_thread *t, int lo, int hi, int prio) {
     if (!t || t->id <= 0 || !t->nitems) return;
     if (lo < 0 || hi < lo) lo = hi = t->nitems - 1;
     if (hi >= t->nitems) hi = t->nitems - 1;
     int p0 = lo / YC_PAGE_ITEMS, p1 = hi / YC_PAGE_ITEMS, plast = (t->nitems - 1) / YC_PAGE_ITEMS;
-    for (int p = p0; p <= p1; p++) use_page(t, p, prio);
+    for (int p = p0; p <= p1; p++) if (p == plast || page_wanted(t, p)) use_page(t, p, prio);
     if (plast > p1) use_page(t, plast, prio);
     /* what is held outside the pages shown goes (the last page stays: the last item is always built) */
     int keep_lo = p0 * YC_PAGE_ITEMS, keep_hi = (p1 + 1) * YC_PAGE_ITEMS - 1, tail = plast * YC_PAGE_ITEMS;
     if (t->held_lo <= t->held_hi) {
-        for (int i = t->held_lo; i <= t->held_hi && i < t->nitems; i++)
-            if ((i < keep_lo || i > keep_hi) && i < tail && t->items[i].loaded) unload_item(&t->items[i]);
+        bool keep = false;
+        for (int i = t->held_lo; i <= t->held_hi && i < tail; i++) {
+            if (i == t->held_lo || i % YC_PAGE_ITEMS == 0) keep = i >= keep_lo && i <= keep_hi && page_wanted(t, i / YC_PAGE_ITEMS);
+            if (!keep && t->items[i].loaded) unload_item(&t->items[i]);
+        }
     }
     t->held_lo = keep_lo;
     t->held_hi = t->nitems - 1;   /* to the end: the tail's page, and what arrives as it changes */
@@ -1366,6 +1387,8 @@ static void difftext_free(void *data) {
     free(d);
 }
 
+void model_changes_of(int64_t *id, int *n) { *id = changes_target(); *n = changes_n(); }
+
 const ui_diff_text *model_diff_text(const ui_diff_file *f, int prio) {
     if (!f || !changes_target()) return NULL;
     diff_lex_poll();   /* U11: colors that came from the thread */
@@ -1551,6 +1574,7 @@ const ui_paths *model_file_index(int64_t root, int prio, uint64_t *ver) {
 
 void model_res_kinds(void) {
     ui_usage_kinds();   /* batch 13 */
+    ui_lead_kinds();    /* plan 30 */
     ui_res_kind_set(RK_MARKS, &(ui_res_kind){ .decode = marks_decode, .free_data = marks_free });
     ui_res_kind_set(RK_BLAME, &(ui_res_kind){ .decode = blame_decode, .free_data = blame_free });
     ui_res_kind_set(RK_PROBLEMS, &(ui_res_kind){ .decode = problems_decode, .free_data = problems_free });
@@ -1640,6 +1664,7 @@ static void envs_read(const char *json) {
 /* batch 9: the old environment's read model gone, as if its core had said each was gone (the views let go of theirs) */
 void model_forget_all(void) {
     ui_srv_asks_forget();   /* (the old environment's core asked) */
+    ui_lead_forget();       /* (what is kept by a project's or an item's number: the next one's may have the same) */
     while (M.nsubs) { yc_msg g = { .kind = EV_THREAD_GONE, .thread = M.subs[M.nsubs - 1]->id }; model_apply(&g); }
     while (M.nthreads) {
         int before = M.nthreads;
@@ -1720,6 +1745,8 @@ void model_apply(yc_msg *m) {
     case EV_SPACE_DONE: ui_space_done(m); break;
     case EV_GROUP: ui_group_take(m); break;
     case EV_GROUP_DONE: ui_group_done(m); break;
+    case EV_LEAD: ui_lead_take(m); break;
+    case EV_LEAD_DONE: ui_lead_done(m); break;
     case EV_BOT_PACK: ui_bot_move_answer(m); break;
     case EV_PROJECT_SUMMARY: {
         ui_project *p = model_project(m->project);
@@ -1780,6 +1807,7 @@ void model_apply(yc_msg *m) {
                 break;
             }
         if (M.diff_project == m->project) { M.diff_project = M.diff_thread = M.diff_root = M.diff_tree = M.diff_folder = 0; M.diff_turn = 0; model_changes_point(); }
+        ui_lead_gone(m->project);
         ui_term_reclaim();
         break;
     case EV_THREAD: {
@@ -1820,10 +1848,9 @@ void model_apply(yc_msg *m) {
         yb_replace(&t->agent, m->s2);
         yb_replace(&t->branch, m->s3);
         yb_replace(&t->worktree, m->s4);
-        free(t->role);   /* blob "role \x1f driver" (the driver part only when it has one) */
+        free(t->role);   /* blob "role \x1f driver \x1f back \x1f item" (msg.h) */
         t->role = NULL;
-        t->driven = 0;
-        t->taken_from = 0;
+        t->driven = t->taken_from = t->work = 0;
         if (m->blob && m->nblob) {
             const char *us = memchr(m->blob, 0x1f, m->nblob);
             size_t rl = us ? (size_t)(us - m->blob) : m->nblob;
@@ -1831,6 +1858,8 @@ void model_apply(yc_msg *m) {
             if (us) t->driven = strtoll(us + 1, NULL, 10);
             const char *us2 = us ? memchr(us + 1, 0x1f, (size_t)(m->blob + m->nblob - us - 1)) : NULL;   /* J53: taken over from */
             if (us2) t->taken_from = strtoll(us2 + 1, NULL, 10);
+            const char *us3 = us2 ? memchr(us2 + 1, 0x1f, (size_t)(m->blob + m->nblob - us2 - 1)) : NULL;
+            if (us3) t->work = strtoll(us3 + 1, NULL, 10);
         }
         t->updated = (int64_t)(uint32_t)m->i2;   /* (Unix seconds, msg.h) */
         if (!t->parent && (fresh || t->updated > was_updated)) thread_reorder(t, fresh);
@@ -1883,6 +1912,7 @@ void model_apply(yc_msg *m) {
         t->sent_running = (int)((m->base >> 16) & 0xffff);
         t->sent_all = (int)((m->base >> 32) & 0xffff);
         t->unseen = unseen;   /* 12-11: its last turn's end not looked at (ui_thread_to_review) */
+        t->listed = (m->base & YC_SUMMARY_LISTED) != 0;
         t->auto_approve = (m->base & YC_SUMMARY_AUTO) != 0;   /* batch 15 AA */
         t->auto_count = (int)((m->base >> YC_SUMMARY_AUTO_SHIFT) & YC_SUMMARY_AUTO_MAX);
         t->started = m->ver ? (double)m->ver / 1000.0 : 0;
@@ -1947,7 +1977,7 @@ void model_apply(yc_msg *m) {
     }
     case EV_WORKTREE: {
         ui_thread *t = model_thread(m->thread);
-        if (t) { t->wt_state = m->i1; t->wt_merging = m->i2 != 0; yb_replace(&t->wt_error, m->s1); }
+        if (t) { t->wt_state = m->i1; t->wt_id = (int64_t)m->ver; t->wt_merging = m->i2 != 0; yb_replace(&t->wt_error, m->s1); }
         break;
     }
     case EV_TREES: {

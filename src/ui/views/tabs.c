@@ -322,7 +322,10 @@ typedef struct {
 static void tab_title(const ui_tab *t, char *out, size_t cap) {
     ui_thread *th = model_thread(t->thread);
     if (t->kind == TAB_THREAD) yb_snprintf(out, cap, "%s", th && th->title ? th->title : TR(common_thread));
-    else if (t->kind == TAB_DRAFT) yb_snprintf(out, cap, "%s", TR(draft_title));
+    else if (t->kind == TAB_DRAFT) {
+        const ui_project *p = model_root_project(t->root);
+        yb_snprintf(out, cap, "%s", ui_draft_title(p ? model_draft(p->id, false) : NULL));
+    }
     else if (t->kind == TAB_DIFF) yb_snprintf(out, cap, "%s", TR(common_changes));
     else {
         const char *slash = t->path ? strrchr(t->path, '/') : NULL;

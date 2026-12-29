@@ -286,7 +286,9 @@ static bool says(const char *cron, int how, int day, int h, int h2, int m, int e
 static void test_bot_cronsay(void) {   /* a schedule's shape, for its words */
     CHECK(says("* * * * *", YC_SAY_EACH, YC_SAY_DAILY, -1, -1, 0, 1) && says("*/7 9-18 * * 1-5", YC_SAY_EACH, YC_SAY_WORKDAYS, 9, 18, 0, 7));
     CHECK(says("0 * * * *", YC_SAY_EACH, YC_SAY_DAILY, -1, -1, 0, 60) && says("30 8 * * 1", YC_SAY_AT, 1, 8, -1, 30, 0) && says("0 0 * * *", YC_SAY_AT, YC_SAY_DAILY, 0, -1, 0, 0));
-    static const char *const raw[] = { "5 * * * *", "0 9,18 * * *", "0 9 1 * *", "0 9 * 1 *", "0 9 * * 1,3", "0 9 * * *  x", "60 9 * * *", "*/0 * * * *", "0 18-9 * * *", "-1 9 * * *", "", "@daily" };
+    CHECK(says("0 9 * * 1,3", YC_SAY_AT, YC_SAY_DAYS, 9, -1, 0, 0) && yc_cron_words("0 9 * * 1,3").days == 0x0a && yc_cron_words("0 9 * * 0,2-4").days == 0x1d);
+    CHECK(says("0 9 * * 1,2,3,4,5", YC_SAY_AT, YC_SAY_WORKDAYS, 9, -1, 0, 0) && says("0 9 * * 0-6", YC_SAY_AT, YC_SAY_DAILY, 9, -1, 0, 0) && says("0 9 * * 7", YC_SAY_AT, 0, 9, -1, 0, 0));
+    static const char *const raw[] = { "5 * * * *", "0 9,18 * * *", "0 9 1 * *", "0 9 * 1 *", "0 9 * * 1,", "0 9 * * 5-1", "0 9 * * 1-", "0 9 * * 8", "0 9 * * mon", "0 9 * * *  x", "60 9 * * *", "*/0 * * * *", "0 18-9 * * *", "-1 9 * * *", "", "@daily" };
     for (size_t i = 0; i < sizeof raw / sizeof raw[0]; i++) CHECK(says(raw[i], YC_SAY_RAW, 0, 0, 0, 0, 0));
     CHECK(yc_cron_words(NULL).how == YC_SAY_RAW);
 }

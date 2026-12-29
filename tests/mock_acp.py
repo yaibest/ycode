@@ -57,6 +57,9 @@ def slow_start():   # SC2: 3 s before it says it is there (the data folder has m
 def steer_on():   # batch 15 AM5: it says it takes a prompt while a turn runs (omp's _meta.steering), when the data folder has mock-acp-steer
     return bool(os.environ.get("YCODE_DATA_DIR")) and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-steer"))
 
+def forgets():   # it goes back to no session, says so and has a new one each time, when the data folder has mock-acp-forgets
+    return bool(os.environ.get("YCODE_DATA_DIR")) and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-forgets"))
+
 RUNNING = {}   # a session's turn running: the request answered at its end (a prompt steered in takes it over, as omp 19.4.8 does)
 STEERED = {}   # a session's prompts steered in, said at the turn's end
 
@@ -245,7 +248,7 @@ for line in sys.stdin:
     if m == "initialize":
         slow_start()
         send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1, "agentInfo": {"name": "mock", "version": "1"},
-              "authMethods": [], "agentCapabilities": {"loadSession": False, "sessionCapabilities": {"resume": {}},
+              "authMethods": [], "agentCapabilities": {"loadSession": False, "sessionCapabilities": {} if forgets() else {"resume": {}},
                                                       "mcpCapabilities": {"http": True}},
               **({"_meta": {"steering": {"supported": True}}} if steer_on() else {})}})
     elif m in ("session/new", "session/resume"):

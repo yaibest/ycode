@@ -55,6 +55,8 @@ typedef struct {
     bool bot_low;                 /* batch 21 BT3: others speak in it: a tier lower (schema 38) */
     bool account_ok;              /* its session goes on under another account than the one that began it (schema 44) */
     int64_t at_worktree;          /* the attached worktree its agent works in, 0 its own folder (schema 40) */
+    int part_told;                /* what its agent was told last of keeping the project's list: YC_PART_* (lead/leads.h; schema 49) */
+    int64_t work;                 /* the item of a list it does, or did (schema 49), 0 none */
 } yc_thread_row;
 
 typedef struct {
@@ -256,6 +258,10 @@ void yc_store_set_parent(int64_t thread, int64_t parent, int parent_seq);
 void yc_store_set_queue(int64_t thread, const char *queue);   /* NULL: none */
 void yc_store_set_handoff(int64_t thread, int turn);
 void yc_store_set_account_ok(int64_t thread, bool ok);
+void yc_store_set_part_told(int64_t thread, int part);
+void yc_store_set_work(int64_t thread, int64_t item);
+char *yc_store_told(int64_t thread);            /* what it was told of itself (agent/knows.c, JSON), NULL nothing known; malloc'd */
+void yc_store_set_told(int64_t thread, const char *what);   /* NULL: no row */
 void yc_store_set_parked(int64_t thread, int handoff_from, const char *parked);   /* the switch's sessions left, the handoff to come */
 void yc_store_set_want(int64_t thread, const char *want_config);   /* NULL: none */
 void yc_store_set_config_now(int64_t thread, const char *config_now);   /* J59; NULL: none */
@@ -293,8 +299,32 @@ void yc_store_wt_set_opts(int64_t id, const char *opts);   /* schema 16: the opt
 void yc_store_wt_set_branch(int64_t id, const char *branch);
 char *yc_store_wt_opts(int64_t id);
 void yc_store_wt_set_path(int64_t id, const char *path);
-/* the person agreed to run this setup in the project before (a worktree was made with it: in its options); any thread */
-bool yc_store_wt_setup_agreed(int64_t project, const char *command);
+/* schema 48: the commands from a repository that the person agreed to run, word for word, in its project */
+enum { YC_CONSENT_SETUP = 0 };   /* a new worktree's (run.json) */
+void yc_store_consent(int64_t project, int kind, const char *cmd);
+bool yc_store_consented(int64_t project, int kind, const char *cmd);   /* any thread: a connection of its own */
+/* schema 49 (plan 30, storelead.c): the lists of work. The loop's, but those that say the pool; written between yc_store_begin and
+ * _commit. A project's rows go with it */
+struct yc_lead;   /* lead/lead.h */
+struct yc_work;
+typedef struct { int64_t work, at, n; int kind, whose; char *text; } yc_lead_note;   /* work_log: work 0 the list itself; YC_WL_*, YC_BY_* */
+int64_t yc_store_lead_add(int64_t project);                          /* its id; 0: it has one, or no such project */
+void yc_store_lead_put(const struct yc_lead *l);
+struct yc_lead *yc_store_leads(int64_t project);                     /* that one's (0: all), with their unfinished items, one after another (next) */
+int64_t yc_store_work_last(void);                                    /* the highest number an item was ever given */
+void yc_store_work_put(int64_t lead, const struct yc_work *w);
+int yc_store_work_state(int64_t lead, int64_t id);                   /* -1: none such in that list */
+int yc_store_works_over(int64_t lead, int64_t id, struct yc_work **out, int max);   /* the finished, the last first (id: that one alone); yc_work_free each */
+void yc_store_works_trim(int64_t lead);                              /* the finished past what is kept (500) */
+void yc_store_lead_note(int64_t lead, const yc_lead_note *r);        /* 5000 a list are kept */
+void yc_store_lead_since(int64_t lead, int64_t at, int *done, int64_t *tokens);   /* finished, and spent, from then on */
+char *yc_store_lead_done_json(int64_t project, const char *find, int page, size_t *n); /* find: those whose title has it, NULL all. RK_LEADDONE, RK_LEADLOG, RK_WORK (now: an unfinished one, as the loop has it; NULL: from its row), the pool */
+char *yc_store_lead_log_json(int64_t project, int page, size_t *n);
+char *yc_store_lead_decided_json(int64_t project, int page, size_t *n);   /* YC_WL_DECIDED's rows alone */
+char *yc_store_work_json(int64_t id, const char *now, size_t *n);
+/* what a conversation answered to the last message it was given (the pool): its last text, its last error (at most max bytes of each; NULL none), and
+ * whether that came after the text. False: the database could not be read */
+bool yc_store_last_words(int64_t thread, size_t max, char **said, char **error, bool *failed);
 void yc_wt_row_free(yc_wt_row *r);
 void yc_store_wt_trash(int64_t id, const char *ref);
 char *yc_store_storage_json(size_t *n);           /* RK_STORAGE's rows (any thread), JSON; NULL on error */

@@ -81,7 +81,7 @@ chat-background-killed = Stopped · { $t }
 chat-background-gone = Ended with the agent
 chat-background-left = Ended · { $t }
 chat-background-stop-confirm = Stop
-chat-background-stop-sure = Click again to stop it
+chat-background-stop-title = Stop this background task?
 chat-tool-agent-now = Delegating
 chat-tool-agent-done = Delegated
 chat-ask-agent = Sub-agent
@@ -179,7 +179,7 @@ chat-queued-report = Goes to the agent when this turn ends
 chat-queue-edit = Edit
 chat-queue-remove = Remove
 chat-queue-send-now = Send now
-chat-queue-held = The queue is paused: the last turn was stopped or failed.
+chat-queue-held = The queue is paused until you say so.
 chat-queue-resume = Go on
 chat-steered = Steered in
 chat-steer-queued = Came too late for that turn: queued
@@ -315,6 +315,8 @@ chat-card-back = Given back
 chat-card-progress = Progress
 chat-card-ask = Asks you
 chat-card-look = What those it sent found
+chat-card-left = Still to be decided on the list
+chat-card-item = See it on the list
 chat-card-dirty = { $n ->
     [one] { $n } file not committed
    *[other] { $n } files not committed
@@ -413,6 +415,89 @@ chat-own-look-not = { $n } without an answer
 chat-own-look-not-one = no answer
 chat-own-look-waits = waiting its turn
 chat-own-look-web = on the web
+# the list of work: what was done of it most of all; the one's title follows when it is one
+# the turns a project's list of work woke its main conversation for, one after another, as a row
+chat-woke-now = { $n ->
+    [0] Looking at the list
+    [one] Looking at { $n } item
+   *[other] Looking at { $n } items
+}
+chat-woke-now-one = Looking at “{ $title }”
+chat-woke-before = { $n } looked at
+# what: what became of them, chat-woke-passed and those after it
+chat-woke-n = { $n ->
+    [one] Looked at { $n } item: { $what }
+   *[other] Looked at { $n } items: { $what }
+}
+chat-woke-one = Looked at “{ $title }”: { $what }
+chat-woke-left = Reminded: something on the list is still undecided
+chat-woke-passed = { $how ->
+    [one] passed
+    [all] all passed
+   *[some] { $n } passed
+}
+chat-woke-back = { $how ->
+    [one] returned
+    [all] all returned
+   *[some] { $n } returned
+}
+chat-woke-off = { $how ->
+    [one] dropped
+    [all] all dropped
+   *[some] { $n } dropped
+}
+chat-woke-undecided = { $how ->
+    [one] not decided
+    [all] none decided
+   *[some] { $n } not decided
+}
+chat-own-worklist-now = Looking at the list
+chat-own-worklist-done = Looked at the list
+chat-own-worklist-one = Looked on the list at
+chat-own-worklist-fail = Could not look at the list:
+chat-own-work-now = Changing the list
+chat-own-work-done = Changed the list
+chat-own-work-fail = The list was not changed:
+chat-own-work-add = { $n ->
+    [one] Added to the list:
+   *[other] Added { $n } to the list
+}
+chat-own-work-return = { $n ->
+    [one] Returned:
+   *[other] Returned { $n }
+}
+chat-own-work-pass = { $n ->
+    [one] Passed:
+   *[other] Passed { $n }
+}
+chat-own-work-again = { $n ->
+    [one] Started again:
+   *[other] Started { $n } again
+}
+chat-own-work-start = { $n ->
+    [one] Put first:
+   *[other] Put { $n } first
+}
+chat-own-work-change = { $n ->
+    [one] Changed on the list:
+   *[other] Changed { $n } on the list
+}
+chat-own-work-drop = { $n ->
+    [one] Dropped:
+   *[other] Dropped { $n }
+}
+chat-own-work-decide = { $n ->
+    [one] Decided for you:
+   *[other] Decided { $n } things for you
+}
+chat-own-work-stop = Stopped the list
+chat-own-work-go = Let the list go on
+chat-own-work-hand = Set the list to go by hand
+chat-own-work-auto = Set the list to go by itself
+chat-own-work-more = { $n ->
+    [one] { $n } other change
+   *[other] { $n } other changes
+}
 chat-own-ssh-hosts-now = Listing the servers
 chat-own-ssh-hosts-done = { $n ->
     [one] Listed { $n } server
@@ -514,6 +599,8 @@ chat-own-ask-worktree = Make a worktree
 chat-own-ask-look = Send agents to find something out
 chat-own-ask-look-code = In the code
 chat-own-ask-look-web = On the web
+chat-own-ask-worklist = Look at the list of work
+chat-own-ask-work = Change the list of work
 chat-own-ask-other = Use YCode’s { $name }
 chat-own-ask-who = Who
 chat-own-ask-mode = Permissions

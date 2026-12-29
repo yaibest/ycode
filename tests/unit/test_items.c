@@ -84,6 +84,22 @@ void test_items(void) {
     CHECK(!yc_index_get(ix.p, ix.len, 2, &g) && !yc_index_get(ix.p, ix.len - 1, 1, &g));
     yb_buf_free(&ix);
 
+    /* what became of the accounts that woke a turn: in a number on its message, whole in the index; one that reads the byte only sees what it did before */
+    const yc_woke k = { true, true, 9, 5, 3, 1 }, full = { true, false, 400, 127, 128, 1000 };
+    yc_woke w = yc_woke_get(yc_woke_put(&k));
+    CHECK(w.woke && w.says && w.came == 9 && w.passed == 5 && w.back == 3 && w.off == 1);
+    w = yc_woke_get(yc_woke_put(&full));
+    CHECK(w.woke && !w.says && w.came == 127 && w.passed == 127 && w.back == 127 && w.off == 127 && yc_woke_put(&full) > 0);
+    CHECK(!yc_woke_put(&(yc_woke){ false, true, 3, 1, 1, 1 }) && !yc_woke_get(0).woke && !yc_woke_get(-1).woke && !yc_woke_get(2).says && !yc_woke_get(4).came);
+    e.resolved = yc_woke_put(&full);
+    yc_index_put(&ix, &e);
+    e.resolved = -1;
+    yc_index_put(&ix, &e);
+    e.resolved = 1;
+    CHECK(ix.len == 2 * YC_INDEX_ENTRY && yc_index_get(ix.p, ix.len, 0, &g) && g.resolved == yc_woke_put(&full) && (unsigned char)ix.p[6] == (yc_woke_put(&full) & 0xff));
+    CHECK(yc_index_get(ix.p, ix.len, 1, &g) && g.resolved == 0);
+    yb_buf_free(&ix);
+
     /* a page: two items, the second with no title and a text with a NUL in it */
     yb_buf pg = { 0 };
     yc_page_put(&pg, &e, "hello", 5, "Read a.c", "{}", "out", "{\"v\":1}");

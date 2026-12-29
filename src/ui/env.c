@@ -302,6 +302,7 @@ bool ui_env_switch(const char *id) {
     plat = NULL;
 #endif
     if (to && !ssh_target(to->route) && !server_of(to->route) && !direct && !plat) return false;   /* SSH's routes, and (libnpf builds) the direct ones */
+    ui_notify_leave();
     ui_session_flush();                   /* where the old one keeps it (session.c's send) */
     if (M.env[0] && !E.identity_changed) cache_save(M.env);   /* the old remote one's list, for the next time */
     else yc_hold_free(&cache);

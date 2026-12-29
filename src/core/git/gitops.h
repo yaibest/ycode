@@ -73,6 +73,10 @@ unsigned long yc_git_checkpoint_rebuilds(void);   /* kept indexes made again fro
  * it is not the old one), working tree against HEAD with a and b NULL, against ref a with only b NULL, else ref a
  * against ref b. */
 void yc_git_file(const char *repo, const char *a, const char *b, const char *path, char **old_text, char **new_text, char **index_text);
+/* A file's bytes (malloc'd) at a commit, or with rev NULL the working tree's; NULL and *why YC_BYTES_*: there is none, it is over
+ * `max`, or git could not say. */
+enum { YC_BYTES_OK, YC_BYTES_NONE, YC_BYTES_LARGE, YC_BYTES_FAILED };
+uint8_t *yc_git_bytes(const char *repo, const char *rev, const char *path, size_t max, size_t *n, int *why);
 /* Files that differ between two commits. */
 char *yc_git_changes_between(const char *repo, const char *a, const char *b, yc_git_file_cb cb, void *u);
 /* Files that differ between a commit and the working tree as it is, untracked ones included ('?'): an attached worktree

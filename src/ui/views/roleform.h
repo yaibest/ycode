@@ -37,6 +37,8 @@ void rf_runs_on(cui_ctx *ui, rf_form *f, bool same, bool narrow);
 void rf_mode(cui_ctx *ui, const char *id, const char *agent, char *mode, size_t cap, const char *none_label, bool full_is_none);
 const char *rf_mode_name(const char *agent, const char *mode);   /* as the agent names it, else its id */
 bool rf_mode_any(const char *agent);                /* its agent has reported modes */
+const char *rf_mode_start(const char *agent);       /* the one it starts with, "" not known */
+int rf_mode_asks(const char *agent, const char *mode);   /* it stops to ask in that mode ("": in the one it starts with): 1, 0 it asks for nothing, -1 not known */
 void rf_lists(cui_ctx *ui, rf_form *f, int64_t root);   /* skills, MCP servers */
 /* "Advanced", folding: true while its content is to be built (then rf_more_end) */
 bool rf_more(cui_ctx *ui, const char *id, bool *open);

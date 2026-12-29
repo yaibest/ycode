@@ -244,7 +244,8 @@ void ui_roles_page(cui_ctx *ui) {
         kit_setting_begin_ex(ui, "role", r->name, &(kit_setting_opts){ .description = desc, .avatar = &av });
         cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
             if (kit_link(ui, "edit", TR(role_edit))) dialog_open(r->id);
-            if (kit_link(ui, "delete", TR(role_delete))) delete_role(r->id);
+            if (kit_link(ui, "delete", TR(role_delete))) cui_popover_open(ui, "delete-ask");
+            if (kit_confirm(ui, "delete-ask", .title = TRS(role_remove_title, TS("name", r->name)), .description = TR(role_remove_desc), .action = TR(role_delete))) delete_role(r->id);
         }
         kit_setting_end(ui);
         cui_pop_id(ui);

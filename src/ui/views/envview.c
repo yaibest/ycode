@@ -111,6 +111,12 @@ void ui_env_banner_text(char *out, size_t cap) {
     if (M.env_cached) { size_t l = strlen(out); yb_snprintf(out + l, cap - l, " \xc2\xb7 %s", TR(env_cached)); }
 }
 
+/* removing one, asked under its button first (the list's and the settings page's) */
+static bool remove_asked(cui_ctx *ui, const char *id, const struct ui_env *e) {
+    return kit_confirm(ui, id, .title = TRS(env_remove_title, TS("name", e->name)), .description = !strcmp(M.env, e->id) ? TR(env_remove_desc_current) : TR(env_remove_desc),
+                       .action = TR(env_remove), .width = 320);
+}
+
 static void list_dialog(cui_ctx *ui) {
     kit_dialog(ui, TR(env_list_title), &V.list, .width = 460, .description = TR(env_list_desc)) {
         cui_column(ui, .width = CUI_FILL, .gap = 4) {
@@ -135,7 +141,8 @@ static void list_dialog(cui_ctx *ui) {
                     }
                     if (!strcmp(M.env, e->id)) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_DIM);
                     else if (kit_link(ui, "go", TR(env_switch))) { ui_env_switch_soon(e->id); V.list = false; }
-                    if (kit_link(ui, "remove", TR(env_remove))) ui_env_remove(e->id);
+                    if (kit_link(ui, "remove", TR(env_remove))) cui_popover_open(ui, "remove-ask");
+                    if (remove_asked(ui, "remove-ask", e)) ui_env_remove(e->id);
                 }
                 cui_pop_id(ui);
             }
@@ -406,13 +413,12 @@ static struct {
     char editing[24];          /* the environment being renamed, "" none */
     char name[128];
     bool focus;
-    char removing[24];         /* the environment asked about, "" none */
-    bool remove_open;
+    char removing[24];         /* self test: the environment whose Remove is pressed, "" none */
 } MG;
 
 void ui_envs_test(const char *rename_id, const char *name, const char *remove_id) {   /* (self test) */
     if (rename_id) { yb_snprintf(MG.editing, sizeof MG.editing, "%s", rename_id); yb_snprintf(MG.name, sizeof MG.name, "%s", name ? name : ""); }
-    if (remove_id) { yb_snprintf(MG.removing, sizeof MG.removing, "%s", remove_id); MG.remove_open = true; }
+    if (remove_id) yb_snprintf(MG.removing, sizeof MG.removing, "%s", remove_id);
 }
 
 static void env_row(cui_ctx *ui, const struct ui_env *e) {
@@ -444,7 +450,8 @@ static void env_row(cui_ctx *ui, const struct ui_env *e) {
         yb_snprintf(MG.name, sizeof MG.name, "%s", e->name);
         MG.focus = true;
     }
-    if (kit_link(ui, "env-remove", TR(env_remove))) { yb_snprintf(MG.removing, sizeof MG.removing, "%s", e->id); MG.remove_open = true; }
+    if (kit_link(ui, "env-remove", TR(env_remove)) || !strcmp(MG.removing, e->id)) { cui_popover_open(ui, "env-remove-ask"); MG.removing[0] = 0; }
+    if (remove_asked(ui, "env-remove-ask", e)) ui_env_remove(e->id);
     kit_setting_end(ui);
 }
 
@@ -482,18 +489,5 @@ void ui_envs_page(cui_ctx *ui) {
             kit_setting_end(ui);
             cui_pop_id(ui);
         }
-    }
-    const struct ui_env *rm = MG.removing[0] ? ui_env_find(MG.removing) : NULL;
-    if (MG.remove_open && !rm) MG.remove_open = false;
-    if (rm) {
-        char title[300];
-        TRF(title, sizeof title, env_remove_title, TS("name", rm->name));
-        kit_dialog(ui, title, &MG.remove_open, .width = 420, .description = !strcmp(M.env, rm->id) ? TR(env_remove_desc_current) : TR(env_remove_desc)) {
-            kit_dialog_footer(ui) {
-                if (kit_button(ui, "env-remove-no", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) MG.remove_open = false;
-                if (kit_button(ui, "env-remove-yes", TR(env_remove), KIT_BUTTON_DANGER, true)) { ui_env_remove(rm->id); MG.remove_open = false; }
-            }
-        }
-        if (!MG.remove_open) MG.removing[0] = 0;
     }
 }

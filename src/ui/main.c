@@ -62,12 +62,6 @@ static void drain(cui_ctx *ui) {
     }
     if (n > drained_most) drained_most = n;
     if (pending) cui_request_wakeup(ui, 0);   /* the rest next frame, at once */
-#if !defined(__APPLE__) && !defined(_WIN32) && !defined(YCODE_X11_WAKE)
-    /* no cross-thread wake on this backend: poll while an agent works */
-    for (int i = 0; i < M.nthreads; i++)
-        if (M.threads[i]->status == TH_RUNNING || M.threads[i]->status == TH_STARTING) { cui_request_wakeup(ui, cui_window_focused(ui) ? 0.05f : cui_window_visible(ui) ? 0.1f : 0.2f); break; }
-    cui_request_wakeup(ui, 0.5f);
-#endif
 }
 
 /* Making the window takes a few hundred ms (AppKit), while the core has the projects, the threads and
@@ -127,6 +121,77 @@ static bool another_window(const char *arg) {
 
 static bool desk_key_hook(void *u, int code, bool down, int mods) { (void)u; return ui_desk_key(code, down, mods); }
 
+/* What the frames keep between them: what the window was started for (or a second launch asked), and the start's times. */
+static struct {
+    double started, ready;       /* the program began; the first frame can be built */
+    bool first, timing;          /* the first frame is not built yet; YCODE_BENCH=start: where the start goes */
+    bool restore;                /* YCODE_BENCH=restore: a restart's things, as they come */
+    int64_t open_thread, open_list;
+    bool open_settings;
+} F;
+
+/* One frame. Its own function, not the loop's body: while the window's edge is dragged the system holds the loop, and CUI
+ * calls this itself (cui_app_set_live_frame), so the content follows the new size. */
+static void frame(cui_ctx *ui, void *user) {
+    cui_app *app = user;
+    double frame_t0 = yb_now();
+    if (F.first && F.timing) fprintf(stderr, "bench: start-wait %.0f ms\n", (frame_t0 - F.ready) * 1000);   /* the first frame's events */
+    kit_editor_frame_begin();   /* the keys of this frame went to last frame's editors already */
+    term_frame_begin();        /* last frame painted: the terminals closed while building it go */
+    model_frame();
+    ui_settings_frame(ui);
+    ui_fonts_frame(ui);
+    ui_pictures_frame();   /* the pictures drawn this frame are counted from here */
+    ui_diagrams_frame();
+    drain(ui);
+    ui_res_frame_begin();
+    ui_res_use(ui_rkey(RK_AGENTS, 0), YC_PRIO_BACKGROUND);   /* the catalog: the whole window uses it */
+    ui_themes_frame(ui);   /* S6: the user's themes, the ones chosen applied */
+    kit_tr_cui_strings(ui);   /* CUI's own words (calendars, a diff's folded rows) in the interface language (YKit's); rebuilt on a change */
+    ui_syntaxes_frame();   /* Y4: the user's language files, a new set swapped in */
+    ui_record_frame_begin(ui);
+    if (!F.restore) selftest_frame(ui, app);   /* the restart is measured alone, the steps would change the window */
+    if (F.open_settings) { ui_settings_open(-1); F.open_settings = false; }
+    if (M.raise) {   /* a second launch: this window to the front, what it was started for done here */
+        M.raise = false;
+        cui_app_activate(app);
+        const char *ra = M.raise_args;
+        if (ra && !strncmp(ra, "--open-thread=", 14)) { F.open_thread = atoll(ra + 14); F.started = yb_now(); }
+        if (ra && !strncmp(ra, "--open-list=", 12)) { F.open_list = atoll(ra + 12); F.started = yb_now(); }
+        if (ra && !strcmp(ra, "--open-settings")) F.open_settings = true;
+        if (ra && !strncmp(ra, "--env=", 6)) ui_env_want(ra + 6);
+        if (ra && !strncmp(ra, "ycode://env/", 12)) ui_env_want(ra + 12);
+        selftest_raised(ra);
+    }
+    if (M.front) { M.front = false; cui_app_activate(app); }   /* (a notification clicked: ui_go_to_thread) */
+    if (F.open_thread && model_thread(F.open_thread)) { ui_select_thread(F.open_thread); F.open_thread = 0; }
+    else if (F.open_thread && yb_now() - F.started > 10) F.open_thread = 0;   /* (not there: deleted meanwhile) */
+    const ui_lead *list = F.open_list ? ui_lead_of(F.open_list) : NULL;
+    if (list && (!list->keeper || model_thread(list->keeper))) { ui_lead_open(F.open_list); F.open_list = 0; }
+    else if (F.open_list && yb_now() - F.started > 10) F.open_list = 0;
+    ui_env_frame_begin();   /* an environment switch asked last frame: here, the frame before it painted (env.h) */
+    ui_env_focus(cui_window_focused(ui));
+    ui_waker_frame(cui_window_focused(ui), cui_window_visible(ui));
+    ui_desk_frame_begin();   /* (the environment changed: its desk sessions end; RK_DESK read) */
+    view_frame(ui);
+    ui_desk_frame_end(ui);   /* (desk sessions closed after the frame that drew them, the clipboard, the keys' grab) */
+    if (ui_env_switch_due()) cui_request_wakeup(ui, 0);   /* (one asked while building: the next frame does it) */
+    if (F.restore && ui_bench_restore(ui, F.started)) cui_app_quit(app);
+    double res_due = ui_res_frame_end(cui_time(ui));   /* subscribe, let go; the clock kit_skeleton reads */
+    if (res_due >= 0) cui_request_wakeup(ui, (float)res_due + 0.01f);
+    ui_session_frame(ui);
+    selftest_after(ui, app);
+    ui_record_frame(ui, app);
+    if (M.quit_all || M.core_bye) cui_app_quit(app);   /* "Quit completely": the core told after the loop; EV_BYE: it is ending */
+    ui_bench_frame_done(yb_now() - frame_t0);
+    if (yb_now() - frame_t0 > slowest_frame) slowest_frame = yb_now() - frame_t0;
+    if (F.first && F.timing) fprintf(stderr, "bench: start-frame %.0f ms\nbench: start %.0f ms\n", (yb_now() - frame_t0) * 1000, (yb_now() - F.started) * 1000);
+    F.first = false;
+}
+
+/* any thread (yb_wake_by) */
+static void wake_app(void *app) { cui_app_wake(app); }
+
 int main(int argc, char **argv) {
     /* the resident process (plan 11): the core and, where there is a tray, the tray with it on this thread */
     if (argc > 1 && !strcmp(argv[1], "--core")) return ui_tray_wanted() ? ui_tray_resident() : yc_core_serve();
@@ -151,11 +216,13 @@ int main(int argc, char **argv) {
         if (rc >= 0) return rc;
     }
 #endif
-    double started = yb_now();   /* YCODE_BENCH=start: to the first frame built */
+    F.started = yb_now();   /* YCODE_BENCH=start: to the first frame built */
+    F.first = true;
     /* from the tray (ui/tray/tray.c), or a second launch's (EV_RAISE): a thread to show, or the settings */
     const char *arg = argc > 1 ? argv[1] : NULL;
-    int64_t open_thread = arg && !strncmp(arg, "--open-thread=", 14) ? atoll(arg + 14) : 0;
-    bool open_settings = arg && !strcmp(arg, "--open-settings");
+    F.open_thread = arg && !strncmp(arg, "--open-thread=", 14) ? atoll(arg + 14) : 0;
+    F.open_list = arg && !strncmp(arg, "--open-list=", 12) ? atoll(arg + 12) : 0;   /* a project's list of work (plan 30) */
+    F.open_settings = arg && !strcmp(arg, "--open-settings");
     /* batch 9: an environment to show (`--env=<id>`, `ycode://env/<id>`): switched to once this computer's core lists it */
     if (arg && !strncmp(arg, "--env=", 6)) ui_env_want(arg + 6);
     else if (arg && !strncmp(arg, "ycode://env/", 12)) ui_env_want(arg + 12);
@@ -202,8 +269,8 @@ int main(int argc, char **argv) {
                                                    .fixed_dt = ui_record_dt() });   /* YCODE_RECORD: a fixed step a frame */
     yc_core_settle();   /* a core started for this window came up while it was made, or the core runs in process */
     if (!app) { yc_core_stop(); ui_waker_stop(); return 1; }
-    bool timing = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "start");   /* where the start goes */
-    bool restore = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "restore");   /* a restart's things, as they come */
+    F.timing = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "start");   /* where the start goes */
+    F.restore = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "restore");   /* a restart's things, as they come */
     double t_app = yb_now();
     ui_editor_host_install();   /* (YKit's editor: ycode's words, keys, data and pieces) */
     ui_kit_host_install();   /* (ykit's words, marks, shortcuts and ycode's themes before the look: kit_look_install) */
@@ -213,12 +280,13 @@ int main(int argc, char **argv) {
     double t_fonts = yb_now();
     term_install(cui_app_ui(app));
     yb_wake_init(cui_app_native_window(app));
+    yb_wake_by(wake_app, app);
+    cui_app_set_live_frame(app, frame, app);
     ui_desk_init(app);   /* plan 19: the remote desktop's page (libyremote's yr_desk) */
     cui_app_set_key_hook(app, desk_key_hook, NULL);   /* (the remote picture with the keys takes them first) */
-    double t_ready = yb_now();
-    if (timing) fprintf(stderr, "bench: start-core %.0f ms\nbench: start-window %.0f ms\nbench: start-look %.0f ms\nbench: start-fonts %.0f ms\nbench: start-terminal %.0f ms\n",
-                        (t_core - started) * 1000, (t_app - t_core) * 1000, (t_look - t_app) * 1000, (t_fonts - t_look) * 1000, (t_ready - t_fonts) * 1000);
-    bool first = true;
+    F.ready = yb_now();
+    if (F.timing) fprintf(stderr, "bench: start-core %.0f ms\nbench: start-window %.0f ms\nbench: start-look %.0f ms\nbench: start-fonts %.0f ms\nbench: start-terminal %.0f ms\n",
+                        (t_core - F.started) * 1000, (t_app - t_core) * 1000, (t_look - t_app) * 1000, (t_fonts - t_look) * 1000, (F.ready - t_fonts) * 1000);
     for (;;) {
         if (!cui_app_frame(app)) {
             /* ⌘Q (the application asked to quit, not its window closed) is a complete quit with a core of its own
@@ -230,56 +298,7 @@ int main(int argc, char **argv) {
             }
             break;
         }
-        double frame_t0 = yb_now();
-        if (first && timing) fprintf(stderr, "bench: start-wait %.0f ms\n", (frame_t0 - t_ready) * 1000);   /* the first frame's events */
-        cui_ctx *ui = cui_app_ui(app);
-        kit_editor_frame_begin();   /* the keys of this frame went to last frame's editors already */
-        term_frame_begin();        /* last frame painted: the terminals closed while building it go */
-        model_frame();
-        ui_settings_frame(ui);
-        ui_fonts_frame(ui);
-        ui_pictures_frame();   /* the pictures drawn this frame are counted from here */
-        ui_diagrams_frame();
-        drain(ui);
-        ui_res_frame_begin();
-        ui_res_use(ui_rkey(RK_AGENTS, 0), YC_PRIO_BACKGROUND);   /* the catalog: the whole window uses it */
-        ui_themes_frame(ui);   /* S6: the user's themes, the ones chosen applied */
-        kit_tr_cui_strings(ui);   /* CUI's own words (calendars, a diff's folded rows) in the interface language (YKit's); rebuilt on a change */
-        ui_syntaxes_frame();   /* Y4: the user's language files, a new set swapped in */
-        ui_record_frame_begin(ui);
-        if (!restore) selftest_frame(ui, app);   /* the restart is measured alone, the steps would change the window */
-        if (open_settings) { ui_settings_open(-1); open_settings = false; }
-        if (M.raise) {   /* a second launch: this window to the front, what it was started for done here */
-            M.raise = false;
-            cui_app_activate(app);
-            const char *ra = M.raise_args;
-            if (ra && !strncmp(ra, "--open-thread=", 14)) { open_thread = atoll(ra + 14); started = yb_now(); }
-            if (ra && !strcmp(ra, "--open-settings")) open_settings = true;
-            if (ra && !strncmp(ra, "--env=", 6)) ui_env_want(ra + 6);
-            if (ra && !strncmp(ra, "ycode://env/", 12)) ui_env_want(ra + 12);
-            selftest_raised(ra);
-        }
-        if (M.front) { M.front = false; cui_app_activate(app); }   /* (a notification clicked: ui_go_to_thread) */
-        if (open_thread && model_thread(open_thread)) { ui_select_thread(open_thread); open_thread = 0; }
-        else if (open_thread && yb_now() - started > 10) open_thread = 0;   /* (not there: deleted meanwhile) */
-        ui_env_frame_begin();   /* an environment switch asked last frame: here, the frame before it painted (env.h) */
-        ui_env_focus(cui_window_focused(ui));
-        ui_waker_frame(cui_window_focused(ui), cui_window_visible(ui));
-        ui_desk_frame_begin();   /* (the environment changed: its desk sessions end; RK_DESK read) */
-        view_frame(ui);
-        ui_desk_frame_end(ui);   /* (desk sessions closed after the frame that drew them, the clipboard, the keys' grab) */
-        if (ui_env_switch_due()) cui_request_wakeup(ui, 0);   /* (one asked while building: the next frame does it) */
-        if (restore && ui_bench_restore(ui, started)) cui_app_quit(app);
-        double res_due = ui_res_frame_end(cui_time(ui));   /* subscribe, let go; the clock kit_skeleton reads */
-        if (res_due >= 0) cui_request_wakeup(ui, (float)res_due + 0.01f);
-        ui_session_frame(ui);
-        selftest_after(ui, app);
-        ui_record_frame(ui, app);
-        if (M.quit_all || M.core_bye) cui_app_quit(app);   /* "Quit completely": the core told after the loop; EV_BYE: it is ending */
-        ui_bench_frame_done(yb_now() - frame_t0);
-        if (yb_now() - frame_t0 > slowest_frame) slowest_frame = yb_now() - frame_t0;
-        if (first && timing) fprintf(stderr, "bench: start-frame %.0f ms\nbench: start %.0f ms\n", (yb_now() - frame_t0) * 1000, (yb_now() - started) * 1000);
-        first = false;
+        frame(cui_app_ui(app), app);
     }
     ui_record_end();
     for (yc_msg *m = pending, *n; m; m = n) { n = m->next; yc_msg_free(m); }   /* left over at quit */
@@ -291,6 +310,7 @@ int main(int argc, char **argv) {
     if (yc_link_state() != YC_LINK_LOCAL && !M.core_bye)
         yc_core_send(yc_msg_new(M.quit_all || !kit_tray_available() ? CMD_QUIT : CMD_BYE));
     ui_desk_quit();
+    yb_wake_by(NULL, NULL);   /* (the core and the workers go on for a moment) */
     cui_app_destroy(app);
     ui_fonts_release();
     yc_core_stop();

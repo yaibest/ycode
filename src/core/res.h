@@ -55,17 +55,22 @@ void yc_res_paths_changed(int64_t root, const char *const *paths, int n, bool al
  * needs besides (a turn's checkpoint refs "a \t b", the current turn's first one), NULL none. malloc'd, *n its
  * length; NULL and *err when it could not be had. */
 #define YC_RES_COMPUTE(name) char *name(const char *root, yc_rkey key, const char *extra, size_t *n, char **err)
+YC_RES_COMPUTE(yc_res_leaddone);     /* core/lead/works.c (plan 30), with the next two; yc_res_work: extra yc_lead_work_extra's */
+YC_RES_COMPUTE(yc_res_leadlog);
+YC_RES_COMPUTE(yc_res_work);
 YC_RES_COMPUTE(yc_res_project_icon);   /* core/fs/files.c (batch 14 D6): extra yc_project_icon_extra's */
 YC_RES_COMPUTE(yc_res_agents);       /* core/agent/agents.c: extra the catalog's snapshot */
 YC_RES_COMPUTE(yc_res_branches);     /* core/git/jobs.c */
 YC_RES_COMPUTE(yc_res_repos);        /* core/git/jobs.c */
 YC_RES_COMPUTE(yc_res_changes);      /* core/git/jobs.c */
 YC_RES_COMPUTE(yc_res_difffile);     /* core/git/jobs.c */
+YC_RES_COMPUTE(yc_res_diffimage);
 YC_RES_COMPUTE(yc_res_runconfigs);   /* core/term/termhost.c */
 YC_RES_COMPUTE(yc_res_dir);          /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_file);         /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_image);        /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_filebody);     /* core/fs/files.c */
+YC_RES_COMPUTE(yc_res_filebytes);    /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_filehead);     /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_backup);       /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_marks);        /* core/fs/files.c */
@@ -84,6 +89,7 @@ YC_RES_COMPUTE(yc_res_wtcan);        /* (worktree step 3: can one be made here) 
 YC_RES_COMPUTE(yc_res_conflicts);
 YC_RES_COMPUTE(yc_res_themes);
 YC_RES_COMPUTE(yc_res_syntaxes);     /* core/fs/syntaxes.c (Y4) */
+char *yc_res_cronnext_now(yc_rkey key, size_t *n, char **err);   /* core/bot/auto.c */
 YC_RES_COMPUTE(yc_res_shells);       /* core/term/termhost.c: the shells installed */
 YC_RES_COMPUTE(yc_res_netimage);     /* core/fs/files.c (F10) */
 YC_RES_COMPUTE(yc_res_usage);        /* core/usage/uindex.c (batch 13): extra the index's (yc_usage_extra) */

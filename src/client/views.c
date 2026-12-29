@@ -695,7 +695,7 @@ static void add_when(doc *d, val *x, yyjson_val *a) {   /* its time: {watch: tru
     val *w = yyjson_mut_obj_add_obj(d, x, "when");
     if (at) { yyjson_mut_obj_add_sint(d, w, "at", at); return; }
     yc_cron_say s = yc_cron_words(cron);
-    if (s.how == YC_SAY_RAW) { add_str(d, w, "cron", cron); return; }
+    if (s.how == YC_SAY_RAW || s.day == YC_SAY_DAYS) {   /* (several days: the apps have no words for them yet) */ add_str(d, w, "cron", cron); return; }
     yyjson_mut_obj_add_int(d, w, "day", s.day);
     if (s.h >= 0) yyjson_mut_obj_add_int(d, w, "h", s.h);
     if (s.how == YC_SAY_AT) yyjson_mut_obj_add_int(d, w, "m", s.m);
@@ -925,7 +925,7 @@ static void add_cards(doc *d, val *o, const char *input, const char *text, size_
         const cm_thread *from = c[i].thread ? cmodel_thread(c[i].thread) : NULL;
         add_str(d, x, "kind", c[i].kind);
         static const char *const kinds[][2] = { { "task", "chat-card-task" }, { "more", "chat-card-more" }, { "taken", "chat-card-taken" }, { "continue", "chat-card-continue" },
-            { "interrupted", "chat-card-interrupted" }, { "said", "chat-card-said" }, { "back", "chat-card-back" }, { "progress", "chat-card-progress" }, { "ask", "chat-card-ask" }, { "look", "chat-card-look" } },
+            { "interrupted", "chat-card-interrupted" }, { "said", "chat-card-said" }, { "back", "chat-card-back" }, { "progress", "chat-card-progress" }, { "ask", "chat-card-ask" }, { "look", "chat-card-look" }, { "left", "chat-card-left" } },
             *const ends[][2] = { { "done", "chat-card-end-done" }, { "error", "chat-card-end-error" }, { "stopped", "chat-card-end-stopped" }, { "waiting", "chat-card-end-waiting" } };
         const char *label = "chat-card-report", *how = NULL;
         for (size_t j = 0; j < sizeof kinds / sizeof kinds[0]; j++) if (!strcmp(kinds[j][0], c[i].kind)) label = kinds[j][1];

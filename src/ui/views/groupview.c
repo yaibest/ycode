@@ -176,13 +176,14 @@ void ui_group_dialog(cui_ctx *ui) {
     }
 }
 
-/* ---- a project's menu items: what it is, or its members; a group made with it ---- */
+/* ---- a project's menu items: its list of work; what it is, or its members; a group made with it ---- */
 
 int ui_group_project_menu(cui_ctx *ui, const ui_project *p) {
     if (p->bot) return UI_PICKED_NONE;
     int picked = UI_PICKED_NONE;
+    if (ui_lead_menu_item(ui)) { ui_lead_open(p->id); picked = UI_PICKED_ITEM; }
     if (p->group) {
-        if (kit_menu_item(ui, TR(group_members_menu), .icon = CUI_ICON_LIST_CHECKS)) { ui_group_edit_open(p->id); picked = UI_PICKED_DIALOG; }
+        if (kit_menu_item(ui, TR(group_members_menu), .icon = CUI_ICON_FOLDER)) { ui_group_edit_open(p->id); picked = UI_PICKED_DIALOG; }
         return picked;
     }
     if (kit_menu_item(ui, TR(intro_menu), .icon = CUI_ICON_INFO)) { ui_intro_open(p->id); picked = UI_PICKED_DIALOG; }

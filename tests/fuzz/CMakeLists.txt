@@ -50,6 +50,7 @@ ycode_fuzz(fuzz_client fuzz_client.c ${PROJECT_SOURCE_DIR}/src/client/cmds.c ${P
            ${PROJECT_SOURCE_DIR}/src/client/ownask.c ${PROJECT_SOURCE_DIR}/src/client/msgcard.c)
 ycode_fuzz(fuzz_git fuzz_git.c)
 ycode_fuzz(fuzz_runconfig fuzz_runconfig.c)
+ycode_fuzz(fuzz_work fuzz_work.c)   # plan 30: set_work's arguments, the person's words looked up, an item's row read back
 ycode_fuzz(fuzz_driver fuzz_driver.c)
 ycode_fuzz(fuzz_import fuzz_import.c)
 ycode_fuzz(fuzz_usage fuzz_usage.c)

@@ -14,6 +14,7 @@
  *   trees.c       plan 25: the worktrees attached to a conversation besides its own (ui/trees.h): the copy, their commands
  *   spaces.c      batch 23: the spaces in the window (ui/spaces.h): the projects last used, which space shows, the commands
  *   groups.c      plan 26: project groups: their members, the command, which member's folder the views are on
+ *   leads.c       plan 30: the projects' lists of work (ui/leads.h): each in short, as the views read them, the person's commands
  *   keys.c        the shortcut table: the keys menus, the palette and tooltips show
  *   settings.c    the settings (settings.h): values, defaults, the core's copy, what a change does
  *   lang/         the interface's text in the language chosen (tr.h); tr_table.c, tr_ids.h generated from locales/
@@ -70,6 +71,10 @@
  *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
  *     botcards.c    a bot's cards in its conversation: an automation it made, what it asks its owner
  *     botpage.c     the bot page: its conversation (its header, the others in its menu) beside its panel (overview, one automation, memory, settings)
+ *     sidepage.c    a page with a panel beside its conversation (sidepage.h): where that is and how it opens; the bot page's, the list of work's
+ *     leadpanel.c, leadlist.c, workcards.c, leadbar.c, workview.c, leadlog.c, leadset.c, leaddlg.c  plan 30: a project's list of work beside its main
+ *                   conversation: lead_internal.h has who draws what
+ *     askbody.c     a request a conversation stopped on, answered in a card where that is not in front
  *     roles.c     roles: RK_ROLES (the bots' records too), avatars, the settings' Roles page, a role's card
  *     roleform.c  the fields a role's card and a bot's settings share (roleform.h)
  *     botsettings.c a bot's settings, in its page's panel
@@ -89,6 +94,7 @@
  *     update.c    the in-app update: a new version's dialog, "restart to update", the About page's section (RK_UPDATE)
  *     whatsnew.c  "What's new": the changelog compiled in (whatsnew_data.c from changelog/), told once after an update
  *     ownrow.c    plan 25: ycode's own tools' rows, threads sent out as cards, lists to click (chat_internal.h: what it shares with chat.c)
+ *     wokerow.c   plan 30: the turns a project's list of work woke its main conversation for, folded into a row
  *     treecard.c  plan 25: a worktree the agent made, as a card in the conversation; which folder it works in
  *     msgcard.c   J60: a message from another thread (a report, a task) as cards; client/msgcard.c reads them (pure, fuzzed)
  *     mdtext.c    the conversation's Markdown (answers, reports, translations, cards): its options, its links followed
@@ -99,6 +105,7 @@
  *     ownask.c    a request to call one of ycode's own tools, there: every argument said (plan 25)
  *     ownbot.c    plan 25: the rows of what a bot did with its own tools, its automations' and questions' cards on them
  *     ownsrv.c    plan 25: the rows of what was done on a server, for ownrow.c: how it ended, where it goes
+ *     ownwork.c   plan 30: the rows of what was done with the project's list of work, for ownrow.c: the item it goes to, a card of those added
  *     question.c  the agent's questions (AskUserQuestion, request_user_input) as a form in the composer's place
  *     diagram.c   ```mermaid diagrams drawn from diagram/'s scenes, in the preview and the conversation
  *     composer.c  the message box and the agent / mode / model pickers
@@ -138,7 +145,8 @@
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
  *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests; bottests_chan.c: their channels'),
  *                 spacetests.c (the spaces' of batch 23), owntests.c (batch 25's: ycode's own tools), treetests.c (an agent's worktrees),
- *                 looktests.c (batch 26's: agents sent to find something out)
+ *                 looktests.c (batch 26's: agents sent to find something out), leadtests.c (plan 30's: the list of work), leadpaneltests.c (its panel),
+ *                 knowtests.c (what a session was told of itself, over its sleep)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
  * core/: it reaches the core through proto/ (msg.h, link.h) only (tools/check-deps.sh). */
@@ -149,6 +157,7 @@
 #include "ui/model.h"
 #include "ui/spaces.h"
 #include "ui/trees.h"
+#include "ui/leads.h"
 #include <ykit/metrics.h>
 #include <ykit/theme.h>
 #include <ykit/look.h>
@@ -231,7 +240,7 @@ extern float ui_main_card_h;   /* chrome.c, each frame: the main card's height a
 void ui_drag_area(cui_ctx *ui, const char *id, cui_size w);   /* chrome.c: an empty part of a bar in the title bar's band: moves the window */                 /* chrome.c: the files / search / Git switch (A's top bar, C's drawer) */
 enum { ICON_SIDEBAR, ICON_SIDEBAR_CLOSED, ICON_PLUS, ICON_REFRESH, ICON_ADD_FILE, ICON_ADD_FOLDER, ICON_COLLAPSE_ALL,
        ICON_LOCATE, ICON_MORE, ICON_GEAR, ICON_CLOSE, ICON_NEW_THREAD, ICON_WORKTREE, ICON_CODE, ICON_SPLIT, ICON_EYE, ICON_FILTER, ICON_TERMINAL, ICON_FILES, ICON_GIT,
-       ICON_CLEAR_RESULTS, ICON_EXPAND_ALL, ICON_BACK, ICON_FORWARD, ICON_SEARCH, ICON_MAXIMIZE, ICON_RESTORE, ICON_PANEL, ICON_PANEL_OPEN, ICON_FAST };
+       ICON_CLEAR_RESULTS, ICON_EXPAND_ALL, ICON_BACK, ICON_FORWARD, ICON_SEARCH, ICON_MAXIMIZE, ICON_RESTORE, ICON_PANEL, ICON_PANEL_OPEN, ICON_FAST, ICON_LIST };
 bool ui_icon_button(cui_ctx *ui, const char *id, int icon, float size, const char *tip);
 bool ui_double_click(cui_ctx *ui, const char *what);   /* this click is the second on `what` within 0.35 s */
 bool ui_file_previews(const char *path);          /* files.c: Markdown, shown as source, split or preview */
@@ -396,6 +405,7 @@ void ui_thread_list_test_running(int64_t thread);   /* that thread's row drawn a
 int ui_threadlist_test_heads_running(void);   /* the project headers drawn running (folded over a running thread), the list's last build */
 void ui_threadpage_test_fit(cui_rect *close, cui_rect *card);   /* C's panel: its close button and the card, last laid out */
 cui_rect ui_threadpage_test_page(void);   /* C's page beside the panel, last laid out */
+bool ui_pair_secret(const char *name, const char *value);   /* settingsview.c: a variable's value to hide in a form */
 void ui_agent_test_edit(const char *id);            /* the Agents page's settings dialog of that agent (NULL: a new ACP one) */
 void ui_agent_test_new(const char *name, const char *command, const char *driver, const char *args);   /* a custom agent saved ("acp", "claude", "codex") */
 void ui_agent_test_switch(const char *id);          /* its switch flipped */   /* the add-a-model dialog open with that id typed */
@@ -434,6 +444,7 @@ void ui_add_project(void);                       /* folder picker, then the trus
 void ui_new_thread(int64_t project, bool worktree);   /* the project's draft, shown: made when its first message is sent */
 void ui_new_thread_in(int64_t project, const char *worktree_path);   /* the draft, in a worktree there already (NULL the folder) */
 void ui_show_draft(int64_t project);
+const char *ui_draft_title(const ui_thread *d);   /* "New thread"; the main conversation it will be; the list of work it shows */
 void ui_session_follow(void);                              /* session.c: the window to the selection's root now */
 ui_thread *ui_shown_thread(void);
 void ui_open_project(int64_t project);                     /* ui_project_focus's thread, else its blank page */
@@ -512,9 +523,11 @@ int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active);
 float ui_tabs_pseudo_width(cui_ctx *ui, const char *title);   /* tabs.c: its width and the gap after it */
 /* look/pictures.c: a picture of a folder (RK_IMAGE, decoded by the core) as a texture, its longer side at
  * most `side` pixels; w, h: its size in the file. Kept while drawn, within a budget */
-enum { UI_PIC_LOADING = 0, UI_PIC_READY, UI_PIC_ERROR };
+enum { UI_PIC_LOADING = 0, UI_PIC_READY, UI_PIC_ERROR, UI_PIC_NONE /* (ui_diff_pictures: no such file on that side) */ };
 typedef struct { int state; cui_texture tex; int w, h; const char *error; double since; } ui_picture;
 ui_picture ui_picture_use(cui_ctx *ui, int64_t root, const char *path, int side, int prio);
+/* a changed picture before [0] and after [1] (RK_DIFFIMAGE: id and n as RK_DIFFFILE's); false: on their way */
+bool ui_diff_pictures(cui_ctx *ui, int64_t id, int n, const char *path, ui_picture out[2]);
 ui_picture ui_project_picture(cui_ctx *ui, int64_t project, int side, int prio);   /* batch 14 D6: RK_PROJECT_ICON as a texture */
 size_t ui_project_pictures_bytes(int *count);   /* their textures' pixels, how many (the metrics) */
 void ui_pictures_frame(void);                 /* each frame, before the views */
@@ -633,6 +646,7 @@ void ui_ask_answer(ui_thread *t, const char *option);
 bool ui_ask_is_form(const ui_thread *t);   /* the request asks questions (proto/msg.h YC_QUESTIONS_KEY): a form, not options */
 void ui_ask_said(const char *title, char *out, size_t cap);    /* a request's own title for the eye: "linear · create_issue" */
 void ui_ask_title(const ui_thread *t, char *out, size_t cap);   /* the request in a line, in the interface's words where there are some */
+void ui_ask_body(cui_ctx *ui, ui_thread *t, void (*open)(int64_t thread));   /* views/askbody.c: the request answered in a card where its conversation is not in front: what, its words cut, its options; open: that conversation */
 bool ui_own_ask_short(const ui_thread *t, char *out, size_t cap);   /* views/ownask.c: a call of ycode's own tools in a line; false: not one */
 bool ui_own_ask_plain(const ui_thread *t);   /* that line says all of it */
 char *ui_own_ask_words(const ui_thread *t);  /* its arguments in words, a line each; NULL: not one */
@@ -699,6 +713,7 @@ int ui_notes_inline(int64_t thread, int64_t root, const char *path, cui_diff_not
 void ui_notes_save(void *doc, void *obj);       /* F8: into the session's JSON (yyjson_mut_doc, its object) */
 void ui_notes_load(void *val);                  /* and back (a yyjson_val array) */
 /* the folds a view keeps across runs (session.c "folds"): pointers to its flags, at most cap, in a fixed order */
+bool ui_thread_waits(const ui_thread *t);   /* actions.c: for the person: a request of its own, or of one it drives; something of the list of work it keeps (as projsum.c counts) */
 int ui_thread_list_folds(bool **out, int cap);  /* waiting, pinned, snoozed, archived */
 int ui_git_folds(bool **out, int cap);          /* the Git view's groups */
 int ui_branch_folds(bool **out, int cap);       /* the branch card's Local, Remote, Tags */
@@ -899,6 +914,7 @@ void ui_search_replaced(const yc_msg *m);                     /* EV_REPLACED */
 int ui_search_test_replaced(void);
 void ui_search_test_replace(int64_t root, const char *repl);
 bool ui_git_test_stage(int i, bool staged);   /* gitview.c, self test */
+int ui_git_test_pictures(kit_compare **c);   /* self test: the sides of a changed picture drawn last frame (1 before, 2 after), 4 said to be no text; its state */
 void ui_git_test_pick(int pick, float *seen_min, bool *mixed);   /* self test: show a partly staged file's other part (-1 only report); how faint its diff got since, whether the file was shown partly staged */
 void ui_tabs_test_pick(int i);                 /* tabs.c, self test: the tab as clicked in its strip */
 cui_rect ui_chrome_test_env_rect(void);       /* chrome.c, self test: the status bar's environment part, last frame */
@@ -926,13 +942,15 @@ int ui_chat_test_background_timed(void);                   /* of them, those sho
 int ui_chat_test_background_limited(void);                 /* ... and their time limit */
 int ui_chat_test_background_ended(void);                   /* those just ended, shown with how */
 void ui_chat_test_bg_stop_click(int64_t thread, const char *id);   /* as a background task's stop clicked once */
-bool ui_chat_test_bg_stop_asking(void);                    /* its stop asks for the second click */
+bool ui_chat_test_bg_stop_asking(void);                    /* its stop's question is on screen */
 void ui_chat_reveal(ui_thread *t, int seq);                 /* the conversation goes to that item (a sub-agent's card), open */
 void ui_chat_open_agent(ui_thread *t, int seq);             /* a sub-agent: its conversation beside this one (else its card, open) */
 int ui_chat_test_sub_items(void);                           /* items built in the sub-agent conversation beside, last frame */
 void ui_notify_terminal(int64_t root, int slot, const char *title, const char *body);   /* view.c: a terminal program's notification */
 bool ui_notify_away_test(void);   /* view.c: a self test's sink set: nobody counts as looking */
 void ui_notify_test(void (*sink)(const char *id, const char *title, const char *body, bool ask));   /* self test: posts to sink */
+void ui_notify_leave(void);   /* another environment is switched to (env.c): what the system still shows of this one's goes */
+int ui_notify_test_shown(void);   /* self test: how many of those are kept count of */
 void ui_notify_test_answer(const char *id, int action);    /* self test: as if answered on the notification (YC_NOTIFY_*) */
 int ui_chat_test_queued(void);                              /* queued messages drawn after the conversation, last frame */
 void ui_git_test_write_message(int64_t root);              /* self test: as "Write it with AI" */
@@ -964,9 +982,11 @@ void ui_composer_test_paste_png(ui_thread *t, unsigned char *png, size_t n);
 void ui_composer_test_paste_raw(ui_thread *t, unsigned char *raw, size_t n, int format);   /* U19: CUI_CLIP_* bytes */
 cui_rect ui_composer_test_who_rect(void);           /* composer.c, self test: the @ list's second role or agent row */
 int ui_composer_test_mention_who(void);              /* composer.c, self test: roles and agents in the @ list */
+int ui_composer_test_mention_picked(bool *seen);     /* the row picked in it, and whether it was in view */
 bool ui_composer_test_mention_accept(ui_thread *t);   /* composer.c, self test: Return taken by the @ list */
 void ui_composer_test_send(ui_thread *t);                                        /* as the send button */   /* a picture as pasted (png handed over) */            /* composer.c: "model · level" as last built */
 int ui_chat_test_driven_rows(void);   /* self test: the activity bar's rows of driven threads built last frame */
+bool ui_chat_test_behind(void);       /* self test: the bar over the message box of what goes on behind the conversation is there */
 int ui_chat_test_sub_list(void);   /* self test: rows of the panel's children list built last frame (J19) */
 int ui_chat_test_sub_list_head(void);   /* self test: the children list's header built last frame (1) */
 void ui_chat_test_sub_list_open(ui_thread *parent, bool open);   /* self test: as its header clicked */
@@ -985,6 +1005,8 @@ const char *ui_own_test_last(void);   /* the last one drawn: "verb|object|right 
 void ui_own_test_look(int64_t thread, int nth);   /* plan 26: the nth row of the card of agents sent to find something out, clicked */
 void ui_own_test_looks(int *rows, int *failed);   /* ... since asked last: such rows drawn, those that found nothing */
 void ui_own_test_click(int64_t thread, int seq, bool chevron);   /* that row clicked: on its words, or on its chevron */
+const char *ui_ownwork_test_last(int *rows);     /* views/ownwork.c: of the last card of several put on the list of work: the last row, "its title|where it stands"; how many are built */
+int64_t ui_ownwork_test_went(void);              /* the item a click on one went to since the last look: 0 the list, -1 none */
 bool ui_chat_test_sent_card_meta(void);   /* self test: a dispatch card showed its time or tokens (J19) */
 int ui_chat_test_named_avatars(bool reset);   /* self test: "@" chips drawn with a role's avatar */
 bool ui_composer_test_direct_hint(void);
@@ -993,6 +1015,8 @@ bool ui_chrome_test_status_wt(void);   /* self test: the status bar's branch sho
 void ui_composer_test_pick(ui_thread *t, const char *category, int k);   /* a config choice made as the composer would */                       /* the empty thread's line as last drawn */
 void ui_composer_test_pick_other(ui_thread *t, const char *agent, const char *model);   /* another agent's model, as its menu item */
 void ui_chat_test_toggle_group(int64_t thread);         /* the thread's last run opens or closes as a click would */
+void ui_woke_test_toggle(int64_t thread);               /* views/wokerow.c: ... its last row of the turns the list of work woke it for, when nothing came after it */
+const char *ui_woke_test_last(int *rows);               /* ... the last such row drawn, "its words|at the right|open or shut"; how many since the last look */
 /* views/dock.c (batch 14): the project Dock, the rail or the bottom one, as the layout's setting says */
 enum { UI_DOCK_NONE = 0, UI_DOCK_RAIL, UI_DOCK_BOTTOM };
 bool ui_dock_rail_fits(cui_ctx *ui);                 /* dock.c: the rail and the sidebar beside it fit (auto picks the rail) */
@@ -1076,10 +1100,50 @@ void ui_group_new_open(int64_t project);             /* the dialog, that project
 void ui_group_edit_open(int64_t group);
 bool ui_group_dialog_open(void);
 void ui_group_dialog(cui_ctx *ui);
-int ui_group_project_menu(cui_ctx *ui, const ui_project *p);   /* a project's menu: "Introduction...", "New project group..."; a group's: "Members..." (UI_PICKED_*) */
+int ui_group_project_menu(cui_ctx *ui, const ui_project *p);   /* a project's menu: its list of work, "Introduction...", "New project group..."; a group's: its list, "Members..." (UI_PICKED_*) */
 const char *ui_remove_text(const ui_project *p);     /* what removing it is called in a menu */
 void ui_group_where(cui_ctx *ui);                    /* over the search: which member it is on */
 void ui_group_show_changes(cui_ctx *ui, ui_project *g, const ui_project *member);   /* the Git view, on that member */
+/* views/leadpanel.c and those it names (plan 30): a project's list of work, beside its main conversation or a page of its own */
+int64_t ui_lead_page_of(const ui_thread *t);         /* the project whose list's page t (a conversation, a draft) is shown on, 0 none */
+void ui_lead_page(cui_ctx *ui, ui_thread *t);
+int64_t ui_lead_page_drawing(void);                  /* the project whose main conversation is drawn on its page now (chat.c), 0 none */
+float ui_lead_page_room(void);                       /* ... the width that gives it */
+void ui_lead_header(cui_ctx *ui);                    /* ... in its header: the panel's toggle */
+void ui_lead_asks(cui_ctx *ui, const ui_thread *t);  /* views/leadbar.c: ... over its message box: what waits for the person, while the panel is not beside it (nothing in any other conversation) */
+bool ui_lead_panel_open(void);
+void ui_lead_panel_toggle(void);
+void ui_lead_forget(void);                           /* another environment is current: what is open of the lists, half typed in them, gone */
+void ui_lead_open(int64_t project);                  /* the page come to, at the list; at one item of it */
+void ui_lead_open_item(int64_t project, int64_t item);
+void ui_lead_make_keeper(int64_t project);           /* a draft that will be the main conversation from its first message on */
+void ui_lead_hand(int64_t thread, int64_t project);  /* a conversation handed over to the one that keeps project's (asked about first, when it has to be) */
+bool ui_lead_menu_item(cui_ctx *ui);                /* a menu's "Open the list" */
+cui_rect ui_lead_test_menu_item(void);              /* self test: where that is in the menu that is open; h 0 no menu with it was, since this was asked last */
+void ui_lead_thread_menu(cui_ctx *ui, const ui_thread *t);   /* of a conversation's menu, with a line over them: its list opened; made the main one; handed over to one. Nothing where it can be neither */
+bool ui_lead_hand_answer(const yc_msg *m);           /* leads.c: what the core said to that; false: not its */
+void ui_lead_dialogs(cui_ctx *ui);
+int ui_lead_test_view(int64_t *item);                /* self tests: the panel's view, the item it is at */
+void ui_lead_test_show(int view, int64_t item);
+char ui_lead_test_drew(void);                        /* 'b' beside, 'o' over the conversation, 'n' away */
+int ui_lead_test_bar(int64_t *item, int *at, bool *open);   /* over the message box: how many wait (0: it is not there), the one shown (-1: the list itself, that stopped), its place */
+void ui_lead_test_bar_card(float *shown, float *whole);   /* the card's height, and what is in it */
+void ui_lead_test_bar_does(int what);                /* as a click there would: 1 the next, 2 the one before, 3 folded or unfolded, 4 the list */
+int ui_lead_test_built(double *ms);                  /* the rows built last frame, how long the list took */
+cui_rect ui_lead_test_row(int64_t item);             /* where its row was, h 0 not built */
+void ui_lead_test_list(const char *find, int later_open, int over_open, float y);   /* -1: as it is */
+int ui_lead_test_log(int decided);
+int ui_lead_test_asks(void);                         /* the handing over's dialog: YC_LEADNO_* it is about, 0 not open */
+void ui_lead_test_hand(int sure);                    /* ... answered (YC_HAND_*), 0 closed */
+bool ui_lead_test_swap(int64_t item, const char *agent);
+void ui_lead_test_ask(int what, int64_t item);
+void ui_lead_test_type(const char *text);            /* at the panel's foot, and Enter */
+void ui_lead_test_lost(const char *text);            /* ... as if it had been, and no answer will come */
+const char *ui_lead_test_typed(void);                /* ... what is in it */
+void ui_lead_test_press(int64_t item, const char *id);   /* a button of that item's card, by its id, once it can be pressed (item 0: the card that the list stopped) */
+bool ui_lead_test_pressed(void);
+cui_rect ui_lead_test_member(int at);                /* a project group's at the foot: where that member's line is in the open menu; -1: the menu's button */
+void ui_lead_test_item_end(void);                    /* an item's page scrolled to its end */
 /* views/grouplist.c (plan 27 step 4) */
 int ui_groups_count(void);
 float ui_groups_height(int most_rows);                   /* the section's list: its rows, at most most_rows */
@@ -1223,6 +1287,7 @@ void ui_skills_page(cui_ctx *ui);                /* views/skillsview.c (batch 8 
 void ui_skill_staged(const yc_msg *m);           /* EV_SKILL_STAGED: its confirmation */
 void ui_skill_dialogs(cui_ctx *ui);              /* "add a skill", its confirmation */
 void ui_home_short(const char *path, char *out, size_t cap);   /* views/storageview.c: "~/..." for the home folder, the middle cut past 70 */
+int64_t ui_midnight(int64_t at);   /* ... the first second of the day it is of, here: what lists go by, with "today" and "yesterday" */
 void ui_ago(int64_t then, int64_t now, char *out, size_t cap);   /* views/threadlist.c: "now", "5m", "2h", "3d", "1w" */
 void ui_mcp_page(cui_ctx *ui);                   /* views/mcpview.c (batch 8 step 5) */
 void ui_mcp_dialog(cui_ctx *ui);                 /* "add a server" / editing one */
@@ -1234,6 +1299,7 @@ void ui_mcp_test_login_start(const char *agent, const char *name);
 bool ui_mcp_test_own_off(const char *cli, const char *name);
 void ui_mcp_test_own_set(const char *cli, const char *name, bool on);
 const char *ui_mcp_test_seen(const char *name);  /* J42: its last status seen, NULL none */
+kit_pair_list *ui_mcp_test_form(const char *name, const char *url, bool *wrong);   /* self test: the open form made an http one with these (NULL: as it is); its headers */
 void ui_mcp_test_add(const char *name, const char *command, const char *env);
 void ui_mcp_test_add_args(const char *name, const char *command, const char *args);   /* self test: a stdio server with arguments */
 bool ui_skill_test_staged(char *name, size_t cap);   /* self test: one waits for its confirmation */
@@ -1277,6 +1343,7 @@ void ui_quota_summary_of(const char *json, size_t n, char *out, size_t cap);   /
 int ui_storage_test(int *loose);
 int64_t ui_storage_test_id(const char *path);
 int64_t ui_storage_test_id_state(const char *path, int *state);                         /* self test: the worktree rows built, the loose folders listed */
+size_t ui_files_test_bytes(void);   /* self test: the bytes of a file that is not text, shown in hex last frame */
 void ui_files_test_csv(int *rows, int *cols);           /* files.c (F14), self test: the table's rows and columns as last built */
 void ui_export_thread(ui_thread *t);                    /* actions.c (F9): its conversation as Markdown, to a file chosen */
 void ui_new_bot(void);                                  /* bots.c: the dialog that makes one */
@@ -1355,6 +1422,9 @@ int ui_bot_look_test(int64_t bot, int *state, bool *looking, int64_t ids[5], con
 void ui_bot_look_test_do(int64_t bot, int op, int64_t id);
 bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
 int64_t ui_bot_test_auto_id(int64_t bot, int i);
+enum { UI_AUTO_WEEKLY = 4, UI_AUTO_CUSTOM };   /* (bots.c PRESET_*) */
+void ui_bot_test_auto_fill(const char *name, int preset, unsigned days, int minute, const char *cron);
+bool ui_bot_test_auto_form(int *preset, unsigned *days, int *minute, const char **next, bool *bad);
 bool ui_bot_test_auto_on(int64_t bot, int i);
 int ui_bot_test_runs(int64_t bot, const char *name, int status);
 int ui_bot_test_recent(int64_t bot, int kind);
@@ -1412,6 +1482,7 @@ int ui_conflicts_test_built(void);
 void ui_history_open(int64_t root);                     /* the recent commits, one's patch */
 void ui_history_dialog(cui_ctx *ui);
 int ui_history_test(int *patch_lines);
+int ui_history_test_merges(void);
 void ui_history_test_show(int i);
 int ui_history_test_stashes(void);   /* self test: F7's stashes listed last frame */
 void ui_history_test_stash(int op, const char *ref);   /* self test: CMD_GIT_STASH as its buttons send it */

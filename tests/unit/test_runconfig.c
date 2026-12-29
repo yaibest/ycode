@@ -29,7 +29,22 @@ static void gone(const char *dir, const char *name) {
     free(p);
 }
 
+/* this repository's own file: nothing in it is refused, and the setup of a new worktree is a script that is there */
+static void own_file(void) {
+    bool detected = true;
+    char *problems = NULL, *lines = yc_run_configs(YCODE_SOURCE_DIR, &detected, &problems), *setup = yc_run_setup(YCODE_SOURCE_DIR);
+    CHECK(!detected && !problems && strstr(lines, "check\tmake check\t"));
+    char *script = yb_printf("%s/%s", YCODE_SOURCE_DIR, setup ? setup : "");
+    struct stat st;
+    CHECK(setup && stat(script, &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG);
+    free(script);
+    free(setup);
+    free(lines);
+    free(problems);
+}
+
 void test_runconfig(void) {
+    own_file();
     char dir[1024];
     if (!unit_tmpdir(dir, sizeof dir, "ycode-run")) { CHECK(false); return; }
     put(dir, "package.json", "{ \"scripts\": { \"lint\": \"x\", \"weird name\": \"x\", \"dev\": \"x\", \"build\": \"x\", \"-bad\": \"x\" } }");

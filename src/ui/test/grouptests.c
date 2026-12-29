@@ -936,6 +936,7 @@ static bool commit_test(void) {
                last_commit(dir[0], "The list shows prices\n\na.txt\n") && last_commit(dir[1], "Written for it\n\n[id].ts\na.txt\n");
         held = ui_group_commit_test(ids[2], &on, &all, &said) == 3 && strstr(said, "no tests") && ui_group_commit_test_open() && last_commit(dir[2], "one\n\nREADME.md\na.txt\nmixed.txt\n");
         if (yb_now() - at < 1) return true;
+        for (int i = 0; !made && i < 2; i++) { const int s = ui_group_commit_test(ids[i], &on, &all, &said); fprintf(stderr, "selftest: groupcommit: %s is at %d: %s\n", names[i], s, said); }
         selftest_shot("groupcommit-failed");
         phase = 8; break;
     }

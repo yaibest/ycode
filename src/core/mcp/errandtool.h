@@ -7,7 +7,7 @@
 
 bool yc_errandtool_offered(const yc_thread *t);   /* listed for it: an agent to send is here; not where others speak */
 const char *yc_errandtool_list(void);             /* ",{...}": as tools/list has it */
-const char *yc_errandtool_when(void);             /* for the server's instructions: when to send out */
+const char *yc_errandtool_when(bool changes);     /* for the server's instructions: when to send out; changes: it changes files itself (plan 30: one that keeps the list does not) */
 /* its questions sent (own: the call, owncall.h). project_of: a "project" argument read as the other tools' (mcp.c), 0 and *err
  * (malloc'd) when it is none the caller may see. The batch (errand.h); 0: refused, *no why (malloc'd) */
 int64_t yc_errandtool_start(yc_thread *t, yyjson_val *args, unsigned own, int64_t (*project_of)(const yc_thread *t, yyjson_val *args, char **err), char **no);

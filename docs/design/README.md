@@ -39,7 +39,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | core 常驻时支持登录时启动，并且要有托盘菜单 | 11-30 | [`product/tray-resident.md`](product/tray-resident.md) |
 | 桌面应用是常态：点 app 即 core、托盘、窗口；托盘常驻并管理 core 和窗口；托盘与 core 同进程，窗口独立进程；本地单窗口；⌘Q = 完全退出，关窗口只关窗口；Linux 有托盘就上，没有则窗口退出即全退 | 12-04 | [`product/tray-resident.md`](product/tray-resident.md)；[第 11 批](../plans/11-desktop-resident.md) |
 | 不支持 Intel Mac | 11-30 | [`product/platform.md`](product/platform.md) |
-| app 体积预算 12 MB（11-30 定 8 MB，原 6 MB；远程桌面、libnpf、opus 是之后加的） | 12-23 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) |
+| app 体积预算 14 MB（12-23 定 12 MB，11-30 定 8 MB，原 6 MB；远程桌面、libnpf、opus、bot 的渠道、清单是之后加的） | 12-28 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) |
 | `research/`、`docs/design/`、`docs/plans/` 进版本管理 | 11-30 | [`product/docs-structure.md`](product/docs-structure.md) |
 | 实机先只跑 Windows（`ssh 102windev`）；Linux 实机推后 | 11-30 | [`product/platform.md`](product/platform.md) |
 | `yc_theme_parse` 接上，做成自定义主题 | 11-30 | [`product/custom-themes.md`](product/custom-themes.md) |
@@ -157,7 +157,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`group/errand.md`](group/errand.md) | ER1–ER8 跑腿：看代码、查资料、挑错派一次性的只读子 agent，只收结论；所有会话都能用 |
 | | [`group/intro.md`](group/intro.md) | IN1–IN7 项目介绍：记什么、存哪里、怎么写、怎么查过时、给谁、小事怎么走；含试验的数字 |
 | | [`group/turn-folders.md`](group/turn-folders.md) | TF1–TF7 一轮改了几个文件夹：成员和附带的工作树也拍快照，这一轮的改动按文件夹分，只退会话自己改过的文件（没开工） |
-| 主会话和清单 | [`lead/lead.md`](lead/lead.md) | LD1–LD10 主会话和清单：三样东西、三档、合并开关、谁能决定什么、主会话、和 bot 的分工、界面、和原来的派活设计对照（第 30 批，没开工） |
+| 主会话和清单 | [`lead/lead.md`](lead/lead.md) | LD1–LD10 主会话和清单：三样东西、三档、合并开关、谁能决定什么、主会话、和 bot 的分工、界面、和原来的派活设计对照、真的 agent 试过的（第 30 批，在做） |
 | | [`lead/worklist.md`](lead/worklist.md) | WL1–WL12 清单怎么走：一件事记什么、是不是你说的、在等谁、工具、推进的规则、开工和任务书、交活和检查、退回、问和答、上限、恢复、几个数 |
 | | [`lead/merge.md`](lead/merge.md) | MG1–MG7 合并和撤回：清单分支、到主分支、撤回、子模块、一件事动几个仓库、清理；命令都试过 |
 | 自研 agent（第 31 批） | [`yagent/library.md`](yagent/library.md) | AL1–AL7 总览：现在缺什么、三层、和已有代码的关系、怎么接进 ycode、怎么保证对（没开工） |

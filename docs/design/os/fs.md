@@ -79,6 +79,7 @@ const char *yc_fs_err_id(int err);   /* UV_EACCES → "core-fs-err-access" ...�
 int yb_fs_mkdirs(const char *path, int mode);          /* 只看最后一级的结果；已在的必须是文件夹，否则 UV_ENOTDIR */
 int yb_fs_write_atomic(const char *path, const void *data, size_t n, int new_mode);
                                                        /* 临时文件随机名、建时就是 new_mode（已有的文件保留它的权限）、fsync、改名；链接写到它指向的文件 */
+int yb_fs_set_mtime(const char *path, int64_t sec);    /* 改“最后修改时间”，到秒；给靠时间判断的复制品用（git 的 index），2026-12-28 加 */
 int yb_fs_rename(const char *from, const char *to);    /* 覆盖已有的；Windows 上被占用时短暂重试（F8） */
 int yb_fs_remove(const char *path);                    /* 文件或空文件夹或链接（不跟着链接走）；Windows 上去掉只读属性、被占用时重试 */
 int yb_fs_rmtree(const char *path, int max_depth);     /* 链接只删链接本身；只读文件也删；深度上限，超过就停并返回 UV_ELOOP */

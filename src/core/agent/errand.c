@@ -3,7 +3,9 @@
 #include "core/core_internal.h"
 #include "core/agent/errand.h"
 #include "core/agent/intro.h"
+#include "core/git/wtparse.h"
 #include "core/git/wttrees.h"
+#include "core/group/group.h"
 #include "core/mcp/mcp.h"
 #include "core/mcp/owncall.h"
 #include "core/mcp/treetool.h"
@@ -162,12 +164,34 @@ static char *words(const yc_errand_ask *a, int64_t id, const char *project, cons
     return yb_buf_take(&b);
 }
 
+const yc_thread *yc_errand_tree(const yc_thread *from, int64_t project, const char *start_at, char **begin) {
+    const yc_thread *in = NULL;
+    *begin = NULL;
+    for (const yc_thread *x = CORE.threads; x && start_at; x = x->next) {
+        if (x->errand || !x->worktree || (in && !strcmp(in->worktree, x->worktree))) continue;
+        if (x->project != project && (project != from->project || !yc_group_has(project, x->project))) continue;
+        if (x->wt_state != YC_WT_NONE && x->wt_state != YC_WT_READY && x->wt_state != YC_WT_SETUP_FAILED) continue;   /* (it is not there) */
+        const yc_project *p = yc_project_get(x->project);
+        if (!p || !p->path) continue;
+        char *s = yc_wt_seen_from(start_at, x->worktree, yc_wt_within(x->worktree, p->path) && strcmp(x->worktree, p->path) ? x->worktree + strlen(p->path) + 1 : NULL);
+        if (!s) continue;
+        free(*begin);
+        *begin = in ? NULL : s;
+        if (in) { free(s); return NULL; }
+        in = x;
+    }
+    return in;
+}
+
 /* ---- sent ---- */
 
 typedef struct { const char *title, *prompt, *folder; double seconds; int64_t tokens; } look_ask;   /* yc_errand_look's own */
 static void add_one(yc_thread *from, batch *b, const yc_errand_ask *a, const look_ask *l, const char *agent, const char *model, const char *effort) {
     const yc_agent *ag = yc_agent_find(agent);
     int64_t project = a->kind == YC_ERRAND_WEB || !a->project ? from->project : a->project;
+    char *begin = NULL;
+    const yc_thread *in = a->kind == YC_ERRAND_CODE ? yc_errand_tree(from, project, a->start_at, &begin) : NULL;
+    if (in) project = in->project;
     const yc_project *p = yc_project_get(project);
     bool own = project == from->project;
     if (a->kind != YC_ERRAND_WEB && !own) yc_intro_use(project);
@@ -195,6 +219,10 @@ static void add_one(yc_thread *from, batch *b, const yc_errand_ask *a, const loo
     } else if (a->kind == YC_ERRAND_WEB) {   /* in an empty folder of ycode's: nothing of the person's is where it works */
         e->cwd = yb_printf("%s/agents/errand", CORE.data_dir);
         yb_fs_mkdirs(e->cwd, YB_FS_SHARED, NULL);
+    } else if (in) {
+        e->cwd = yb_strdup(in->worktree);
+        x->worktree = yb_strdup(in->worktree);
+        x->branch = in->branch ? yb_strdup(in->branch) : NULL;
     } else {
         const yc_tree *at = own ? yc_tree_get(from->at_tree) : NULL;   /* the worktree its agent is in now, else its own folder */
         e->cwd = yb_strdup(at ? at->path : own ? yc_thread_cwd(from) : p && p->path ? p->path : ".");
@@ -202,7 +230,10 @@ static void add_one(yc_thread *from, batch *b, const yc_errand_ask *a, const loo
     }
     e->lim = (ya_limits){ .files = a->kind != YC_ERRAND_WEB, .web = a->kind == YC_ERRAND_WEB,
                           .refusal = "You were sent to look only: what you have is what there is. Go on without it, and say so if it leaves the question open." };
-    e->prompt = l ? yb_strdup(l->prompt) : words(a, project, p && p->name ? p->name : "", e->cwd);
+    yc_errand_ask told = *a;
+    if (in) told.start_at = begin;
+    e->prompt = l ? yb_strdup(l->prompt) : words(&told, project, p && p->name ? p->name : "", e->cwd);
+    free(begin);
     if (model) yc_want_put(x, "model", model);
     if (effort) yc_want_put(x, "thought_level", effort);
     x->status = TH_STARTING;
@@ -221,7 +252,8 @@ static void add_one(yc_thread *from, batch *b, const yc_errand_ask *a, const loo
     f->kind = a->kind;
     f->thread = id;
     f->what = yb_strdup(title);
-    f->where = own ? NULL : yb_strdup(p && p->name ? p->name : "");
+    const char *of = own ? "" : p && p->name ? p->name : "";
+    f->where = in ? yb_printf("%s%sthe worktree %s", of, *of ? ", " : "", in->worktree) : own ? NULL : yb_strdup(of);
     yc_owncall_listed(b->own, id);
 }
 
@@ -433,6 +465,11 @@ void yc_errands_drop(int64_t id) {
     if (b->back) { for (yc_thread *x = CORE.threads; x; x = x->next) if (x->errand && x->errand->batch == id) { end_now(x, STOPPED); return; } }   /* (its bot hears of it) */
     batch_free(b);                     /* (first: what ends now has nowhere to go) */
     for (yc_thread *x = CORE.threads; x; x = x->next) if (x->errand && x->errand->batch == id) end_now(x, STOPPED);
+}
+
+bool yc_errands_of(const yc_thread *from) {
+    for (const batch *b = batches; b; b = b->next) if (b->from == from->id && !b->back) return true;   /* (a bot's look: nobody's question) */
+    return false;
 }
 
 void yc_errands_drop_of(const yc_thread *from) {

@@ -28,7 +28,12 @@
 - `cui_missing_glyphs`：报告所有已加载字体都没有的字符，每个字符只报一次，由应用去找系统字体。
 - 外部高亮 `cui_syntax_span`：代码块、编辑器用 `.spans`，diff 用 `.old_spans`/`.new_spans`，markdown 的代码块用 `.code_spans` 回调。
 - 另外 13 种语言的内置高亮。
-- 自绘标题栏 `cui_app_desc.custom_titlebar`（macOS：全尺寸内容视图、红绿灯位置、`cui_app_drag_window`；Windows：`WM_NCCALCSIZE` 去掉系统标题栏、保留 DWM 阴影与 Win11 圆角和边缘缩放、`WM_NCHITTEST` 处理顶部 5 px 缩放边、`cui_app_drag_window` 发 `WM_NCLBUTTONDOWN(HTCAPTION)` 走原生拖动和 Aero Snap；Linux X11：`_MOTIF_WM_HINTS` 去系统装饰、四边/四角 5 px 悬停缩放光标并通过 `_NET_WM_MOVERESIZE` 走窗口管理器原生缩放与拖动；两者双击切换最大化/还原，由应用在右上角共用一套 34 px 一体化顶栏与最小化/最大化/关闭按钮）。macOS 视图不让 AppKit 拖窗口（`mouseDownCanMoveWindow` 为 NO，否则按在按钮上稍一移动就拖走窗口、放大的窗口还原），双击也交给应用；所以标题栏那一条里每个栏的空白处都要用 `ui_drag_area`（`chrome.c`）标出来，新加的顶栏照此做。
+- 自绘标题栏 `cui_app_desc.custom_titlebar`（2026-12-28 起建在上游 CUI 的窗口层上，第 32 批）：外观仍是我们自己画的，拖动、双击最大化、Windows 的贴靠布局由系统按“这里是什么”做。应用每帧标出来：`cui_window_drag_area(ui, id, w, h)` 是“按住能拖窗口”的一块空白（ycode 里是 `ui_drag_area`，`chrome.c`），`cui_window_maximize_button(ui)` 紧跟在自己画的最大化按钮后面（Windows 11 悬停时在它上面打开贴靠布局）；一帧最多 16 块，多出来的不能拖。在这样一块上的按下不进应用：不抢焦点，也不关弹层以外的东西。平台：macOS 全尺寸内容视图，红绿灯按标题栏高度居中、间距用系统自己的（macOS 26 是 23 点）；视图不让 AppKit 拖窗口（`mouseDownCanMoveWindow` 为 NO，否则按在按钮上稍一移动就拖走窗口）；Windows 用上游的边框（DWM 阴影、圆角、边缘缩放）；X11 `_MOTIF_WM_HINTS` 去装饰、四边四角缩放，拖动等指针移了 4 点才交给窗口管理器（`_NET_WM_MOVERESIZE`），不然双击的第二下收不到。**标题栏那一条里每个栏的空白处都要用 `ui_drag_area` 标出来**，新加的顶栏照此做。`cui_app_drag_window` 还在，自己判断按下的地方用（YRemote）。
+- 帧函数 `cui_app_set_live_frame(app, frame, user)`（上游，2026-12-28 接上）：拖窗口边缘、开着系统菜单时系统占着事件循环，CUI 自己调 `frame` 画，内容跟着新尺寸走。所以一帧的全部内容在 `ui/main.c` 的 `frame` 里，不在循环体里；帧之间要留的放静态的 `F`。
+- 跨线程唤醒 `cui_app_wake`（上游，2026-12-28 接上）：任何线程都能调，三个平台和 Wayland 都有，连着叫几次只醒一次。ybase 的 `yb_wake_by(wake_app, app)`（0.10.0）让 `yb_wake_ui` 走它；关窗口前先 `yb_wake_by(NULL, NULL)`，core 和工作线程还会再叫一会儿。ybase 自己的 X11 唤醒和 Linux 非 X11 时的轮询去掉了。
+- 菜单外观 `cui_menu_look.max_h`（2026-12-28）：上游的菜单改成长到窗口那么高，这里给一个上限，YKit 是 420。
+- 日历其余的提示（换年、选月、选年、回到日）也从 `cui_strings` 取（2026-12-28），YKit 的 `kit.ftl` 有对应的词。
+- **键盘选中的行总看得见**用 YKit 的 `kit_reveal_row`，不用上游的 `cui_scroll_reveal`：后者要那一行已经排过版，虚拟列表和刚打开的列表里没有。弹层里的列表要在弹层里面调（弹层有自己的 id 范围；以前在外面调，`@`、`/`、编辑器补全三个列表按到第九行以后选中的行就看不见，2026-12-28 修）。
 - 主题构建钩子 `cui_set_theme_builder`：应用的配色随深浅色切换一起动画。
 - `cui_theme.syntax[]`：应用自己的语法颜色。
 - `cui_font_set_plain_advances`：某个字体只按字形 advance 排版，不做字距调整，也不加 CUI 为自带字体调的按字号 tracking。SF Pro/SF Mono 开着它，文字宽度才和 Winc 一致（Winc 只对 emoji 整形）。

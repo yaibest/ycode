@@ -228,6 +228,49 @@ bool still_waiting_(double since, double secs, int line, const char *what) {
 /* a thread's folder (its root), for the calls that name a folder by its root */
 static int64_t troot(int64_t thread) { ui_thread *x = model_thread(thread); return x ? x->root : 0; }
 
+/* LIMITS=left, then =after in another run: the app gone while a conversation nobody looks at waits for its limit's reset. The next core goes
+ * on with it by itself, though its items are not in memory then. True when it is over */
+static bool limits_over_a_restart(ui_thread *t, bool after) {
+    static int phase;
+    static int64_t first, th;
+    static double at;
+    ui_thread *w = th ? model_thread(th) : NULL;
+    const ui_item *err = NULL;
+    int users = 0;
+    for (int i = 0; w && i < w->nitems; i++) {
+        users += w->items[i].kind == IT_USER;
+        if (w->items[i].kind == IT_ERROR) err = &w->items[i];
+    }
+    const bool said = err && err->input && strstr(err->input, "\"continue_at\":"), over = said && strstr(err->input, "\"continue_at\":0");
+    switch (phase) {
+    case 0:
+        if (!t) return false;
+        first = t->id;
+        for (int i = 0; after && !th && i < M.nthreads; i++) if (M.threads[i]->agent && !strcmp(M.threads[i]->agent, "mock-claude")) th = M.threads[i]->id;
+        if (!after) { M.select_next_new = t->project; ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-claude", "limit please", 0, 0); }
+        at = yb_now(); phase = after ? 3 : 1; return false;
+    case 1:
+        if (t && t->id != first) th = t->id;
+        if (STILL_WAITING(!said || over || ui_thread_busy(w), at, 15)) return false;
+        ui_select_thread(first);   /* (what is on the screen has its items read at the next start) */
+        at = yb_now(); phase = 2; return false;
+    case 2:
+        if (yb_now() - at < 1) return false;
+        fprintf(stderr, "selftest: limits left=%d\n", said && !over && M.selected == first);
+        return true;
+    case 3:   /* seen from the list only: to look at it would read its items. (It may be over with before this scenario's turn comes) */
+        if ((!w || !ui_thread_busy(w)) && yb_now() - at < 4) return false;
+        if (w) ui_select_thread(th);
+        at = yb_now(); phase = 4; return false;
+    default:
+        if (STILL_WAITING(users < 2 || !over || ui_thread_busy(w), at, 10)) return false;
+        fprintf(stderr, "selftest: limits after a restart went_on=%d\n", users == 2 && over && w->items[w->nitems - 1].kind == IT_TEXT);
+        ui_select_thread(first);   /* (the one the run looks at, at its end, has no error in it) */
+        if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+        return true;
+    }
+}
+
 static struct { char id[64], title[160]; bool ask; } notes[16];   /* NOTIFY: what was posted */
 static int nnotes;
 static void note_sink(const char *id, const char *title, const char *body, bool ask) {
@@ -236,6 +279,25 @@ static void note_sink(const char *id, const char *title, const char *body, bool 
     yb_snprintf(notes[nnotes].id, sizeof notes[0].id, "%s", id);
     yb_snprintf(notes[nnotes].title, sizeof notes[0].title, "%s", title);
     notes[nnotes++].ask = ask;
+}
+
+/* what the lists are put in days by, where the clocks are changed: 2026-03-08 has 23 hours in New York, 2026-11-01 has 25. (Windows takes no such name) */
+static bool days_begin(void) {
+#ifdef _WIN32
+    return true;
+#else
+    char *had = yb_strdup(getenv("TZ"));
+    setenv("TZ", "America/New_York", 1);
+    tzset();
+    const int64_t short_one = 1772946000, long_one = 1793505600;
+    bool ok = true;
+    for (int h = 0; h < 25; h++) ok &= (h == 23 || ui_midnight(short_one + h * 3600) == short_one + (h > 23 ? 23 * 3600 : 0)) && ui_midnight(long_one + h * 3600) == long_one;
+    ok &= ui_midnight(short_one - 1) == short_one - 86400 && ui_midnight(long_one + 25 * 3600) == long_one + 25 * 3600;
+    if (had) setenv("TZ", had, 1); else unsetenv("TZ");
+    tzset();
+    free(had);
+    return ok;
+#endif
 }
 
 static bool test_rm_tree(const char *path, int depth) {   /* a folder the test made, removed (no shell: Windows' is cmd) */
@@ -1020,6 +1082,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         static int size0, local_tab, remote_tab, settings_kept = 1, remote_term = -1, saw_cached, remote_upload, backups0;
         if (M.env_cached && M.env[0]) saw_cached = 1;   /* (the display cache drawn before the core's greeting) */
         static char local_path[1024], remote_env[24];
+        static int notes_ok;
         ui_res_stats rs;
         ui_res_get_stats(&rs);
         if (!at) at = yb_now();
@@ -1253,7 +1316,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
 #endif
         } else if (phase == 31 && !S.shot_pending) {
             M.term_open = false;
+            /* the system's notifications of there: they say of which environment they are, and go with the switch; one clicked after all does nothing here */
+            const int had = ui_notify_test_shown();
+            nnotes = 0;
+            ui_notify_test(note_sink);
+            ui_notify_terminal(M.projects[0].root, 0, "there", "done");
+            ui_notify_test(NULL);
+            const char *of = nnotes ? strchr(notes[0].id, '@') : NULL;
+            notes_ok = of && !strncmp(of + 1, M.env, strlen(M.env)) && ui_notify_test_shown() == had + 1;
+            if (!notes_ok) fprintf(stderr, "selftest: envswitch note of there: %s, %d shown\n", nnotes ? notes[0].id : "none", ui_notify_test_shown());
             ui_env_switch(NULL);
+            notes_ok &= !ui_notify_test_shown();
             phase = 4; at = yb_now();
         } else if (phase == 4 && !M.env[0] && M.nprojects && M.ntabs && yb_now() - at > 0.5) {
             ui_tab *tb = ui_tab_active();
@@ -1262,8 +1335,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: envswitch back home tab=%d\n", local_tab);
             shot("envswitch-home");
             ui_pref_set(PREF_CODE_SIZE, size0 + 1);   /* this computer's: the same in the remote one */
+            char elsewhere[64];
+            yb_snprintf(elsewhere, sizeof elsewhere, "term-%lld-0@%s", (long long)M.projects[0].root, remote_env);
+            M.term_open = false;
+            ui_notify_test_answer(elsewhere, YB_NOTIFY_OPEN);
             phase = 5; at = yb_now();
         } else if (phase == 5 && yb_now() - at > 1.0) {
+            notes_ok &= !M.term_open;   /* (that number is a folder here too: its terminal is not opened) */
+            fprintf(stderr, "selftest: envswitch notes=%d gone=%d\n", notes_ok, !ui_notify_test_shown());
             ui_env_switch(remote_env);
             phase = 6; at = yb_now();
         } else if (phase == 6 && M.env[0] && yc_link_state() == YC_LINK_UP && M.nprojects && M.ntabs && yb_now() - at > 0.5) {
@@ -1403,9 +1482,26 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("02-mention-bare");
                 fprintf(stderr, "selftest: mention bare who=%d\n", ui_composer_test_mention_who());
                 t->want_focus = true;
+                S.frames = 15;
+            }
+            else if (yb_now() - S.step_t > 3.9 && S.frames == 15) {   /* Up from the first row: the last one, which comes into view */
+                cui_input_key(ui, CUI_KEY_UP, true, 0);
+                cui_input_key(ui, CUI_KEY_UP, false, 0);
+                S.frames = 16;
+            }
+            else if (yb_now() - S.step_t > 4.2 && S.frames == 16) {
+                bool seen;
+                int hl = ui_composer_test_mention_picked(&seen);
+                fprintf(stderr, "selftest: mention last=%d seen=%d\n", hl, seen);
+                shot("02-mention-last");
+                S.frames = 17;
+            }
+            else if (yb_now() - S.step_t > 4.5 && S.frames == 17) {   /* and Down: the first again */
+                cui_input_key(ui, CUI_KEY_DOWN, true, 0);
+                cui_input_key(ui, CUI_KEY_DOWN, false, 0);
                 S.frames = 7;
             }
-            else if (yb_now() - S.step_t > 3.8 && S.frames == 7) {   /* a real Return on the list: the first row taken, nothing sent */
+            else if (yb_now() - S.step_t > 4.8 && S.frames == 7) {   /* a real Return on the list: the first row taken, nothing sent */
                 S.items = t->nitems;
                 cui_input_key(ui, CUI_KEY_ENTER, true, 0);
                 cui_input_key(ui, CUI_KEY_ENTER, false, 0);
@@ -2734,8 +2830,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     phase = 13;
                 }
             } else {
-                fprintf(stderr, "selftest: bothome homed=%d side=%d renewed=%d kept_old=%d into_home=%d run_done=%d activity=%d waiting=%d cleared=%d\n",
-                        homed, side, renewed, kept_old, into_home, run_done, activity, waiting, cleared);
+                fprintf(stderr, "selftest: bothome homed=%d side=%d renewed=%d kept_old=%d into_home=%d run_done=%d activity=%d waiting=%d cleared=%d days=%d\n",
+                        homed, side, renewed, kept_old, into_home, run_done, activity, waiting, cleared, days_begin());
                 clear_env("YCODE_SELFTEST_BOTHOME");
                 S.step_t = yb_now() - 1.0;
             }
@@ -3265,8 +3361,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (yb_now() - S.step_t > 1.5 && selftest_spaces(ui)) break;   /* batch 23: spacetests.c */
         if (yb_now() - S.step_t > 1.5 && selftest_bots()) break;   /* batch 21: bottests.c */
+        if (yb_now() - S.step_t > 1.5 && selftest_knows()) break;   /* knowtests.c */
         if (yb_now() - S.step_t > 1.5 && selftest_group(ui)) break;   /* batch 26: grouptests.c */
         if (yb_now() - S.step_t > 1.5 && selftest_own()) break;   /* batch 25: owntests.c */
+        if (yb_now() - S.step_t > 1.5 && selftest_leadpanel(ui)) break;   /* plan 30: leadpaneltests.c */
         if (getenv("YCODE_SELFTEST_BOTTG") && yb_now() - S.step_t > 1.5) {
             /* a channel (docs/bots.md), against tests/mock_telegram.py (YCODE_NET_TEST_MAP): a Telegram channel set with
              * no owner (a member 8): the first private message (from 7) is told to wait and shows on the desktop; made the
@@ -3484,10 +3582,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * in one (plan 11), the tray a client in process beside this window's socket. Its menu says the background is
              * idle, lists a bot with its next time, a thread waiting (in the background line too, and the icon's dot), the
              * bot paused; "quit" with a bot asks first (answered no: it stays). Then the bot deleted; the window goes, the
-             * resident process stays (tests/run.sh ends it) */
-            static int phase, started, listed, waiting, dot, paused, asked, alive, idle;
+             * resident process stays (tests/run.sh ends it). Plan 30: what of a list of work waits is counted with those that wait and has a
+             * row of its own, a click on it starts the window at that list; gone when it is off the list */
+            static int phase, started, listed, waiting, dot, list, paused, asked, alive, idle, seq;
             static double at;
-            static int64_t bid;
+            static int64_t bid, of, item;
             const char *file = getenv("YCODE_TRAY_TEST");
             const ui_bot *bot = M.nbots ? &M.bots[0] : NULL;
             size_t n = 0;
@@ -3512,7 +3611,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!STILL_WAITING(!menu || !strstr(menu, "Tray bot") || !strstr(menu, "next"), at, 20)) {
                     listed = 1;
                     yc_msg *m = yc_msg_new(CMD_NEW_THREAD);   /* one that asks: waiting */
-                    m->project = M.projects[0].bot ? (M.nprojects > 1 ? M.projects[1].id : 0) : M.projects[0].id;
+                    m->project = of = M.projects[0].bot ? (M.nprojects > 1 ? M.projects[1].id : 0) : M.projects[0].id;
                     m->s1 = yb_strdup("mock");
                     m->s2 = yb_strdup("write it");
                     yc_core_send(m);
@@ -3521,6 +3620,38 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             } else if (phase == 3) {
                 if (!STILL_WAITING(!menu || !strstr(menu, "· 1 waiting for you") || !strstr(menu, "icon: dot"), at, 20)) {
                     waiting = dot = 1;
+                    seq = ui_work_add(of, 0, "Tray item", "quick", 0, false);
+                    at = yb_now(); phase = 30;
+                }
+            } else if (phase == 30) {
+                int why = 0;
+                if (!STILL_WAITING(!ui_lead_answered(seq, &why, &item), at, 10)) {
+                    ui_work_start(of, item);
+                    at = yb_now(); phase = 31;
+                }
+            } else if (phase == 31) {   /* done, and nobody but the person looks at it */
+                const char *row = menu ? strstr(menu, " Tray item\n") : NULL;
+                if (!STILL_WAITING(!row || !strstr(menu, "· 2 waiting for you"), at, 40)) {
+                    while (row && row > menu && *row != '#') row--;
+                    char *click = yb_printf("%s.click", file), *id = yb_printf("%d", row ? atoi(row + 1) : 0);
+                    yb_fs_write_atomic(click, id, strlen(id), YB_FS_FILE_SHARED, NULL);
+                    free(click); free(id);
+                    at = yb_now(); phase = 32;
+                }
+            } else if (phase == 32) {
+                char *log = yb_printf("%s.log", file), *want = yb_printf("open: --open-list=%lld\n", (long long)of);
+                size_t ln = 0;
+                char *l = yb_fs_read(log, 1 << 16, &ln);
+                const bool so = l && strstr(l, want);
+                free(l); free(log); free(want);
+                if (!STILL_WAITING(!so, at, 10)) {
+                    list = so;
+                    ui_work_drop(of, item);
+                    at = yb_now(); phase = 33;
+                }
+            } else if (phase == 33) {
+                if (!STILL_WAITING(!menu || !strstr(menu, "· 1 waiting for you") || strstr(menu, "Tray item"), at, 10)) {
+                    list = list && menu && !strstr(menu, "Tray item");
                     yc_msg *m = yc_msg_new(CMD_BOT_PAUSE);
                     m->ver = (uint64_t)bid;
                     m->i1 = 1;
@@ -3558,7 +3689,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     phase = 7;
                 }
             } else {
-                fprintf(stderr, "selftest: tray started=%d idle=%d listed=%d waiting=%d dot=%d paused=%d asked=%d alive=%d\n", started, idle, listed, waiting, dot, paused, asked, alive);
+                fprintf(stderr, "selftest: tray started=%d idle=%d listed=%d waiting=%d dot=%d list=%d paused=%d asked=%d alive=%d\n", started, idle, listed, waiting, dot, list, paused, asked, alive);
                 clear_env("YCODE_SELFTEST_TRAY");
                 S.step_t = yb_now() - 1.0;
             }
@@ -4787,8 +4918,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_GITHIST") && yb_now() - S.step_t > 1.5) {
             /* F7 (a repository left mid-merge by run.sh: README.md in conflict): the recent commits listed and one's patch
-             * shown (shot history); the conflict listed, both sides kept: the file has both, no markers, and is staged */
-            static int phase, listed, patch, found, merged;
+             * shown (shots history-list: a merge made by run.sh, its branch's line, and history); the conflict listed, both sides kept: the file has both, no markers, and is staged */
+            static int phase, listed, patch, found, merged, merges;
             static double at;
             static int64_t root;
             if (phase == 0) {
@@ -4800,7 +4931,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             int lines = 0;
             if (phase == 1) {
                 if (STILL_WAITING(ui_history_test(&lines) < 2, at, 15)) break;   /* init, main */
+                if (yb_now() - at < 0.6) break;   /* (the dialog in place) */
                 listed = 1;
+                merges = ui_history_test_merges();
+                shot("history-list");
+                phase = 10; break;
+            }
+            if (phase == 10) {
+                if (S.shot_pending) break;
                 ui_history_test_show(0);
                 at = yb_now(); phase = 2; break;
             }
@@ -4849,7 +4987,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 merged = 1;
                 phase = 7; break;
             }
-            fprintf(stderr, "selftest: githist listed=%d patch=%d found=%d merged=%d\n", listed, patch, found, merged);
+            fprintf(stderr, "selftest: githist listed=%d merges=%d patch=%d found=%d merged=%d\n", listed, merges, patch, found, merged);
             clear_env("YCODE_SELFTEST_GITHIST");
             S.step_t = yb_now() - 1.0;
             break;
@@ -5216,6 +5354,45 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_DIFFPIC") && yb_now() - S.step_t > 1.5) {
+            /* plan 32 C1: changed pictures in the diff (tests/run.sh makes them): one drawn again, one of another size, a new one, one that is
+             * gone, one that is none, and a file that is not text: which sides are drawn (shots diffpic-<n>, -over: the divider) */
+            static const struct { const char *path; int sides; } P[] = {
+                { "art/same.png", 3 }, { "art/size.png", 3 }, { "art/new.jpg", 2 }, { "art/gone.png", 1 }, { "art/broken.png", 1 }, { "art/data.bin", 4 } };
+            enum { NP = sizeof P / sizeof P[0] };
+            static int phase, k, right;
+            static double at;
+            kit_compare *c;
+            const int seen = ui_git_test_pictures(&c);
+            if (!t) break;
+            if (phase == 0) { ui_load_changes(t, 0); ui_tab_open_diff(t->id, t->root); at = yb_now(); phase = 1; break; }
+            model_changes_use(YC_PRIO_VISIBLE);
+            if (phase == 1) {
+                int found = -1;
+                for (int i = 0; i < M.ndiff; i++) if (!strcmp(M.diff_files[i].path, P[k].path)) found = i;
+                if (STILL_WAITING(found < 0 || M.diff_loading, at, 10)) break;
+                M.diff_selected = found;
+                at = yb_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                if (yb_now() - at < 0.5 || STILL_WAITING(seen != P[k].sides, at, 10)) break;
+                fprintf(stderr, "selftest: diffpic %s sides=%d\n", P[k].path, seen);
+                right += seen == P[k].sides;
+                char name[32];
+                yb_snprintf(name, sizeof name, "diffpic-%d", k);
+                shot(name);
+                phase = k == 0 ? 3 : 4; break;
+            }
+            if (S.shot_pending) break;
+            if (phase == 3) { c->mode = KIT_COMPARE_DIVIDER; at = yb_now(); phase = 5; break; }
+            if (phase == 5) { if (yb_now() - at < 0.6) break; shot("diffpic-over"); phase = 6; break; }
+            if (phase == 6) { c->mode = KIT_COMPARE_BESIDE; phase = 4; break; }
+            if (++k < NP) { at = yb_now(); phase = 1; break; }
+            fprintf(stderr, "selftest: diffpic right=%d of %d\n", right, NP);
+            clear_env("YCODE_SELFTEST_DIFFPIC");
+            S.step_t = yb_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_IMGPREVIEW") && yb_now() - S.step_t > 1.5) {
             /* U19: a picture in the files panel's preview: decoded by the core (RK_IMAGE), a texture of the picture cache (shot
              * image-preview) */
@@ -5235,6 +5412,30 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (S.shot_pending) break;
             fprintf(stderr, "selftest: imgpreview shown=%d\n", shown);
             clear_env("YCODE_SELFTEST_IMGPREVIEW");
+            S.step_t = yb_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_HEXVIEW") && yb_now() - S.step_t > 1.5) {
+            /* plan 32 C3: files that are not text, in hex: a small one whole (shot hex-small), then one of 1.5 MB, its first
+             * 1 MB (shot hex-large) */
+            static int phase;
+            static size_t n[2];
+            static double at;
+            if (phase == 0 || phase == 2) {
+                if (S.shot_pending || !t) break;
+                ui_tab_open_file(t->root, phase ? "large.bin" : "small.bin", false);
+                at = yb_now(); phase++; break;
+            }
+            if (phase == 1 || phase == 3) {
+                const size_t was = phase == 3 ? n[0] : 0, now = ui_files_test_bytes();
+                if (STILL_WAITING(!now || now == was || yb_now() - at < 0.6, at, 15)) break;
+                n[phase / 2] = now;
+                shot(phase == 1 ? "hex-small" : "hex-large");
+                phase++; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: hexview small=%zu large=%zu\n", n[0], n[1]);
+            clear_env("YCODE_SELFTEST_HEXVIEW");
             S.step_t = yb_now() - 1.0;
             break;
         }
@@ -6317,7 +6518,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 8 step 2 (J15-J19): a mock Claude thread drives a child (start_thread, send_to_thread; a thread it does not
              * drive refused); the child has no row and refuses the person's message, its waiting bubbles up to the driver;
              * taken over, the driver is told (shot driven: the child's bar in place of the composer) */
-            static int phase, tools_ok, unlisted, refused, bubbled, taken, told, carded, paneled, summed;
+            static int phase, tools_ok, unlisted, refused, bubbled, taken, told, carded, paneled, summed, put_in;
             static double at;
             static int64_t parent, child, first;
             static int barred, tokened;
@@ -6404,17 +6605,46 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_cmd(CMD_TAKEOVER, 0, child, NULL, NULL, 0, 0);
                 at = yb_now(); phase = 5; break;
             }
-            if (phase == 5) {   /* its own again; the driver told (a report) */
-                bool mine = c && !c->driven;
+            if (phase == 5) {   /* its own again */
+                if (STILL_WAITING(!c || c->driven, at, 20)) break;
+                taken = c && !c->driven;
+                ui_select_thread(parent);   /* (one not on the screen has no new items here: the report seen there or not was a matter of luck) */
+                at = yb_now(); phase = 55; break;
+            }
+            if (phase == 55) {   /* the driver told (a report) */
                 bool heard = false;
                 for (int i = 0; p && i < p->nitems; i++) if (p->items[i].kind == IT_USER && p->items[i].text.p && strstr(p->items[i].text.p, "took over")) heard = true;
-                if (STILL_WAITING(!mine || !heard, at, 20)) break;
-                taken = mine;
+                if (STILL_WAITING(!heard, at, 20)) break;
                 told = heard;
-                phase = 6; break;
+                M.select_next_new = p ? p->project : 0;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = p ? p->project : 0;
+                m->s1 = yb_strdup("mock-claude");
+                m->s2 = yb_strdup("put into its turn");
+                yc_core_send(m);
+                at = yb_now(); phase = 56; break;
             }
-            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d heard=%d taken=%d told=%d carded=%d paneled=%d barred=%d tokens=%d summed=%d\n", tools_ok, unlisted, bubbled,
-                    refused, taken, told, carded, paneled, barred, tokened, summed);
+            if (phase == 56) {   /* more put into the turn that runs, by the one that drives it: its card there, not a message of the person's (shot driven-put-in) */
+                ui_thread *n = model_thread(M.selected);
+                const char *line = NULL;
+                for (int i = 0; n && n->id != parent && i < n->nitems && !line; i++)
+                    if (n->items[i].kind == IT_TEXT && n->items[i].text.p && strstr(n->items[i].text.p, "put: child=")) line = n->items[i].text.p;
+                if (STILL_WAITING(!line, at, 30)) break;
+                child = line && strstr(line, " into=1") ? strtoll(strstr(line, "child=") + 6, NULL, 10) : 0;
+                if (child) ui_select_thread(child);
+                at = yb_now(); phase = 57; break;
+            }
+            if (phase == 57) {
+                const ui_item *put = NULL;
+                for (int i = 0; c && i < c->nitems; i++) if (c->items[i].kind == IT_STEER && c->items[i].loaded) put = &c->items[i];
+                if (STILL_WAITING(!put, at, 15) || yb_now() - at < 1.0) break;
+                put_in = put && ui_msgcard_is(put) && put->status == 0 && ui_msgcard_test_drawn(false) == 1;
+                shot("driven-put-in");
+                phase = 58; break;
+            }
+            if (phase == 58) { if (S.shot_pending) break; phase = 6; break; }
+            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d heard=%d taken=%d told=%d carded=%d paneled=%d barred=%d tokens=%d summed=%d put_in=%d\n", tools_ok, unlisted, bubbled,
+                    refused, taken, told, carded, paneled, barred, tokened, summed, put_in);
             clear_env("YCODE_SELFTEST_DRIVEN");
             if (first) ui_select_thread(first);
             S.step_t = yb_now() - 1.0;
@@ -13098,7 +13328,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.0;
             break;
         }
-        if (getenv("YCODE_SELFTEST_BGLIMIT") && yb_now() - S.step_t > 1.5) {   /* a background task's limit, its stop asked twice, how it ended */
+        if (getenv("YCODE_SELFTEST_BGLIMIT") && yb_now() - S.step_t > 1.5) {   /* a background task's limit, its stop asked about, how it ended */
             static int phase, limited = -1, asking = -1, ended = -1, timeout_row = -1, timeout_note = -1, gone_row = -1, gone_note = -1;
             static int64_t th;
             static double at;
@@ -13123,11 +13353,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 3) {
                 limited = ui_chat_test_background_limited() > 0;
-                ui_chat_test_bg_stop_click(th, "bg1");   /* its stop clicked once: it asks again, nothing stopped */
+                ui_chat_test_bg_stop_click(th, "bg1");   /* its stop pressed: it asks first, nothing stopped */
                 shot("bg-limit");
-                phase = 4; S.step_t = yb_now() - 1.3; break;
+                at = yb_now(); phase = 4; break;
             }
             if (phase == 4) {
+                if (STILL_WAITING(!ui_chat_test_bg_stop_asking(), at, 1.0) || yb_now() - at < 0.4) break;
                 asking = ui_chat_test_bg_stop_asking() && w && w->nbg == 1;
                 shot("bg-stop-confirm");
                 at = yb_now(); phase = 5; break;
@@ -14999,14 +15230,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yb_now(); phase = 5; break;
             }
             if (phase == 5) {
-                if (STILL_WAITING(!(k && k->env_text && strstr(k->env_text, "KIMI_MODEL=k2")), at, 10)) break;
+                if (STILL_WAITING(!(k && k->nenv == 2 && !strcmp(k->env[1].name, "KIMI_MODEL") && !strcmp(k->env[1].value, "k2")), at, 10)) break;
                 if (k) { ui_agent_test_edit(k->id); }
                 at = yb_now(); phase = 6; break;
             }
             if (phase == 6) {
                 if (yb_now() - at < 0.8) break;
                 shot("agents-edit");
-                bool hidden = k && k->env_text && !strstr(k->env_text, "sk-secret") && strstr(k->env_text, "KIMI_API_KEY=");
+                bool hidden = k && k->nenv && k->env[0].kept && !strcmp(k->env[0].name, "KIMI_API_KEY") && !strstr(k->env[0].value, "sk-secret");
                 if (k) ui_agent_test_switch(k->id);   /* sends the hint back: the key stays */
                 kept = hidden;
                 at = yb_now(); phase = 7; break;
@@ -16243,6 +16474,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_LIMITS") && yb_now() - S.step_t > 1.5) {   /* usage limits shown; a turn that hit one goes on at the reset */
+            if (strcmp(getenv("YCODE_SELFTEST_LIMITS"), "1")) {
+                if (limits_over_a_restart(t, !strcmp(getenv("YCODE_SELFTEST_LIMITS"), "after"))) { clear_env("YCODE_SELFTEST_LIMITS"); S.step_t = yb_now() - 1.0; }
+                break;
+            }
             static int phase, k, shown[2], marked[2], went_on, called_off;
             static int64_t th[2];
             static double at;

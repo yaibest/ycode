@@ -47,23 +47,35 @@ char *yc_out_cut(const char *s, size_t n) {
     return out;
 }
 
+#define WOKE_MOST 127
+static uint32_t few(int n) { return n < 0 ? 0 : n > WOKE_MOST ? WOKE_MOST : (uint32_t)n; }
+int yc_woke_put(const yc_woke *w) {
+    return w->woke ? (int)(1u | (w->says ? 2u : 0) | few(w->came) << 2 | few(w->passed) << 9 | few(w->back) << 16 | few(w->off) << 23) : 0;
+}
+yc_woke yc_woke_get(int resolved) {
+    const uint32_t r = resolved > 0 ? (uint32_t)resolved : 0;
+    if (!(r & 1)) return (yc_woke){ 0 };
+    return (yc_woke){ true, (r & 2) != 0, (int)(r >> 2 & WOKE_MOST), (int)(r >> 9 & WOKE_MOST), (int)(r >> 16 & WOKE_MOST), (int)(r >> 23 & WOKE_MOST) };
+}
+
 void yc_index_put(yb_buf *b, const yc_index_entry *e) {
+    const uint32_t r = e->resolved > 0 ? (uint32_t)e->resolved : 0;
     put32(b, (uint32_t)e->seq);
-    unsigned char k[4] = { (unsigned char)e->kind, (unsigned char)e->status, (unsigned char)e->resolved, 0 };
+    unsigned char k[4] = { (unsigned char)e->kind, (unsigned char)e->status, (unsigned char)r, 0 };
     yb_buf_append(b, (const char *)k, 4);
     put32(b, (uint32_t)e->ver);
     put32(b, (uint32_t)(e->ver >> 32));
     put32(b, e->text_len);
     put32(b, e->lines);
     put32(b, e->out_full);
-    put32(b, 0);   /* room to grow */
+    put32(b, r >> 8);   /* (its other bits: one that reads only the byte sees no less than before there were any) */
 }
 
 static void entry_at(const char *p, yc_index_entry *e) {
     e->seq = (int)get32(p);
     e->kind = (unsigned char)p[4];
     e->status = (unsigned char)p[5];
-    e->resolved = (unsigned char)p[6];
+    e->resolved = (int)((uint32_t)(unsigned char)p[6] | (get32(p + 28) & 0x7fffffu) << 8);
     e->ver = (uint64_t)get32(p + 8) | (uint64_t)get32(p + 12) << 32;
     e->text_len = get32(p + 16);
     e->lines = get32(p + 20);

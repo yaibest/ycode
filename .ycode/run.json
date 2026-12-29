@@ -1,0 +1,14 @@
+{
+  // The Run button of the terminal panel; each is confirmed before it first runs.
+  // "dev" is this copy with your real data (~/.ycode); "demo" has sample projects and mock agents of its own.
+  "configurations": [
+    { "name": "demo", "command": "make demo" },
+    { "name": "dev", "command": "make dev" },
+    { "name": "build", "command": "make build" },
+    { "name": "unit", "command": "make unit" },
+    { "name": "check", "command": "make check" },
+    { "name": "test", "command": "make test" }
+  ],
+  // A new worktree: the submodules from this computer's own copies, then a first build (about 40 s).
+  "worktree": { "setup": "tools/worktree-setup.sh" }
+}

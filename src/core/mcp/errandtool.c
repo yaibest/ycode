@@ -18,14 +18,13 @@ static const char TOOL[] =
     "\"question\":{\"type\":\"string\",\"description\":\"What to find out, complete on its own, and what the answer must have in it (field names, the exact error, a version).\"},"
     "\"kind\":{\"type\":\"string\",\"enum\":[\"code\",\"web\"],\"description\":\"code (default): in a project's files. web: on the web.\"},"
     "\"project\":{\"type\":[\"integer\",\"string\"],\"description\":\"Whose code: a project's id or name (a bot's home only: one list_projects names); default: this thread's.\"},"
-    "\"start_at\":{\"type\":\"string\",\"description\":\"Files or folders to begin with, where you know some.\"}},\"required\":[\"question\"]}}},\"required\":[\"tasks\"]}}";
+    "\"start_at\":{\"type\":\"string\",\"description\":\"Files or folders to begin with, where you know some. For code that is in a worktree its whole path: that worktree is looked in then.\"}},\"required\":[\"question\"]}}},\"required\":[\"tasks\"]}}";
 
 const char *yc_errandtool_list(void) { return TOOL; }
 
-const char *yc_errandtool_when(void) {
-    return "\nReading much to learn little fills your context. When an answer takes reading more than about three files, or looking on the web, send it out with look_into "
-           "(several questions in one call) and keep only what comes back. Read for yourself what you are about to change.\n";
-}
+#define WHEN "\nReading much to learn little fills your context. When an answer takes reading more than about three files, or looking on the web, send it out with look_into " \
+             "(several questions in one call) and keep only what comes back."
+const char *yc_errandtool_when(bool changes) { return changes ? WHEN " Read for yourself what you are about to change.\n" : WHEN "\n"; }
 
 bool yc_errandtool_offered(const yc_thread *t) { return t && !t->bot_low && yc_errand_can(); }
 

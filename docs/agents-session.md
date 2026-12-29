@@ -5,6 +5,7 @@
 ## 排队和插话
 
 - **运行中的会话**（`research/ycode-竞品差距与借鉴.html` 第 4 节，2026-11-27）：agent 运行时发的消息默认排到这一轮之后（`PREF_FOLLOWUP`，⌘↵ 用另一种；CUI 的 `cui_composer_opts.send_while_busy` 和 `CUI_COMPOSER_ALT`），也可以插进正在进行的这一轮（`CMD_PROMPT` 的 i1 为 1；驱动的 `steer`：Claude 在这一轮进行中再写一条 user 消息，实测会被这一轮读到；Codex 用 `turn/steer`，带 `expectedTurnId`，这一轮已结束时返回错误，`yc_ev_steer_failed` 改为排到队首；ACP 的 agent 在 `initialize` 声明了插话（omp 的 `_meta.steering.supported`，第 15 批第 4 步）时一轮进行中直接发 `session/prompt`，没声明的照样排队；“/”命令不插话）。插进去的是条目种类 `IT_STEER`（不算新的一轮）。队列在 core（每线程最多 `YC_QUEUE` 条，存在 threads 行的 `queue` 列），`EV_QUEUE` 发给 UI，对话末尾画成带编辑 / 删除 / 立即发送的气泡；一轮正常结束自动发下一条，停止或出错后暂停，按“继续”（`CMD_QUEUE` 的 `YC_QUEUE_RESUME`）。重启后：2026-12-05 起（J50、J56）只在“人停过、出错过”（`threads.queue_held`）或这一轮被中断时还暂停，其余的在环境就绪后照常发（以前一律暂停）。
+- **一句话是谁说的，走到哪里都带着**（2026-12-28）：来源（`YC_FROM_*`）和卡片跟着消息进队列、进库（`queue` 列每条的 `from`，`yc_queue_read` 读回来；以前存的没有它，有卡片的算 agent 的、其余算人的）、进插话（`IT_STEER` 的 `input` 放卡片，和用户条目一样），没插进去退回队列、点“立即发送”时也不丢。别的会话用 `send_to_thread` 插进来的话在对话里是卡片，上面一行小字“插话”（`chat.c` 的 `steer_item`、`msgcard.c`）；交接（`agent/handoff.c` 的 `yc_item_carded`）、清单认原话、按 ↑ 翻以前发过的，都不把它当成人说的。自测 DRIVEN 的 `put_in`，core 单元 `whose`。
 
 - **发送前翻译**（2026-12-10，`docs/chat-review.md` 的“发送前翻译”）：`cmd_prompt` 先记下消息（条目、turn、`TH_STARTING`），要翻的话等翻完（`agent/sendtr.c`）才 `prompt_send` → `turn_go`；插话也先翻再插。翻译失败的消息还没发出去时，新消息进队列并暂停，失败的那条重试或发原文后队列才继续。
 
@@ -64,11 +65,23 @@
 ## 系统通知
 
 - 系统通知（`os/notify.h`，`PREF_NOTIFY`）：一轮完成、出错、等你批准，只在你没看着这个会话时发；只有一条请求在等时通知上有“允许一次 / 拒绝”，在通知上答复和点卡片一样（`view.c` 的 `notifications`）。macOS 用 UNUserNotificationCenter，**只在 app 包里有**（直接跑 `build/ycode` 没有 bundle id，不发），Windows、Linux 还是空实现（`notify_other.c`）。
+- **通知带着是哪台电脑的**（2026-12-28）：会话、项目的号每台电脑各记各的，窗口连着另一台时，通知的 id 后面加 `@<环境>`（`view.c` 的 `post`）。换环境前把这台电脑发过的都收走（`ui_notify_leave`，记着最近 `NOTES_KEPT` 64 条）；还是点到了别的环境的，不理它：不会打开、更不会允许这边同号的会话。自测 ENVSWITCH 的 `envswitch notes`。
 - **点通知切到它的项目**（2026-12-10）：点会话的通知（“完成 / 出错 / 等你”，或等你时点通知本身）走 `ui_go_to_thread`：当前项目立即换成这个会话的项目（`ui_session_follow`，那个项目的标签回来，和切项目一样），选中并聚焦这个会话，窗口拿到前台（`M.front`，`main.c` 调 `cui_app_activate`，最小化的也会还原）。终端程序的通知走 `ui_go_to_root`：先切到那个文件夹的项目（工作树的文件夹就选一个在它上面的会话），再打开终端面板、聚焦那个终端。以前只是选中会话，当前项目不跟着变。自测 PROJFOCUS 的 `notified`（模拟点击另一个项目的会话的通知）。
 
 ## 空闲休眠
 
 - 空闲 agent 休眠：能续会话的（Claude、Codex）空闲 `YC_HIBERNATE_SECONDS`（30 分钟，测试用 `YCODE_HIBERNATE_SECONDS`）且没有待答请求、后台任务、子 agent、排队、限额等待时结束进程（`core.c` 的 `check_hibernation`），下一条消息用原来的会话 id 重新启动。
+
+## 会话被告诉过什么
+
+除了你说的话，会话还被告诉过几样东西：角色的背景（bot 是“它是谁”）、bot 的规则、技能和记忆、项目组的成员，做清单上一件事的还有一句你读哪种语言（`yc_work_reads`，不会变）。会话开始时随系统提示给；以后变了的，放在下一条消息前面，只说变了的（`core/agent/knows.c`，2026-12-28）。
+
+- **为什么不能只靠重开**：接着原来的会话，agent 看到的还是会话开头那份，这次启动给的要到压缩以后才算（Claude Code 从 2.1.267 起，Codex 0.178；2026-12-27 用真的试过）。pi 每次启动都换成新的。ACP 没有系统提示，写在第一条消息前面。
+- **记在库里**：表 `told`，一个会话一行，没有这几样东西的会话没有行。整段说的（背景、规则）存校验和，按变化说的（技能、记忆、成员）存原文。那个会话第一次要发消息时才读，启动时不读。
+- **压缩以后**：它手里是这个进程启动时给的那份，启动以后变过的再说一遍。
+- **从头说**：换了 agent、换了会话、回退过而中间说过变化、程序在它一轮中间退出过。那一轮一个字没回就失败或者被停了，下一条再说。`/命令` 前面不加，留到下一条。
+- **Codex 不放在消息里**：它把用户消息里的“设定改了”看得比开头的开发者指令低一级，两样冲突就照旧的来。同一个问题改完再问一次，gpt-6-luna 20 次全照旧的答。改成开始一轮之前以开发者身份补进去（`thread/inject_items`），6 次全照新的；同样是开发者身份，外面套上“[From ycode: …]”，10 次里只有 1 次，所以那几句写成指令的口气，不写是谁说的。旧版 Codex 没有这个请求，还是放在消息前面。Claude（haiku）放在消息前面就行，同样的问题 12 次全照新的。
+- 计数是 `RK_STATS` 的 `knows` 一行：前面带了话的消息、整段从头说的、不知道它听过什么的。
 
 ## 导入已有会话
 
@@ -78,7 +91,7 @@
 
 - **同会话换 agent 和 MCP 服务**（`research/ycode-竞品差距与借鉴.html` 8、11 节，2026-11-27）：会话开始后输入框的 agent 块是“把这个会话换给”菜单（`CMD_SET_AGENT`：没说过话的照旧直接换；说过话的由 `core.c` 的 `switch_agent` 结束旧 agent、丢掉它的会话 id，记下当时的轮数 `handoff_turn`，对话里加一条说明）；换过之后的第一条消息由 `core/agent/handoff.c` 把之前的对话（人的话、回复各截到 4 KB，工具调用一行加输出的第一行，超过 48 KB 丢掉最早的）写在前面交给新 agent，条目里只显示这条消息本身；换过 agent 的会话不能回退（两个 agent 都没有那些轮次的会话）。
 
-- **续不上会话**（G3，2026-11-30）：三个驱动统一走 `yc_session_lost`（`state.c`）：清掉 `t->session` 并落盘、对话里加一条说明、`handoff_from = 0`，同一条消息改成“全量交接”（之前的对话加上这条消息，`handoff.c`）发给新会话。Claude 的判断是“带 `--resume` 启动、`system/init` 之前退出”，这时第一条消息的附件也一并重发；Codex 是 `thread/resume` 出错，ACP 是 `session/resume`、`session/load` 出错。交接文本仍按“换了 agent”的口吻写。
+- **续不上会话**（G3，2026-11-30）：三个驱动统一走 `yc_session_lost`（`state.c`）：清掉 `t->session` 并落盘、对话里加一条说明、`handoff_from = 0`，同一条消息改成“全量交接”（之前的对话加上这条消息，`handoff.c`）发给新会话。Claude 的判断是“带 `--resume` 启动、`system/init` 之前退出”，这时第一条消息的附件也一并重发；Codex 是 `thread/resume` 出错，ACP 是 `session/resume`、`session/load` 出错，或者 agent 两样都不会（2026-12-27，第 30 批：以前这种 agent 每次重开都是一个什么也不知道的新会话，界面上也没说）。交接文本仍按“换了 agent”的口吻写。
 - **停止的边界**（G1、G2）：见 `core.md` 的“轮次代号”。Codex 的 `cancel_wanted` 只在 `turn/start` 已发出、还没拿到轮次 id 时设，`turn/start` 出错时清掉；会话还在启动、消息没发出时停止，直接丢掉这条消息并结束这一轮（ACP 12-23 起也这样）。会话的条目还没载入时，消息先排着（`yc_thread_defer`），停止跟着排在它后面，不会先执行掉（SC2，`handle()`；以前冷启动时“发出就停”6 次有 3 次停不住）。
 - **agent 退出后不留进程**（SC5，12-23）：组长退出时，它的进程组里还活着的（后台起的开发服务器、忽略 SIGTERM 的子进程）先 SIGTERM，1 秒后 SIGKILL，agent 自己崩溃时也一样（YAgent 的 `rpc/acp.c`；Windows 本来就用 job）。登录 CLI 和 MCP 的 OAuth 例外（`ya_rpc_keep_rest`）：Linux 上它打开的浏览器可能在同一组里。
 - **休眠、重启后设置不变**（G7）：见 `core.md` 的“生效设置落盘”。
@@ -96,5 +109,6 @@
   - agent 自己开的一轮：`yc_ev_turn_unasked` 把会话置为运行中，不加用户条目，`t->turn_unasked` 让结束时不改上一条消息的用时；其余照常（结束时拍 checkpoint 的“之后”，排队的消息接着发，通知照发）。Claude：空闲时收到主 agent 的 `assistant` 或 `stream_event`（不带 `parent_tool_use_id`）；Codex：主线程的 `turn/started` 在没有轮次时到达。没有轮次时到的 `result` / `turn/completed` 只更新用量，不结束任何轮。这一轮进行中再发的消息照常排队或插话，`drv_steer` 认它。ACP 的轮次只由 `session/prompt` 的答复结束，协议里没有 agent 自己开的一轮，所以不做。
   - mock：`mock_claude.py`、`mock_codex.py` 的 “bgagent”（后台子 agent，2.5 秒后结束，然后 agent 自己说一句）；自测 BGAGENT 两个驱动各跑一遍：主轮结束时行是运行中、列表算运行中，之后看到会话运行中、行完成、用时是它自己的。
 - **回退动哪些文件夹**（2026-12-24）：自己的文件夹整个还原；项目组的成员和附带的工作树只还原这个会话改过的（`docs/core.md` 的“一轮改了几个文件夹”），可以撤销。没有别的文件夹的会话和以前一样，没有撤销。
+- **限额到点自己接着，重启以后也一样**（12-26）：没人看过的会话，条目不在内存里，到点先读进来，下一轮（1 秒）再接着；读不出来就不接了（已经提示过）。等着到点的会话不从内存释放。自测 LIMITS=left / after。
 - **回退的状态落盘**（G8）：Claude 的 `resume_at`、限额的 `limit_until` 和 `limit_item` 进 threads 行。Codex 的回退等 `thread/revert` 的答复：驱动返回 `YC_ROLLBACK_ASKED`，成功后 `yc_rollback_answered` 才截断条目、恢复文件，失败什么都不动。
 - **回退问出去之后**（SC1，12-23）：`thread/revert`（Codex）和 `fork`（pi）30 秒没答就结束 agent；agent 在答之前退出（`yc_agent_gone`）按拒绝处理，换新会话回退（`yc_rollback_lost`）；ycode 自己结束它（停止、换 agent）时只清掉、提示回退失败。等答复时不休眠。

@@ -19,6 +19,7 @@ void model_trees_free(ui_thread *t);
 const ui_tree *model_tree(int64_t id, ui_thread **on);             /* on: the first conversation it is attached to (may be NULL) */
 const ui_tree *model_tree_root(int64_t root, ui_thread **on);
 const ui_tree *model_tree_at(const ui_thread *t);                  /* where its agent works now; NULL: its own folder, or not known */
+const ui_tree *model_tree_own(const ui_thread *t);                 /* the one it was begun in, as one of these; NULL none, or not there. Good until the next call */
 int model_trees_there(const ui_thread *t);                         /* those not deleted */
 int64_t model_tree_root_of_path(const char *path);                 /* 0 none */
 

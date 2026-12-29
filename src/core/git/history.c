@@ -1,5 +1,6 @@
 /* F7: a repository's recent history and a file's merge conflicts.
- *   RK_LOG      id a root: its last YC_LOG_MAX commits, a line each "oid \t short \t author \t time (Unix s) \t subject"
+ *   RK_LOG      id a root: its last YC_LOG_MAX commits, a line each "oid \t short \t author \t time (Unix s) \t
+ *               parents \t refs \t subject" (refs: branches and tags, not ycode's own hidden ones)
  *   RK_COMMIT   id a root, path an oid: `git show` of it (its message, the files' stat, the patch), cut at YC_COMMIT_MAX
  *   RK_CONFLICTS id a root, path a file: its conflicts (text/conflict.c), JSON [{line, ours, theirs}], each side cut
  *   CMD_CONFLICT_TAKE: one block resolved (ours, theirs, both) in the file, written whole (a temporary file renamed over
@@ -37,7 +38,8 @@ char *yc_res_log(const char *root, yc_rkey key, const char *extra, size_t *n, ch
     (void)key; (void)extra;
     char count[16];
     yb_snprintf(count, sizeof count, "-%d", YC_LOG_MAX);
-    char *argv[] = { "git", "log", count, "--no-color", "--format=%H%x09%h%x09%an%x09%at%x09%s", NULL };
+    char *argv[] = { "git", "log", count, "--no-color", "--decorate-refs=refs/heads", "--decorate-refs=refs/remotes", "--decorate-refs=refs/tags",
+                     "--format=%H%x09%h%x09%an%x09%at%x09%P%x09%D%x09%s", NULL };
     char *out = NULL;
     int rc = yb_run(root, argv, NULL, &out, 1 << 20);
     if (rc == 128) { free(out); *n = 0; return yb_strdup(""); }   /* not a repository, or no commit yet: none */

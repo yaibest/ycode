@@ -380,9 +380,10 @@ static ui_thread *shown_thread(int64_t root) {
     return t && t->root == root ? t : NULL;
 }
 
-/* the attached worktree whose changes are shown (plan 25), t's; NULL none */
+/* the worktree all of whose changes are shown, one attached to t (plan 25) or its own; NULL none */
 static const ui_tree *shown_tree(const ui_thread *t) {
-    const ui_tree *w = t && M.diff_turn == YC_TURN_TREE && M.diff_thread == t->id ? model_tree(M.diff_tree, NULL) : NULL;
+    if (!t || M.diff_turn != YC_TURN_TREE || M.diff_thread != t->id) return NULL;
+    const ui_tree *w = M.diff_tree == t->wt_id ? model_tree_own(t) : model_tree(M.diff_tree, NULL);
     return w && w->state == YC_WT_READY ? w : NULL;
 }
 
@@ -397,6 +398,8 @@ void ui_git_tools(cui_ctx *ui, int64_t root) {
     }
     kit_dropdown(ui, "git-source", .icon = CUI_ICON_ELLIPSIS, .tip = TR(git_what_to_show)) {
         if (kit_menu_item(ui, TR(git_working_tree), .checked = M.diff_turn == 0)) ui_load_root_changes(root);
+        const ui_tree *own = model_tree_own(t);   /* (its worktree's: committed or not) */
+        if (own && kit_menu_item(ui, TR(git_since_start), .checked = M.diff_turn == YC_TURN_TREE && M.diff_tree == own->id)) ui_load_tree_changes(t, own);
         if (t && t->turns) kit_menu_separator(ui);
         for (int k = t ? t->turns : 0; k >= 1 && k > t->turns - 20; k--) {
             char label[32];
@@ -884,7 +887,7 @@ static void git_view(cui_ctx *ui) {
         if (ctx.clicked) cui_popover_toggle(ui, "git-where");
         kit_menu(ui, "git-where", .anchor = ctx.rect, .width = 300) {
             kit_menu_label(ui, TR(tree_where));
-            if (kit_menu_item(ui, own, .checked = !w, .shortcut = branch) && w) ui_load_changes(t, 0);
+            if (kit_menu_item(ui, own, .checked = !w || w->id == t->wt_id, .shortcut = branch) && w) ui_load_changes(t, 0);
             for (int i = 0; i < t->ntrees; i++) {
                 if (t->trees[i].state != YC_WT_READY) continue;
                 char name[96];
@@ -1130,7 +1133,65 @@ static void review_bar(cui_ctx *ui, ui_thread *t) {
     kit_separator(ui);
 }
 
+/* ---- a file that is not text: a picture (PNG, JPEG) before and after, any other said to be one ---- */
+
+static bool is_binary(const char *text) { return text && !strcmp(text, "(binary file)"); }   /* (gitops.c) */
+static bool is_picture(const char *path) {
+    static const char *const ends[] = { ".png", ".jpg", ".jpeg" };
+    const size_t n = strlen(path);
+    for (size_t i = 0; i < sizeof ends / sizeof ends[0]; i++) {
+        const size_t m = strlen(ends[i]);
+        if (n > m && !strncasecmp(path + n - m, ends[i], m)) return true;
+    }
+    return false;
+}
+
+/* false: the diff is of its words; *picture: a picture may be over what is read as text, then neither side came */
+static bool not_words(const ui_diff_file *f, const ui_diff_text *x, bool *picture) {
+    const bool binary = is_binary(x->old_text) || is_binary(x->new_text);
+    *picture = is_picture(f->path) && (binary || (!x->old_text && !x->new_text));
+    return binary || *picture;
+}
+
+static int pictures_shown;   /* self test: the sides drawn last frame, 1 before, 2 after; 4 said to be binary */
+static kit_compare CMP;
+int ui_git_test_pictures(kit_compare **c) { *c = &CMP; return pictures_shown; }
+
+static void not_text(cui_ctx *ui, const ui_diff_file *f, bool picture, const char *old_title, const char *new_title) {
+    static char *of;          /* what CMP is of: its views and its divider begin again for another, the way picked stays */
+    char why[2][256] = { "", "" };
+    ui_picture p[2] = { { .state = UI_PIC_NONE }, { .state = UI_PIC_NONE } };
+    int64_t id;
+    int n;
+    model_changes_of(&id, &n);
+    char *key = yb_printf("%lld %d %s", (long long)id, n, f->path);
+    if (!of || strcmp(of, key)) { CMP = (kit_compare){ .mode = CMP.mode }; free(of); of = key; }
+    else free(key);
+    static double since;
+    if (picture && !ui_diff_pictures(ui, id, n, f->path, p)) {
+        if (!since) since = cui_time(ui);
+        kit_skeleton_box(ui, "diff-picture-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(since));
+        return;
+    }
+    since = 0;
+    const char *titles[2] = { old_title, new_title };
+    kit_compare_side s[2];
+    for (int i = 0; i < 2; i++) {
+        if (p[i].state == UI_PIC_ERROR && p[i].error) yc_tr_core(p[i].error, why[i], sizeof why[i]);
+        s[i] = (kit_compare_side){ titles[i], p[i].tex, p[i].w, p[i].h, why[i][0] ? why[i] : TR(git_binary) };
+        if (p[i].state == UI_PIC_READY) pictures_shown |= 1 << i;
+    }
+    if (!pictures_shown) {
+        pictures_shown = 4;
+        kit_empty(ui, TR(git_binary), CUI_ICON_FILE, why[1][0] ? why[1] : why[0][0] ? why[0] : TR(git_binary_desc), NULL);
+        return;
+    }
+    cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad_x = 14, .pad_y = 10)
+        kit_image_compare(ui, "diff-picture", p[0].state == UI_PIC_NONE ? NULL : &s[0], p[1].state == UI_PIC_NONE ? NULL : &s[1], &CMP);
+}
+
 void ui_diff_tab(cui_ctx *ui) {
+    pictures_shown = 0;
     ui_tab *tab = ui_tab_active();
     if (!tab) return;
     ui_thread *t = model_thread(tab->thread);   /* a thread's turns; none: the folder's working tree */
@@ -1166,6 +1227,7 @@ void ui_diff_tab(cui_ctx *ui) {
         return;
     }
     wait_since = 0;
+    bool picture, text = !not_words(f, x, &picture);
     /* what is compared: a turn's diff, or the working tree's (its changes can be staged; see "staging, in the diff") */
     const char *head = x->old_text ? x->old_text : "", *work = x->new_text ? x->new_text : "";
     const char *va = head, *vb = work;   /* the view's two texts */
@@ -1173,7 +1235,7 @@ void ui_diff_tab(cui_ctx *ui) {
     bool mixed = false;                  /* partly staged: the view compares through the staging area, without notes */
     static int pick_file = -1;
     if (pick_file != M.diff_selected) { stage_pick = 0; pick_file = M.diff_selected; }
-    if (!M.diff_turn && x->old_text && x->new_text && strcmp(x->new_text, "(binary file)")) {
+    if (text && !M.diff_turn && x->old_text && x->new_text) {
         const char *index = x->index_text ? x->index_text : head;
         count_staged(x, head, index, work);
         mixed = SC.staged > 0 && SC.unstaged > 0;
@@ -1187,6 +1249,7 @@ void ui_diff_tab(cui_ctx *ui) {
      * side or inline. The counts are last frame's (the view is built under it). */
     static cui_diff_result last;
     static int current, last_file = -1;
+    if (!text) { memset(&last, 0, sizeof last); last.current = last.action = -1; }
     bool inline_mode = ui_pref(PREF_DIFF_INLINE) != 0;   /* Git > Inline View; the toolbar's toggle changes the setting */
     diff_last_split = last.mode == CUI_DIFF_SPLIT && last.changes > 0;
     if (last_file != M.diff_selected) { current = 0; last_file = M.diff_selected; }
@@ -1228,10 +1291,10 @@ void ui_diff_tab(cui_ctx *ui) {
             current = last.current > 0 ? last.current - 1 : last.changes - 1;
         if (kit_tool(ui, "diff-next", KIT_TOOL_DOWN, false, last.changes > 0, 0, TR(git_next_change), KIT_BUTTON_SMALL, KIT_BUTTON_SMALL))
             current = last.current + 1 < last.changes ? last.current + 1 : 0;
-        ui_notes_button(ui, note_thread, root, f, x, last.current, !mixed && last.current >= 0 && x->new_text && strcmp(x->new_text, "(binary file)"));
+        ui_notes_button(ui, note_thread, root, f, x, last.current, text && !mixed && last.current >= 0 && x->new_text);
         if (kit_icon_button(ui, CUI_ICON_CHEVRON_LEFT, TR(git_prev_file)) && M.ndiff) { M.diff_selected = (M.diff_selected + M.ndiff - 1) % M.ndiff; }
         if (kit_icon_button(ui, CUI_ICON_CHEVRON_RIGHT, TR(git_next_file)) && M.ndiff) { M.diff_selected = (M.diff_selected + 1) % M.ndiff; }
-        if (ui_icon_toggle(ui, "diff-split", ICON_SPLIT, KIT_BUTTON_SMALL, inline_mode ? TR(git_side_by_side) : TR(git_inline)
+        if (text && ui_icon_toggle(ui, "diff-split", ICON_SPLIT, KIT_BUTTON_SMALL, inline_mode ? TR(git_side_by_side) : TR(git_inline)
 , !inline_mode)) ui_pref_set(PREF_DIFF_INLINE, !inline_mode);
     }
     if (M.diff_selected < 0 || M.diff_selected >= M.ndiff) return;
@@ -1239,7 +1302,11 @@ void ui_diff_tab(cui_ctx *ui) {
         f = &M.diff_files[M.diff_selected];
         x = model_diff_text(f, YC_PRIO_VISIBLE);
         if (!x) return;
+        text = !not_words(f, x, &picture);
     }
+    const char *old_title = f->status == 'A' ? TR(git_new_file) : w ? TR(tree_before) : M.diff_turn ? TR(git_before_turn) : "HEAD";
+    const char *new_title = f->status == 'D' ? TR(git_deleted) : w ? TR(tree_now) : M.diff_turn ? TR(git_after_turn) : TR(git_working_tree);
+    if (!text) { not_text(ui, f, picture, old_title, new_title); return; }
     static cui_diff_note inl[64];   /* F8: the notes on this file, under their lines (their lines are HEAD's and the working tree's) */
     int ninl = mixed ? 0 : ui_notes_inline(note_thread, root, f->path, inl, 64);
     bool va_head = va == head, vb_work = vb == work;   /* the spans are HEAD's and the working tree's: the staging area's text has none */
@@ -1253,8 +1320,8 @@ void ui_diff_tab(cui_ctx *ui) {
     if (seen < test_seen_min) test_seen_min = seen;
     cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .opacity = 0.35f + 0.65f * seen) {
         last = cui_diff_view(ui, "diff", va, vb, .language = ui_lang_for(f->path),
-                             .old_title = !va_head ? TR(git_index) : f->status == 'A' ? TR(git_new_file) : w ? TR(tree_before) : M.diff_turn ? TR(git_before_turn) : "HEAD",
-                             .new_title = !vb_work ? TR(git_index) : f->status == 'D' ? TR(git_deleted) : w ? TR(tree_now) : M.diff_turn ? TR(git_after_turn) : TR(git_working_tree),
+                             .old_title = !va_head ? TR(git_index) : old_title,
+                             .new_title = !vb_work ? TR(git_index) : new_title,
                              .height = -1, .mode = inline_mode ? CUI_DIFF_INLINE : CUI_DIFF_SPLIT, .current = &current,
                              .old_spans = va_head ? x->spans[0] : NULL, .old_span_count = va_head ? x->nspans[0] : 0,
                              .new_spans = vb_work ? x->spans[1] : NULL, .new_span_count = vb_work ? x->nspans[1] : 0,

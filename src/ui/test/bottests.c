@@ -274,7 +274,7 @@ static bool ask_test(void) {
     static int na, nr, last, ca, cq, co;
     const ui_bot *bot = bot_named("Asker");
     ui_thread *t = model_thread(home);
-    if (*stage != '1' && phase == 0) phase = 100;
+    if (*stage != '1' && phase == 0) { phase = 100; at = yb_now(); }
     switch (phase) {
     case 0:
         probe_says("one");
@@ -374,12 +374,13 @@ static bool ask_test(void) {
         ui_bot_cards_test(&ca, &cq, &co);
         if (STILL_WAITING(co != 1 || ui_thread_busy(t), at, 20)) return true;
         phase = 90; break;
-    case 100:   /* 2, 3: started again */
+    case 100:   /* 2, 3: started again; the bots and the conversations come after the window's first frames */
+        if (STILL_WAITING(!bot || !model_thread(bot->home_thread), at, 20)) return true;
         bid = bot ? bot->id : 0; bp = bot ? bot->project : 0; home = bot ? bot->home_thread : 0;
         look_at(model_thread(home));
         if (*stage == '3') { phase = 110; break; }
         ui_bot_cards_test(&ca, &cq, &co);
-        if (STILL_WAITING(co != 1, at ? at : (at = yb_now()), 20)) return true;
+        if (STILL_WAITING(co != 1, at, 20)) return true;
         kept = co == 1;
         bot_answer(ui_bot_cards_test_open(bid, YC_ASK_QUESTION, 0), YC_ANSWER_REPLY, -1, "release/1.4, as always");
         phase = 101; break;
@@ -1393,7 +1394,7 @@ static bool hook_test(void) {
     const ui_bot *bot = bot_named("Caller");
     ui_thread *t = bot ? model_thread(bot->home_thread) : NULL;
     if (bot) { bid = bot->id; bp = bot->project; }
-    if (phase == 0 && *getenv("YCODE_SELFTEST_BOTHOOK") == '2') phase = 100;
+    if (phase == 0 && *getenv("YCODE_SELFTEST_BOTHOOK") == '2') { phase = 100; at = yb_now(); }
     switch (phase) {
     case 0:
         ui_bot_test_create("Caller", "mock-claude", "You review pushes.");

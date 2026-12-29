@@ -30,6 +30,8 @@ typedef struct {
     bool handed;                  /* work handed to another conversation (a sub-agent, a thread started): with own, kept once worked out */
     unsigned char fold;           /* the chat's, each frame: in a run of tool calls folded into one row (chat.c FOLD_*) */
     bool gone;                    /* the chat's, each frame: left out by the tool-call density (PREF_TOOL_DENSITY); fold FOLD_HIDDEN */
+    bool woken;                   /* the chat's, each frame: under the opened row of the turns the list of work woke it for (views/wokerow.c) */
+    bool away;                    /* ... in the closed one, which needs nothing of it: a page of such ones only is not asked for */
     bool open;                    /* the chat's: a switch's note showing what was sent (G26) */
 } ui_item;
 
@@ -83,6 +85,7 @@ typedef struct {
     char *ask_title, *ask_options, *ask_detail;
     yc_review review;             /* the last turn's changes not accepted yet (turn 0 none): their counts, while "待验收" */
     bool unseen;                  /* 12-11 (EV_SUMMARY's YC_SUMMARY_UNSEEN): its last turn's end not looked at: "待验收" when idle */
+    bool listed;                  /* plan 30 (EV_SUMMARY's YC_SUMMARY_LISTED): it does an item of a list of work, which says what comes of its turns */
     bool auto_approve;            /* batch 15 AA (EV_SUMMARY's YC_SUMMARY_AUTO): YCode answers its requests; a draft's: sent as "_auto" */
     int auto_count;               /* how many it answered so (YC_SUMMARY_AUTO_SHIFT) */
     char *review_list;            /* the new problems it brought (lint step 3, yc_review_list's lines), NULL none */
@@ -125,12 +128,14 @@ typedef struct {
     char *role;                   /* batch 8: the role it runs as (EV_THREAD's blob; a draft's: chosen), NULL the agent's own */
     int64_t driven;               /* J15: the thread that drives it ("take over"; J53: the person may talk to it too), 0 none */
     int64_t taken_from;           /* J53: taken over by the person from this thread ("give it back"), 0 none */
+    int64_t work;                 /* plan 30: the item of a list it does or did, 0 none: the list shows it, not what its driver has under way besides */
     int sent_waiting, sent_running, sent_all;   /* J18, J19: the threads it drives (EV_SUMMARY's base) */
     bool note_seen;               /* notifications (view.c): looked at once, then what it was doing then */
     int seen_sent;                /* batch 14 D1: the last turn told the core the person saw (CMD_THREAD_SEEN) */
     int reviewed_sent;            /* the review turn told the core as accepted by being looked at (CMD_REVIEWED) */
     int note_status, note_ask;
     int wt_state;                 /* its worktree's YC_WT_* (EV_WORKTREE): being made, or could not be (wt_error why) */
+    int64_t wt_id;                /* its row, 0 none (model_tree_own) */
     char *wt_error;
     bool wt_merging;              /* worktree step 5: an update to its base left conflicts in it */
     struct ui_tree *trees;        /* plan 25: the worktrees attached to it besides its own (ui/trees.h), first attached first */
@@ -140,6 +145,8 @@ typedef struct {
     uint64_t opts_ver;
     bool draft_worktree;          /* a draft's: the thread it becomes gets a worktree */
     bool draft_agent_own;         /* P5b, a bot's draft: its agent picked (not the bot's, which it follows otherwise) */
+    bool draft_keeps;             /* plan 30: the thread it becomes is the project's main conversation */
+    bool draft_list;              /* ... it shows the project's list of work, which has no main conversation: a page, not to be written in */
     int draft_wt_base;            /* that worktree's start: YC_WT_BASE_* (worktree step 4) */
     char draft_wt_ref[128];       /* the branch it starts from (BASE_BRANCH) */
     bool draft_wt_carry;          /* the folder's uncommitted changes go with it */
@@ -246,7 +253,8 @@ typedef struct {
     char *cmd;                    /* its command (a custom agent's, to edit) */
     bool disabled, builtin, installed;   /* switched off; one of the core's own; its command found */
     char *args_text;              /* the arguments a person added (a built-in's after its own; a custom one's), one line */
-    char *env_text;               /* its variables, NAME=value a line, secrets' values as hints */
+    struct { char *name, *value; bool kept; } *env;   /* its variables; kept: a secret, the value a hint (sent back it stays as it is) */
+    int nenv;
     char *driver;                 /* "claude", "codex", "acp" */
     char *cli;                    /* which CLI it is, for its accounts ("claude", "codex", "agy", "grok"), NULL: it has none here */
     char *login_cmd;              /* an account's: the line that logs it in in a terminal */
@@ -532,6 +540,7 @@ bool model_agent_changed(const ui_paths *ac, const char *path);
 void model_changes_use(int prio);
 void model_changes_point(void);   /* M.diff_* from the copy held, after diff_thread or diff_turn changed */
 const ui_diff_text *model_diff_text(const ui_diff_file *f, int prio);   /* NULL until it is in */
+void model_changes_of(int64_t *id, int *n);   /* whose changes the diff shows: RK_CHANGES' id and n */
 #define UI_DRAFT_CAP 16384
 char *ui_draft(ui_thread *t);             /* S4: the thread's composer text, allocated (UI_DRAFT_CAP) when first asked for */
 bool ui_draft_has(const ui_thread *t);    /* it has text (nothing allocated to tell) */

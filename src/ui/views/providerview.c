@@ -751,7 +751,11 @@ static void account_row(cui_ctx *ui, const ui_agent *a, bool codex) {
     yb_snprintf(desc, sizeof desc, "%s\n%s", state, a->home ? folder : TR(accounts_default_desc));
     kit_setting_begin_ex(ui, "account", !a->home && !a->user ? TR(accounts_default) : a->name, &(kit_setting_opts){ .description = desc });
     if (a->login_cmd && kit_icon_button(ui, CUI_ICON_COPY, TR(settings_agent_copy_login))) cui_set_clipboard_text(ui, a->login_cmd);
-    if (a->user && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_agent_remove))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
+    if (a->user) {
+        if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_agent_remove))) cui_popover_open(ui, "account-ask");
+        if (kit_confirm(ui, "account-ask", .title = TRS(settings_agent_remove_title, TS("name", a->name)), .description = TR(settings_agent_remove_desc), .action = TR(settings_agent_delete)))
+            ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
+    }
     if (a->available) {
         if (st == YC_AUTH_IN) { if (!s->no_logout && kit_button(ui, "logout", TR(accounts_logout), KIT_BUTTON_GHOST, true)) auth_cmd(a->id, 4, NULL, NULL); }
         else if (st == YC_AUTH_WAITING) { if (kit_button(ui, "cancel-login", TR(common_cancel), KIT_BUTTON_GHOST, true)) auth_cmd(a->id, 3, NULL, NULL); }
@@ -879,7 +883,9 @@ void ui_accounts_page(cui_ctx *ui) {
                 if (a->direct && kit_icon_button(ui, CUI_ICON_ZAP, TR(provider_direct_test)) && a->direct != YC_DIRECT_TESTING + 1)
                     ui_cmd(CMD_DIRECT_TEST, 0, 0, a->id, NULL, 0, 0);
                 if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(settings_provider_edit))) ui_provider_open(a->id);
-                if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_provider_remove))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
+                if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_provider_remove))) cui_popover_open(ui, "provider-ask");
+                if (kit_confirm(ui, "provider-ask", .title = TRS(settings_provider_remove_title, TS("name", label)), .description = TR(settings_provider_remove_desc), .action = TR(settings_provider_remove)))
+                    ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
                 kit_text(ui, state_of(a), .small = true, .tone = a->available ? KIT_TONE_ADDED : KIT_TONE_DIM, .nowrap = true);
                 kit_setting_end(ui);
                 cui_pop_id(ui);

@@ -99,6 +99,25 @@ def cwd():   # where the session works: its folder, or the worktree it went into
 def set_name(title):   # as 2.1.319: session_title_changed after each rename
     with open(name_file(), "w", encoding="utf-8") as f: f.write(title)
     send({"type": "system", "subtype": "session_title_changed", "title": title, "session_id": SESSION})
+def added():   # what this start adds to the system prompt (--append-system-prompt-file)
+    at = next((i + 1 for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file"), 0)
+    if not 0 < at < len(sys.argv) or not os.path.exists(sys.argv[at]): return ""
+    with open(sys.argv[at], encoding="utf-8") as f: return f.read()
+ADDED = added()
+# What the model of a session has of what it was told. Its system prompt is the one the session began with: Claude Code keeps that and gives it again at
+# each --resume, whatever a later start adds, until the session is compacted (2.1.267 on; tried with 2.1.355 on 2026-12-27). And what was said since
+def context_file(): return os.path.join(os.environ.get("YCODE_DATA_DIR", "/tmp"), "mock-claude-context-" + SESSION)
+def context():
+    if not os.path.exists(context_file()): return {"system": ADDED, "said": ""}
+    with open(context_file(), encoding="utf-8") as f: return json.load(f)
+def hears(text, compacted=False):   # a message comes; compacted: what was said before is gone, and the system prompt is this start's
+    c = {"system": ADDED, "said": ""} if compacted else context()
+    c["said"] += text.split("ycode ops:", 1)[0].split("memory ops:", 1)[0] + "\n"   # (not the words those ask after)
+    with open(context_file() + ".tmp", "w", encoding="utf-8") as f: json.dump(c, f)
+    os.replace(context_file() + ".tmp", context_file())
+def told(words):   # which of them it was told: "1,0"
+    c = context()
+    return ",".join(str(int(w in c["system"] or w in c["said"])) for w in words)
 EFFORT_ARG = next((a[len("--effort="):] for a in sys.argv if a.startswith("--effort=")), "-")
 if os.environ.get("YCODE_DATA_DIR") and os.environ.get("YCODE_PROBE_RUN"):   # the catalog's probe (catalog.c): counted apart, and
     # it must not read the person's settings (their hooks would run): --setting-sources= with nothing
@@ -198,10 +217,7 @@ def memory_ops(text):   # bot memory (docs/design/bot/memory.md): MEMORY.md writ
             import shutil
             shutil.rmtree(os.path.join("skills", op["rmskill"]))
             out.append("removed " + op["rmskill"])
-        elif "told" in op:   # what its system prompt holds of these words (BOTSKILL: its folder's rules, its skills)
-            sysf = sys.argv[sys.argv.index("--append-system-prompt-file") + 1] if "--append-system-prompt-file" in sys.argv else ""
-            sysp = open(sysf, encoding="utf-8").read() if sysf and os.path.exists(sysf) else ""
-            out.append("told " + ",".join(str(int(w in sysp)) for w in op["told"]))
+        elif "told" in op: out.append("told " + told(op["told"]))   # which of these words it was told (BOTSKILL: its folder's rules, its skills)
         elif "saw" in op: out.append("saw " + text.split("memory ops:", 1)[0].strip())
         elif "sleep" in op:   # (the turn still running meanwhile: the owner's save in the editor, BOTWORK)
             time.sleep(op["sleep"])
@@ -348,13 +364,16 @@ PHONE_OWN = "ycode ops: phoneown.json " + json.dumps([
     {"tool": "read_thread", "args": {"thread_id": "$child"}}, {"tool": "list_threads", "args": {}},
     {"tool": "send_to_thread", "ask": True, "args": {"thread_id": "$child", "message": "Look at main.c too.\n\nSay what it returns, and why the comment is there.", "steer": True}}])
 
+MESSAGE = []
 def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> [{tool, args, ask, bg, sleep}, ...]": ycode's tools called in
     # turn as Claude Code calls them (a tool use, with "ask" its question first, the result), "bg" beside what follows;
     # "$job" in an argument the last job named, "$child" the thread started last; what each answered to <data>/<file>. "late": the
     # call gone out before its row is said; "unsaid": no number with the call; "says": the output of a tool not ycode's ("own");
     # "sub": a sub-agent's call; {"run": command}: a Bash call that runs it (plan 25: git worktree add...); {"enter": path},
     # {"exit": true}: EnterWorktree and ExitWorktree as 2.1.355 says them (batch 25 AW3), with "ask" its own question first;
-    # "$tree" in any of them: the folder create_worktree made last
+    # "$tree" in any of them: the folder create_worktree made last. {"edit": path, "text": all of it}: a file written with its Write tool.
+    # Plan 30: {"told": [words]}: which of them it was told, in its system prompt or since;
+    # {"names": true}: ycode's tools it has; {"saw": true}: what its message had before "ycode ops:"; {"message": words}: the commit message at the end of its answer
     import re
     name, spec = text.split("ycode ops:", 1)[1].strip().split(None, 1)
     ops, out, last = json.JSONDecoder().raw_decode(spec)[0], [], [0]   # (a child's task has words of ycode after it)
@@ -401,6 +420,11 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
             r = subprocess.run(put(op["run"]), shell=True, cwd=cwd(), capture_output=True, text=True)
             slot["text"] = (r.stdout + r.stderr).strip()
             tool_result(tu, slot["text"] or "(no output)")
+        elif "edit" in op:
+            path = os.path.join(cwd(), put(op["edit"]))
+            assistant([{"type": "tool_use", "id": tu, "name": "Write", "input": {"file_path": path, "content": op["text"]}}])
+            with open(path, "w", encoding="utf-8") as f: f.write(op["text"])
+            tool_result(tu, "File created successfully at: " + path)
         elif "enter" in op:
             path = os.path.join(cwd(), put(op["enter"]))
             assistant([{"type": "tool_use", "id": tu, "name": "EnterWorktree", "input": {"path": path}}])
@@ -415,11 +439,17 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
             tool_result(tu, "Exited the worktree", fields={"action": "keep", "originalCwd": os.getcwd(), "worktreePath": was, "restoredCwd": os.getcwd()})
     threads = []
     for op in ops:
-        if "run" in op or "enter" in op or "exit" in op:
-            out.append({"tool": "run" if "run" in op else "enter" if "enter" in op else "exit"})
+        does = next((k for k in ("run", "edit", "enter", "exit") if k in op), None)
+        if does:
+            out.append({"tool": does})
             work(op, out[-1])
             continue
         if "sleep" in op: time.sleep(op["sleep"]); continue
+        if "message" in op: MESSAGE[:] = [op["message"]]; continue
+        if "told" in op or "names" in op or "saw" in op:
+            out.append({"told": told(op["told"])} if "told" in op else {"names": " " + " ".join(ycode_tools()) + " "} if "names" in op
+                       else {"saw": text.split("ycode ops:", 1)[0]})
+            continue
         slot = {"tool": op["tool"]}
         out.append(slot)
         if op.get("bg"):
@@ -562,7 +592,8 @@ def errand(text):   # plan 26 (LOOK): sent to find something out: how it was sta
     q = text.split("The question:\n", 1)[1].split("\n\nHow to answer", 1)[0]
     if os.environ.get("YCODE_DATA_DIR"):
         with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-errands"), "a", encoding="utf-8") as f:
-            f.write(json.dumps({"cli": "claude", "argv": sys.argv[1:], "cwd": os.getcwd().replace(os.sep, "/"), "question": q.splitlines()[0], "mcp": sorted(mcp_servers())}) + "\n")
+            f.write(json.dumps({"cli": "claude", "argv": sys.argv[1:], "cwd": os.getcwd().replace(os.sep, "/"), "question": q.splitlines()[0], "mcp": sorted(mcp_servers()),
+                                "begin": (re.findall(r"(?m)^Begin with: (.*)$", text) or [None])[0]}) + "\n")
     tu = "toolu_e_" + uuid.uuid4().hex[:8]
     web = "Look on the web." in text
     assistant([{"type": "tool_use", "id": tu, "name": "WebSearch" if web else "Read", "input": {"query": q.splitlines()[0]} if web else {"file_path": "src/main.c"}}])
@@ -632,7 +663,7 @@ def turn(text):
             ACTIVE.set()
             threading.Thread(target=play, args=(script,), daemon=True).start()
             return False
-    if "limit" in text and not LIMITED:   # the usage limit hit, reset in 2 s (rate_limit_event "rejected", the result an error)
+    if "limit" in text and not LIMITED and not any(a.startswith("--resume") for a in sys.argv):   # the usage limit hit, reset in 2 s (rate_limit_event "rejected", the result an error)
         LIMITED.append(1)
         send({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": int(time.time()) + 2, "rateLimitType": "five_hour",
               "utilization": 1.0, "unifiedWindows": {"five_hour": {"utilization": 1.0, "resetsAt": int(time.time()) + 2, "status": "rejected"}}}})
@@ -640,14 +671,14 @@ def turn(text):
         return True
     if text.startswith("phone own tools"):   # plan 25 step 6: what the phones' tests type for the calls below (a keyboard there turns quotes)
         text = PHONE_OWN
-    if "ycode ops:" in text:   # plan 22: ycode's server tools; a stop ends the turn at once, as Claude Code does
+    if "ycode ops:" in text and " of the list is back." not in text:   # plan 22: ycode's server tools; a stop ends the turn at once, as Claude Code does. (Not what a report of the list quotes)
         def run():
             work = threading.Thread(target=server_ops, args=(text,), daemon=True)
             INTERRUPT.clear()
             work.start()
             while work.is_alive() and not INTERRUPT.is_set(): work.join(0.05)
             stopped = INTERRUPT.is_set() and work.is_alive()
-            if not stopped: say("Ran them.")
+            if not stopped: say("Ran them." + ("\n\nCommit message:\n\n" + MESSAGE.pop() if MESSAGE else ""))
             send({"type": "result", "subtype": "error_during_execution" if stopped else "success", "is_error": stopped, "session_id": SESSION,
                   "errors": ["[ede_diagnostic] stop_reason=tool_use"] if stopped else [], "total_cost_usd": 0.0, "usage": {"input_tokens": 1, "output_tokens": 1}})
             ACTIVE.clear()
@@ -764,11 +795,16 @@ def turn(text):
     elif "tell driver test" in text:   # J57: the driver starts it (in a worktree: J58's commits counted)
         got = ycode_call("start_thread", {"task": "child: tell driver", "agent": "mock-claude"})
         say("tell: started=%d" % ("Started thread" in got))
+    elif text.startswith("[From ycode: nothing of item #"):   # plan 30: an item's conversation that left its changes uncommitted
+        import subprocess
+        subprocess.run(["git", "add", "-A"], capture_output=True)
+        say("Committed." if subprocess.run(["git", "commit", "-qm", "what was left"], capture_output=True).returncode == 0 else "There is nothing to commit.")
     elif text.startswith("bot tools:"):   # batch 21 (BOTNEW, BOTASK): whatever else the text says ("for more background")
         say(bot_tools(text))
     elif text.startswith("/context"):   # a local command: its answer whole, nothing streamed (as 2.1.319)
         assistant([{"type": "text", "text": "## Context Usage\n\n**Tokens:** 25.3k / 200k (13%)"}])
     elif text.startswith("/compact"):   # status compacting, then its boundary (captured 2026-11-27)
+        hears("", compacted=True)
         send({"type": "system", "subtype": "status", "status": "compacting", "session_id": SESSION})
         time.sleep(0.3)
         send({"type": "system", "subtype": "status", "status": None, "compact_result": "success", "session_id": SESSION})
@@ -890,14 +926,13 @@ def turn(text):
             tool_result(tu, got)
         say("replied: " + got)
     elif "which group" in text:   # plan 26 (GROUP): a project group's words in its system prompt, a change of its members before the message
-        sp = next((open(sys.argv[i + 1], encoding="utf-8").read() for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file" and i + 1 < len(sys.argv)), "")
+        sp = context()["system"]
         folders = [l.split("  ", 1)[1] for l in sp.splitlines() if l.startswith("- [") and "  " in l]
         say("group=%d members=%d paths=%d looks=%d mode=%s delta=%d" % ("# This project group" in sp, len(folders), all(os.path.isdir(f) for f in folders), "look_into" in sp,
             next((a[len("--permission-mode="):] for a in sys.argv if a.startswith("--permission-mode=")), "-"), "[ycode: the members of this project group changed" in text)
             + (" back=" + text.split("say it back: ", 1)[1].strip() if "say it back: " in text else ""))
-    elif "what do you remember" in text:   # a bot's memory in its system prompt (--append-system-prompt-file), BOTDELTA
-        sp = next((open(sys.argv[i + 1], encoding="utf-8").read() for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file" and i + 1 < len(sys.argv)), "")
-        say("remembered: " + ("yes" if "SEED-FACT" in sp else "no"))
+    elif "what do you remember" in text:   # a bot's memory as it was told it, BOTDELTA
+        say("remembered: " + ("yes" if told(["SEED-FACT"]) == "1" else "no"))
     elif "[ycode: your owner has just made you" in text:   # batch 21 (BOTNEW): it speaks first
         import re
         m = re.search(r"locale ([A-Za-z-]+)", text)
@@ -918,6 +953,12 @@ def turn(text):
         say(report_cards())
     elif "pick models" in text:   # start_thread's model and effort
         say(pick_models())
+    elif "put into its turn" in text:   # a child that works on something steady: more put into that turn (send_to_thread, steer)
+        import re
+        m = re.search(r"Started thread (\d+)", ycode_call("start_thread", {"task": "a steady one", "agent": "mock-claude", "worktree": False}))
+        time.sleep(1)   # (its turn is under way)
+        sent = ycode_call("send_to_thread", {"thread_id": int(m.group(1)), "message": "And say **which line** it went to.", "steer": True}) if m else ""
+        say("put: child=%d into=%d" % (int(m.group(1)) if m else 0, "into its running turn" in sent))
     elif "drive it" in text:   # batch 8: a child driven (send_to_thread)
         say(use_ycode_tools(go=None))
     elif "[ycode: the person named" in text:   # batch 8 J10: a role named: dispatched to it
@@ -996,7 +1037,7 @@ for line in sys.stdin:
     elif kind == "user":
         content = msg.get("message", {}).get("content", [])
         text = " ".join(b.get("text", "") for b in content if isinstance(b, dict))
-        if ACTIVE.is_set(): STEERS.append(text); continue   # into the running turn
+        if ACTIVE.is_set(): STEERS.append(text); hears(text); continue   # into the running turn
         if (os.environ.get("YCODE_DATA_DIR") and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-lost"))
                 and any(a.startswith("--resume") for a in sys.argv)):   # the stored session gone: out before system/init, as Claude Code does
             sys.stderr.write("No conversation found with session ID: %s\n" % SESSION)
@@ -1006,5 +1047,6 @@ for line in sys.stdin:
             sys.exit(1)
         if os.environ.get("YCODE_DATA_DIR"):   # the prompt as it came, for the agent-switch test
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-prompt.txt"), "w", encoding="utf-8") as f: f.write(text)
+        hears(text)
         if text.startswith("name yourself "): set_name(text[len("name yourself "):])   # renamed in the CLI itself (its /rename)
         turn(text)

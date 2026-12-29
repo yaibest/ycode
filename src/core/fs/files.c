@@ -36,7 +36,7 @@ typedef struct {
 } file_job;
 
 /* rejects absolute paths and any ".." component */
-static bool safe_rel(const char *rel) {
+bool yc_safe_rel(const char *rel) {
     if (!rel) return false;
     if (rel[0] == '/' || rel[0] == '\\') return false;
     for (const char *p = rel; *p;) {
@@ -644,7 +644,7 @@ static void queue(file_job *j) {
 
 void yc_files_picture(int64_t root, int seq, const char *md, char *png, size_t n) {
     const char *folder = yc_root_path(root);
-    if (!folder || !png || !md || !*md || !safe_rel(md)) { free(png); return; }
+    if (!folder || !png || !md || !*md || !yc_safe_rel(md)) { free(png); return; }
     file_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->kind = CMD_PICTURE;
@@ -662,7 +662,7 @@ void yc_files_shutdown(void) { yc_watch_shutdown(); }
 
 void yc_files_save(int64_t root, const char *rel, const char *data, size_t n) {
     const char *folder = yc_root_path(root);
-    if (!folder || !safe_rel(rel ? rel : "") || !rel || !*rel) return;
+    if (!folder || !yc_safe_rel(rel ? rel : "") || !rel || !*rel) return;
     file_job *j = calloc(1, sizeof *j);
     j->kind = CMD_SAVE_FILE;
     j->thread = root;   /* EV_FILE_SAVED goes back to the root */
@@ -679,9 +679,9 @@ void yc_files_op(int64_t root, int op, const char *rel, const char *to) {
     /* FILE_OP_IMPORT: rel an absolute path outside (what was dropped on the tree); to the folder it goes in ("" the root),
      * as for FILE_OP_COPY. A rename's and a move's to: the new path */
     bool abs_from = op == FILE_OP_IMPORT;
-    if (!folder || !rel || !*rel || (abs_from ? !yb_path_absolute(rel) : !safe_rel(rel))) return;
-    if ((op == FILE_OP_RENAME || op == FILE_OP_MOVE) && (!to || !*to || !safe_rel(to))) return;
-    if ((op == FILE_OP_COPY || op == FILE_OP_IMPORT) && to && !safe_rel(to)) return;
+    if (!folder || !rel || !*rel || (abs_from ? !yb_path_absolute(rel) : !yc_safe_rel(rel))) return;
+    if ((op == FILE_OP_RENAME || op == FILE_OP_MOVE) && (!to || !*to || !yc_safe_rel(to))) return;
+    if ((op == FILE_OP_COPY || op == FILE_OP_IMPORT) && to && !yc_safe_rel(to)) return;
     file_job *j = calloc(1, sizeof *j);
     j->kind = CMD_FILE_OP;
     j->req = op;
@@ -771,7 +771,7 @@ static void mark_ignored(const char *root, const char *rel, const uv_dirent_t *e
 char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)extra;
     const char *rel = key.path ? key.path : "";
-    if (*rel && !safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
+    if (*rel && !yc_safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
     char *dir = *rel ? yb_printf("%s/%s", root, rel) : yb_strdup(root);
     uv_fs_t req;
     yb_buf b = { 0 };
@@ -823,35 +823,32 @@ char *yc_res_dir(const char *root, yc_rkey key, const char *extra, size_t *n, ch
 }
 
 /* RK_IMAGE: a picture (a Markdown file's), decoded here, on the pool, so the UI only makes a texture of
- * it: "w \t h \t width \t height" and a newline, then RGBA8. Bounded: a file of IMAGE_FILE_MAX at most,
+ * it: "w \t h \t width \t height" and a newline, then RGBA8. Bounded: a file of YC_IMAGE_FILE_MAX at most,
  * decoded within media/image.c's limits, sent with its longer side at most key.n (64..4096) */
-#define IMAGE_FILE_MAX (20u << 20)
 static uint8_t *px_alloc(void *u, size_t n) { (void)u; return malloc(n); }
 static void px_release(void *u, uint8_t *p, size_t n) { (void)u; (void)n; free(p); }
-
-static char *image_blob(uint8_t *bytes, size_t got, int want, size_t *n, char **err);
 
 char *yc_res_image(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)extra;
     const char *rel = key.path ? key.path : "";
-    if (!*rel || !safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
+    if (!*rel || !yc_safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
     char *path = yb_printf("%s/%s", root, rel);
     FILE *f = fopen(path, "rb");
     free(path);
     if (!f) { *err = yb_strdup(YC_T("core-unreadable")); return NULL; }
-    uint8_t *bytes = malloc(IMAGE_FILE_MAX + 1);
+    uint8_t *bytes = malloc(YC_IMAGE_FILE_MAX + 1);
     if (!bytes) { fclose(f); *err = yb_strdup(YC_T("core-image-too-large")); return NULL; }
-    size_t got = fread(bytes, 1, IMAGE_FILE_MAX + 1, f);
+    size_t got = fread(bytes, 1, YC_IMAGE_FILE_MAX + 1, f);
     fclose(f);
-    if (got > IMAGE_FILE_MAX) { free(bytes); *err = yb_strdup(YC_T("core-image-too-large")); return NULL; }
-    return image_blob(bytes, got, key.n, n, err);
+    if (got > YC_IMAGE_FILE_MAX) { free(bytes); *err = yb_strdup(YC_T("core-image-too-large")); return NULL; }
+    return yc_image_blob(bytes, got, key.n, n, err);
 }
 
 /* RK_FILEBODY (batch 9): a large file's bytes, whole, for an editor on another machine (at most YC_FETCH_MAX) */
 char *yc_res_filebody(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)extra;
     const char *rel = key.path ? key.path : "";
-    if (!*rel || !safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
+    if (!*rel || !yc_safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
     char *path = yb_printf("%s/%s", root, rel);
     int e = 0;
     char *body = yb_fs_read_err(path, YC_FETCH_MAX, n, &e);
@@ -860,23 +857,30 @@ char *yc_res_filebody(const char *root, yc_rkey key, const char *extra, size_t *
     return body;
 }
 
-/* RK_FILEHEAD (plan 17 D5): a large text file's start, n bytes at most (YC_FILEHEAD_MAX), ended at its last whole line */
-char *yc_res_filehead(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
-    (void)extra;
-    const char *rel = key.path ? key.path : "";
-    if (!*rel || !safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
-    size_t want = key.n > 0 && (size_t)key.n < YC_FILEHEAD_MAX ? (size_t)key.n : YC_FILEHEAD_MAX;
+/* a file's first bytes, `want` at most, malloc'd after `room` bytes left for the caller (one more after them, for a NUL);
+ * *size the whole file's. NULL: why in *err */
+static char *file_start(const char *root, const char *rel, size_t want, size_t room, size_t *got, long long *size, char **err) {
+    if (!rel || !*rel || !yc_safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
     char *path = yb_printf("%s/%s", root, rel);
     FILE *f = fopen(path, "rb");
     free(path);
-    if (!f) { *err = yb_strdup(YC_T("core-unreadable")); return NULL; }
-    char head[64];
-    char *b = malloc(want + sizeof head);
-    if (!b) { fclose(f); *err = yb_strdup(YC_T("core-unreadable")); return NULL; }
-    size_t got = fread(b + sizeof head, 1, want, f);
-    long long size = 0;
-    if (!fseek(f, 0, SEEK_END)) size = (long long)ftell(f);
+    char *b = f ? malloc(room + want + 1) : NULL;
+    if (!b) { if (f) fclose(f); *err = yb_strdup(YC_T("core-unreadable")); return NULL; }
+    *got = fread(b + room, 1, want, f);
+    *size = !fseek(f, 0, SEEK_END) ? (long long)ftell(f) : 0;
     fclose(f);
+    if (*size < (long long)*got) *size = (long long)*got;
+    return b;
+}
+
+/* RK_FILEHEAD (plan 17 D5): a large text file's start, n bytes at most (YC_FILEHEAD_MAX), ended at its last whole line */
+char *yc_res_filehead(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra;
+    size_t want = key.n > 0 && (size_t)key.n < YC_FILEHEAD_MAX ? (size_t)key.n : YC_FILEHEAD_MAX, got = 0;
+    char head[64];
+    long long size = 0;
+    char *b = file_start(root, key.path, want, sizeof head, &got, &size, err);
+    if (!b) return NULL;
     bool cut = (long long)got < size;
     size_t keep = got;
     if (cut) {   /* (ended at a line's end, and never inside a character) */
@@ -887,6 +891,22 @@ char *yc_res_filehead(const char *root, yc_rkey key, const char *extra, size_t *
     memmove(b + hn, b + sizeof head, keep);
     memcpy(b, head, (size_t)hn);
     *n = (size_t)hn + keep;
+    b[*n] = 0;
+    return b;
+}
+
+/* RK_FILEBYTES (plan 32 C3): the start of a file that is not text, as it is */
+char *yc_res_filebytes(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra;
+    size_t got = 0;
+    char head[64];
+    long long size = 0;
+    char *b = file_start(root, key.path, YC_FILEBYTES_MAX, sizeof head, &got, &size, err);
+    if (!b) return NULL;
+    int hn = yb_snprintf(head, sizeof head, "%lld\n", size);
+    memmove(b + hn, b + sizeof head, got);
+    memcpy(b, head, (size_t)hn);
+    *n = (size_t)hn + got;
     b[*n] = 0;
     return b;
 }
@@ -929,7 +949,7 @@ char *yc_res_project_icon(const char *root, yc_rkey key, const char *extra, size
         }
     free(folder);
     if (!b) { *err = yb_strdup(YC_T("core-unreadable")); return NULL; }   /* (none: the tile shows its initials) */
-    return image_blob(b, got, key.n, n, err);
+    return yc_image_blob(b, got, key.n, n, err);
 }
 
 /* RK_ATTACHIMAGE: a picture attached to a message, by its absolute path (the composer's chips: pasted ones in the data folder,
@@ -940,16 +960,16 @@ char *yc_res_attachimage(const char *root, yc_rkey key, const char *extra, size_
     if (!yb_path_absolute(path) || strlen(path) > 4096) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
     FILE *f = fopen(path, "rb");
     if (!f) { *err = yb_strdup(YC_T("core-unreadable")); return NULL; }
-    uint8_t *bytes = malloc(IMAGE_FILE_MAX + 1);
+    uint8_t *bytes = malloc(YC_IMAGE_FILE_MAX + 1);
     if (!bytes) { fclose(f); *err = yb_strdup(YC_T("core-image-too-large")); return NULL; }
-    size_t got = fread(bytes, 1, IMAGE_FILE_MAX + 1, f);
+    size_t got = fread(bytes, 1, YC_IMAGE_FILE_MAX + 1, f);
     fclose(f);
-    if (got > IMAGE_FILE_MAX) { free(bytes); *err = yb_strdup(YC_T("core-image-too-large")); return NULL; }
-    return image_blob(bytes, got, key.n, n, err);
+    if (got > YC_IMAGE_FILE_MAX) { free(bytes); *err = yb_strdup(YC_T("core-image-too-large")); return NULL; }
+    return yc_image_blob(bytes, got, key.n, n, err);
 }
 
 /* a picture's bytes (taken) decoded and shrunk to the side wanted: RK_IMAGE's and RK_NETIMAGE's blob */
-static char *image_blob(uint8_t *bytes, size_t got, int want, size_t *n, char **err) {
+char *yc_image_blob(uint8_t *bytes, size_t got, int want, size_t *n, char **err) {
     if (!yb_image_known(bytes, got)) { free(bytes); *err = yb_strdup(YC_T("core-image-unsupported")); return NULL; }
     yb_png_alloc a = { px_alloc, px_release, NULL };
     uint32_t w = 0, h = 0;
@@ -957,7 +977,7 @@ static char *image_blob(uint8_t *bytes, size_t got, int want, size_t *n, char **
     size_t len = 0;
     bool ok = yb_decode_image(bytes, got, &a, &w, &h, &px, &len);
     free(bytes);
-    if (!ok) { *err = yb_strdup(YC_T("core-image-too-large")); return NULL; }   /* broken, or past the decoder's limits */
+    if (!ok) { *err = yb_strdup(YC_T("core-image-broken")); return NULL; }   /* (or past the decoder's limits) */
     uint32_t side = want < 64 ? 64 : want > 2048 ? 2048 : (uint32_t)want, sw = w, sh = h;   /* B8: at most 16.7 MB of pixels */
     uint8_t *shrunk = yb_image_shrink(px, w, h, side, &sw, &sh);
     if (shrunk) { free(px); px = shrunk; } else { sw = w; sh = h; }
@@ -981,7 +1001,7 @@ static char *image_blob(uint8_t *bytes, size_t got, int want, size_t *n, char **
 char *yc_res_file(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)extra;
     const char *rel = key.path ? key.path : "";
-    if (!*rel || !safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
+    if (!*rel || !yc_safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
     char *path = yb_printf("%s/%s", root, rel);
     uv_fs_t req;
     if (uv_fs_stat(NULL, &req, path, NULL) != 0 || (req.statbuf.st_mode & S_IFMT) != S_IFREG) {
@@ -1033,8 +1053,10 @@ char *yc_res_file(const char *root, yc_rkey key, const char *extra, size_t *n, c
  * extra: the folder's threads, whose backups before 2026-11-26 were theirs */
 char *yc_res_backup(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)err;
+    const char *slow = getenv("YCODE_TEST_BACKUP_SLOW_MS");   /* tests: the answer comes after the document was put away */
+    if (slow) uv_sleep((unsigned)atoi(slow));
     char mark[9];
-    char *text = key.path && safe_rel(key.path) ? yc_backup_read(root, key.path, extra, FILE_PREVIEW_MAX * 4, mark) : NULL;
+    char *text = key.path && yc_safe_rel(key.path) ? yc_backup_read(root, key.path, extra, FILE_PREVIEW_MAX * 4, mark) : NULL;
     char *out = text ? yb_printf("%s\n%s", mark, text) : yb_strdup("");
     free(text);
     *n = strlen(out);
@@ -1047,7 +1069,7 @@ char *yc_res_backup(const char *root, yc_rkey key, const char *extra, size_t *n,
 char *yc_res_marks(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)extra;
     const char *rel = key.path ? key.path : "";
-    if (!*rel || !safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
+    if (!*rel || !yc_safe_rel(rel)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
     char *path = yb_printf("%s/%s", root, rel);
     size_t cur_len = 0;
     char *cur = yb_fs_read(path, FILE_PREVIEW_MAX, &cur_len);
@@ -1096,7 +1118,7 @@ char *yc_res_netimage(const char *root, yc_rkey key, const char *extra, size_t *
     size_t len = r.nbody;
     r.body = NULL;
     yb_net_reply_free(&r);
-    return image_blob((uint8_t *)out, len, key.n, n, err);
+    return yc_image_blob((uint8_t *)out, len, key.n, n, err);
 }
 
 /* ---- CMD_FETCH_FILE (batch 9, remote.md "用系统应用打开"): a file's bytes for a remote window, read on the IO lane ---- */
@@ -1127,7 +1149,7 @@ void yc_files_fetch(int64_t root, int seq, const char *rel) {
     const char *base = rel ? rel + strlen(rel) : "";
     while (rel && base > rel && base[-1] != '/' && base[-1] != '\\') base--;
     j->name = yb_strdup(*base ? base : "file");
-    if (!folder || !rel || !*rel || !safe_rel(rel)) { j->err = UV_EINVAL; fetch_done(j, false); return; }
+    if (!folder || !rel || !*rel || !yc_safe_rel(rel)) { j->err = UV_EINVAL; fetch_done(j, false); return; }
     j->path = yb_printf("%s/%s", folder, rel);
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = 0 }, fetch_work, fetch_done, j);
 }

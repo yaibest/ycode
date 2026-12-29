@@ -5,6 +5,7 @@
 #include "ui/ui_internal.h"
 #include "client/res.h"
 #include "proto/link.h"
+#include "proto/envname.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,8 +24,9 @@ static struct {
 } MP;
 
 static struct {
-    bool open, focus, http, editing;
-    char name[64], command[512], url[512], args[1024], env[2048], headers[2048];
+    bool open, focus, http, editing, wrong;
+    char name[64], command[512], url[512], args[1024];
+    kit_pair_list env, headers;
 } ED;
 
 static void decode(const ui_res *r) {
@@ -57,8 +59,10 @@ static void what_of(yyjson_val *o, char *out, size_t cap) {   /* "stdio · pytho
     yyjson_arr_foreach(a, i, n, x) if (k + 2 < cap) k += (size_t)yb_snprintf(out + k, cap - k, " %s", yyjson_get_str(x) ? yyjson_get_str(x) : "");
 }
 
+static void edit_clear(void) { kit_pairs_clear(&ED.env); kit_pairs_clear(&ED.headers); memset(&ED, 0, sizeof ED); }
+
 static void edit_open(yyjson_val *o) {
-    memset(&ED, 0, sizeof ED);
+    edit_clear();
     ED.open = ED.focus = true;
     if (!o) return;
     ED.editing = true;
@@ -70,23 +74,16 @@ static void edit_open(yyjson_val *o) {
     yyjson_val *x;
     size_t i, n, k = 0;
     yyjson_arr_foreach(yyjson_obj_get(o, "args"), i, n, x) k += (size_t)yb_snprintf(ED.args + k, sizeof ED.args - k, "%s%s", k ? " " : "", yyjson_get_str(x) ? yyjson_get_str(x) : "");
-    k = 0;   /* the names, their values masked: kept unless typed again */
-    yyjson_arr_foreach(yyjson_obj_get(o, "env"), i, n, x) k += (size_t)yb_snprintf(ED.env + k, sizeof ED.env - k, "%s=" MASK "\n", yyjson_get_str(x) ? yyjson_get_str(x) : "");
-    k = 0;
-    yyjson_arr_foreach(yyjson_obj_get(o, "headers"), i, n, x) k += (size_t)yb_snprintf(ED.headers + k, sizeof ED.headers - k, "%s: " MASK "\n", yyjson_get_str(x) ? yyjson_get_str(x) : "");
+    yyjson_arr_foreach(yyjson_obj_get(o, "env"), i, n, x) kit_pairs_add_kept(&ED.env, yyjson_get_str(x), "");   /* (their values are the core's) */
+    yyjson_arr_foreach(yyjson_obj_get(o, "headers"), i, n, x) kit_pairs_add_kept(&ED.headers, yyjson_get_str(x), "");
 }
 
-static void lines_into(yyjson_mut_doc *d, yyjson_mut_val *o, const char *key, const char *text, const char *sep) {
+static void pairs_into(yyjson_mut_doc *d, yyjson_mut_val *o, const char *key, const kit_pair_list *l) {
     yyjson_mut_val *m = yyjson_mut_obj(d);
-    size_t sl = strlen(sep);
-    for (const char *p = text; *p;) {
-        size_t n = strcspn(p, "\n");
-        char line[1200];
-        yb_snprintf(line, sizeof line, "%.*s", (int)n, p);
-        char *at = strstr(line, sep);
-        if (at && at > line) { *at = 0; yyjson_mut_obj_add(m, yyjson_mut_strcpy(d, line), yyjson_mut_strcpy(d, at + sl)); }
-        p += n;
-        if (*p) p++;
+    for (int i = 0; i < l->n; i++) {
+        const kit_pair *p = l->v[i];
+        const char *v = p->value + strspn(p->value, " ");   /* (a header typed "Name: value") */
+        if (p->name[0]) yyjson_mut_obj_add(m, yyjson_mut_strcpy(d, p->name), yyjson_mut_strcpy(d, kit_pair_kept(p) ? MASK : v));
     }
     yyjson_mut_obj_add_val(d, o, key, m);
 }
@@ -103,8 +100,8 @@ static void edit_save(void) {
     yb_snprintf(copy, sizeof copy, "%s", ED.args);
     for (char *tok = strtok(copy, " "); tok; tok = strtok(NULL, " ")) yyjson_mut_arr_add_strcpy(d, a, tok);
     yyjson_mut_obj_add_val(d, o, "args", a);
-    lines_into(d, o, "env", ED.env, "=");
-    lines_into(d, o, "headers", ED.headers, ": ");
+    pairs_into(d, o, "env", &ED.env);
+    pairs_into(d, o, "headers", &ED.headers);
     size_t n = 0;
     char *json = yyjson_mut_write(d, 0, &n);
     yyjson_mut_doc_free(d);
@@ -114,6 +111,8 @@ static void edit_save(void) {
     m->nblob = n;
     yc_core_send(m);
 }
+
+static bool header_secret(const char *name, const char *value) { return ui_pair_secret(name, value) && !strstr(value, "${"); }   /* ("Bearer ${X}") */
 
 void ui_mcp_dialog(cui_ctx *ui) {
     if (!ED.open) return;
@@ -129,21 +128,22 @@ void ui_mcp_dialog(cui_ctx *ui) {
             kit_text(ui, TR(mcp_url), .small = true, .tone = KIT_TONE_MUTED);
             kit_input(ui, "mcp-url", ED.url, sizeof ED.url, .framed = true, .placeholder = "https://…/mcp");
             kit_text(ui, TR(mcp_headers), .small = true, .tone = KIT_TONE_MUTED);
-            kit_textarea(ui, "mcp-headers", ED.headers, sizeof ED.headers, .framed = true, .height = 70, .placeholder = "Authorization: Bearer ${GITHUB_TOKEN}");
+            kit_pairs(ui, "mcp-headers", &ED.headers, .sep = ':', .hints = "Authorization: Bearer ${GITHUB_TOKEN}", .any_case = true, .valid = yc_env_name_ok, .secret = header_secret, .most = YC_MCP_PAIRS, .wrong = &ED.wrong);
         } else {
             kit_text(ui, TR(mcp_command), .small = true, .tone = KIT_TONE_MUTED);
             kit_input(ui, "mcp-command", ED.command, sizeof ED.command, .framed = true, .placeholder = "npx");
             kit_text(ui, TR(mcp_args), .small = true, .tone = KIT_TONE_MUTED);
             kit_input(ui, "mcp-args", ED.args, sizeof ED.args, .framed = true, .placeholder = "-y @modelcontextprotocol/server-filesystem .");
             kit_text(ui, TR(mcp_env), .small = true, .tone = KIT_TONE_MUTED);
-            kit_textarea(ui, "mcp-env", ED.env, sizeof ED.env, .framed = true, .height = 70, .placeholder = "TOKEN=${MY_TOKEN}");
+            kit_pairs(ui, "mcp-env", &ED.env, .hints = "TOKEN=${MY_TOKEN}", .valid = yc_env_name_ok, .secret = ui_pair_secret, .most = YC_MCP_PAIRS, .wrong = &ED.wrong);
         }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) ED.open = false;
-            bool can = ED.name[0] && (ED.http ? ED.url[0] != 0 : ED.command[0] != 0);
+            bool can = !ED.wrong && ED.name[0] && (ED.http ? ED.url[0] != 0 : ED.command[0] != 0);
             if ((kit_button(ui, "Save", TR(role_save), KIT_BUTTON_PRIMARY, can) || (f & CUI_SUBMITTED)) && can) { edit_save(); ED.open = false; }
         }
     }
+    if (!ED.open) edit_clear();   /* (a key typed is not left behind) */
 }
 
 static void library_rows(cui_ctx *ui, yyjson_val *arr) {
@@ -166,7 +166,8 @@ static void library_rows(cui_ctx *ui, yyjson_val *arr) {
                 yc_core_send(m);
             }
             if (kit_link(ui, "edit", TR(role_edit))) edit_open(o);
-            if (kit_link(ui, "delete", TR(role_delete))) {
+            if (kit_link(ui, "delete", TR(role_delete))) cui_popover_open(ui, "delete-ask");
+            if (kit_confirm(ui, "delete-ask", .title = TRS(mcp_delete_title, TS("name", name ? name : "?")), .description = TR(mcp_delete_desc), .action = TR(role_delete))) {
                 yc_msg *m = yc_msg_new(CMD_MCP);
                 m->i1 = YC_MCP_DELETE;
                 m->s1 = yb_strdup(name);
@@ -356,8 +357,13 @@ void ui_mcp_test_own_set(const char *cli, const char *name, bool on) {
     yc_core_send(m);
 }
 const char *ui_mcp_test_seen(const char *name) { return MP.doc ? yyjson_get_str(yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(MP.doc), "seen"), name), "status")) : NULL; }
+kit_pair_list *ui_mcp_test_form(const char *name, const char *url, bool *wrong) {
+    if (name) { ED.http = true; yb_snprintf(ED.name, sizeof ED.name, "%s", name); yb_snprintf(ED.url, sizeof ED.url, "%s", url); }
+    *wrong = ED.wrong;
+    return &ED.headers;
+}
 void ui_mcp_test_add_args(const char *name, const char *command, const char *args) {
-    memset(&ED, 0, sizeof ED);
+    edit_clear();
     yb_snprintf(ED.name, sizeof ED.name, "%s", name);
     yb_snprintf(ED.command, sizeof ED.command, "%s", command);
     yb_snprintf(ED.args, sizeof ED.args, "%s", args);
@@ -365,9 +371,9 @@ void ui_mcp_test_add_args(const char *name, const char *command, const char *arg
 }
 
 void ui_mcp_test_add(const char *name, const char *command, const char *env) {
-    memset(&ED, 0, sizeof ED);
+    edit_clear();
     yb_snprintf(ED.name, sizeof ED.name, "%s", name);
     yb_snprintf(ED.command, sizeof ED.command, "%s", command);
-    yb_snprintf(ED.env, sizeof ED.env, "%s", env);
+    kit_pairs_add_lines(&ED.env, env, '=');
     edit_save();
 }

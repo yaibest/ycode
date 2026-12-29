@@ -8,7 +8,7 @@
 
 | 已有 | 在哪 |
 |---|---|
-| `start_thread`：新会话、默认开工作树、深度 1、每个会话最多启动 8 个（`MCP_STARTS`） | `core/mcp/mcp.c`，[多 agent](../agent/multi-agent.md) G40 |
+| `start_thread`：新会话、默认开工作树、深度 1、每个会话最多启动 8 个（`MCP_STARTS`；2026-12-26 起是同时 8 个、你每说一次话再给 8 个） | `core/mcp/mcp.c`，[多 agent](../agent/multi-agent.md) G40 |
 | 权限继承并以发起者为上限；agent 之间不能互相批准 | G45，`mcp.c` 的 `child_choices` |
 | 完成时报告进发起者的队列并唤醒它，几条报告合并 | G41–G43，`core.c` 的 `yc_queue_report` |
 | 停止和删除传递给它启动的会话；同时运行的上限（默认 6） | G44、G46 |
@@ -174,7 +174,7 @@
 | `ROSTER_MAX` | 16 | 多出来的用 `list_roles` 查 |
 | `DRIVEN_TURNS_MAX` | 10 | `send_to_thread` 拒绝，主会话给提示 |
 | 点名免批准 | 每个被点名的角色每轮 1 次 | 再多的照旧问人 |
-| `MCP_STARTS`（已有） | 8 | 拒绝 |
+| `MCP_STARTS`（已有） | 同时 8 个；你上次说话以后 8 个 | 拒绝，写明是哪一条 |
 | `agents.startedAtOnce`（已有） | 6 | 排队（`cap_wait`） |
 | 深度（已有） | 1 | 被派出来的不能再派 |
 
