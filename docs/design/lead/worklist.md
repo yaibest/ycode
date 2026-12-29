@@ -276,6 +276,8 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 
 ### 检查
 
+> 12-29 起不做：跑什么由做事的会话定，见 [按成果记](outcomes.md) OC7。`hand_in` 也不做。下面留着当时的理由。
+
 那一轮结束以后，程序依次：
 
 1. 把清单分支和主分支的新提交带进它的分支。有冲突就交给它解，解完再来（MG2）。

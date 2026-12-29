@@ -69,6 +69,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | pi（`pi --mode rpc`）做原生驱动（12-11 定要做）；pi 没有审批，只做扩展对话框的显示和回答，不自带 TS 扩展 | 12-11 | [`agent/pi.md`](agent/pi.md) |
 | 项目 Dock：侧边 rail 和底部放大式 Dock，按会话状态做动画；rail 和底部不同时出现；A 里可选（默认关），工作台里必需，C 不支持；点图块进最早等你的会话，悬停列出等你和出错的会话；项目图标可从仓库固定路径自动找；快捷键 ⌘⌥1–9、⌘⌥0、⌘⌥↓ / Alt+ 同 | 12-09 | [`product/project-dock.md`](product/project-dock.md) |
 | Markdown 所见即所得：让“预览”可以编辑，光标和选区记在原文上，只露出光标碰到的元素的标记；不改代码编辑器，不做富文本模型；写作规则翻译自 Winc `ad6d8bf`（设计写成，待用户定三条） | 12-23 | [`editor/markdown-live.md`](editor/markdown-live.md) |
+| 测什么、怎么盯 CI 由 agent 定：它起后台任务，程序守着，结束了叫醒它；程序不照写死的命令检查（第 30 批 R5） | 12-29 | [`agent/tasks.md`](agent/tasks.md) |
 | YCode 自己的 MCP 工具在对话里写出动了哪个对象，点行就去：会话类在右侧面板打开；关系由 core 在执行时记进条目，按 CLI 给的调用编号对应，不从文字里猜；条目只存编号（第 25 批，做完） | 12-23 | [`agent/own-tools.md`](agent/own-tools.md) |
 | agent 建的工作树也归到会话：加 `create_worktree` 工具，别的办法建的从 `git worktree list` 发现；会话的主文件夹不变，工作树附带在上面；谁建的和谁清理分开记（第 25 批，做完；四条取舍按建议做） | 12-23 | [`worktree/agent-made.md`](worktree/agent-made.md) |
 | 项目组：一个产品由几个项目组成，是带成员名单的特殊项目，和空间是两样东西；主会话挑项目、定接口约定、直接派活，用户只看最终结果；看代码和查资料派“跑腿”的去做；每个项目记一份介绍；会话默认完全访问，介绍存在 ycode 里（设计写成；试验和真实仓库上的对比做完：派活不当默认；跑腿、项目介绍、项目组的数据和界面写完） | 12-23 | [`group/group.md`](group/group.md) |
@@ -116,6 +117,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`agent/auto-approve.md`](agent/auto-approve.md) | AA1–AA9 会话的“代为同意”：模式菜单里的开关、存法、判断、子会话、agy 的 auto 和完全访问 |
 | | [`agent/acp-meta.md`](agent/acp-meta.md) | AM1–AM8 ACP 的 `_meta`：语义开关加各家路径的映射表（升级原因、插话、追加系统提示、分叉） |
 | | [`agent/pi.md`](agent/pi.md) | PI1–PI12 pi 的 RPC 驱动：命令和事件的对应、用量、会话文件、权限（扩展对话框）、项目信任 |
+| | [`agent/tasks.md`](agent/tasks.md) | TK1–TK8 后台任务：agent 起、程序守着的命令（跑一次、隔一会儿看一次），结束了叫醒它（第 30 批 R5） |
 | | [`agent/own-tools.md`](agent/own-tools.md) | OT1–OT12 YCode 自己的工具：条目里记什么、调用和行的对应、每个工具的行和去处、右侧面板、派活卡片、审批卡片、手机（第 25 批） |
 | 工作树 | [`worktree/model-create.md`](worktree/model-create.md) | 数据模型、位置、创建 |
 | | [`worktree/delete-restore.md`](worktree/delete-restore.md) | 删除、丢失、恢复、启动时收拾 |
