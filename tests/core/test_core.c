@@ -390,14 +390,17 @@ static void stage(const char *dir) {   /* what those from here on need of the co
      * may have none, or the person's own), that says nothing if it is started */
     char bin[1100], path[1200];
     snprintf(bin, sizeof bin, "%s/bin", dir);
-    snprintf(path, sizeof path, "%s/claude", bin);
     CHECK(yb_fs_mkdirs(bin, YB_FS_SHARED, NULL));
-    FILE *f = fopen(path, "w");
-    CHECK(f != NULL);
-    if (f) { fputs("#!/bin/sh\nexit 1\n", f); fclose(f); }
-    uv_fs_t r;
-    uv_fs_chmod(NULL, &r, path, 0755, NULL);
-    uv_fs_req_cleanup(&r);
+    static const char *const stand_in[] = { "claude", "codex" };   /* (codex: the lists here give work to it) */
+    for (int i = 0; i < 2; i++) {
+        snprintf(path, sizeof path, "%s/%s", bin, stand_in[i]);
+        FILE *f = fopen(path, "w");
+        CHECK(f != NULL);
+        if (f) { fputs("#!/bin/sh\nexit 1\n", f); fclose(f); }
+        uv_fs_t r;
+        uv_fs_chmod(NULL, &r, path, 0755, NULL);
+        uv_fs_req_cleanup(&r);
+    }
     uv_os_setenv("YCODE_TEST_BIN", bin);
     yc_agents_load();   /* (which there are to be: none of the others is started) */
 }
@@ -461,6 +464,7 @@ static void test_leads(const char *dir) {
     CHECK(yc_lead_work_of(t, NULL) == lw && !yc_thread_can_dispatch(t) && yc_lead_goes_on(t));
     says(t, IT_USER, "do it"); says(t, IT_TEXT, "Looking."); says(t, IT_TEXT, "Done: it is fast now.");
     run_git(tree, "printf 'one\\ntwo\\n' > a.txt && printf 'x\\ny\\n' > 'new file.txt' && git add a.txt && git commit -qm two");
+    CHECK(WORK(YC_WORKCMD_LATER, 2, NULL) == YC_LEADNO_OK);   /* (or, on a busy computer, it is begun once #1 is held up, with an agent of its own that outlives this test) */
     yc_leads_start();
     t->ended_at = yb_now();
     t->last_end = YC_END_DONE;
