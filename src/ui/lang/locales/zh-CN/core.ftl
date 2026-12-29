@@ -114,6 +114,7 @@ core-mode-refused = Agent 没有切换权限模式，仍是原来的模式。{ $
 core-model-refused = Agent 没有切换模型，仍是原来的模型。{ $a }
 core-allow-once = 允许一次
 core-always-allow = 总是允许
+core-task-always = 这条命令总是允许
 core-allow-session = 在本次会话中允许
 core-reject = 拒绝
 core-no-formatter = 没有适用于这类文件的格式化工具

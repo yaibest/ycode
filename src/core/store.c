@@ -20,7 +20,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 49
+#define STORE_VERSION 50
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -566,8 +566,16 @@ static void migrate(void) {
         "CREATE TABLE IF NOT EXISTS told(thread_id INTEGER PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE, what TEXT NOT NULL)",
         "PRAGMA user_version = 49",
     };
-    if (user_version() < 49) migrate_to(49, to49, sizeof to49 / sizeof to49[0]);
-    assert(STORE_VERSION == 49 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 49 && !migrate_to(49, to49, sizeof to49 / sizeof to49[0])) return;
+    /* 50 (tasks.md TK5; storetask.c): the background tasks agents started that are not over; began 0: the person is still asked */
+    static const char *const to50[] = {
+        ("CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,"
+         " title TEXT NOT NULL, cmd TEXT NOT NULL, dir TEXT NOT NULL, every INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL DEFAULT 0,"
+         " began INTEGER NOT NULL DEFAULT 0, until INTEGER NOT NULL DEFAULT 0)"),
+        "PRAGMA user_version = 50",
+    };
+    if (user_version() < 50) migrate_to(50, to50, sizeof to50 / sizeof to50[0]);
+    assert(STORE_VERSION == 50 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its

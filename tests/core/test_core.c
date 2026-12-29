@@ -6,6 +6,7 @@
 #include "core/lanes.h"
 #include "core/git/gitops.h"
 #include "core/git/wttrees.h"
+#include "core/agent/tasks.h"
 #include "core/lead/leads.h"
 #include "core/group/group.h"
 #include "core/mcp/leadtool.h"
@@ -679,7 +680,9 @@ static void test_keeper(const char *dir) {
     CHECK(l && yc_lead_keeps(k) && !yc_lead_keeps(o) && !yc_lead_keeps(sent));
     CHECK(tools_are(k, "worklist set_work list_threads read_thread wait_thread send_to_thread list_roles stop_thread", "start_thread create_worktree tell_driver"));
     CHECK(tools_are(o, "worklist set_work start_thread create_worktree", "tell_driver") && tools_are(sent, "tell_driver start_thread", "worklist set_work"));
-    CHECK(tells(yc_mcp_tools(k), "\"judge\":", NULL) && tells(yc_mcp_tools(k), "anthropic/alwaysLoad", "\"project\":{\"type\":\"string\"") && tells(yc_mcp_tools(o), "\"add\":", "\"judge\":") && tells(yc_mcp_tools(o), "set_work", "alwaysLoad"));
+    CHECK(tells(yc_mcp_tools(k), "\"judge\":", NULL) && tells(yc_mcp_tools(k), "anthropic/alwaysLoad", "\"project\":{\"type\":\"string\"") && tells(yc_mcp_tools(o), "\"add\":", "\"judge\":") && tells(yc_mcp_tools(o), "set_work", NULL));
+    const char *all = yc_mcp_tools(o);   /* (of what another conversation has, only start_task is always listed whole) */
+    CHECK(strstr(all, "alwaysLoad") > strstr(all, "\"name\":\"start_task\"") && tools_are(k, "start_task check_task", "") && tools_are(sent, "start_task check_task", ""));
     CHECK(tells(yc_mcp_instructions(k), "set_work's who", "create_worktree") && tells(yc_mcp_instructions(o), "start_thread's role", "set_work"));
     CHECK(tells(yc_mcp_instructions(k), "send it out with look_into", "about to change") && tells(yc_mcp_instructions(o), "Read for yourself what you are about to change.", NULL));   /* (it changes nothing itself) */
     CHECK(tool_says(sent, "set_work", "{\"add\":[{\"title\":\"a\",\"done\":\"b\"}]}", true, "This project's list of work is not for this conversation", NULL));
@@ -848,7 +851,7 @@ static void test_keeper(const char *dir) {
     if (g) {
         yc_thread *gk = a_thread(g->id, "the shop"), *go = a_thread(g->id, "beside it");
         CHECK(lead_cmd(CMD_LEAD, g->id, YC_LEADCMD_KEEPER, 0, gk->id, NULL) == YC_LEADNO_OK);
-        CHECK(tools_are(gk, "worklist set_work list_projects", "start_thread create_worktree") && tells(yc_mcp_tools(gk), "\"required\":[\"title\",\"done\",\"project\"]", NULL) && tells(yc_mcp_tools(go), "\"required\":[\"title\",\"done\",\"project\"]", "judge"));
+        CHECK(tools_are(gk, "worklist set_work list_projects", "start_thread create_worktree") && tells(yc_mcp_tools(gk), "\"required\":[\"title\",\"done\",\"project\"]", NULL) && tells(yc_mcp_tools(go), "\"required\":[\"title\",\"done\",\"project\"]", "\"judge\""));
         CHECK(tool_says(gk, "set_work", "{\"add\":[{\"title\":\"A\",\"done\":\"x\"}]}", true, "Nothing was changed:\n- add 1: ", "project"));
         CHECK(tool_says(gk, "set_work", "{\"add\":[{\"title\":\"A\",\"done\":\"x\",\"project\":\"api\"}]}", false, "#9 added: nobody asked", "[api]"));
         CHECK(tells(yc_group_brief(gk), "## Across members", "## Working") && tells(yc_group_brief(go), "## Working", "## Across members"));
@@ -1329,7 +1332,23 @@ static void test_uncommitted(const char *dir) {
     /* its turn ends with files changed: committed for it, with the message it wrote, which is no part of its account */
     yc_thread *t = does_one(l, k, &keeps_it, "blue", root, tree, "ycode/blue");
     run_git(tree, "echo blue >> a.txt && echo new > b.txt");
+    /* (a task it started that goes on: it is not done with it, however long that takes; docs/design/agent/tasks.md TK7) */
+    char *no = NULL;
+    yb_replace(&t->config_json, "[{\"id\":\"mode\",\"category\":\"mode\",\"currentValue\":\"bypassPermissions\"}]");
+    yc_queues_init(&CORE.loop);   /* (its end is a report) */
+    yc_tasks_go();
+    yc_task *task = yc_task_start(t, "the tests", "sleep 60", 0, 5, &no);
+    CHECK(task && yc_tasks_on(t));
+    if (task) yc_task_heard(task, false);   /* (its call has been answered) */
     ends(t, "It is blue.\n\nCommit message:\n\nMake it blue\n\nIt was one before.");
+    t->ended_at = yb_now() - 3600;
+    for (const double end = yb_now() + 1.5; yb_now() < end; uv_sleep(5)) uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    CHECK(lw->state == YC_WORK_DOING && yc_tasks_on(t) && !lw->report);
+    if (task) yc_task_stop(task, false);   /* (it is told how it ended, and says its last word then) */
+    CHECK(loop_until(was_given) && strstr(given, "was stopped by the person") && lw->state == YC_WORK_DOING);
+    ends(t, "It is blue.\n\nCommit message:\n\nMake it blue\n\nIt was one before.");
+    yc_queues_close();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
     CHECK(loop_until(w_whole) && !given && says_git(tree, "log -1 --format=%an/%B", "t/Make it blue\n\nIt was one before.") && says_git(tree, "status --porcelain", "") && says_git(tree, "show --name-only --format= HEAD", "a.txt\nb.txt"));
     CHECK(lw->report && !strcmp(lw->report, "It is blue.") && lw->begun && strlen(lw->begun) == 40 && log_has(YC_WL_URGED, YC_BY_APP, 0) && log_has(YC_WL_BACK, YC_BY_WORKER, 1) && !strcmp(lw->files, "a.txt +1 -0\nb.txt +1 -0"));
     CHECK(k->nqueue == 1 && strstr(k->queue[0].text, "Commits: 1. Files changed and not committed: 0.") && strstr(k->queue[0].text, " one\n+blue\n") && !strstr(k->queue[0].text, "Commit message") && !strstr(k->queue[0].text, "hooks"));
@@ -2457,6 +2476,14 @@ static void test_stopped(const char *dir) {
     yc_store_close();
 }
 
+/* the background tasks (test_tasks.c) */
+void test_tasks(const char *dir, int *checks, int *failed);
+static void with_tasks(const char *dir) {
+    stage(dir);
+    start_over();
+    test_tasks(dir, &checks, &failed);
+}
+
 int main(void) {
     char tpl[1024], dir[1024];
     size_t n = sizeof tpl - 32;
@@ -2471,7 +2498,7 @@ int main(void) {
     const char *only = getenv("YCODE_CORE_ONLY");   /* the names of those to be run, all without it */
     static const struct { const char *name; void (*run)(const char *dir); } EACH[] = {
         { "output", test_tool_output }, { "spaces", test_spaces }, { "picture", test_picture }, { "lanes", test_lanes }, { "unload", test_unload }, { "leads", test_leads }, { "keeper", test_keeper },
-        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose }, { "room", test_room },
+        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose }, { "room", test_room }, { "tasks", with_tasks },
     };
     for (size_t i = 0; i < sizeof EACH / sizeof *EACH; i++)   /* (the lanes always: the loop of the others is made there) */
         if (!only || strstr(only, EACH[i].name) || EACH[i].run == test_lanes) EACH[i].run(dir);

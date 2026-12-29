@@ -3,6 +3,7 @@
  * marks its project; at the end of the loop's turn (a uv_check) each marked project is counted again, its threads walked
  * once, and sent only when something it says changed. */
 #include "core/core_internal.h"
+#include "core/agent/tasks.h"
 #include "core/lead/leads.h"
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +11,7 @@
 static uv_check_t check;
 static bool any_dirty;
 
-static bool running(const yc_thread *t) { return t->status == TH_RUNNING || t->status == TH_STARTING || (t->bg && *t->bg); }
+static bool running(const yc_thread *t) { return t->status == TH_RUNNING || t->status == TH_STARTING || (t->bg && *t->bg) || yc_tasks_on(t); }
 
 /* a thread of the person's own list: not a sub-agent's conversation, not one another thread drives */
 static bool counted(const yc_thread *t) { return !t->parent && !t->driven; }

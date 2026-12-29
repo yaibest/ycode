@@ -1042,6 +1042,24 @@ static void runs(void) {
     char *s = yc_work_ran(many, 20);
     CHECK(strstr(s, "  (8 before these)\n") && strlen(s) < 12 * 220 + 200);
     free(s);
+    /* what ycode kept running for it (agent/tasks.h): told in a message that is no new turn; not what began before the last change; over at once: the call's row */
+#define ENDS(how, since) "{\"kind\":\"ended\",\"cmd\":\"make all\\n-j\",\"since\":" #since ",\"end\":\"" how "\"}"
+#define AFTER "What it ran after it last changed a file, as ycode saw it, whatever its account says:\n"
+    yc_item tk[] = { IT(IT_USER, "do it", NULL, 0), IT(IT_TOOL, "edit", "a.c", TS_DONE), IT(IT_TOOL, "other", "mcp__ycode__start_task", TS_DONE), IT(IT_USER, "over", NULL, 0), IT(IT_TEXT, "Done.", NULL, 0), IT(IT_USER, "more", NULL, 0) };
+    for (int i = 0; i < 6; i++) tk[i].seq = i + 1;
+    tk[3].input = "[" ENDS("done", 2) "," ENDS("error", 1) "," ENDS("late", 3) "," ENDS("stopped", 3) "]";
+    CHECK(ran(tk, 5, AFTER "  ok: make all -j\n  FAILED: make all -j\n"));
+    CHECK(ran(tk, 6, "ycode saw it run nothing that could show that it works.\n"));   /* (a new turn: judged already) */
+    tk[3].input = "[" ENDS("done", 2) ",{\"kind\":\"more\"}]";   /* with something else: that begins a turn, and it counts still */
+    CHECK(ran(tk, 5, "What it ran, as ycode saw it, whatever its account says:\n  ok: make all -j\n"));
+    tk[2].input = "{\"command\":\"make quick\"}";
+    tk[2].detail = "{\"own\":{\"t\":\"start_task\",\"end\":\"error\"}}";
+    CHECK(ran(tk, 3, AFTER "  FAILED: make quick\n"));
+    tk[2].detail = "{\"own\":{\"t\":\"start_task\",\"end\":\"late\"}}";
+    tk[3].input = "[{\"kind\":\"ended\"";   /* not whole */
+    CHECK(ran(tk, 3, "ycode saw it run nothing after it last changed a file.\n") && ran(tk, 5, "ycode saw it run nothing that could show that it works.\n"));
+#undef AFTER
+#undef ENDS
 #undef IT
 }
 

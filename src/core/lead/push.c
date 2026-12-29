@@ -8,6 +8,7 @@
 #include "core/agent/errand.h"
 #include "core/agent/intro.h"
 #include "core/agent/roles.h"
+#include "core/agent/tasks.h"
 #include "core/git/gitops.h"
 #include "core/group/group.h"
 #include "core/lanes.h"
@@ -45,7 +46,8 @@ bool yc_lead_still(const yc_thread *t) {
     return !runs(t) && (!t->turn_open || t->interrupted) && !t->wt_wait && !t->cap_wait && !t->prompt_waiting && !t->asking && !t->deferred && (!t->nqueue || t->queue_held);
 }
 
-static bool behind(const yc_thread *t, double now) {   /* a sub-agent of its, or a command in the background, goes on (only so long: an agent may leave a server running) */
+static bool behind(const yc_thread *t, double now) {   /* a task of its that the core keeps (its deadline ends it, and it tells then); a sub-agent of its, or a command in the background, goes on (only so long: an agent may leave a server running) */
+    if (yc_tasks_on(t)) return true;
     bool any = t->bg != NULL;
     for (int i = 0; i < t->nsubs; i++) any |= !t->subs[i].ended_ms;
     return any && !(t->ended_at > 0 && now - t->ended_at > YC_LEAD_BG_SECS);

@@ -55,6 +55,7 @@ int yc_cards_read(const char *input, size_t n, size_t text_len, yc_card_view *ou
         field(c->end, sizeof c->end, yyjson_obj_get(o, "end"));
         field(c->worktree, sizeof c->worktree, yyjson_obj_get(o, "worktree"));
         field(c->branch, sizeof c->branch, yyjson_obj_get(o, "branch"));
+        field(c->cmd, sizeof c->cmd, yyjson_obj_get(o, "cmd"));
         c->secs = num(o, "secs");
         c->used = num(o, "used");
         c->size = num(o, "size");

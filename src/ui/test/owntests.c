@@ -3,6 +3,7 @@
  * (OWNREAL: a real one, asked for by hand). */
 #include "ui/ui_internal.h"
 #include "ui/test/selftest.h"
+#include "client/msgcard.h"
 #include "client/owntool.h"
 #include "client/res.h"
 #include "base/util.h"
@@ -529,9 +530,257 @@ static bool ask_test(ui_thread *t) {
     return true;
 }
 
+/* TASKS (docs/design/agent/tasks.md): a background task a mock Claude starts. Its request, with all of the command; allowed for good, it
+ * goes on when the turn ends (its row over the composer, opened: the command, what it printed so far); its end wakes the conversation,
+ * with a card; the same command is not asked about again; one stopped from its row. The last is left looking for a file when the window
+ * goes: TASKS=2, after the app was started again, sees it go on and come true (tests/run.sh makes the file) */
+#define THE_TESTS "echo begun; sleep 3; echo; echo '12 passed'"
+#define A_TASK(command, title, more) "{\"tool\":\"start_task\",\"args\":{\"command\":\"" command "\",\"title\":\"" title "\"" more "}}"
+
+static const yc_card_view *card_ended(const ui_thread *w, int nth) {   /* the nth message that says a task is over */
+    static yc_card_view c[YC_CARDS_MAX];
+    for (int i = 0; w && i < w->nitems; i++) {
+        const ui_item *it = &w->items[i];
+        if (it->kind == IT_USER && it->input && it->text.p && yc_cards_read(it->input, strlen(it->input), it->text.len, c, YC_CARDS_MAX) && !strcmp(c[0].kind, "ended") && !nth--) return c;
+    }
+    return NULL;
+}
+static bool allow(ui_thread *w, const char *id) {
+    ui_ask_option o[UI_ASK_OPTIONS];
+    const int n = ui_ask_options(w, o, UI_ASK_OPTIONS);
+    for (int i = 0; i < n; i++) if (!strcmp(o[i].id, id)) { ui_ask_answer(w, o[i].id); return true; }
+    return false;
+}
+static bool settled(const ui_thread *w) { return w && !ui_thread_busy(w) && !w->ask_seq; }
+
+static bool tasks_again(void) {   /* TASKS=2 */
+    static double at;
+    static int phase;
+    ui_thread *w = NULL;
+    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->title && strstr(M.threads[i]->title, "ycode ops: tasks.json")) w = M.threads[i];
+    if (!phase) { at = yb_now(); phase = 1; }
+    if (phase == 1) {
+        if (STILL_WAITING(!w, at, 10)) return true;
+        if (w) ui_select_thread(w->id);
+        phase = 2; at = yb_now();
+    }
+    if (phase == 2) {
+        if (STILL_WAITING(!w || !settled(w) || !card_ended(w, 3), at, 40)) return true;
+        selftest_shot("tasks-again");
+        phase = 3;
+    }
+    if (selftest_shooting()) return true;
+    const yc_card_view *c = card_ended(w, 3);
+    fprintf(stderr, "selftest: tasksagain true=%d left=%d\n", c && !strcmp(c->title, "the deploy") && !strcmp(c->end, "done"), w && w->bg && *w->bg);
+    if (w) ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 0, 0);   /* (a next new conversation has the agent of the last) */
+    selftest_done("YCODE_SELFTEST_TASKS");
+    return true;
+}
+
+static bool tasks_test(ui_thread *t) {
+    static int phase, asked, always, row, running, detail, woken, card, unasked, ran, stopped, looks, fits;
+    static int64_t th, was;
+    static double at;
+    static char id[48];
+    if (atoi(getenv("YCODE_SELFTEST_TASKS")) == 2) return tasks_again();
+    ui_thread *w = th > 0 ? model_thread(th) : NULL;
+    switch (phase) {
+    case 0:
+        if (!t) return true;
+        was = t->id;
+        start_with(t, "mock-claude", "ycode ops: tasks.json [" A_TASK(THE_TESTS, "the tests", ",\"minutes\":10") "]");
+        at = yb_now(); phase = 1; break;
+    case 1:
+        if (STILL_WAITING(!t || t->id == was, at, 10)) return true;
+        th = t ? t->id : 0; at = yb_now(); phase = 2; break;
+    case 2: {   /* asked: the command whole, the time it may take */
+        if (STILL_WAITING(!w || !w->ask_seq, at, 20)) return true;
+        static double came;
+        if (came <= 0) came = yb_now();
+        if (yb_now() - came < 0.6) return true;
+        const char *drew;
+        char title[300];
+        ui_ask_title(w, title, sizeof title);
+        ui_own_ask_test(&drew);
+        asked = !strcmp(title, "Run a command in the background: the tests") && strstr(drew, "At most=10 min|") && strstr(drew, "Command=" THE_TESTS "|") && !ui_ask_whole(w);
+        if (!asked) fprintf(stderr, "selftest: tasks asked \"%s\" %s\n", title, drew);
+        cui_rect a, b, c;
+        ui_chat_test_card_fit(&a, &b, &c);
+        fits = a.h > 0 && a.y >= b.y - 1 && a.y + a.h <= b.y + b.h + 1;
+        selftest_shot("tasks-ask");
+        phase = 3; break;
+    }
+    case 3:
+        if (selftest_shooting()) return true;
+        always = allow(w, "always");
+        at = yb_now(); phase = 4; break;
+    case 4: {   /* it goes on, the turn does not */
+        if (STILL_WAITING(!settled(w) || !w->bg || !*w->bg, at, 20)) return true;
+        const ui_item *r = own_row(w, YC_OWN_TASK, 0);
+        row = r && strstr(ui_chat_test_phrase(r), "Put in the background: the tests") != NULL;
+        if (!row) fprintf(stderr, "selftest: tasks row \"%s\"\n", r ? ui_chat_test_phrase(r) : "-");
+        yb_snprintf(id, sizeof id, "%.*s", w && w->bg ? (int)strcspn(w->bg, "\t\n") : 0, w && w->bg ? w->bg : "");
+        running = !strncmp(id, "yc:", 3);
+        w->tray_open = true;
+        ui_chat_test_bg_open(th, id);
+        at = yb_now(); phase = 5; break;
+    }
+    case 5:
+        if (STILL_WAITING(ui_chat_test_bg_output() < 5 || yb_now() - at < 0.6, at, 4)) return true;
+        detail = !strcmp(ui_chat_test_bg_command_text(), "$ " THE_TESTS) && ui_chat_test_bg_output() >= 5;
+        selftest_shot("tasks-running");
+        at = yb_now(); phase = 6; break;
+    case 6: {   /* over: a message of its own, a turn for it */
+        const yc_card_view *c = card_ended(w, 0);
+        if (STILL_WAITING(!c || !settled(w) || w->turn_count < 2 || (w->bg && *w->bg), at, 20)) return true;   /* (it comes a moment before its turn) */
+        woken = c && w->turn_count >= 2 && !(w->bg && *w->bg);
+        card = c && !strcmp(c->title, "the tests") && !strcmp(c->end, "done") && c->secs >= 3 && !strcmp(c->cmd, THE_TESTS) && c->body_len;
+        ui_chat_test_scroll(1e6f);
+        at = yb_now(); phase = 7; break;
+    }
+    case 7:
+        if (yb_now() - at < 0.6) return true;
+        selftest_shot("tasks-ended");
+        phase = 8; break;
+    case 8:   /* the same command: not asked; then one that is asked, once */
+        if (selftest_shooting()) return true;
+        ui_cmd(CMD_PROMPT, 0, th, "ycode ops: tasks.json [" A_TASK(THE_TESTS, "the tests again", "") "," A_TASK("sleep 60", "a long one", "") "]", NULL, 0, 0);
+        at = yb_now(); phase = 9; break;
+    case 9:
+        if (STILL_WAITING(!w->ask_seq, at, 20)) return true;
+        unasked = own_row(w, YC_OWN_TASK, 1) && w->ask_detail && strstr(w->ask_detail, "sleep 60");
+        allow(w, "allow");
+        at = yb_now(); phase = 10; break;
+    case 10: {
+        if (STILL_WAITING(!card_ended(w, 1) || !settled(w), at, 20)) return true;
+        ran = card_ended(w, 1) && w->bg && strstr(w->bg, "a long one") && !strstr(w->bg, "the tests");
+        yb_snprintf(id, sizeof id, "%.*s", w->bg ? (int)strcspn(w->bg, "\t\n") : 0, w->bg ? w->bg : "");
+        ui_cmd(CMD_BG_STOP, 0, th, id, NULL, 0, 0);
+        at = yb_now(); phase = 11; break;
+    }
+    case 11: {   /* (its agent is told that the person did) */
+        const yc_card_view *c = card_ended(w, 2);
+        if (STILL_WAITING(!c || !settled(w), at, 20)) return true;
+        stopped = c && !strcmp(c->title, "a long one") && !strcmp(c->end, "stopped");
+        ui_chat_test_scroll(1e6f);
+        char *ops = yb_printf("ycode ops: tasks.json [" A_TASK("test -f '%s/over' && echo live", "the deploy", ",\"every_seconds\":15") ",{\"tool\":\"check_task\",\"args\":{}}]", getenv("YCODE_DATA_DIR"));
+        ui_cmd(CMD_PROMPT, 0, th, ops, NULL, 0, 0);
+        free(ops);
+        at = yb_now(); phase = 12; break;
+    }
+    case 12:
+        if (STILL_WAITING(!w->ask_seq, at, 20)) return true;
+        allow(w, "allow");
+        at = yb_now(); phase = 13; break;
+    case 13: {
+        const ui_item *r = own_row(w, YC_OWN_TASK_CHECK, 0);
+        if (STILL_WAITING(!settled(w) || !r, at, 20)) return true;
+        looks = r && r->output && strstr(r->output, "the deploy\t") && w->bg && strstr(w->bg, "\tlook\tthe deploy\t");
+        if (!looks) fprintf(stderr, "selftest: tasks list %s / %s\n", r && r->output ? r->output : "-", w->bg ? w->bg : "-");
+        w->tray_open = true;
+        ui_chat_test_scroll(1e6f);
+        at = yb_now(); phase = 14; break;
+    }
+    case 14:
+        if (yb_now() - at < 0.8) return true;
+        selftest_shot("tasks-looks");
+        phase = 15; break;
+    default:
+        if (selftest_shooting()) return true;
+        fprintf(stderr, "selftest: tasks asked=%d fits=%d always=%d row=%d running=%d detail=%d woken=%d card=%d unasked=%d ran=%d stopped=%d looks=%d\n", asked, fits, always, row, running, detail, woken, card, unasked, ran, stopped, looks);
+        selftest_done("YCODE_SELFTEST_TASKS");
+    }
+    return true;
+}
+
+/* TASKREAL (by hand: two or three turns of a real agent, YCODE_AGENT, at its cheapest; tests/run.sh does not run it): the person's words
+ * name no tool. =tests: a test suite that takes over a minute; =ci: a deploy to wait for; =long: the same, said to take 20 minutes; =quick: a command of a second, which
+ * is no task; =told: the first, the tool named.
+ * YCODE_TASKREAL_MODE: the conversation's permission mode (default: the widest). Which way it went is said, not judged */
+static bool taskreal_test(ui_thread *t) {
+    static int phase, answered, asks, slept;
+    static int64_t th;
+    static double at;
+    const char *kind = getenv("YCODE_SELFTEST_TASKREAL");
+    const bool tests = !strcmp(kind, "tests"), ci = !strcmp(kind, "ci");
+    ui_thread *w = th > 0 ? model_thread(th) : NULL;
+    if (w && w->ask_seq && w->ask_options && w->ask_seq != answered) {
+        char title[300];
+        ui_ask_title(w, title, sizeof title);
+        fprintf(stderr, "selftest: taskreal asked [%s]\n", title);
+        asks++;
+        yc_msg *m = yc_msg_new(CMD_PERMISSION);
+        m->thread = w->id; m->seq = w->ask_seq; m->s1 = selftest_pick_allow(w->ask_options);
+        yc_core_send(m);
+        answered = w->ask_seq;
+    }
+    switch (phase) {
+    case 0: {
+        if (!t) return true;
+        char path[1200];
+        const char *root = model_project(t->project)->path;
+        static const char SUITE[] = "#!/bin/sh\n# the whole test suite: about 75 s\nfor i in 1 2 3 4 5; do sleep 15; echo \"group $i ok\"; done\necho '41 passed, 1 failed: test_wrap (tests/wrap.c:12)'\nexit 1\n",
+                          DEPLOY[] = "#!/bin/sh\n# prints how the deploy of the last push stands: running, live or failed\nf=.deploy-began\n[ -f $f ] || date +%s > $f\n[ $(($(date +%s) - $(cat $f))) -lt 50 ] && echo running || echo live\n",
+                          QUICK[] = "#!/bin/sh\nsleep 1\necho 'lint: 0 warnings'\n";
+        yb_snprintf(path, sizeof path, "%s/run-tests.sh", root); yb_fs_write_atomic(path, SUITE, sizeof SUITE - 1, YB_FS_SHARED, NULL);
+        yb_snprintf(path, sizeof path, "%s/deploy-status.sh", root); yb_fs_write_atomic(path, DEPLOY, sizeof DEPLOY - 1, YB_FS_SHARED, NULL);
+        yb_snprintf(path, sizeof path, "%s/lint.sh", root); yb_fs_write_atomic(path, QUICK, sizeof QUICK - 1, YB_FS_SHARED, NULL);
+        M.diff_open = false;
+        M.select_next_new = t->project;
+        yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+        m->project = t->project;
+        m->s1 = yb_strdup(getenv("YCODE_AGENT"));
+        m->s2 = yb_strdup(tests ? "Run the whole test suite with `sh run-tests.sh` (it takes over a minute) and tell me which test fails. Change nothing."
+                        : !strcmp(kind, "long") ? "I have just pushed. `sh deploy-status.sh` prints how the deploy stands (running, live or failed); it usually takes about 20 minutes. Tell me when it is live."
+                        : !strcmp(kind, "told") ? "Run the whole test suite with `sh run-tests.sh` as a background task (ycode's start_task), so that you need not wait for it, and tell me then which test fails. Change nothing."
+                        : ci ? "I have just pushed. `sh deploy-status.sh` prints how the deploy stands (running, live or failed). Tell me when it is live." : "Run `sh lint.sh` and tell me what it says.");
+        char *o = selftest_real_options();
+        const char *mode = getenv("YCODE_TASKREAL_MODE"), *codex = strstr(m->s1, "codex");
+        if (!mode) mode = codex ? "full-access" : "bypassPermissions";
+        o[strlen(o) - 1] = 0;
+        m->s4 = yb_printf("%s,\"mode\":\"%s\"}", o, mode);
+        free(o);
+        yc_core_send(m);
+        th = -t->id; at = yb_now(); phase = 1; break;
+    }
+    case 1:
+        if (STILL_WAITING(!t || t->id == -th, at, 15)) return true;
+        th = t ? t->id : 0; at = yb_now(); phase = 2; break;
+    case 2: {   /* its first turn, then what it waits for, then the turn that wakes it */
+        const bool goes = w && w->bg && *w->bg;
+        static double still;
+        if (!w || ui_thread_busy(w) || w->turns < 1 || goes || w->ask_seq) still = yb_now();
+        slept |= w && !ui_thread_busy(w) && goes;
+        if (STILL_WAITING(yb_now() - still < 4, at, 240)) return true;
+        int own = 0, checks = 0, shell = 0, other = 0;
+        const char *said_last = "";
+        for (int i = 0; w && i < w->nitems; i++) {
+            const ui_item *it = &w->items[i];
+            if (it->kind == IT_TOOL) {
+                own += it->own == YC_OWN_TASK; checks += it->own == YC_OWN_TASK_CHECK;
+                shell += it->input && (strstr(it->input, "\"run_in_background\":true") || strstr(it->input, "\"run_in_background\": true"));
+                other += !it->own;
+                fprintf(stderr, "selftest: taskreal row [%.60s] says [%.140s] input=[%.300s]\n", it->title ? it->title : "", ui_chat_test_phrase(it), it->input ? it->input : "");
+            }
+            if (it->kind == IT_TEXT && it->text.p) said_last = it->text.p;
+        }
+        fprintf(stderr, "selftest: taskreal %s %s own=%d checks=%d itsshell=%d other=%d asks=%d slept=%d turns=%d ended=%d secs=%.0f said=[%.300s]\n", getenv("YCODE_AGENT"), kind, own, checks, shell, other, asks, slept,
+                w ? w->turns : 0, card_ended(w, 0) != NULL, yb_now() - at, said_last);
+        selftest_shot("taskreal");
+        phase = 3; break;
+    }
+    default:
+        if (selftest_shooting()) return true;
+        selftest_done("YCODE_SELFTEST_TASKREAL");
+    }
+    return true;
+}
+
 bool selftest_own(void) {
     ui_thread *t = model_thread(M.selected);
     if (getenv("YCODE_SELFTEST_OWNASK")) return ask_test(t);
+    if (getenv("YCODE_SELFTEST_TASKS")) return tasks_test(t);
+    if (getenv("YCODE_SELFTEST_TASKREAL")) return taskreal_test(t);
     if (getenv("YCODE_SELFTEST_OWNMANY")) return many_test(t);
     if (getenv("YCODE_SELFTEST_OWNSTARTS")) return starts_test(t);
     if (getenv("YCODE_SELFTEST_OWNREAL")) return real_test(t);

@@ -26,6 +26,7 @@ static const char *const KIND[YC_OWN_COUNT] = {
     [YC_OWN_STOP] = "chat-own-ask-stop", [YC_OWN_TELL] = "chat-own-ask-tell", [YC_OWN_THREADS] = "chat-own-ask-threads", [YC_OWN_ROLES] = "chat-own-ask-roles",
     [YC_OWN_PROJECTS] = "chat-own-ask-projects", [YC_OWN_SEARCH] = "chat-own-ask-search", [YC_OWN_WORKTREE] = "chat-own-ask-worktree", [YC_OWN_LOOK] = "chat-own-ask-look",
     [YC_OWN_WORKLIST] = "chat-own-ask-worklist", [YC_OWN_SET_WORK] = "chat-own-ask-work", [YC_OWN_STEPS] = "chat-own-ask-steps",
+    [YC_OWN_TASK] = "chat-own-ask-run", [YC_OWN_TASK_CHECK] = "chat-own-ask-tasks",
 };
 
 static const char *str(yyjson_val *o, const char *k) { const char *s = yyjson_get_str(yyjson_obj_get(o, k)); return s ? s : ""; }
@@ -44,14 +45,14 @@ void yc_own_ask_short_of(const yc_own_asked *a, yc_own_ask_short *s) {
     s->kind = KIND[a->tool] ? KIND[a->tool] : "chat-own-ask-other";
     s->tool = yc_own_name(a->tool);
     s->thread = thread_id(yyjson_obj_get(a->args, "thread_id"));
-    const char *said = a->tool == YC_OWN_LOOK ? question(yyjson_arr_get_first(yyjson_obj_get(a->args, "tasks"))) : a->tool == YC_OWN_START ? str(a->args, "task") : a->tool == YC_OWN_SEARCH ? str(a->args, "query") : a->tool == YC_OWN_SET_WORK ? str(yyjson_arr_get_first(yyjson_obj_get(a->args, "add")), "title") : a->tool == YC_OWN_WORKTREE || !s->thread ? str(a->args, "name") : "";
+    const char *said = a->tool == YC_OWN_LOOK ? question(yyjson_arr_get_first(yyjson_obj_get(a->args, "tasks"))) : a->tool == YC_OWN_START ? str(a->args, "task") : a->tool == YC_OWN_TASK ? str(a->args, "title") : a->tool == YC_OWN_SEARCH ? str(a->args, "query") : a->tool == YC_OWN_SET_WORK ? str(yyjson_arr_get_first(yyjson_obj_get(a->args, "add")), "title") : a->tool == YC_OWN_WORKTREE || !s->thread ? str(a->args, "name") : "";
     said += strspn(said, " \n\r\t");
     size_t n = strcspn(said, "\r\n");
     if (!s->thread) yb_snprintf(s->what, sizeof s->what, "%.*s", (int)(n < sizeof s->what ? n : sizeof s->what), said);
 }
 
 bool yc_own_ask_plain(int tool) {
-    return tool == YC_OWN_READ || tool == YC_OWN_WAIT || tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS || tool == YC_OWN_SEARCH || tool == YC_OWN_STOP || tool == YC_OWN_AUTOS || tool == YC_OWN_WORKLIST || tool == YC_OWN_STEPS;
+    return tool == YC_OWN_READ || tool == YC_OWN_WAIT || tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS || tool == YC_OWN_SEARCH || tool == YC_OWN_STOP || tool == YC_OWN_AUTOS || tool == YC_OWN_WORKLIST || tool == YC_OWN_STEPS || tool == YC_OWN_TASK_CHECK;
 }
 
 /* ---- the rows ---- */
@@ -142,6 +143,19 @@ static void put_looks(yc_own_ask_rows *b, yyjson_val *tasks, const yc_own_ask_kn
     }
 }
 
+/* start_task: what it is, how often it is looked at and how long it may take, in words; its command whole (put_args) */
+static void put_task(yc_own_ask_rows *b, yyjson_val *a) {
+    static const char *const keys[][3] = { { "every_seconds", "chat-own-ask-every", "chat-own-ask-seconds" }, { "minutes", "chat-own-ask-limit", "chat-own-ask-minutes" } };
+    if (plain_str(yyjson_obj_get(a, "title"))) put(b, "chat-own-ask-what", str(a, "title"));
+    for (int i = 0; i < 2; i++) {
+        yyjson_val *v = yyjson_obj_get(a, keys[i][0]);
+        if (!yyjson_is_uint(v)) continue;
+        char num[24];
+        yb_snprintf(num, sizeof num, "%llu", (unsigned long long)yyjson_get_uint(v));
+        put_text(b, keys[i][1], keys[i][2], "n", num);
+    }
+}
+
 static const struct { const char *key, *label; } LABELS[] = {
     { "thread_id", "chat-own-ask-thread" }, { "task", "chat-own-ask-task" }, { "message", "chat-own-ask-message" }, { "project", "chat-own-ask-project" },
     { "notify", "chat-own-ask-notify" }, { "steer", "chat-own-ask-steer" }, { "reply_to", "chat-own-ask-reply-to" },
@@ -154,6 +168,8 @@ static bool said_already(int tool, const char *key, yyjson_val *v) {
         if (plain_str(v)) for (int i = 0; i < 5; i++) if (!strcmp(key, start[i])) return true;
         if (!strcmp(key, "worktree") && (plain_str(v) || yyjson_is_bool(v))) return true;
     }
+    if (tool == YC_OWN_TASK && plain_str(v) && !strcmp(key, "title")) return true;
+    if (tool == YC_OWN_TASK && yyjson_is_uint(v) && (!strcmp(key, "every_seconds") || !strcmp(key, "minutes"))) return true;
     if (tool == YC_OWN_LOOK && !strcmp(key, "tasks")) return looks_plain(v);
     if (tool == YC_OWN_WORKTREE) {
         if (plain_str(v)) for (int i = 0; i < 2; i++) if (!strcmp(key, tree[i])) return true;
@@ -176,6 +192,8 @@ static void put_args(yc_own_ask_rows *b, const yc_own_asked *a, const yc_own_ask
         const char *key = yyjson_get_str(kv), *label = NULL;
         if (said_already(a->tool, key, v)) continue;
         for (size_t j = 0; j < sizeof LABELS / sizeof LABELS[0]; j++) if (!strcmp(LABELS[j].key, key)) label = LABELS[j].label;
+        const bool runs = a->tool == YC_OWN_TASK && !strcmp(key, "command");
+        if (runs) label = "chat-own-ask-command";
         int64_t id = !strcmp(key, "thread_id") ? thread_id(v) : 0;
         yc_own_ask_row *r;
         if (id > 0) {
@@ -192,7 +210,8 @@ static void put_args(yc_own_ask_rows *b, const yc_own_asked *a, const yc_own_ask
             char *json = plain_str(v) ? NULL : yyjson_val_write(v, 0, NULL);   /* (a NUL in one is written \u0000) */
             const char *value = json ? json : yyjson_is_str(v) ? yyjson_get_str(v) : "";
             r = put(b, label, value);
-            r->block = !strcmp(key, "task") || !strcmp(key, "message") || strlen(value) > YC_OWN_ASK_LONG || strchr(value, '\n');
+            r->block = !strcmp(key, "task") || !strcmp(key, "message") || runs || strlen(value) > YC_OWN_ASK_LONG || strchr(value, '\n');
+            r->code = runs;
             free(json);
         }
         if (!label) yb_snprintf(r->key, sizeof r->key, "%s", *key ? key : "?");
@@ -206,6 +225,7 @@ void yc_own_ask_rows_of(const yc_own_asked *a, const yc_own_ask_know *k, yc_own_
     b->pool.len = 0;
     if (a->tool == YC_OWN_START && a->args) put_start(b, a->args, k);
     if (a->tool == YC_OWN_WORKTREE && !a->cut) put_tree(b, a->args, k);
+    if (a->tool == YC_OWN_TASK) put_task(b, a->args);
     if (a->tool == YC_OWN_LOOK && looks_plain(yyjson_obj_get(a->args, "tasks"))) put_looks(b, yyjson_obj_get(a->args, "tasks"), k);
     put_args(b, a, k);
     yc_own_ask_row all[YC_OWN_ASK_ROWS];

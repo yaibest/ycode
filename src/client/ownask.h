@@ -49,7 +49,7 @@ typedef struct {
     const char *text;          /* the value is this text id, with the value below as its $<var> (var NULL: none in it) */
     const char *var;
     size_t at;                 /* the value, NUL-ended, in the pool */
-    bool block, path;          /* path: a folder's (the window says the home folder in short) */
+    bool block, code, path;    /* code: a command, to be shown as one; path: a folder's (the window says the home folder in short) */
     int64_t thread;            /* the value is this conversation's title */
 } yc_own_ask_row;
 typedef struct { yc_own_ask_row r[YC_OWN_ASK_ROWS]; int n; yb_buf pool; } yc_own_ask_rows;   /* made again each time, its memory kept */

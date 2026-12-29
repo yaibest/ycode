@@ -10,11 +10,12 @@
  *   projsum.c         EV_PROJECT_SUMMARY: what each project's threads are at, counted again at a loop turn's end (batch 14)
  *   spaces.c          batch 23: the spaces (groups of projects), CMD_SPACE, CMD_PROJECT_SPACE, EV_SPACES
  *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared); storewt.c its worktrees; storesearch.c what was
- *                     said, looked for; storelook.c a bot's looks and suggestions; storelead.c the lists of work (plan 30);
+ *                     said, looked for; storelook.c a bot's looks and suggestions; storelead.c the lists of work (plan 30); storetask.c the background tasks;
  *                     storeturns.c what turns changed in other folders
  *                     (store_internal.h: what the two share)
  *   lanes.c           the core's lanes on the thread pool (os/sched.h): every job goes through them, never uv_queue_work
  *   res.c             resources (res.h): who subscribes to which key, computing them, versions, EV_RES
+ *   shrun.c           a shell command kept going, its whole group ended with the core (shrun.h): a bot's watch, a background task
  *   settings.c        the settings window's values: kept, stored, sent to the clients (EV_SETTINGS); the core's own keys
  *   agent/            the agents
  *     agents.c        the agent catalog (built in + agents.json): profiles (accounts, providers), their environment
@@ -50,6 +51,7 @@
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
  *     intro.c         plan 26 step 2: what each project is: six lines kept, written by a text job from what is gathered of it (intro.h)
  *     introtext.c     ... the text side of it, pure: what is picked of a repository, the answer read, how it is kept (introtext.h)
+ *     tasks.c         the background tasks agents start, kept and run by the core (tasks.h, tasks.md); tasktext.c their words (pure)
  *     errand.c        plan 26: agents sent to look something up for a conversation: queued, run (read-only), brought back (errand.h)
  *     textjob.c       a CLI asked once, its answer streamed, no session kept (Claude -p, Codex app-server ephemeral; TR2)
  *     direct.c        "test direct" (CMD_DIRECT_TEST): an endpoint asked once through core/llm, what it found in direct.json
@@ -81,6 +83,7 @@
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
  *     treetool.c      plan 25: create_worktree: what it checks, what it answers, the core's messages said to an agent
  *     leadtool.c      plan 30: worklist and set_work, for the conversation that keeps the list and the others of its project; set_steps, for one that does an item
+ *     tasktool.c      start_task, check_task: what they check, the calls held for a moment (the tasks themselves: agent/tasks.c)
  *     errandtool.c    plan 26: look_into: what it checks (the errands themselves: agent/errand.c)
  *     searchtool.c    plan 29: search_threads: a bot's search of its conversations, begun, answered
  *     owncall.c       plan 25: a call of these tools and its row in the conversation told together (owncall.h: the row's "own")
@@ -1120,6 +1123,9 @@ typedef struct {
     int files;          /* files it edited this turn, -1 not said */
     int64_t work;       /* plan 30: the item of the list of work it is about, 0 none; name: its title, said where the thread is gone */
     const char *name;
+    const char *command;   /* a background task's end (YC_CARD_ENDED): what it ran, ... */
+    int since, secs;    /* ... the conversation's last item when it began, how long it went on */
+    bool late;          /* ... it was not over in its time */
     size_t body_at, body_len, cut;
 } yc_card;
 #define YC_CARD_REPORT "report"
@@ -1135,6 +1141,7 @@ typedef struct {
 #define YC_CARD_ASK "ask"                   /* J57: a thread it drives asks it, waiting (tell_driver, wait true) */
 #define YC_CARD_LOOK "look"                 /* plan 26: what its errands found, come after it could wait (agent/errand.c) */
 #define YC_CARD_LEFT "left"                 /* plan 30: what of the list still waits for it, that keeps it (lead/push.c; no thread it is from) */
+#define YC_CARD_ENDED "ended"               /* a background task it started is over (agent/tasks.c; no thread it is from, name: its title) */
 #define YC_TELLS_MAX 3                      /* J57: tell_driver calls in one turn; past it refused */
 #define YC_ASK_WAIT 600                     /* J57: an ask waits this long (s) for its answer: then "no one answered" */
 void yc_queue_unreport(yc_thread *t, int64_t work);   /* plan 30: an item's account that waits in its queue is taken out: it was judged without it */
@@ -1337,6 +1344,10 @@ void yc_srvlink_command(int client, int op, int seq, const char *s, int status);
 void yc_srvlink_client_gone(int client);
 void yc_srvperm_answer(yc_thread *t, const char *token, const char *option);   /* a request of the core's own (ssh/srvperm.c) answered */
 bool yc_srvperm_token(const char *token);
+bool yc_task_token(const char *token);          /* agent/tasks.c's; with it: the answer */
+void yc_task_answer(yc_thread *t, const char *token, const char *option);
+char *yc_task_ask_text(const char *json);       /* tasktext.c: such a request in words, for a chat; NULL: not one */
+static inline bool yc_core_token(const char *token) { return yc_srvperm_token(token) || yc_task_token(token); }   /* a request of the core's own, no agent's */
 bool yc_srv_own_asked(yc_thread *t, yc_item *it);   /* SV11: an agent asks to run ssh to a known server by itself: refused (true) or a note */
 void yc_srv_own_ran(yc_thread *t, const char *title, const char *input);   /* ... or runs it without asking: a note */
 void yc_permission_refuse(yc_thread *t, int seq, const char *why);   /* core.c: its own "reject", the agent told why */

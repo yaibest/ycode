@@ -1,0 +1,270 @@
+/* The background tasks agents start (core/agent/tasks.h, core/mcp/tasktool.h), with real commands: may they, how they end, what is told and to
+ * whom, what a start of the app finds. Its own file of test_core.c's program. */
+#include "core/agent/tasks.h"
+#include "core/lead/leads.h"
+#include "core/mcp/mcp.h"
+#include "core/mcp/tasktool.h"
+#include "core/shrun.h"
+#include "core/store.h"
+#include "os/fs.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+static int *nchecks, *nfailed;
+#define CHECK(c) do { ++*nchecks; if (!(c)) { ++*nfailed; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+static int64_t project;
+static ya_driver quiet;              /* it only keeps what it is given */
+static char *given;
+static void keep_prompt(ya_conv *t, const char *text, const ya_files *files) { (void)t; (void)files; yb_replace(&given, text); }
+
+static yc_thread *a_thread(const char *title, const char *mode) {
+    yc_thread *t = yc_thread_alloc(yc_store_add_thread(project, title, "claude-code"), project);
+    t->title = yb_strdup(title);
+    t->agent = yb_strdup("claude-code");
+    t->driver = &quiet;
+    if (mode) t->config_json = yb_printf("[{\"id\":\"mode\",\"category\":\"mode\",\"currentValue\":\"%s\"}]", mode);
+    t->loaded = true;
+    t->next = CORE.threads;
+    CORE.threads = t;
+    return t;
+}
+
+static void turn(double secs) {      /* the loop, with the ticks the core's flush timer gives */
+    static double ticked;
+    const double end = yb_now() + secs;
+    do {
+        uv_run(&CORE.loop, UV_RUN_NOWAIT);
+        if (yb_now() - ticked > 0.05) { ticked = yb_now(); yc_tasks_tick(); }
+        uv_sleep(2);
+    } while (yb_now() < end);
+}
+
+static char *said;
+static bool error;
+static yc_taskwait held;
+static bool call(yc_thread *t, const char *tool, const char *args) {   /* true: answered at once */
+    yyjson_doc *d = yyjson_read(args, strlen(args), 0);
+    char *s = NULL;
+    const bool now = yc_tasktool_call(t, tool, yyjson_doc_get_root(d), 0, &held, &s, &error);
+    yb_replace(&said, s);
+    free(s);
+    yyjson_doc_free(d);
+    return now;
+}
+static bool answered(yc_thread *t, double secs) {   /* the call held is answered in that time */
+    for (const double end = yb_now() + secs; yb_now() < end; turn(0.02)) {
+        char *s = NULL;
+        if (!yc_tasktool_poll(t, 0, &held, &s, &error)) continue;
+        yb_replace(&said, s);
+        free(s);
+        return true;
+    }
+    return false;
+}
+static bool says(const char *with) { const bool ok = said && strstr(said, with); if (!ok) printf("  said: %s\n", said ? said : "(nothing)"); return ok; }
+static bool told(yc_thread *t, const char *with, double secs) {   /* a message came to it, and its turn began */
+    for (const double end = yb_now() + secs; yb_now() < end && !given; turn(0.02)) {}
+    const bool ok = given && strstr(given, with);
+    if (!ok) printf("  told: %s\n", given ? given : "(nothing)");
+    yb_replace(&given, NULL);
+    if (t->status != TH_IDLE) yc_ev_turn_ended(t, "end_turn", NULL);
+    t->ended_at = 0;
+    return ok;
+}
+static yc_item *asks(yc_thread *t) { yc_item *it = t->nitems ? &t->items[t->nitems - 1] : NULL; return it && it->kind == IT_PERMISSION && !it->resolved ? it : NULL; }
+static bool gone(const char *path, double secs) {   /* nobody writes to it any more */
+    for (const double end = yb_now() + secs; yb_now() < end;) {
+        size_t a = 0, b = 0;
+        free(yb_fs_read(path, 1 << 20, &a));
+        turn(0.4);
+        free(yb_fs_read(path, 1 << 20, &b));
+        if (a == b) return true;
+    }
+    return false;
+}
+
+static void may_it(yc_thread *full) {
+    yc_thread *plan = a_thread("plan", "plan"), *ask = a_thread("asks", "acceptEdits");
+    CHECK(call(plan, "start_task", "{\"command\":\"true\",\"title\":\"x\"}") && error && says("only reads") && !yc_tasks_on(plan));
+    /* the person is asked, with all of the command; not while they have not answered */
+    CHECK(!call(ask, "start_task", "{\"command\":\"echo yes\",\"title\":\"the tests\",\"minutes\":\"5\"}"));
+    yc_item *it = asks(ask);
+    CHECK(it && ask->pending == 1 && !strcmp(it->title, "ycode: start_task") && strstr(it->text.p, "\"command\":\"echo yes\"") && strstr(it->text.p, "\"minutes\":5"));
+    CHECK(!answered(ask, 0.2));
+    if (it) yc_permission_refuse(ask, it->seq, NULL);
+    CHECK(answered(ask, 1) && error && says("The person refused it") && !ask->pending && !yc_tasks_on(ask));
+    /* allowed for good: the same command is not asked about again, another one is */
+    CHECK(!call(ask, "start_task", "{\"command\":\"echo yes\",\"title\":\"the tests\"}"));
+    yc_task *k = yc_task_of(ask, held.task);
+    it = asks(ask);
+    if (it) { char *token = yb_strdup(it->token); yc_task_answer(ask, token, "always"); it->resolved = 1; ask->pending = 0; free(token); }
+    CHECK(answered(ask, 5) && !error && says("ended well: exit 0") && says("<task-output>\nyes\n</task-output>") && k->state == YC_TASK_OVER);
+    call(ask, "start_task", "{\"command\":\"echo yes\",\"title\":\"the tests\"}");
+    CHECK(!asks(ask) && answered(ask, 5) && !error);
+    CHECK(!call(ask, "start_task", "{\"command\":\"echo no\",\"title\":\"the tests\"}") && asks(ask));
+    yc_tasks_turn_ended(ask);   /* the question lapses with the turn */
+    CHECK(answered(ask, 1) && error && says("The turn ended"));
+    CHECK(!given);              /* what a call was answered with is not told again */
+    /* what is asked for is wrong */
+    CHECK(call(full, "start_task", "{\"title\":\"x\"}") && error && says("A command is needed"));
+    CHECK(call(full, "start_task", "{\"command\":\"true\"}") && error && says("A title is needed"));
+    CHECK(call(full, "start_task", "{\"command\":\"true\",\"title\":\"x\",\"every_seconds\":\"soon\"}") && error);
+    CHECK(call(full, "check_task", "{\"task\":999}") && error && says("No such task") && call(full, "check_task", "{\"stop\":true}") && error);
+    CHECK(yc_tasktool_offered(full) && yc_tasktool_unasked(full, "start_task") && !yc_tasktool_unasked(full, "start_thread"));
+    full->bot_low = true;
+    CHECK(!yc_tasktool_offered(full) && call(full, "start_task", "{\"command\":\"true\",\"title\":\"x\"}") && error);
+    full->bot_low = false;
+}
+
+static void once(yc_thread *t, const char *root) {
+    char path[1200], args[1600];
+    /* it goes on after the answer; its conversation is woken when it is over, by a card of its own */
+    uv_os_setenv("YCODE_TASK_HOLD_SECS", "0.2");
+    CHECK(!call(t, "start_task", "{\"command\":\"printf 'a\\\\033[31mb'; sleep 1; echo; echo last; exit 3\",\"title\":\"build\"}"));
+    CHECK(answered(t, 2) && !error && says("goes on in the background") && says("/tasks/") && yc_tasks_on(t) && yc_tasks_going() == 1);
+    yb_buf b = { 0 };
+    yc_tasks_lines(t, &b);
+    char *lines = yb_buf_take(&b), id[32];
+    snprintf(id, sizeof id, "yc:%lld", (long long)held.task);
+    CHECK(lines && !strncmp(lines, id, strlen(id)) && strstr(lines, "\tshell\tbuild\ts\t/") && strstr(lines, "\t3600000\t"));
+    free(lines);
+    CHECK(!strncmp(yc_task_command(t->id, id), "printf", 6) && !yc_task_command(t->id + 1, id) && !yc_task_command(t->id, "bg1"));
+    CHECK(told(t, "failed: exit 3, after 1 s.", 5) && !yc_tasks_on(t));
+    const yc_item *m = NULL;
+    for (int i = 0; i < t->nitems; i++) if (t->items[i].kind == IT_USER) m = &t->items[i];
+    CHECK(m && m->input && strstr(m->input, "\"kind\":\"ended\"") && strstr(m->input, "\"title\":\"build\"") && strstr(m->input, "\"end\":\"error\"") && strstr(m->input, "\"cmd\":\"printf"));
+    CHECK(m && strstr(m->text.p, "<task-output>\n```\nab\nlast\n```\n</task-output>"));
+    CHECK(call(t, "check_task", "{}") && !error && says("build\tfailed\t1 s\tprintf"));
+    /* over before the answer: only the answer says it */
+    call(t, "start_task", "{\"command\":\"nonesuch-command-x\",\"title\":\"typo\"}");
+    uv_os_setenv("YCODE_TASK_HOLD_SECS", "3");
+    CHECK(answered(t, 5) && error && says("exit 127"));
+    turn(0.3);
+    CHECK(!given && !t->nqueue);
+    /* stopped by the person: told; by its agent: not. Its whole group goes */
+    snprintf(path, sizeof path, "%s/beat", root);
+    snprintf(args, sizeof args, "{\"command\":\"(while :; do echo x >> '%s'; sleep 0.05; done) & wait\",\"title\":\"beats\"}", path);
+    uv_os_setenv("YCODE_TASK_HOLD_SECS", "0.3");
+    call(t, "start_task", args);
+    CHECK(answered(t, 3) && !error);
+    snprintf(id, sizeof id, "yc:%lld", (long long)held.task);
+    CHECK(!yc_task_stop_id(t, "bg1") && yc_task_stop_id(t, id) && told(t, "was stopped by the person", 5) && gone(path, 5));
+    call(t, "start_task", args);
+    CHECK(answered(t, 3) && !error);
+    snprintf(args, sizeof args, "{\"task\":%lld,\"stop\":true}", (long long)held.task);
+    CHECK((call(t, "check_task", args) || answered(t, 5)) && !error && says("is stopped") && gone(path, 5) && !given);
+    /* a call that nobody waits for any more: a message */
+    uv_os_setenv("YCODE_TASK_HOLD_SECS", "9");
+    call(t, "start_task", "{\"command\":\"sleep 0.3; echo heard\",\"title\":\"left\"}");
+    CHECK(told(t, "heard", 6));
+    /* its deadline, and too much output; as many as there may be */
+    call(t, "start_task", "{\"command\":\"echo begun; sleep 60\",\"title\":\"long\",\"minutes\":1}");
+    yc_task *k = yc_task_of(t, held.task);
+    turn(0.3);
+    k->until = k->began;
+    CHECK(answered(t, 5) && !error && says("did not end in its time") && says("begun"));
+    call(t, "start_task", "{\"command\":\"yes 0123456789012345678901234567890123456789\",\"title\":\"noise\"}");
+    CHECK(answered(t, 30) && says("more than 64 MB") && says("The end of what it printed.") && !yc_tasks_on(t));
+    uv_os_setenv("YCODE_TASK_HOLD_SECS", "0.05");
+    for (int i = 0; i < YC_TASKS_EACH; i++) { call(t, "start_task", "{\"command\":\"sleep 30\",\"title\":\"one of many\"}"); answered(t, 2); }
+    CHECK(call(t, "start_task", "{\"command\":\"true\",\"title\":\"x\"}") && error && says("as many as it may have") && says("one of many\truns\t"));
+}
+
+static void looks(yc_thread *t, const char *root) {
+    char path[1200], args[1600];
+    snprintf(path, sizeof path, "%s/over", root);
+    uv_os_setenv("YCODE_TASK_HOLD_SECS", "9");
+    snprintf(args, sizeof args, "{\"command\":\"if [ -f '%s' ]; then echo success; else echo in progress; exit 1; fi\",\"title\":\"CI\",\"every_seconds\":1}", path);
+    call(t, "start_task", args);
+    CHECK(answered(t, 5) && !error && says("Its first look: exit 1, so it is not over yet; it is looked at again every 15 s") && says("in progress"));
+    yc_task *k = yc_task_of(t, held.task);
+    k->next = 1;   /* (now) */
+    turn(0.4);
+    CHECK(k->looks == 2 && k->state == YC_TASK_ON && !given);
+    CHECK(yb_fs_write_file(path, "", 0, 0600, NULL));
+    k->next = 1;
+    CHECK(told(t, "is over: its command exited with 0", 5) && k->state == YC_TASK_OVER && !strcmp(k->out, "success"));
+    /* one that can never be over; its time is up */
+    call(t, "start_task", "{\"command\":\"nonesuch-command-x\",\"title\":\"typo\",\"every_seconds\":60}");
+    CHECK(answered(t, 5) && error && says("its command cannot be run (exit 127)"));
+    call(t, "start_task", "{\"command\":\"echo still; exit 1\",\"title\":\"never\",\"every_seconds\":60}");
+    CHECK(answered(t, 5) && !error);
+    k = yc_task_of(t, held.task);
+    k->until = k->began;
+    CHECK(told(t, "it was still not over (the last: exit 1)", 5));
+}
+
+static bool in_table(int64_t id);
+static int64_t looked_for;
+static bool found;
+static void on_row(void *u, const yc_task *k) { (void)u; found |= k->id == looked_for; }
+static bool in_table(int64_t id) { looked_for = id; found = false; yc_store_load_tasks(on_row, NULL); return found; }
+
+/* the app was ended while they went on: what is looked at goes on, what ran is told to be gone. Its conversation deleted: nothing is left */
+static void again(yc_thread *t) {
+    uv_os_setenv("YCODE_TASK_HOLD_SECS", "0.1");
+    call(t, "start_task", "{\"command\":\"echo half; sleep 30\",\"title\":\"cut\"}");
+    CHECK(answered(t, 3) && in_table(held.task));
+    const int64_t cut = held.task;
+    turn(0.3);
+    call(t, "start_task", "{\"command\":\"echo wait; exit 1\",\"title\":\"looked at\",\"every_seconds\":60}");
+    CHECK(answered(t, 5));
+    const int64_t look = held.task;
+    /* as if the process went: they are forgotten here, their rows are not */
+    yc_task *k[8];
+    const int n = yc_tasks_each(t, k, 8);
+    for (int i = 0; i < n; i++) if (k[i]->state == YC_TASK_ON) { if (k[i]->run) yc_shrun_end(k[i]->run); k[i]->run = NULL; k[i]->thread = -1; k[i]->state = YC_TASK_OVER; k[i]->told = true; k[i]->id += 1000000; }
+    turn(0.2);
+    yc_tasks_load();
+    yc_tasks_go();
+    CHECK(told(t, "YCode itself was ended while it ran", 5) && !in_table(cut) && in_table(look));
+    yc_task *l = yc_task_of(t, look);
+    CHECK(l && l->state == YC_TASK_ON);
+    for (const double end = yb_now() + 5; l && !l->out && yb_now() < end; turn(0.05)) {}
+    CHECK(l && l->looks == 1 && l->out && !strcmp(l->out, "wait"));
+    /* its folder goes */
+    yc_tasks_dir_gone("/nowhere");
+    CHECK(yc_tasks_on(t));
+    yc_tasks_dir_gone(yc_thread_cwd(t));
+    CHECK(told(t, "its folder is being deleted", 5) && !yc_tasks_on(t));
+    call(t, "start_task", "{\"command\":\"sleep 30\",\"title\":\"with it\"}");
+    CHECK(answered(t, 3) && in_table(held.task));
+    yc_tasks_thread_gone(t->id);
+    CHECK(!yc_tasks_on(t) && !in_table(held.task) && !yc_tasks_going());
+    for (const double end = yb_now() + 5; yc_shrun_running() && yb_now() < end; turn(0.05)) {}
+    CHECK(!yc_shrun_running());
+}
+
+void test_tasks(const char *dir, int *checks, int *failed) {
+    char path[1100], root[1100];
+    nchecks = checks;
+    nfailed = failed;
+    snprintf(path, sizeof path, "%s/tasks.db", dir);
+    snprintf(root, sizeof root, "%s/tasks-root", dir);
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    uv_os_setenv("YCODE_REPORT_THROTTLE_SECS", "0");
+    yc_settings_set("intros.auto", "false", 0);
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    project = p->id;
+    yc_queues_init(&CORE.loop);
+    quiet = YA_DRIVER_CLAUDE;
+    quiet.prompt = keep_prompt;
+    yc_tasks_go();
+    yc_thread *t = a_thread("full", "bypassPermissions");
+    may_it(t);
+    once(t, root);
+    yc_tasks_thread_gone(t->id);   /* (those of the last check) */
+    looks(t, root);
+    again(t);
+    yc_queues_close();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    uv_os_unsetenv("YCODE_TASK_HOLD_SECS");
+    uv_os_unsetenv("YCODE_REPORT_THROTTLE_SECS");
+    free(said);
+    said = NULL;
+}

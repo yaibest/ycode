@@ -43,6 +43,7 @@ enum {
                           tasks still running (a shell started in the background, a sub-agent), a line each "id \t kind \t what \t flags \t
                           output file \t limit \t since" (limit: the ms the agent gives it before it kills it, 0 none known;
                           since: Unix ms the core first saw it in the agent's list, 0 not known), at most YC_BG_TASKS of them;
+                          one the core keeps for the agent (start_task) has an id "yc:<number>", kind "shell" or "look" (run again until it is over);
                           then those that ended in the last YC_BG_LINGER_MS, a line each "!id \t kind \t what \t how \t since \t
                           ended \t limit" (how YC_BG_END_*, the times Unix ms), at most YC_BG_ENDED; then the sub-agents of the current turn (their rows), a line each
                           "@seq \t status \t started \t ended \t steps \t tokens \t what \t step" (Unix ms, ended 0 running; tokens 0

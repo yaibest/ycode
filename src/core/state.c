@@ -4,6 +4,7 @@
 #include "core/core_internal.h"
 #include "core/agent/errand.h"
 #include "core/agent/logintext.h"
+#include "core/agent/tasks.h"
 #include "core/usage/usage.h"
 #include "present/toolrow.h"
 #include "tool/tooldetail.h"
@@ -374,6 +375,8 @@ void yc_ev_bg_command(yc_thread *t, const char *id, const char *cmd) {
 char *yc_res_bgcmd_now(yc_rkey key, size_t *n, char **err) {
     (void)err;
     const yc_thread *t = key.id > 0 ? yc_thread_get(key.id) : NULL;
+    const char *ours = yc_task_command(key.id, key.path);
+    if (ours) { *n = strlen(ours); return yb_strdup(ours); }
     size_t idn = key.path ? strlen(key.path) : 0;
     for (int i = 0; t && t->bgs && idn && i < t->bgs->ncmds; i++)
         if (bg_same(t->bgs->cmds[i].id, key.path, idn)) { *n = strlen(t->bgs->cmds[i].cmd); return yb_strdup(t->bgs->cmds[i].cmd); }
@@ -409,6 +412,7 @@ static char *summary_tasks(yc_thread *t) {
         }
         line = end ? end + 1 : NULL;
     }
+    yc_tasks_lines(t, &b);
     int64_t old = now_ms() - YC_BG_LINGER_MS;
     for (int i = 0; t->bgs && i < t->bgs->nended; i++) {
         if (t->bgs->ended[i].ended < old) continue;
@@ -495,7 +499,7 @@ void yc_emit_summary(yc_thread *t) {
         m->seq = ask->seq;
         m->s1 = yb_strdup(ask->title);
         m->s2 = yb_strdup(ask->input);
-        bool form = ask->text.len > 3 && (!strncmp(ask->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3) || yc_srvperm_token(ask->token));   /* questions, a server's: whole */
+        bool form = ask->text.len > 3 && (!strncmp(ask->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3) || yc_core_token(ask->token));   /* questions, a server's, a background task's: whole */
         ya_mcp_name mcp;   /* plan 25: a call of ycode's own tools whole too: the card says each of its arguments (views/ownask.c) */
         form = form || (ask->title && ya_mcp_name_of(ask->title, &mcp) && mcp.server_n == strlen(YB_APP.id) && !memcmp(mcp.server, YB_APP.id, mcp.server_n));
         size_t most = form ? YC_ASK_QUESTIONS : YC_ASK_DETAIL;
@@ -1876,6 +1880,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     }
     t->pending = 0;
     yc_sshjob_turn_ended(t, stop && !strcmp(stop, "cancelled"));   /* plan 22: what it asked to do on servers */
+    yc_tasks_turn_ended(t);
     if (t->turn_started_ms > 0) t->last_turn_secs = (int)((now_ms() - t->turn_started_ms + 500) / 1000);   /* J60: its report's card */
     if (t->turn_open) { t->turn_open = 0; if (t->id > 0) yc_store_set_turn_open(t->id, 0); }   /* J50: ended (done, failed or stopped) */
     t->turn_started_ms = 0;
@@ -2394,6 +2399,8 @@ void yc_items_unsub(int64_t thread, int client) {
 char *yc_bg_output_path(int64_t thread, const char *task) {
     yc_thread *t = yc_thread_get(thread);
     if (!t || !task) return NULL;
+    char *ours = yc_task_log(thread, task);
+    if (ours) return ours;
     size_t tn = strlen(task);
     for (const char *line = t->bg; line && *line;) {
         const char *end = strchr(line, '\n');

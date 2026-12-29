@@ -64,6 +64,7 @@ int main(void) {
     RUN(test_textjob);
     RUN(test_intro);
     RUN(test_lead);
+    RUN(test_tasktext);
     RUN(test_usage);
     RUN(test_quota);
     RUN(test_ignorepat);

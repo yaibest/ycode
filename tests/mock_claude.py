@@ -865,6 +865,7 @@ def turn(text):
             send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,
                   "usage": {"input_tokens": 1, "output_tokens": 1}})
         threading.Thread(target=later, daemon=True).start()
+    elif text.startswith("[From ycode: a background task"): say("It is over.")   # (a message of ycode's own, docs/design/agent/tasks.md)
     elif "background" in text:   # a shell left running past the turn: listed until it ends, 1.5 s later
         bash = "toolu_b_" + uuid.uuid4().hex[:6]
         timed = "timeout" in text   # its Bash call with a time limit: killed at it (as 2.1.319 kills a background command)

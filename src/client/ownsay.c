@@ -22,6 +22,7 @@ static const words WORDS[YC_OWN_COUNT] = {
     [YC_OWN_SSH_WAIT] = W("wait"), [YC_OWN_SSH_INPUT] = W("ssh-input"), [YC_OWN_SSH_STOP] = W("stop"), [YC_OWN_SSH_OUTPUT] = W("ssh-output"),
     [YC_OWN_SSH_LIST] = W("ssh-list"), [YC_OWN_SSH_DOWNLOAD] = W("ssh-get"), [YC_OWN_SSH_UPLOAD] = W("ssh-put"),
     [YC_OWN_WORKLIST] = W("worklist"), [YC_OWN_SET_WORK] = W("work"), [YC_OWN_STEPS] = W("steps"),
+    [YC_OWN_TASK] = W("task"), [YC_OWN_TASK_CHECK] = W("tasks"),
     [YC_OWN_AUTOS] = W("autos"), [YC_OWN_AUTO_NEW] = WA("auto-new"), [YC_OWN_AUTO_CHANGE] = WA("auto-change"), [YC_OWN_AUTO_DELETE] = WA("auto-delete"),
     [YC_OWN_ASK] = W("ask"), [YC_OWN_PURPOSE] = WA("purpose"), [YC_OWN_REMEMBER] = WA("remember"), [YC_OWN_FORGET] = W("forget"), [YC_OWN_INTRO] = W("intro"), [YC_OWN_REPLY] = W("reply"),
 };
@@ -31,6 +32,7 @@ bool yc_own_says(int tool) { return tool > 0 && tool < YC_OWN_COUNT && WORDS[too
 bool yc_own_failed(const yc_own *o, int status) {
     if (o->tool == YC_OWN_LOOK && o->nthreads) return false;   /* (they went: how each did is its own to say) */
     if (o->tool == YC_OWN_WAIT && o->thread) return false;   /* (its error is how that thread's turn ended) */
+    if (o->tool == YC_OWN_TASK_CHECK) return status == YA_TASK_FAILED;   /* (nor one that looks at a task that failed) */
     return status == YA_TASK_FAILED || !strcmp(o->end, "error");
 }
 
@@ -124,6 +126,27 @@ static void work_says(const yc_own *o, const yc_own_row *r, bool running, bool b
     if (o->tool == YC_OWN_SET_WORK && o->more > 0) { s->how = "chat-own-work-more"; s->how_n = o->more; }
 }
 
+/* a background task (docs/design/agent/tasks.md): as it was when its agent was answered */
+static void task_says(const yc_own *o, const yc_own_row *r, bool running, bool bad, yc_own_say *s) {
+    const bool look = o->tool == YC_OWN_TASK_CHECK, broke = !strcmp(o->end, "error"), ran = broke || !strcmp(o->end, "done") || !strcmp(o->end, "stopped");   /* (ran: over before the answer; one that never ran has no end) */
+    s->tk = YA_TK_EXECUTE;
+    if (o->name[0]) { cut(s->name, sizeof s->name, o->name, YC_OWN_SAID); s->arg_name = true; }
+    if (running) return;
+    if (!look && broke && bad) { s->verb = "chat-own-task-broke"; s->ms = o->ms; return; }
+    if (bad) { s->arg_name = false; line_of(s->arg, sizeof s->arg, r->output); return; }
+    if (look) {
+        if (!o->name[0]) return;
+        s->verb = "chat-own-tasks-one";
+        s->ms = o->ms;
+        s->how = !strcmp(o->end, "done") ? "chat-card-end-done" : !strcmp(o->end, "error") ? "chat-card-end-error" : !strcmp(o->end, "stopped") ? "chat-card-end-stopped"
+               : !strcmp(o->end, "waiting") ? "chat-card-end-waiting" : !strcmp(o->end, "late") ? "chat-own-tasks-on" : NULL;
+    } else if (ran && o->name[0]) {
+        s->verb = "chat-own-task-ran";
+        s->ms = o->ms;
+        if (!strcmp(o->end, "stopped")) s->how = "chat-card-end-stopped";
+    }
+}
+
 void yc_own_say_of(const yc_own *o, const yc_own_row *r, yc_own_say *s) {
     memset(s, 0, sizeof *s);
     s->ms = -1;
@@ -136,6 +159,7 @@ void yc_own_say_of(const yc_own *o, const yc_own_row *r, yc_own_say *s) {
     if (yc_own_is_server(o->tool)) { server_says(o, r, running, bad, s); return; }
     if (yc_own_is_bot(o->tool)) { bot_says(o, r, bad, s); return; }
     if (yc_own_is_work(o->tool)) { work_says(o, r, running, bad, s); return; }
+    if (o->tool == YC_OWN_TASK || o->tool == YC_OWN_TASK_CHECK) { task_says(o, r, running, bad, s); return; }
     if (o->tool == YC_OWN_STEPS) {
         s->tk = YA_TK_LIST;
         if (bad) line_of(s->arg, sizeof s->arg, r->output);

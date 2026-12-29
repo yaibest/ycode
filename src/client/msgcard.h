@@ -1,6 +1,6 @@
 /* J60 (docs/design/roles/chain.md): the cards of a message one thread sent another, as the core keeps them in the user
  * item's input ({"kind", "thread", "work", "title", "role", "agent", "model", "effort", "end", "secs", "used", "size", "files",
- * "worktree", "branch", "ended", "body_at", "body_len", "cut", "dirty", "ahead", "git_late"}). Pure: no CUI, no files; tests/fuzz/fuzz_msgcard.c. The
+ * "worktree", "branch", "cmd", "since", "ended", "body_at", "body_len", "cut", "dirty", "ahead", "git_late"}). Pure: no CUI, no files; tests/fuzz/fuzz_msgcard.c. The
  * input is read back from the database, so it is taken as outside input: every string cut to its field (at a whole UTF-8
  * character), a body outside the text read as none. */
 #ifndef YC_CLIENT_MSGCARD_H
@@ -17,9 +17,10 @@ typedef struct yc_card_view {
     int64_t thread;              /* the thread it comes from, 0 not said */
     int64_t work;                /* the item of the list of work it is the account of (plan 30), 0 none */
     char title[128], role[48], agent[64], model[64], effort[24];
-    char end[12];                /* a report's: "done", "error", "stopped", "waiting"; "" none */
+    char end[12];                /* a report's: "done", "error", "stopped", "waiting", "late" (out of time); "" none */
     int secs, used, size, files; /* -1 not said */
     char worktree[256], branch[128];
+    char cmd[244];               /* a background task's end ("ended"): the start of its command; "" not one */
     int64_t ended;               /* Unix seconds, 0 not said */
     size_t body_at, body_len, cut;   /* the body's place in the item's text (len 0: none); cut its whole length, 0 not cut */
     int64_t turn_tokens, spent_tokens;   /* J54: a report's turn, and its thread in all; 0 not said */

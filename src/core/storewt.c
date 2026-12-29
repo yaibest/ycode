@@ -83,6 +83,15 @@ bool yc_store_consented(int64_t project, int kind, const char *cmd) {
     return yes;
 }
 
+bool yc_store_consented_now(int64_t project, int kind, const char *cmd) {
+    sqlite3_stmt *st = prep("SELECT 1 FROM command_consents WHERE project_id = ? AND kind = ? AND cmd = ?");
+    if (!st) return false;
+    sqlite3_bind_int64(st, 1, project); sqlite3_bind_int(st, 2, kind); bind_text(st, 3, cmd);
+    const bool yes = sqlite3_step(st) == SQLITE_ROW;
+    sqlite3_finalize(st);
+    return yes;
+}
+
 char *yc_store_wt_opts(int64_t id) {
     sqlite3_stmt *st = prep("SELECT opts FROM worktrees WHERE id = ?");
     char *r = NULL;

@@ -454,9 +454,10 @@ void yc_botchan_permission(yc_thread *t, yc_item *it) {
     q->thread = t->id;
     q->seq = it->seq;
     char *srv = NULL;
-    if (yc_srvperm_token(it->token)) {   /* plan 22: what it does on which server; too long to show whole: only refused from here */
+    const bool task = yc_task_token(it->token);
+    if (yc_core_token(it->token)) {   /* plan 22: what it does on which server; too long to show whole: only refused from here */
         char *json = yb_strndup(it->text.p ? it->text.p : "", it->text.len);
-        srv = yc_srvask_text(json);
+        srv = task ? yc_task_ask_text(json) : yc_srvask_text(json);
         free(json);
         if (!srv || strlen(srv) > 1500)
             for (int k = 0; k < q->n;) {
@@ -470,7 +471,7 @@ void yc_botchan_permission(yc_thread *t, yc_item *it) {
     }
     const char *dp = srv ? srv : it->text.p;
     size_t dn = dp ? yb_utf8_cut(dp, srv ? strlen(srv) : it->text.len, 1500) : 0;
-    char *text = yb_printf("%s \xc2\xb7 %s\n%s%.*s%s", t->title ? t->title : "?", it->title ? it->title : "", dn ? "\n" : "", (int)dn, dp ? dp : "", srv && dn < strlen(srv) ? "\n\xe2\x80\xa6" : "");
+    char *text = yb_printf("%s \xc2\xb7 %s\n%s%.*s%s", t->title ? t->title : "?", task ? "" : it->title ? it->title : "", dn ? "\n" : "", (int)dn, dp ? dp : "", srv && dn < strlen(srv) ? "\n\xe2\x80\xa6" : "");
     free(srv);
     char *clean = cleaned(text);
     if (!yc_chan_send(chan, q->id, to, clean, (const char *const *)q->name, q->n)) q_free(q);   /* (not connected: the card alone) */

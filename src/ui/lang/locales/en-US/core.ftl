@@ -115,6 +115,7 @@ core-mode-refused = The agent did not switch the permission mode; it stays as it
 core-model-refused = The agent did not switch the model; it stays as it was. { $a }
 core-allow-once = Allow once
 core-always-allow = Always allow
+core-task-always = Always allow this command
 core-allow-session = Allow for this session
 core-reject = Reject
 core-no-formatter = No formatter for this kind of file

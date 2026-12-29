@@ -61,6 +61,7 @@ ycode_fuzz(fuzz_update fuzz_update.c)
 ycode_fuzz(fuzz_msgcard fuzz_msgcard.c ${PROJECT_SOURCE_DIR}/src/client/msgcard.c)   # J60
 ycode_fuzz(fuzz_owntool fuzz_owntool.c ${PROJECT_SOURCE_DIR}/src/client/owntool.c
            ${PROJECT_SOURCE_DIR}/src/client/ownsay.c ${PROJECT_SOURCE_DIR}/src/client/ownask.c)   # plan 25: a row of ycode's own tools, a request to call one
+ycode_fuzz(fuzz_tasktext fuzz_tasktext.c)   # plan 30: what a background task's command printed
 ycode_fuzz(fuzz_wtlist fuzz_wtlist.c)   # plan 25: git's worktrees, EV_TREES
 ycode_fuzz(fuzz_skillmd fuzz_skillmd.c)
 ycode_fuzz(fuzz_botpack fuzz_botpack.c)   # plan 29: a bot from another computer

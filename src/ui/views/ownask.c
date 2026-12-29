@@ -95,7 +95,7 @@ bool ui_own_ask_plain(const ui_thread *t) { return t->ask_title && yc_own_ask_pl
 
 /* ---- each argument ---- */
 
-typedef struct { char label[72]; const char *value; bool named, block; int64_t thread; } row;   /* named: the label is the agent's own name for it */
+typedef struct { char label[72]; const char *value; bool named, block, code; int64_t thread; } row;   /* named: the label is the agent's own name for it */
 static struct { row r[YC_OWN_ASK_ROWS]; int n; yb_buf said; } B;   /* the rows in words, made again each time they are asked for */
 static yc_own_ask_rows R;
 
@@ -141,7 +141,7 @@ static void rows_of(const ui_thread *t, const asked *a) {
             yc_tr_fmt(line, sizeof line, yc_tr_find(r->text), 1, (const yc_targ[]){ r->thread ? TN("n", atoi(value)) : TS(r->var ? r->var : "", value) });
             value = line;
         } else if (r->path) { ui_home_short(value, line, sizeof line); value = line; }
-        B.r[i] = (row){ .named = !r->label, .block = r->block, .thread = r->thread };
+        B.r[i] = (row){ .named = !r->label, .block = r->block, .code = r->code, .thread = r->thread };
         yb_snprintf(B.r[i].label, sizeof B.r[i].label, "%s", r->label ? yc_tr(yc_tr_find(r->label)) : r->key);
         at[i] = B.said.len;
         yb_buf_append(&B.said, value, strlen(value) + 1);
@@ -178,7 +178,7 @@ const char *ui_own_ask_kind(const ui_thread *t, int *icon) {   /* NULL: not one 
     if (!tool) return NULL;
     yc_own_ask_short s;
     yc_own_ask_short_of(&(asked){ tool, false, NULL }, &s);
-    *icon = tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS ? KIT_TK_LIST : tool == YC_OWN_SEARCH ? KIT_TK_SEARCH : tool == YC_OWN_WORKTREE ? KIT_TK_OTHER : tool <= YC_OWN_TELL || tool == YC_OWN_LOOK ? KIT_TK_AGENT : KIT_TK_OTHER;
+    *icon = tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS ? KIT_TK_LIST : tool == YC_OWN_SEARCH ? KIT_TK_SEARCH : tool == YC_OWN_TASK || tool == YC_OWN_TASK_CHECK ? KIT_TK_EXECUTE : tool == YC_OWN_WORKTREE ? KIT_TK_OTHER : tool <= YC_OWN_TELL || tool == YC_OWN_LOOK ? KIT_TK_AGENT : KIT_TK_OTHER;
     kind_words(words, sizeof words, &s);
     return words;
 }
@@ -222,7 +222,7 @@ void ui_own_ask_body(cui_ctx *ui, ui_thread *t) {
         cui_column(ui, .width = CUI_FILL, .gap = 4) {
             kit_text(ui, r->label, .small = true, .tone = KIT_TONE_MUTED, .mono = r->named, .nowrap = true);
             cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .radius = 6, .bg = kit_over(p->popup_bg, p->hover)) {
-                if (r->named) { cui_selectable(ui, "value") { kit_text(ui, value, .small = true, .mono = true, .fill = true, .anywhere = true); } }
+                if (r->named || r->code) { cui_selectable(ui, "value") { kit_text(ui, value, .small = true, .mono = true, .fill = true, .anywhere = true); } }
                 else ui_markdown_text(ui, "text", value, t->root, false);
             }
         }

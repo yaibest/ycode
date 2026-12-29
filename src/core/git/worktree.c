@@ -5,6 +5,7 @@
  * Never quietly run in the project's folder instead. Location: yb_worktree_parent(project)/t<thread> (by default
  * <project>/.worktrees, kept out of git by .git/info/exclude), branch ycode/t<thread>: never reused (Claude Code keeps
  * sessions by folder). */
+#include "core/agent/tasks.h"
 #include "core/core_internal.h"
 #include "core/res.h"
 #include "os/env.h"
@@ -998,6 +999,7 @@ static void del_start(const yc_wt_row *r, const char *repo, int from, bool force
     j->base = yb_strdup(r->base_oid);
     j->trash = yb_printf("refs/ycode/%s/trash/%lld", yc_install_id(), (long long)r->id);
     j->step = from < DEL_SNAPSHOT ? DEL_SNAPSHOT : from;
+    yc_tasks_dir_gone(r->path);
     j->force_branch = force_branch;
     if (from <= DEL_SNAPSHOT) wt_set(r->id, YC_WT_DELETING, 0, NULL, NULL);
     del_next(j);

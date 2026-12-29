@@ -8,6 +8,7 @@
  *   start_thread   a new thread doing a task, in a worktree of its own by default; a thread started this way
  *                  starts none (no fan-out past one level); how many: MCP_STARTS
  *   create_worktree   a worktree for the caller itself, attached to its conversation (treetool.c); held until it is made
+ *   start_task, check_task   a command run in the background, or looked at until it is over (tasktool.c, agent/tasks.c)
  *   look_into      agents sent to look something up for the caller (errandtool.c, agent/errand.c); held until all are back
  *   worklist, set_work   the project's list of work: for the conversation that keeps it, which starts no threads beside it (leadtool.c)
  *   set_steps      how far it is: for a conversation that does an item of that list (leadtool.c)
@@ -25,6 +26,7 @@
 #include "core/mcp/leadtool.h"
 #include "core/lead/leads.h"
 #include "core/mcp/searchtool.h"
+#include "core/mcp/tasktool.h"
 #include "core/agent/intro.h"
 #include "core/group/group.h"
 #include "core/agent/introtext.h"
@@ -67,9 +69,10 @@ typedef struct conn {
                                * waiting for its driver's answer; held_thread the one asking), 6 an automation's first look (held_auto),
                                * 7 a server's tool (srv), 8 a worktree being made for the caller (held_wt),
                                * 9 agents it sent to look something up (held_batch), 10 list_projects, the READMEs being read,
-                               * 11 a search of the conversations (held_batch), 12 the files it sends, looked at (held_batch) */
+                               * 11 a search of the conversations (held_batch), 12 the files it sends, looked at (held_batch), 13 a background task just begun (task) */
     int64_t held_wt, held_batch;
     yc_srvwait srv;
+    yc_taskwait task;
     int64_t held_thread;
     int64_t held_auto;        /* 6: the automation */
     int64_t held_by;          /* the thread whose call it is (G47: who waits for whom) */
@@ -399,6 +402,7 @@ char *yc_mcp_tools(const yc_thread *me) {
         list,
         yc_errandtool_offered(me) ? yc_errandtool_list() : "",
         yc_treetool_offered(me) && !keeps ? yc_treetool_list() : "",
+        yc_tasktool_offered(me) ? yc_tasktool_list() : "",
         tell ? TELL_TOOL : "",
         mem ? MEM_TOOLS : "",
         mem || group_main(me) ? PROJ_TOOL : "",
@@ -418,11 +422,12 @@ char *yc_mcp_tools(const yc_thread *me) {
 char *yc_mcp_instructions(const yc_thread *me) {
     const bool keeps = me && yc_lead_keeps(me);
     char *roster = yc_roles_roster(16);
-    char *s = yb_printf("ycode runs this agent; these tools reach the other threads of the project%s:\n%s%s%s",
+    char *s = yb_printf("ycode runs this agent; these tools reach the other threads of the project%s:\n%s%s%s%s",
                         keeps ? ", and its list of work, which you keep. Who an item may be given to (set_work's who)" : ". Who work may be handed to (start_thread's role)", roster,
                         yc_errandtool_offered(me) ? yc_errandtool_when(!keeps) : "",
                         yc_treetool_offered(me) && !keeps ? "\nWhen you need another copy of the code, call create_worktree rather than "
-                                                            "`git worktree add`: the person can see it then, and the ignored files and the setup it needs are taken care of.\n" : "");
+                                                            "`git worktree add`: the person can see it then, and the ignored files and the setup it needs are taken care of.\n" : "",
+                        yc_tasktool_offered(me) ? yc_tasktool_when() : "");
     free(roster);
     return s;
 }
@@ -832,6 +837,14 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         yc_srvtool_own(caller, name, &w, c->own);
         if (now) { send_tool(c, id, text, error); free(text); }
         else { hold(c, 7, caller->id, 3600, id); c->srv = w; }
+        return;
+    }
+    if (yc_tasktool_is(name)) {   /* (agent/tasks.c) */
+        char *text = NULL;
+        bool error = false;
+        yc_taskwait w;
+        if (yc_tasktool_call(caller, name, args, c->own, &w, &text, &error)) { send_tool(c, id, text, error); free(text); }
+        else { hold(c, 13, caller->id, 3600, id); c->task = w; }
         return;
     }
     if (yc_leadtool_is(name)) {   /* plan 30: the project's list of work */
@@ -1312,6 +1325,10 @@ static void on_tick(uv_timer_t *h) {
             char *text = NULL;
             bool error = false;
             if (yc_srvtool_poll(t, &c->srv, &text, &error)) { yc_srvtool_own(t, NULL, &c->srv, c->own); send_tool(c, c->held_id, text, error); free(text); c->held = 0; }
+        } else if (c->held == 13) {
+            char *text = NULL;
+            bool error = false;
+            if (yc_tasktool_poll(t, c->own, &c->task, &text, &error)) { send_tool(c, c->held_id, text, error); free(text); c->held = 0; }
         } else {
             bool working = t->status == TH_RUNNING || t->status == TH_STARTING || t->nqueue;
             if (c->held == 2 && t->loaded) answer_read(c, t);

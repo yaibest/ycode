@@ -16,6 +16,7 @@
 
 #define MSG_CACHE 16           /* items whose cards are kept read; past it the least used is read again when drawn */
 #define MSG_OPEN_MAX 64        /* bodies opened (and raw texts shown), by item and card; past it the oldest closes */
+#define CARD_CMD 90            /* bytes of a background task's command on its card: one line; what the agent was sent has all of it */
 #define YC_REPORT_HEAD "[A report from ycode:"   /* the first line of a report made before J60 (mcp.c): left off */
 
 typedef struct {
@@ -103,8 +104,8 @@ static void card_from(const yc_card_view *c, const char *worker, char *name, siz
     yb_snprintf(name, cap, "%s", *title ? title : *worker ? worker : "YCode");
 }
 
-/* its branch, files, git facts (J58): a row of them */
-static bool card_facts_row(const yc_card_view *c) { return c->branch[0] || c->files > 0 || c->ahead > 0 || c->dirty > 0 || c->git_late; }
+/* its branch, files, git facts (J58), a background task's command: a row of them */
+static bool card_facts_row(const yc_card_view *c) { return c->branch[0] || c->cmd[0] || c->files > 0 || c->ahead > 0 || c->dirty > 0 || c->git_late; }
 
 static const char *kind_label(const yc_card_view *c) {
     if (!strcmp(c->kind, "task")) return TR(chat_card_task);
@@ -118,6 +119,7 @@ static const char *kind_label(const yc_card_view *c) {
     if (!strcmp(c->kind, "ask")) return TR(chat_card_ask);
     if (!strcmp(c->kind, "look")) return TR(chat_card_look);
     if (!strcmp(c->kind, "left")) return TR(chat_card_left);
+    if (!strcmp(c->kind, "ended")) return TR(chat_card_ended);
     return TR(chat_card_report);
 }
 
@@ -128,6 +130,7 @@ static void end_label(const yc_card_view *c, const char **text, int *tone) {
     else if (!strcmp(c->end, "error")) { *text = TR(chat_card_end_error); *tone = KIT_TONE_ERROR; }
     else if (!strcmp(c->end, "stopped")) *text = TR(chat_card_end_stopped);
     else if (!strcmp(c->end, "waiting")) { *text = TR(chat_card_end_waiting); *tone = KIT_TONE_WARNING; }
+    else if (!strcmp(c->end, "late")) { *text = TR(chat_card_end_late); *tone = KIT_TONE_WARNING; }
 }
 
 /* a body (YKit's kit_card_body), its links opened */
@@ -202,11 +205,14 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
         { spent[0] ? spent : NULL, KIT_TONE_MUTED, false }, { all[0] ? all : NULL, KIT_TONE_DIM, false },
     };
     if (c->branch[0]) TRF(branch, sizeof branch, chat_card_branch, TS("name", c->branch));
+    char cmd[CARD_CMD + 8];
+    const size_t line = strcspn(c->cmd, "\n"), shown = line > CARD_CMD ? yb_utf8_cut(c->cmd, line, CARD_CMD) : line;
+    yb_snprintf(cmd, sizeof cmd, "%.*s%s", (int)shown, c->cmd, c->cmd[shown] ? "\xe2\x80\xa6" : "");
     if (c->files > 0) TRF(files, sizeof files, chat_card_files, TN("n", c->files));
     if (c->ahead > 0) TRF(ahead, sizeof ahead, chat_card_ahead, TN("n", c->ahead));   /* J58 */
     if (c->dirty > 0) TRF(dirty, sizeof dirty, chat_card_dirty, TN("n", c->dirty));
     const kit_card_fact facts[] = {
-        { branch[0] ? branch : NULL, KIT_TONE_DIM, true }, { files[0] ? files : NULL, KIT_TONE_DIM, false },
+        { cmd[0] ? cmd : NULL, KIT_TONE_DIM, true }, { branch[0] ? branch : NULL, KIT_TONE_DIM, true }, { files[0] ? files : NULL, KIT_TONE_DIM, false },
         { ahead[0] ? ahead : NULL, KIT_TONE_DIM, false }, { dirty[0] ? dirty : NULL, KIT_TONE_WARNING, false },
         { c->git_late ? TR(chat_card_git_late) : NULL, KIT_TONE_DIM, false },
     };

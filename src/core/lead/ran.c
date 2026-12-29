@@ -32,25 +32,75 @@ static bool looks(const char *s) {
     return false;
 }
 
-char *yc_work_ran(const yc_item *items, int n) {
-    int from = 0, edited = -1, all = 0;
-    for (int i = n - 1; i >= 0 && !from; i--) if (items[i].kind == IT_USER) from = i + 1;   /* the last turn's: what went before was judged */
-    for (int i = from; i < n; i++) if (kind(&items[i], "edit") || kind(&items[i], "delete") || kind(&items[i], "move")) edited = i;
-    const int first = edited >= 0 ? edited + 1 : from;
-#define COUNTS(it) (kind(it, "execute") && ((it)->status == TS_DONE || (it)->status == TS_FAILED) && (it)->title && !looks(past_cd((it)->title)))
-    for (int i = first; i < n; i++) all += COUNTS(&items[i]);
-    yb_buf b = { 0 };
-    if (!all) { yb_buf_puts(&b, edited >= 0 ? "ycode saw it run nothing after it last changed a file.\n" : "ycode saw it run nothing that could show that it works.\n"); return yb_buf_take(&b); }
-    yb_buf_puts(&b, edited >= 0 ? "What it ran after it last changed a file, as ycode saw it, whatever its account says:\n" : "What it ran, as ycode saw it, whatever its account says:\n");
-    if (all > RAN_SHOWN) { char *s = yb_printf("  (%d before these)\n", all - RAN_SHOWN); yb_buf_puts(&b, s); free(s); }
-    for (int i = first, k = 0; i < n; i++) {
-        if (!COUNTS(&items[i]) || k++ < all - RAN_SHOWN) continue;
-        const char *s = past_cd(items[i].title);
-        const size_t len = strlen(s), cut = yb_utf8_cut(s, len, RAN_LINE);
-        yb_buf_puts(&b, items[i].status == TS_FAILED ? "  FAILED: " : "  ok: ");
-        for (size_t c = 0; c < cut; c++) yb_buf_append(&b, (unsigned char)s[c] < 0x20 ? " " : s + c, 1);
-        yb_buf_puts(&b, cut < len ? "\xe2\x80\xa6\n" : "\n");
+/* What it ran: a command of its agent's own is a row; one that ycode kept for it (start_task; agent/tasks.c) is told in a message when it is over, or, when
+ * it was over at once, is the row of the call itself */
+typedef struct { char *line[RAN_SHOWN]; int n, all; } rans;   /* a ring: the oldest goes when another comes */
+
+static void add(rans *r, const char *what, bool failed) {
+    const char *s = past_cd(what);
+    const size_t len = strlen(s), cut = yb_utf8_cut(s, len, RAN_LINE);
+    char **at = &r->line[r->all++ % RAN_SHOWN];
+    free(*at);
+    *at = yb_printf("%s%.*s%s\n", failed ? "  FAILED: " : "  ok: ", (int)cut, s, cut < len ? "\xe2\x80\xa6" : "");
+    for (char *c = *at; c[1]; c++) if ((unsigned char)*c < 0x20) *c = ' ';   /* (its own line breaks) */
+    if (r->n < RAN_SHOWN) r->n++;
+}
+
+static yyjson_doc *cards_of(const yc_item *it) {   /* NULL: no task's end is in it */
+    return it->kind == IT_USER && it->input && strstr(it->input, "\"kind\":\"" YC_CARD_ENDED "\"") ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
+}
+
+static bool only_ends(const yc_item *it) {   /* a message that tells of its tasks and of nothing else: the same work goes on */
+    yyjson_doc *d = cards_of(it);
+    const bool ends = d != NULL;
+    yyjson_val *c;
+    size_t i, n, others = 0;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, c) others += !yyjson_equals_str(yyjson_obj_get(c, "kind"), YC_CARD_ENDED);
+    yyjson_doc_free(d);
+    return ends && !others;
+}
+
+static void of_cards(rans *r, const yc_item *it, int last) {   /* last: the item that changed a file last; one begun before that has not seen it */
+    yyjson_doc *d = cards_of(it);
+    yyjson_val *c;
+    size_t i, n;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, c) {
+        const char *cmd = yyjson_get_str(yyjson_obj_get(c, "cmd")), *end = yyjson_get_str(yyjson_obj_get(c, "end"));
+        if (!yyjson_equals_str(yyjson_obj_get(c, "kind"), YC_CARD_ENDED) || !cmd || !end || yyjson_get_sint(yyjson_obj_get(c, "since")) < last) continue;
+        if (!strcmp(end, "done") || !strcmp(end, "error") || !strcmp(end, "late")) add(r, cmd, strcmp(end, "done") != 0);
     }
-#undef COUNTS
+    yyjson_doc_free(d);
+}
+
+/* start_task's own row, when the task was over before it was answered: its arguments have the command, "own" how it ended (mcp/owncall.c) */
+static void of_call(rans *r, const yc_item *it) {
+    if (!it->detail || !it->input || !strstr(it->detail, "\"own\":{\"t\":\"start_task\"")) return;
+    yyjson_doc *d = yyjson_read(it->detail, strlen(it->detail), 0), *in = yyjson_read(it->input, strlen(it->input), 0);
+    const char *end = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "own"), "end"));
+    yyjson_val *a = yyjson_doc_get_root(in);
+    if (yyjson_is_obj(yyjson_obj_get(a, "arguments"))) a = yyjson_obj_get(a, "arguments");
+    const char *cmd = yyjson_get_str(yyjson_obj_get(a, "command"));
+    if (end && cmd && (!strcmp(end, "done") || !strcmp(end, "error"))) add(r, cmd, strcmp(end, "done") != 0);
+    yyjson_doc_free(d);
+    yyjson_doc_free(in);
+}
+
+char *yc_work_ran(const yc_item *items, int n) {
+    int from = 0, edited = -1, last = -1;
+    for (int i = n - 1; i >= 0 && !from; i--) if (items[i].kind == IT_USER && !only_ends(&items[i])) from = i + 1;   /* the last turn's: what went before was judged */
+    for (int i = 0; i < n; i++) if (kind(&items[i], "edit") || kind(&items[i], "delete") || kind(&items[i], "move")) { last = items[i].seq; if (i >= from) edited = i; }
+    rans r = { .n = 0 };
+    if (from && edited < 0) of_cards(&r, &items[from - 1], last);   /* (a task may have ended with the message that began the turn) */
+    for (int i = edited >= 0 ? edited + 1 : from; i < n; i++) {
+        const yc_item *it = &items[i];
+        of_cards(&r, it, last);
+        if (it->kind == IT_TOOL) of_call(&r, it);
+        if (kind(it, "execute") && (it->status == TS_DONE || it->status == TS_FAILED) && it->title && !looks(past_cd(it->title))) add(&r, it->title, it->status == TS_FAILED);
+    }
+    yb_buf b = { 0 };
+    if (!r.all) { yb_buf_puts(&b, edited >= 0 ? "ycode saw it run nothing after it last changed a file.\n" : "ycode saw it run nothing that could show that it works.\n"); return yb_buf_take(&b); }
+    yb_buf_puts(&b, edited >= 0 ? "What it ran after it last changed a file, as ycode saw it, whatever its account says:\n" : "What it ran, as ycode saw it, whatever its account says:\n");
+    if (r.all > r.n) { char *s = yb_printf("  (%d before these)\n", r.all - r.n); yb_buf_puts(&b, s); free(s); }
+    for (int i = r.all - r.n; i < r.all; i++) { yb_buf_puts(&b, r.line[i % RAN_SHOWN]); free(r.line[i % RAN_SHOWN]); }
     return yb_buf_take(&b);
 }

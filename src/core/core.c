@@ -11,6 +11,8 @@
 #include "core/bot/watch.h"
 #include "core/bot/hook.h"
 #include "core/agent/intro.h"
+#include "core/agent/tasks.h"
+#include "core/shrun.h"
 #include "core/agent/isocheck.h"
 #include "core/group/group.h"
 #include "core/lead/leads.h"
@@ -212,6 +214,7 @@ static void delete_thread(yc_thread *t) {
     yc_wt_forget(t);   /* one being made: cancelled, rolled back */
     yc_translate_thread_gone(t->id);   /* its translations running: stopped */
     yc_srv_thread_gone(t->id);
+    yc_tasks_thread_gone(t->id);
     unlink_thread(t);
     yc_lead_thread_gone(t);   /* plan 30: the item it did, the list it kept */
     yc_turns_gone(t->id);
@@ -707,8 +710,14 @@ char *yc_card_json(const yc_card *c, size_t base) {
     }
     else if (c->name) yyjson_mut_obj_add_strcpy(d, o, "title", c->name);
     if (c->work) yyjson_mut_obj_add_sint(d, o, "work", c->work);
+    if (c->command) {
+        const size_t n = strlen(c->command);
+        yyjson_mut_obj_add_strncpy(d, o, "cmd", c->command, yb_utf8_cut(c->command, n, 240));
+        yyjson_mut_obj_add_int(d, o, "since", c->since);
+        if (c->secs > 0) yyjson_mut_obj_add_int(d, o, "secs", c->secs);
+    }
     if (c->end >= 0) {
-        const char *end = c->waiting ? "waiting" : c->end == YC_END_STOPPED ? "stopped" : c->end == YC_END_ERROR ? "error" : "done";
+        const char *end = c->waiting ? "waiting" : c->late ? "late" : c->end == YC_END_STOPPED ? "stopped" : c->end == YC_END_ERROR ? "error" : "done";
         yyjson_mut_obj_add_str(d, o, "end", end);
         if (f && f->last_turn_secs > 0) yyjson_mut_obj_add_int(d, o, "secs", f->last_turn_secs);
         if (f && f->worktree) {   /* (its branch only when it has a worktree of its own: else the folder's, not news) */
@@ -2183,7 +2192,7 @@ static void cmd_permission(yc_thread *t, int seq, const char *option) {
     if (!it || it->kind != IT_PERMISSION || it->resolved || !it->token) return;
     t->answered_seq = seq;
     yb_snprintf(t->answered_by, sizeof t->answered_by, "%s", from ? yc_client_name(from) : "YCode");
-    bool ours = yc_srvperm_token(it->token);   /* plan 22: asked by the core itself */
+    bool ours = yc_core_token(it->token);   /* asked by the core itself (plan 22; a background task) */
     char *token = ours ? yb_strdup(it->token) : NULL;
     if (!ours && t->drv) t->driver->answer(t, it, option);
     free(it->token);
@@ -2226,7 +2235,7 @@ static void cmd_permission(yc_thread *t, int seq, const char *option) {
     yyjson_doc_free(d);
     yc_item_emit(t, it);
     yc_item_save(t, it);
-    if (ours) { yc_srvperm_answer(t, token, option); free(token); }   /* (last: it may add items) */
+    if (ours) { if (yc_task_token(token)) yc_task_answer(t, token, option); else yc_srvperm_answer(t, token, option); free(token); }   /* (last: it may add items) */
 }
 
 /* Stop: nothing when no turn runs (a late one must not stop the next, G2). A turn whose prompt still
@@ -2445,6 +2454,8 @@ static void cmd_quit(void) {
 #endif
     yc_hooks_stop();
     yc_watch_stop_all();     /* plan 29: the bots' commands kept running */
+    yc_tasks_quit();
+    yc_shrun_kill_all();
     yc_srv_shutdown();       /* plan 22: the servers' connections, their questions */
     yc_mcp_stop();
     yc_mcp_lib_stop();
@@ -2665,7 +2676,7 @@ static void handle(yc_msg *m) {
     case CMD_QUOTA_TEST: yc_quota_test(m->seq, m->s1); break;
     case CMD_ROLE: yc_role_command(m->i1, m->s1, m->s2, m->s3, m->s4, m->i2, m->blob, m->nblob); break;   /* batch 8 */
     case CMD_STORAGE: yc_storage_command(m->i1, (int64_t)m->ver, m->s1, m->seq); break;   /* worktree step 6 */
-    case CMD_BG_STOP: if (t && t->drv && t->driver->bg_stop && yc_bg_stoppable(t, m->s1)) t->driver->bg_stop(t, m->s1); break;   /* F5 */
+    case CMD_BG_STOP: if (t && yc_task_stop_id(t, m->s1)) break; if (t && t->drv && t->driver->bg_stop && yc_bg_stoppable(t, m->s1)) t->driver->bg_stop(t, m->s1); break;   /* F5 */
     case CMD_NEW_THREAD: {   /* blob: the worktree's options (JSON, worktree.c), when it has one */
         char *opts = m->blob && m->nblob && m->nblob < 4096 ? yb_strndup(m->blob, m->nblob) : NULL;
         yc_thread *nt = cmd_new_thread(m->project, m->s1, m->i1 != 0, m->s2, m->s3, m->s4, opts, NULL);
@@ -2880,6 +2891,7 @@ static void env_arrived(void) {
     ENV.held = ENV.held_tail = NULL;
     ENV.nheld = 0;
     restart_chain();
+    yc_tasks_go();
     yc_leads_start();   /* plan 30: the lists go on (after the turns cut off were found) */
 }
 
@@ -2942,7 +2954,7 @@ int yc_core_work(void) {
         for (int k = 0; k < t->nsubs && !w; k++) w = !t->subs[k].ended_ms;
         n += w;
     }
-    return n + (yc_term_busy() ? 1 : 0);
+    return n + yc_tasks_going() + (yc_term_busy() ? 1 : 0);
 }
 
 static bool working(void) { return yc_core_work() > 0 || yc_sshjob_running() > 0; }
@@ -3128,7 +3140,7 @@ void yc_permission_refuse(yc_thread *t, int seq, const char *why) {
     }
     char *option = yb_strdup(opt);
     yyjson_doc_free(d);
-    bool ours = yc_srvperm_token(it->token);   /* (its tool's answer says it) */
+    bool ours = yc_core_token(it->token);   /* (its tool's answer says it) */
     yc_answer_reason = why;
     cmd_permission(t, seq, option);
     yc_answer_reason = NULL;
@@ -3166,7 +3178,7 @@ static void prune_background(void) {   /* the background tasks just ended, past 
     for (yc_thread *t = CORE.threads; t; t = t->next) if (t->bgs) yc_bg_prune(t);
 }
 
-static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); prune_background(); check_stops(); check_limits(); check_unattended(); check_snoozes(); check_hibernation(); yc_autos_tick(); yc_storage_tick(); check_linger(); yc_clients_tick(); yc_leads_tick(); }
+static void on_flush(uv_timer_t *h) { (void)h; yc_flush_all(); prune_background(); check_stops(); check_limits(); check_unattended(); check_snoozes(); check_hibernation(); yc_autos_tick(); yc_storage_tick(); check_linger(); yc_clients_tick(); yc_leads_tick(); yc_tasks_tick(); }
 
 /* ---- startup: load the database and show it ---- */
 
@@ -3315,6 +3327,7 @@ static void core_main(void *arg) {
     yc_chans_load();   /* bot step 3: its channels, their tokens read on the IO lane, then started */
     yc_themes_start();   /* S6: <data>/themes made and watched */
     yc_syntaxes_start();   /* Y4: <data>/syntaxes made and watched, the core's language set built */
+    yc_tasks_load();
     yc_leads_load(0);   /* plan 30: the lists of work, as they were left (before the next: it says which worktrees were being made) */
     yc_wt_startup();   /* worktrees the last run left half made: rolled back */
     /* B9. The next one is read after the pruning: it deletes t's children (never t), and one of them may be next */

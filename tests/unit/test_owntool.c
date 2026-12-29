@@ -61,6 +61,25 @@ static void says(void) {
     given = NULL;
     s = said("{\"own\":{\"t\":\"look_into\",\"threads\":[21,22,23]}}", YA_TASK_RUNNING, "x", NULL, NULL);
     CHECK(!strcmp(s.verb, "chat-own-look-now") && s.n == 3 && !s.arg[0] && s.mark == 1);
+    /* a background task: as it was when its agent was answered */
+#define TASK(more) "{\"own\":{\"t\":\"start_task\",\"name\":\"the tests\"" more "}}"
+#define LOOK_AT(more) "{\"own\":{\"t\":\"check_task\"" more "}}"
+    s = said(TASK(",\"end\":\"late\",\"ms\":5000"), YA_TASK_DONE, "x", "Task 3 goes on", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-task-done") && s.arg_name && !strcmp(s.name, "the tests") && s.mark == 2 && !s.how && s.ms < 0 && s.tk == YA_TK_EXECUTE);
+    s = said(TASK(",\"end\":\"waiting\""), YA_TASK_RUNNING, "x", NULL, NULL);
+    CHECK(!strcmp(s.verb, "chat-own-task-now") && s.arg_name && s.mark == 1);
+    s = said(TASK(",\"end\":\"done\",\"ms\":2100"), YA_TASK_DONE, "x", "ok", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-task-ran") && s.ms == 2100 && s.mark == 2);
+    s = said(TASK(",\"end\":\"error\",\"ms\":2100"), YA_TASK_FAILED, "x", "Task 3 failed", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-task-broke") && s.arg_name && s.ms == 2100 && s.mark == 3);
+    s = said(TASK(",\"ms\":900"), YA_TASK_FAILED, "x", "The person refused it.\nmore", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-task-fail") && !s.arg_name && !strcmp(s.arg, "The person refused it.") && s.mark == 3);
+    s = said(LOOK_AT(",\"name\":\"the tests\",\"end\":\"error\""), YA_TASK_DONE, "x", "Task 3 failed", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-tasks-one") && !strcmp(s.how, "chat-card-end-error") && s.mark == 2);   /* (looking did not) */
+    s = said(LOOK_AT(",\"name\":\"the tests\",\"end\":\"late\""), YA_TASK_DONE, "x", "it runs", NULL);
+    CHECK(!strcmp(s.how, "chat-own-tasks-on"));
+    s = said(LOOK_AT(""), YA_TASK_DONE, "x", "none", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-tasks-done") && !s.name[0] && !s.arg[0]);
 }
 
 /* plan 30: what the main conversation did with its list */
@@ -164,6 +183,15 @@ static void asks(void) {
         yc_own_ask_short s;
         yc_own_ask_short_of(&a, &s);
         CHECK(a.tool == YC_OWN_SET_WORK && !strcmp(s.kind, "chat-own-ask-work") && !strcmp(s.what, "The export") && !yc_own_ask_plain(a.tool) && yc_own_ask_plain(YC_OWN_WORKLIST));
+        yyjson_doc_free(d);
+    }
+    {   /* a background task: its command whole, the numbers in words; one of another kind as it was given */
+        ASKED("ycode: start_task", "{\"command\":\"make test\",\"title\":\"the tests\",\"every_seconds\":60,\"minutes\":\"many\"}");
+        yc_own_ask_short s;
+        yc_own_ask_short_of(&a, &s);
+        CHECK(!strcmp(s.kind, "chat-own-ask-run") && !strcmp(s.what, "the tests") && !yc_own_ask_plain(a.tool) && yc_own_ask_plain(YC_OWN_TASK_CHECK));
+        CHECK(b.n == 4 && b.r[3].block && b.r[3].code && !strcmp(VALUE("chat-own-ask-command"), "make test") && !strcmp(VALUE("chat-own-ask-what"), "the tests") && !strcmp(VALUE("minutes"), "many"));
+        CHECK(!strcmp(VALUE("chat-own-ask-every"), "60") && !strcmp(row_of(&b, "chat-own-ask-every")->text, "chat-own-ask-seconds"));
         yyjson_doc_free(d);
     }
     {   /* a worktree: what is not given and matters is there; the branch when it is known, else the name asked for */

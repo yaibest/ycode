@@ -300,9 +300,16 @@ void yc_store_wt_set_branch(int64_t id, const char *branch);
 char *yc_store_wt_opts(int64_t id);
 void yc_store_wt_set_path(int64_t id, const char *path);
 /* schema 48: the commands from a repository that the person agreed to run, word for word, in its project */
-enum { YC_CONSENT_SETUP = 0 };   /* a new worktree's (run.json) */
+enum { YC_CONSENT_SETUP = 0, YC_CONSENT_TASK = 1 };   /* a new worktree's (run.json); a background task's, from an agent (agent/tasks.c) */
 void yc_store_consent(int64_t project, int kind, const char *cmd);
 bool yc_store_consented(int64_t project, int kind, const char *cmd);   /* any thread: a connection of its own */
+bool yc_store_consented_now(int64_t project, int kind, const char *cmd);   /* the loop's */
+/* schema 50 (storetask.c): the background tasks that are not over (agent/tasks.h). The loop's */
+struct yc_task;
+int64_t yc_store_task_add(const struct yc_task *k);     /* its number, 0: not kept. Not begun yet */
+void yc_store_task_begin(const struct yc_task *k);      /* since, began, until */
+void yc_store_task_gone(int64_t id);
+void yc_store_load_tasks(void (*row)(void *u, const struct yc_task *k), void *u);   /* the oldest first */
 /* schema 49 (plan 30, storelead.c): the lists of work. The loop's, but those that say the pool; written between yc_store_begin and
  * _commit. A project's rows go with it */
 struct yc_lead;   /* lead/lead.h */

@@ -14,7 +14,7 @@
 
 | 谁 | 工具 |
 |---|---|
-| 所有会话 | `list_threads`、`read_thread`、`start_thread`、`send_to_thread`、`stop_thread`、`wait_thread`、`list_roles`、`create_worktree`（在 bot 自己的文件夹里的、低一档的没有）、`look_into`（低一档的没有） |
+| 所有会话 | `list_threads`、`read_thread`、`start_thread`、`send_to_thread`、`stop_thread`、`wait_thread`、`list_roles`、`create_worktree`（在 bot 自己的文件夹里的、低一档的没有）、`look_into`（低一档的没有）、`start_task` 和 `check_task`（后台任务，见 [`subagents.md`](subagents.md) 的末尾；低一档的没有） |
 | 派出去的会话 | 上面的，但不能再派会话（`look_into` 可以）；另有 `tell_driver`（见 `roles.md`） |
 | `look_into` 派出去的 | 一个都没有：不能再派，也看不到别的会话 |
 | 项目组的会话（第 26 批） | 另有 `list_projects`、`set_project_intro`；没有 `create_worktree`。`list_projects` 列成员和项目组自己的文件夹，会话类的工具和 `look_into` 能用在成员上（`mcp.c` 的 `group_main()`、`reaches()`）。启动时告诉它什么在 `core/group/grouptext.c` |

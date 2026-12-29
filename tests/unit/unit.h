@@ -77,6 +77,7 @@ void test_handoff(void);
 void test_textjob(void);
 void test_intro(void);
 void test_lead(void);
+void test_tasktext(void);
 void test_usage(void);
 void test_quota(void);
 void test_ignorepat(void);
