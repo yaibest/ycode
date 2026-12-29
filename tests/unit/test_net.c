@@ -177,7 +177,9 @@ static void cases(const yb_http_impl *impl, const char *dir) {
     /* a GET: its status, our User-Agent */
     u = url("/echo");
     get(impl, (yb_net_req){ .url = u, .collect = true }, &x);
-    CHECK(x.done && x.r.err == YB_NET_OK && x.r.status == 200 && has(&x, "\"method\": \"GET\"") && has(&x, "ycode/"));
+    bool echoed = x.done && x.r.err == YB_NET_OK && x.r.status == 200 && has(&x, "\"method\": \"GET\"") && has(&x, "ycode/");
+    if (!echoed) printf("  net: GET /echo: done %d, err %d (%s), status %d, %.0f ms, %zu bytes: %.200s\n", x.done, x.r.err, x.why ? x.why : "-", x.r.status, x.r.ms, x.nbody, x.body ? x.body : "-");
+    CHECK(echoed);
     res_free(&x);
 
     /* a POST with a body and a secret header */
@@ -663,7 +665,13 @@ static bool start_mock(uv_process_t *proc, uv_pipe_t *in, const char *portfile) 
     int rc = uv_spawn(&loop, proc, &o);
     free(script);
     if (rc) { uv_close((uv_handle_t *)in, NULL); return false; }
+    uint64_t t0 = uv_hrtime();
     for (int i = 0; i < 300 && !yb_fs_exists(portfile); i++) uv_sleep(50);
+    /* The loop did not turn meanwhile and still has the time from before. A request's deadline is counted from the loop's
+     * time: after a start slower than the deadline (macOS CI: 36 s against 10 s) the first request was over as it began. */
+    uv_update_time(&loop);
+    uint64_t took = (uv_hrtime() - t0) / 1000000;
+    if (took > 5000) printf("  net: tests/mock_net.py took %llu ms to start\n", (unsigned long long)took);
     size_t n;
     char *js = yb_fs_read(portfile, 4096, &n);
     if (!js) return false;

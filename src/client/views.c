@@ -391,6 +391,7 @@ static void add_own_ask(doc *d, val *a, const cm_thread *t) {
 static void thread_fields(doc *d, val *x, const cm_thread *t) {
     yyjson_mut_obj_add_int(d, x, "id", t->id);
     yyjson_mut_obj_add_int(d, x, "project", t->project);
+    yyjson_mut_obj_add_int(d, x, "by", t->by);   /* (the thread whose agent started it, 0 the person: a draft's own thread is told from these) */
     add_str(d, x, "title", t->title);
     add_str(d, x, "agent", t->agent);
     yyjson_mut_obj_add_str(d, x, "status", status_name(t->status));

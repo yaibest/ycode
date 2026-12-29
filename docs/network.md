@@ -70,6 +70,7 @@
 - 2026-12-25 加了从文件上传（大小和 SHA-256 对得上、文件不在）：macOS 两种、102windev 两种都过。
 - **这台 Mac 上的两个坑**：
   - DNS 对任何名字都给地址（假 IP 的代理），`no-such-host.invalid` 也能解析，DNS 那项就跳过并说明。
+  - **第一个请求一开始就超时**（2026-12-29；macOS CI 的运行 52469336711、51714729537，都是 curl 的第一个 GET /echo，写着 `timeout 35823ms`，可截止时间是 10 s）：不是 curl 慢。等 `mock_net.py` 起来那段 loop 没有转，它缓存的时间还是之前的，截止时间从那时算起，loop 一转就过了。那两次等了 36 s，平时整个 net 一组才 20 多秒；为什么那么慢没查到，超过 5 s 现在会写出来。`start_mock` 等完后 `uv_update_time`。复现：`YCODE_TEST_PYTHON` 指一个先睡 12 s 再 exec python3 的脚本，改之前必败。
   - 127.0.0.1 的临时端口会被用光：别的程序（OrbStack 的 59000 端口）不停地开关连接，留下一万五千多个 TIME_WAIT，连 127.0.0.1 时报 `Can't assign requested address`。所以 `mock_net.py` 优先监听 `::1`（IPv6 的端口是另一份）。用 127.0.0.1 的自测（`mock_api.py`）碰上这种时候也会偶发失败，重跑就过。
 - `tests/mock_net.py`：上面那些用例的服务端，外加一个只会拒绝 CONNECT 的代理和一个自签证书的 https（需要 openssl）。自测 NETIMAGE 用它的 `*.png`。
 - fuzz：`fuzz_url`、`fuzz_httphead`、`fuzz_sse`，各跑 60 s 无崩溃（12-11）。

@@ -3,6 +3,8 @@
 # core (ycoded) with its own data folder in a temporary directory, the mock agents only (tests/mock_*.py; never a real
 # CLI's account), two small git projects, the direct route on loopback. The emulator reaches it at 10.0.2.2. Then
 # gradle's connectedDebugAndroidTest with the host given as an instrumentation argument; the host stopped either way.
+# That the tests ran is read from what gradle wrote, not from how it ended (tools/android-results.py). The host's core.log is
+# left in apps/android/app/build/outputs/mock-host/<main, bots or group>/, the direct key taken out of it (CI uploads it).
 #
 #   tools/android-test.sh                 build-client's library must be built (tools/build-client.sh android), an
 #                                         emulator or a device attached (adb devices)
@@ -34,7 +36,20 @@ mkdir -p "$W/data" "$W/trash" "$W/importhome" "$W/projs"
 stop() {   # (the core's helper ends with it: its standard input is the core's pipe)
     [ -f "$W/data/run/core.pid" ] && kill "$(cat "$W/data/run/core.pid")" 2>/dev/null || true
 }
-[ $HOST_ONLY = 1 ] || trap stop EXIT
+KIND=main ONLY= KEY=
+[ $BOTS = 0 ] || { KIND=bots ONLY=botsWaiting; }
+[ $GROUP = 0 ] || { KIND=group ONLY=projectGroup; }
+APP=$ROOT/apps/android/app
+KEPT=$APP/build/outputs/mock-host/$KIND
+finish() {   # (however it ends: the host stopped, its log kept without the key)
+    stop
+    [ -f "$W/data/core.log" ] || return 0
+    mkdir -p "$KEPT"
+    [ -n "$KEY" ] || KEY=$("$BIN/ycoded" remote key 2>/dev/null || true)
+    if [ ${#KEY} -eq 64 ]; then sed "s/$KEY/<direct key>/g" "$W/data/core.log" > "$KEPT/core.log"
+    else echo "android-test: the host's key is not known: its core.log not kept" >&2; fi
+}
+[ $HOST_ONLY = 1 ] || { rm -f "$KEPT/core.log"; trap finish EXIT; }
 
 PY=$(command -v python3)
 printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]},{"id":"mock-claude","name":"Mock Claude","command":"%s","args":["-I","%s/tests/mock_claude.py"],"driver":"claude"},{"id":"mock-codex","name":"Mock Codex","command":"%s","args":["-I","%s/tests/mock_codex.py"],"driver":"codex"}]' \
@@ -71,7 +86,15 @@ echo "android-test: host up in $W (port $PORT)"
 if [ $HOST_ONLY = 1 ]; then echo "YCODE_DIRECT=$DIRECT"; exit 0; fi
 
 cd "$ROOT/apps/android"
-${GRADLE:-./gradlew} --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.YCODE_DIRECT="$DIRECT" \
-    $([ $BOTS = 1 ] && echo -Pandroid.testInstrumentationRunnerArguments.YCODE_BOTS=1 -Pandroid.testInstrumentationRunnerArguments.class=best.yai.ycode.FlowTest#botsWaiting) \
-    $([ $GROUP = 1 ] && echo -Pandroid.testInstrumentationRunnerArguments.YCODE_GROUP=1 -Pandroid.testInstrumentationRunnerArguments.class=best.yai.ycode.FlowTest#projectGroup)
+RESULTS=$APP/build/outputs/androidTest-results
+[ ! -d "$RESULTS" ] || find "$RESULTS" -name 'TEST-*.xml' -delete   # (the last run's: not to be taken for this one's)
+ARGS=(-Pandroid.testInstrumentationRunnerArguments.YCODE_DIRECT="$DIRECT")
+[ -z "$ONLY" ] || ARGS+=(-Pandroid.testInstrumentationRunnerArguments.class=best.yai.ycode.FlowTest#$ONLY)
+[ $BOTS = 0 ] || ARGS+=(-Pandroid.testInstrumentationRunnerArguments.YCODE_BOTS=1)
+[ $GROUP = 0 ] || ARGS+=(-Pandroid.testInstrumentationRunnerArguments.YCODE_GROUP=1)
+rc=0
+${GRADLE:-./gradlew} --no-daemon :app:connectedDebugAndroidTest "${ARGS[@]}" || rc=$?
+if [ -n "$ONLY" ]; then python3 -I "$ROOT/tools/android-results.py" "$RESULTS" "$APP/src/androidTest" --only "$ONLY" || rc=1
+else python3 -I "$ROOT/tools/android-results.py" "$RESULTS" "$APP/src/androidTest" --may-skip projectGroup,botsWaiting || rc=1; fi
+[ $rc = 0 ] || exit $rc
 [ $BOTS = 0 ] || { sleep 1; "$PY" -I "$ROOT/tests/phone_bots.py" "$W/data" check; }

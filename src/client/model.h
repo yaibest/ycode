@@ -59,6 +59,7 @@ typedef struct {
 typedef struct {
     int64_t id, project, root, parent;   /* parent: a sub-agent's own conversation's thread (EV_THREAD ver), 0 none */
     int parent_seq;           /* ... and the row in it that is this sub-agent (EV_THREAD seq) */
+    int64_t by;               /* the thread whose agent started it (EV_THREAD base), 0 the person */
     char *title, *agent, *branch, *worktree, *error;   /* worktree: its path when the thread works in one, else "" or NULL */
     int status;               /* TH_* */
     bool force_stop;          /* EV_STATUS i2: it did not stop when asked */

@@ -79,8 +79,9 @@ class FlowTest {
         }
     }
 
-    /** a new thread with an agent picked in the draft's model sheet, its first message sent */
-    private fun startWith(agent: String, text: String) {
+    /** a new thread with an agent picked in the draft's model sheet, its first message sent; stall: the phone too busy to take
+     *  anything in for that long right after, so what the host says meanwhile comes all at once */
+    private fun startWith(agent: String, text: String, stall: Long = 0) {
         rule.waitUntilAtLeastOneExists(hasTestTag("new-thread"), 20_000)
         rule.onNodeWithTag("new-thread").performClick()
         rule.waitUntilAtLeastOneExists(hasTestTag("model"), 10_000)
@@ -93,6 +94,7 @@ class FlowTest {
         rule.waitUntilAtLeastOneExists(hasTestTag("composer"), 5_000)
         rule.onNodeWithTag("composer").performTextInput(text)
         rule.onNodeWithTag("send").performClick()
+        if (stall > 0) InstrumentationRegistry.getInstrumentation().runOnMainSync { Thread.sleep(stall) }
     }
 
     /** mock Claude's sub-agent: its row in the conversation opens the activity sheet at its own conversation, read only */
@@ -118,7 +120,7 @@ class FlowTest {
      *  write to it lists what is sent; its report is a card too, whose head goes to it; from there back to the first */
     @Test fun ownTools() {
         launch().use {
-            startWith("mock-claude", "phone own tools")
+            startWith("mock-claude", "phone own tools", stall = 3_000)   // (the conversation it sends out is there with it: not the one to open)
             rule.waitUntilAtLeastOneExists(hasTestTag("ask-own"), 40_000)
             rule.waitUntilAtLeastOneExists(hasText("Say what it returns", substring = true), 5_000)
             shot("own-ask")
