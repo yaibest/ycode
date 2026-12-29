@@ -3,6 +3,7 @@
  * for as they are wanted. */
 #include "ui/views/lead_internal.h"
 #include "ui/views/threadlist_internal.h"
+#include <stdlib.h>
 #include <string.h>
 
 #define PAGES 10           /* the core's 50 each: the older ones are not shown (an item's own record is in its view) */
@@ -41,7 +42,17 @@ const char *lead_note_says(const ui_lead_note *r, char *more, size_t cap) {
     case YC_WL_PASSED: lead_cut(text, 400, more, cap); return person ? TR(lead_l_passed_you) : TR(lead_l_passed);
     case YC_WL_RETURNED: lead_cut(text, 400, more, cap); return person ? TR(lead_l_returned_you) : TR(lead_l_returned);
     case YC_WL_LOOKED: return TR(lead_l_looked);
-    case YC_WL_MERGED: return TR(lead_l_merged);
+    case YC_WL_MERGED: lead_cut(text, 400, more, cap); return TR(lead_l_merged);
+    case YC_WL_BROUGHT: {
+        const int c = atoi(r->text);   /* (files in conflict) */
+        if (c > 0) TRF(more, cap, lead_l_brought_conflicts, TN("n", (int)r->n), TN("files", c));
+        else if (r->n) TRF(more, cap, lead_l_brought_n, TN("n", (int)r->n));
+        return TR(lead_l_brought);
+    }
+    case YC_WL_HOLDS:
+        kit_count_text(n, sizeof n, (long long)r->n);
+        if (r->n) TRF(more, cap, lead_doer_tokens, TS("n", n));
+        return TR(lead_l_holds);
     case YC_WL_DROPPED: lead_cut(text, 400, more, cap); return TR(lead_l_dropped);
     case YC_WL_UNDONE: return TR(lead_l_undone);
     case YC_WL_DECIDED: lead_cut(r->what, 400, more, cap); return TR(lead_l_decided);

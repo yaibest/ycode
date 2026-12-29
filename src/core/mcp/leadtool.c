@@ -50,6 +50,8 @@ static const char SET_REST[] =
     "starts the items (the list's first line): those they say to start. One that is held up starts again, with another conversation in the same worktree.\"},"
     "\"drop\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"why\":{\"type\":\"string\"}},\"required\":[\"id\",\"why\"]},\"description\":\"Not to be done "
     "after all. What the person asked for only when they say so.\"},"
+    "\"merge\":{\"type\":\"array\",\"items\":{\"type\":[\"integer\",\"string\"]},\"description\":\"Items that go into the main branch, by number, when the person says so: ones that passed, or pass in this call. "
+    "ycode does it; the list says when it is in.\"},"
     "\"decided\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"description\":\"The item it is about, if one.\"}," STR("what", "What you decided.") ","
     STR("why", "Why.") "," STR("undo", "How it is changed back.") "},\"required\":[\"what\",\"why\",\"undo\"]},\"description\":\"What you decided for the person; they see each one.\"},"
     "\"run\":{\"type\":\"string\",\"enum\":[\"stop\",\"go\",\"auto\",\"hand\"],\"description\":\"How the list goes on from here, when the person says so. stop: nothing new starts for now (without their word too, "
@@ -230,7 +232,7 @@ static char *who(void *u, const char *name, char **no) {
 
 /* what it came to, on its row in the conversation; and, when the list woke this turn, on the message that did */
 static void told(yc_thread *t, const yc_lead *l, const yc_lead_did *did) {
-    static const char *const names[YC_DIDS] = { "add", "return", "pass", "again", "start", "change", "drop", "decide" };
+    static const char *const names[YC_DIDS] = { "add", "return", "pass", "merge", "again", "start", "change", "drop", "decide" };
     static const char *const runs[] = { [YC_RUN_STOP] = "stop", [YC_RUN_GO] = "go", [YC_RUN_HAND] = "hand", [YC_RUN_AUTO] = "auto" };
     int most = -1, all = did->run != 0;
     for (int k = 0; k < YC_DIDS; k++) { all += did->of[k].n; if (did->of[k].n && most < 0) most = k; }

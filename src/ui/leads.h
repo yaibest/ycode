@@ -44,13 +44,15 @@ typedef struct {                 /* a text: "" none */
     int state, source, flags, fails, backs, whom, why, nafter;   /* YC_WORK_*, YC_WORKF_*; whom it waits for and what for: YC_FOR_*, YC_WAIT_* (item: which one) */
     int64_t after[UI_WORK_AFTER];
     const char *title, *gone_title, *command, *report;
+    int land;                    /* why it could not be merged (YC_LAND_*), 0 nothing is known to be in the way */
+    const char *unmerged;        /* ... in words (yc_tr_core_rot) */
     int steps, at;               /* its conversation's plan, as RK_LEAD has it: how many steps (0 it made none), how many are done; the one it is at */
     const char *step;
     ui_work_who who;
 } ui_work;
 typedef struct {                 /* RK_LEAD */
     void *doc;
-    bool made;                   /* false: the project has no list yet (nothing below) */
+    bool made, lands;            /* made false: the project has no list yet (nothing below); lands: what passed is merged without being asked for */
     int64_t keeper, tokens;      /* tokens, done: today's */
     int mode, pause, together, done, more, n;   /* more: last ones left out */
     ui_work_who who;             /* who does its items, but for what is said of one */
@@ -83,6 +85,7 @@ void ui_lead_kinds(void);        /* model_res_kinds: how they are read */
 /* ---- the person's commands: the number its answer comes with. json, text: copied ---- */
 int ui_lead_send(int64_t project, int what, int64_t thread, int n, const char *json);   /* YC_LEADCMD_*; n: MODE's, PAUSE's */
 int ui_work_send(int64_t project, int what, int64_t item, const char *text);            /* YC_WORKCMD_*, but for HAND */
+int ui_work_merge(int64_t project, int64_t item, bool anyway);                            /* into the main branch; anyway: while something is at work there, or it is at another branch */
 int ui_work_hand(int64_t project, int64_t thread, int sure);                             /* YC_WORKCMD_HAND; sure: YC_HAND_* */
 /* a change of the list, in set_work's words */
 int ui_work_add(int64_t project, int64_t in, const char *text, const char *brief, int64_t after, bool first);   /* in: a group's member, 0 the list's own; its title is what they wrote; before all others: first */

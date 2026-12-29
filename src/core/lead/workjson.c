@@ -33,7 +33,7 @@ char *yc_work_json(const yc_work *w, int part) {
         break;
     case YC_WJ_RESULT: add(d, o, "report", w->report); add(d, o, "watch", w->watch); add(d, o, "files", w->files); add(d, o, "steps", w->steps); break;
     case YC_WJ_GIT:
-        add(d, o, "branch", w->branch); add(d, o, "tree", w->tree); add(d, o, "base", w->base); add(d, o, "tip", w->tip); add(d, o, "begun", w->begun);
+        add(d, o, "branch", w->branch); add(d, o, "tree", w->tree); add(d, o, "base", w->base); add(d, o, "tip", w->tip); add(d, o, "main", w->main); add(d, o, "begun", w->begun);
         if (w->was) yyjson_mut_obj_add_int(d, o, "was", w->was);
         break;
     }
@@ -75,7 +75,7 @@ void yc_work_from_json(yc_work *w, int part, const char *json) {
         break;
     case YC_WJ_RESULT: take(&w->report, o, "report"); take(&w->watch, o, "watch"); take(&w->files, o, "files"); take(&w->steps, o, "steps"); break;
     case YC_WJ_GIT:
-        take(&w->branch, o, "branch"); take(&w->tree, o, "tree"); take(&w->base, o, "base"); take(&w->tip, o, "tip"); take(&w->begun, o, "begun");
+        take(&w->branch, o, "branch"); take(&w->tree, o, "tree"); take(&w->base, o, "base"); take(&w->tip, o, "tip"); take(&w->main, o, "main"); take(&w->begun, o, "begun");
         w->was = above(yyjson_obj_get(o, "was"));
         break;
     }
@@ -140,6 +140,7 @@ char *yc_lead_json(const yc_lead *l) {
     yyjson_mut_val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
     if (l->together > 1) yyjson_mut_obj_add_int(d, o, "together", l->together);
+    if (l->lands) yyjson_mut_obj_add_bool(d, o, "lands", true);
     put_json(d, o, "who", l->who);
     ids(d, o, "stuck", l->stuck, l->nstuck);
     char *json = yyjson_mut_obj_size(o) ? yyjson_mut_write(d, 0, NULL) : NULL;
@@ -154,6 +155,7 @@ void yc_lead_from_json(yc_lead *l, const char *json) {
     l->together = n < 1 ? 1 : n > YC_LEAD_TOGETHER ? YC_LEAD_TOGETHER : n;
     free(l->who);
     l->who = who_of(yyjson_obj_get(o, "who"));
+    l->lands = yyjson_is_true(yyjson_obj_get(o, "lands"));
     l->nstuck = take_ids(o, "stuck", l->stuck, YC_LEAD_ROW, 0);
     yyjson_doc_free(d);
 }
@@ -183,6 +185,8 @@ void yc_work_show(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_work *w, bool w
     ids(d, o, "after", w->after, w->nafter);
     if (w->gone) { yyjson_mut_obj_add_int(d, o, "gone", w->gone); add(d, o, "gone_title", w->gone_title); }
     add(d, o, "command", w->command);
+    num(d, o, "land", w->land);
+    add(d, o, "unmerged", w->unmerged);
     if (w->who) put_json(d, o, "who", w->who);
     if (w->report) {
         const size_t n = strlen(w->report);

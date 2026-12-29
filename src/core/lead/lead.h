@@ -51,6 +51,7 @@ typedef struct yc_work {
     char *files;                       /* back: what it changed, "path +12 -3" a line */
     char *steps;                       /* its conversation's own plan as it last was, a step a line: YC_STEP_*, then its words (yc_work_steps); NULL it made none */
     char *branch, *tree, *base, *tip;  /* its worktree's: branch, folder, the commit it started from, the one it was at when it was last back */
+    char *main;                        /* the branch its project's folder was at when it was begun: what it is merged into. NULL not known */
     char *begun;                       /* ... all that was in it when the item was begun there (a tree's name in git): what is otherwise is the item's. NULL not known (yet) */
     int64_t created, started, ended;
     int64_t tokens;                    /* what its conversations spent on it */
@@ -70,6 +71,10 @@ typedef struct yc_work {
     int64_t until;                     /* its account's limit reached: its conversation goes on by itself then (Unix seconds), 0 not */
     bool net;                          /* ... no: its connection was lost */
     double left;                       /* since when it has been left to the main conversation, or that was told so once more (yb_now; push.c); 0 it is not */
+    int land;                          /* to be merged, and why it was not: YC_LAND_*, 0 nothing is known to be in the way */
+    char *unmerged;                    /* ... in words (YC_T); NULL with BUSY */
+    int moved;                         /* times the main branch was brought into it since that was asked for */
+    bool force;                        /* the person: whoever works in the project's folder, whichever branch that is at */
     char *command;                     /* its repository's setup, which the person has not agreed to: not started before */
 } yc_work;
 
@@ -82,6 +87,7 @@ typedef struct yc_lead {
     int nstuck;
     int together;                      /* items done at once */
     char *who;                         /* as an item's: who does those that do not say */
+    bool lands;                        /* what passed is merged by itself (what the person is to look at: once they have) */
     yc_work *works[YC_WORKS_MAX];      /* the unfinished, in their order (each its own: a pointer to one stands until it is swept) */
     int nworks;
     /* as it is now, not kept */
@@ -121,7 +127,7 @@ int yc_lead_asked(const yc_lead *l);                   /* of them, those whose c
 bool yc_lead_rests(const yc_lead *l);                  /* nothing of it goes on by itself: neither is one being done, nor judged, nor about to start */
 
 /* ---- workargs.c, pure ---- */
-enum { YC_WC_ADD = 0, YC_WC_CHANGE, YC_WC_JUDGE, YC_WC_START, YC_WC_DROP, YC_WC_DECIDED };
+enum { YC_WC_ADD = 0, YC_WC_CHANGE, YC_WC_JUDGE, YC_WC_START, YC_WC_DROP, YC_WC_DECIDED, YC_WC_MERGE };
 enum { YC_WH_TITLE = 1, YC_WH_SAID = 2, YC_WH_DONE = 4, YC_WH_BRIEF = 8, YC_WH_AFTER = 16, YC_WH_TOUCHES = 32, YC_WH_WHO = 64, YC_WH_LOOK = 128, YC_WH_PLACE = 256, YC_WH_LATER = 512,
        YC_WH_SAME = 1024 };                /* only this: what was asked is so already */
 enum { YC_RUN_STOP = 1 /* nothing new starts for now */, YC_RUN_GO, YC_RUN_HAND, YC_RUN_AUTO };   /* set_work's run, 0 none */
@@ -190,6 +196,10 @@ enum {                                 /* what happens to an item */
     YC_WE_SILENT,                      /* ... nor did it then, or it reads nothing: the person's to decide. Both until it stands otherwise: then it is asked anew */
     YC_WE_MORE,                        /* the person has more to say of one that is finished, merged or not: whoever did it goes on with it; that one gone: another does */
     YC_WE_WAIT,                        /* handed over, and the person had told it to wait: it does not begin until they say so (READY; a word of theirs to it, by which it judges itself) */
+    YC_WE_LAND,                        /* it is to be merged: the person says so (then they have looked at it), or the list goes by itself; asked once more after it was not */
+    YC_WE_UNLAND,                      /* ... not any more: they said something else to it */
+    YC_WE_CATCH,                       /* the main branch was brought into its worktree: its conversation is told, and asked */
+    YC_WE_HOLDS,                       /* ... and says that it still holds: to be merged, nobody judges it again */
     YC_WES
 };
 bool yc_work_on(yc_lead *l, yc_work *w, int event);    /* false: not to an item as this one is; nothing changed */
@@ -278,6 +288,14 @@ const char *yc_work_awaits(const char *said);
 /* to its conversation: nothing of it is committed (w->files: what is changed). left: those that ycode does not commit by itself, and why; why: git's words when
  * it could not; NULL */
 char *yc_work_urge(const yc_work *w, const char *left, const char *why);
+/* to its conversation: it is to be merged, and the main branch had moved: what came in with that */
+typedef struct {
+    int commits, nboth, nconflicts;    /* how many commits; files that both changed; those of them in conflict */
+    const char *log;                   /* the commits, "<name> <title>" a line; NULL none: the worktree's branch is otherwise than when it was last back, whoever did it */
+    const char *both, *conflicts;      /* paths, a line each, the first of them; NULL none */
+} yc_moved;
+char *yc_work_moved(const yc_work *w, const yc_moved *m);
+const char *yc_work_unready(const char *said);              /* its account says that it is not to be merged as it is: why (it stands in said); NULL it does not */
 /* its account when it was told that in between: what it wrote before, and after; at most YC_WORK_REPORT bytes. malloc'd; NULL neither */
 char *yc_work_account(const char *first, const char *then);
 typedef struct {
@@ -287,6 +305,7 @@ typedef struct {
     int dirty, ahead;                  /* files not committed, commits; -1 not known */
     const char *left, *cannot;         /* of its files, those that ycode did not commit by itself, and why; what git said when it could not. NULL */
     int nleft, before;                 /* how many of those; and of others, not committed either, that were so before the item was begun */
+    bool moved;                        /* it had passed, and the main branch was brought in to merge it: its conversation says that it is not ready, or did not settle the conflicts */
     bool hooks;                        /* ycode committed it, and the repository's hooks did not look at that */
     int files;                         /* files changed in all, where w->files has not all of them; 0: it has */
     const char *change;                /* what would be merged (yc_work_change), NULL not known, or none */
@@ -327,6 +346,13 @@ typedef struct {
     bool merging;                      /* there are conflicts not settled: nothing is to be committed there */
 } yc_picked;
 void yc_work_pick(const char *status, size_t n, const char *since, size_t nsince, bool known, int64_t (*size)(void *u, const char *path), void *u, yc_picked *out);
+bool yc_lead_marks(const char *text, size_t n);   /* a conflict's marks are in it, as git writes them: a line that begins with <<<<<<<, one with ======= after it, one with >>>>>>> after that */
+/* Submodules that are at another commit, from git's words (diff-tree -r --raw -z, diff-index --cached --raw -z; full names): the path, what it was at ("" it was not there), what it is
+ * at ("" it is not there any more; or not settled). How many, at most max */
+typedef struct { const char *path; char was[65], is[65]; } yc_sub_at;   /* path: in raw */
+int yc_lead_subs(const char *raw, size_t n, yc_sub_at *out, int max);
+/* the paths (a NUL after each) that are in both lists, a line each, the first `most` of them; *n how many in all. NULL none */
+char *yc_lead_in_both(const char *a, size_t na, const char *b, size_t nb, int most, int *n);
 /* of rows, a NUL after each, those whose path (what stands after so many tabs) is among since: *n bytes are left of them */
 void yc_work_own(char *rows, size_t *n, int tabs, const char *since, size_t nsince);
 /* the message at the end of what it wrote ("Commit message:", then the message), at most YC_WORK_MESSAGE bytes; NULL there is none. *account: the rest of

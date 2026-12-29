@@ -147,9 +147,10 @@ static void said_done(yb_buf *did, const yc_change *x, const yc_work *w, int was
              : tells(w) ? "changed: the one who does it is told" : "changed";
         break;
     case YC_WC_JUDGE:
-        then = x->pass ? w->state == YC_WORK_MERGED ? "passed: nothing of it is to be merged, it is finished" : "passed" : w->state == YC_WORK_DOING ? "returned: its conversation goes on with it" : w->state == YC_WORK_QUEUED ? "returned once more: another conversation takes it over, in the same worktree" : "returned";
+        then = x->pass ? w->state == YC_WORK_MERGED ? "passed: nothing of it is to be merged, it is finished" : w->flags & YC_WORKF_LAND ? "passed, and is being merged" : "passed" : w->state == YC_WORK_DOING ? "returned: its conversation goes on with it" : w->state == YC_WORK_QUEUED ? "returned once more: another conversation takes it over, in the same worktree" : "returned";
         break;
     case YC_WC_START: then = held && w->state == YC_WORK_DOING ? "begins: its conversation is told so" : held ? "starts again, with another conversation" : "set to start"; break;
+    case YC_WC_MERGE: then = w->state == YC_WORK_MERGED ? "is finished: nothing of it was to be merged" : x->has == YC_WH_SAME ? "is being merged already" : "is being merged: the list says when it is in, or what is in the way"; break;
     case YC_WC_DROP: then = stopped ? "dropped, and its conversation is stopped" : "dropped"; break;
     default: return;
     }
@@ -160,7 +161,7 @@ static void said_done(yb_buf *did, const yc_change *x, const yc_work *w, int was
 
 /* ... and counted. held: it did not go on by itself */
 static void count(yc_lead_did *did, const yc_change *x, const yc_work *w, bool held) {
-    static const int of[] = { [YC_WC_ADD] = YC_DID_ADD, [YC_WC_CHANGE] = YC_DID_CHANGE, [YC_WC_JUDGE] = YC_DID_RETURN, [YC_WC_START] = YC_DID_START, [YC_WC_DROP] = YC_DID_DROP, [YC_WC_DECIDED] = YC_DID_DECIDE };
+    static const int of[] = { [YC_WC_ADD] = YC_DID_ADD, [YC_WC_CHANGE] = YC_DID_CHANGE, [YC_WC_JUDGE] = YC_DID_RETURN, [YC_WC_START] = YC_DID_START, [YC_WC_DROP] = YC_DID_DROP, [YC_WC_DECIDED] = YC_DID_DECIDE, [YC_WC_MERGE] = YC_DID_MERGE };
     if (x->has == YC_WH_SAME) return;
     int k = of[x->kind];
     if (x->kind == YC_WC_JUDGE && x->pass) k = YC_DID_PASS;
@@ -266,6 +267,9 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
             yc_lead_log(l, w, YC_WL_DROPPED, whose, 0, x->why);
             if (stops) todo[n++] = (deed){ .thread = was[i].thread, .stop = !was[i].making, .gone = was[i].making };
             break;
+        case YC_WC_MERGE:
+            if (w->state == YC_WORK_MERGED && was[i].state == YC_WORK_DONE) yc_lead_log(l, w, YC_WL_MERGED, YC_BY_APP, 0, NULL);   /* (nothing of it was to be) */
+            break;
         default: break;
         }
     }
@@ -338,13 +342,14 @@ void yc_lead_keep(const yc_thread *t) { keep(t->project, t->id); }   /* (one tha
 
 static int set(int64_t project, const char *json) {
     yyjson_doc *d = json && strlen(json) <= ASKED_MOST ? yyjson_read(json, strlen(json), 0) : NULL;
-    yyjson_val *o = yyjson_doc_get_root(d), *together = yyjson_obj_get(o, "together"), *who = yyjson_obj_get(o, "who");
-    int why = yyjson_is_obj(o) && (!together || (yyjson_is_int(together) && yyjson_get_sint(together) >= 1 && yyjson_get_sint(together) <= YC_LEAD_TOGETHER)) ? YC_LEADNO_OK : YC_LEADNO_BAD;
+    yyjson_val *o = yyjson_doc_get_root(d), *together = yyjson_obj_get(o, "together"), *lands = yyjson_obj_get(o, "lands"), *who = yyjson_obj_get(o, "who");
+    int why = yyjson_is_obj(o) && (!together || (yyjson_is_int(together) && yyjson_get_sint(together) >= 1 && yyjson_get_sint(together) <= YC_LEAD_TOGETHER)) && (!lands || yyjson_is_bool(lands)) ? YC_LEADNO_OK : YC_LEADNO_BAD;
     char *by = why == YC_LEADNO_OK && who && !yyjson_is_null(who) ? who_of(who, &why) : NULL;
     yc_lead *l = why == YC_LEADNO_OK ? yc_lead_made(project) : NULL;
     if (why == YC_LEADNO_OK && !l) why = YC_LEADNO_GONE;
     if (l) {
         if (together) l->together = (int)yyjson_get_sint(together);
+        if (lands) l->lands = yyjson_is_true(lands);
         if (who) { free(l->who); l->who = by; by = NULL; }
         l->changed = true;
         yc_lead_save(l);
@@ -476,6 +481,11 @@ void yc_work_cmd(const yc_msg *m) {
     int why = YC_LEADNO_BAD;
     if (!w) why = YC_LEADNO_GONE;
     else if (m->i1 == YC_WORKCMD_SAY) why = say(l, w, m->s1);
+    else if (m->i1 == YC_WORKCMD_LAND) {
+        why = yc_work_on(l, w, YC_WE_LAND) ? YC_LEADNO_OK : (w->flags & YC_WORKF_LAND) && w->state == YC_WORK_DONE ? YC_LEADNO_OK : YC_LEADNO_NOW;   /* (being merged already: that is what was asked for) */
+        if (why == YC_LEADNO_OK && m->i2 == 1) w->force = true;
+        if (why == YC_LEADNO_OK && yc_work_over(w->state)) { w->ended = (int64_t)time(NULL); yc_lead_log(l, w, YC_WL_MERGED, YC_BY_APP, 0, NULL); }   /* (nothing of it was to be) */
+    }
     else if (m->i1 == YC_WORKCMD_AGREE) why = agree(w->project, w->command, m->s1);
     else if (m->i1 > 0 && m->i1 < (int)(sizeof plain / sizeof plain[0]) && plain[m->i1].event) {
         const bool begins = m->i1 == YC_WORKCMD_READY && (w->flags & YC_WORKF_WAITS);

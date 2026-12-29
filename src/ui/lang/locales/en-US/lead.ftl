@@ -36,14 +36,11 @@ lead-tools-off = “Let agents use other threads” is off in the settings: the 
 ## Its parts
 
 lead-yours = For you
-lead-pile-done = Once merged, pick “It is there already” in their menus
-lead-merge = { $n ->
-    [one] Have it merged
-   *[other] Have them merged
-}
-lead-merge-words = Merge #{ $ids } into the main branch.
+lead-merge = Merge
+lead-merge-all = Merge all
+lead-merge-now = Merge it now
+lead-merge-anyway = Merge it anyway
 lead-ready = Done
-lead-merge-in = Have them merged
 lead-doing = Being done
 lead-next = Next
 lead-ideas = Not decided
@@ -88,6 +85,11 @@ lead-w-gone = What it waited for was dropped
 lead-w-yes = Waits for your yes
 lead-w-look = Done; for you to look at
 lead-w-merge = Done; not in the main branch yet
+lead-w-land = Being merged into the main branch
+lead-w-busy = To be merged once nothing is at work in the project’s folder
+lead-w-lands = After “{ $title }” is merged
+lead-w-catch = The main branch has moved; it is checking that its work still holds
+lead-w-unmerged = Not merged
 lead-w-held = Waits for your word
 lead-w-taken = You took it over
 lead-w-permit = Waits for you to allow something
@@ -131,6 +133,7 @@ lead-no = Do not
 lead-holds = “{ $title }” waits for it to be in the main branch
 lead-looked-holds = “{ $title }” waits for you to look at it
 lead-merged = It is there already
+lead-unmerged-goes = It is merged by itself once that is over.
 lead-broken = Three in a row got stuck
 lead-broken-says = So nothing new is started. See what it is, then go on.
 lead-send = Send
@@ -239,6 +242,13 @@ lead-l-returned = Sent back
 lead-l-returned-you = You said what is wrong
 lead-l-looked = You looked at it
 lead-l-merged = In the main branch
+lead-l-brought = What is new in the main branch was brought in first
+lead-l-brought-n = { $n ->
+    [one] { $n } commit
+   *[other] { $n } commits
+}
+lead-l-brought-conflicts = { $n } commits, { $files } files in conflict
+lead-l-holds = It still holds, and is merged
 lead-l-dropped = Dropped
 lead-l-undone = Taken back
 lead-l-decided = Decided for you
@@ -265,6 +275,8 @@ lead-l-broken = Three in a row got stuck: the list stopped
 lead-s-how = How it is done
 lead-s-together = At the same time
 lead-s-together-says = Those that may change the same files are still done one after another
+lead-s-lands = Merge by itself
+lead-s-lands-says = What the main conversation passes goes straight into the local main branch; what you are to look at waits for you. Nothing is pushed
 lead-s-who = Who does it
 lead-s-who-says = The main conversation may say otherwise for one of them
 lead-s-who-same = As you start your own ({ $agent })

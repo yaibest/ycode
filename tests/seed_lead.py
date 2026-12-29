@@ -16,7 +16,7 @@ import json, os, random, sqlite3, sys, time
 
 IDEA, QUEUED, DOING, CHECK, BACK, DONE, STUCK, MERGED, DROPPED, UNDONE = range(10)
 SAID, ADDED, AGREED, HANDED = range(4)
-LOOK, SEEN, LATER, TAKEN, GO, HALT, EMPTY, TELL, LOOSE, URGED, NUDGED, SILENT, WAITS = (1 << i for i in range(13))
+LOOK, SEEN, LATER, TAKEN, GO, HALT, EMPTY, TELL, LOOSE, URGED, NUDGED, SILENT, WAITS, GOAHEAD, LAND = (1 << i for i in range(15))
 APP, LEAD, PERSON, WORKER = range(4)
 (L_ADDED, L_YES, L_LATER, L_READY, L_GO, L_STARTED, L_BACK, L_STUCK, L_STOPPED, L_AGAIN, L_PASSED, L_RETURNED, L_LOOKED, L_MERGED, L_DROPPED, L_UNDONE,
  L_DECIDED, L_CHANGED, L_TAKEN, L_GIVEN, L_SPOKE, L_AGREED, L_KEEPER, L_MODE, L_TURN, L_WAITED) = range(1, 27)
@@ -234,6 +234,8 @@ def few():
     done = work(say("Appointments repeat every other week", "日程能隔周重复"), DONE, talk=True, tokens=1_150_000, said=say("I need things that repeat every two weeks", "要能隔周重复"), ago=60_000, yours=40_000, branch="ycode/every-other-week",
                 report=say("Every N weeks, on the days chosen. The old ones are read as before.", "能选每 N 周的哪几天；旧的日程照原样读。"), files="src/calendar/repeat.c +164 -31\ntests/repeat.c +120 -0")
     work(say("Leave one day out of a repeated appointment", "重复的日程可以跳过某一天"), QUEUED, after=[done], said=say("And leave out a single day", "还要能跳过某一天"), ago=59_000)
+    work(say("Print a month on one page", "一个月打印在一页上"), DONE, flags=LAND | SEEN, talk=True, tokens=310_000, said=say("I want to print a month", "想把一个月打印出来"), ago=30_000, branch="ycode/print",   # (there is no such branch: it cannot be merged, and says so)
+         report=say("One page, on A4 and on Letter.", "一页，A4 和 Letter 都行。"), files="src/calendar/print.c +88 -0")
     hello = work(say("Say which calendar an invitation goes to", "邀请进了哪个日历，要写出来"), QUEUED, brief="hang", said=say("I never know where an invitation ends up", "每次都不知道邀请进了哪个日历"), done=say("The card names the calendar", "卡片上写着日历的名字"), ago=3000)
     item(USER, say("I never know where an invitation ends up. Put it on the list.", "每次都不知道邀请进了哪个日历，记上。"), 9, 0, "agent:mock-claude")
     set_work("add", [hello], {"add": [{"title": "…"}]}, f"#{hello} added")

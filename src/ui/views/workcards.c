@@ -124,12 +124,23 @@ void lead_card(cui_ctx *ui, const lead_view *v, const ui_work *w) {
         case YC_WAIT_MERGE:
             TRF(s, sizeof s, lead_holds, TS("title", held_up(v, w->id)));
             asks(ui, s);
-            TRF(s, sizeof s, lead_merge, TN("n", 1));
             BUTTONS(ui) {
-                if (keeper && button(ui, "merge", s, KIT_BUTTON_PRIMARY, !wait)) lead_ask_merge(v, &w->id, 1);
-                if (button(ui, "merged", TR(lead_merged), KIT_BUTTON_NEUTRAL, !wait)) ui_work_send(p, YC_WORKCMD_MERGED, w->id, NULL);
+                if (button(ui, "merge", TR(lead_merge), KIT_BUTTON_PRIMARY, !wait)) ui_work_merge(p, w->id, false);
+                changes(ui, w);
+                if (button(ui, "merged", TR(lead_merged), KIT_BUTTON_GHOST, !wait)) ui_work_send(p, YC_WORKCMD_MERGED, w->id, NULL);
             }
             break;
+        case YC_WAIT_UNMERGED: {
+            const bool branch = w->land == YC_LAND_BRANCH;
+            asks(ui, TR(lead_w_unmerged));
+            says(ui, yc_tr_core_rot(w->unmerged));
+            if (w->land == YC_LAND_DIRTY || w->land == YC_LAND_STATE || branch) says(ui, TR(lead_unmerged_goes));
+            BUTTONS(ui) {
+                if (button(ui, "merge", branch ? TR(lead_merge_anyway) : TR(lead_again), KIT_BUTTON_PRIMARY, !wait)) ui_work_merge(p, w->id, branch);
+                if (button(ui, "merged", TR(lead_merged), KIT_BUTTON_GHOST, !wait)) ui_work_send(p, YC_WORKCMD_MERGED, w->id, NULL);
+            }
+            break;
+        }
         default:
             lead_waits(v, w, s, sizeof s);
             asks(ui, s);

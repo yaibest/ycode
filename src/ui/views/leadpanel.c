@@ -275,6 +275,11 @@ void lead_waits(const lead_view *v, const ui_work *w, char *out, size_t cap) {
     case YC_WAIT_STUCK: s = lead ? TR(lead_w_stuck_lead) : TR(lead_w_stuck); break;
     case YC_WAIT_LOOK: s = TR(lead_w_look); break;
     case YC_WAIT_MERGE: s = TR(lead_w_merge); break;
+    case YC_WAIT_LAND: s = TR(lead_w_land); break;
+    case YC_WAIT_BUSY: s = TR(lead_w_busy); break;
+    case YC_WAIT_UNMERGED: s = TR(lead_w_unmerged); break;
+    case YC_WAIT_LANDS: TRF(out, cap, lead_w_lands, TS("title", t)); return;
+    case YC_WAIT_CATCH: s = TR(lead_w_catch); break;
     case YC_WAIT_HELD: s = TR(lead_w_held); break;
     case YC_WAIT_PAUSE: s = TR(lead_w_pause); break;
     default: break;
@@ -306,25 +311,6 @@ void lead_show_changes(int64_t thread) {
     const int turn = t->review.turn > 0 ? t->review.turn : t->turns;
     if (ui_lay()->thread_page) ui_panel_show_changes(t, turn);
     else { ui_show_changes(t, turn); ui_tab_open_diff(t->id, t->root); }
-}
-
-void lead_tell_keeper(const lead_view *v, const char *text) {
-    if (v->l && v->l->keeper) ui_cmd(CMD_PROMPT, 0, v->l->keeper, text, NULL, 0, 0);
-}
-
-void lead_ask_merge(const lead_view *v, const int64_t *item, int n) {
-    yb_buf b = { 0 };
-    for (int i = 0; i < n; i++) {
-        char one[32];
-        yb_snprintf(one, sizeof one, "%s%lld", i ? ", #" : "", (long long)item[i]);
-        yb_buf_puts(&b, one);
-    }
-    const size_t cap = b.len + 200;
-    char *ids = yb_buf_take(&b), *text = yb_calloc(1, cap);
-    TRF(text, cap, lead_merge_words, TS("ids", ids));
-    lead_tell_keeper(v, text);
-    free(text);
-    free(ids);
 }
 
 void lead_head(cui_ctx *ui, const char *text, int n, int tone) {

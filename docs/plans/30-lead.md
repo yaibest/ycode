@@ -62,7 +62,7 @@
 | R3 | 界面：面板跟着项目、只看和点；一项就是它的会话；项目名是入口；拆掉详情页和单行框 | OC3–OC5 | 小窗口、上百项的截图；用户用它做几件真的事 |
 | R4 | `ycode-platform`、`yremote`、`ycode-site` 的检查命令 | WL7 | 三个仓库各跑过一遍，三分钟以内 |
 | R5a | 后台任务：agent 起，程序守着，结束了叫醒它；会话还有任务没结束不算做完 | [tasks.md](../design/agent/tasks.md) | 自测 TASKS；真的 Claude 和 Codex 各用它跑完一次测试 |
-| R5b | 合并由程序做：直接到本地主分支，冲突和重测交给做它的会话，子模块，“自动合”开关 | OC7、MG3、MG5、MG7 | 在 ycode 上真合几件，没有一件要人去收拾 git |
+| R5b | 合并由程序做：直接到本地主分支，冲突和重测交给做它的会话，子模块，“自动合并”开关 | OC7、[MG0](../design/lead/merge.md) | 在 ycode 上真合几件，没有一件要人去收拾 git |
 | R5c | 盯 CI：推送以后起一个任务看着，红了交给做那件事的会话 | OC7 | 真的推一次，CI 有结果时主会话自己接上 |
 
 ## 顺序的理由
@@ -146,5 +146,5 @@
 | R2 | 做完（12-29）：说明和任务书换成短的；做完、合并以后又说的话回到原来的会话；第三次退回换会话，5 次封顶；报告带真的跑过的命令。Opus 新旧对着比过，结果在 [outcomes.md](../design/lead/outcomes.md) OC6。每条消息前的提醒留着：小模型离不开它 |
 | R3 | 做完（12-29）：清单在右边的面板里，看哪一项的会话都在；一项就是它的会话，顶上一条说做到第几步；要你定的只在它自己的输入框上面问；项目名就是主会话。做事的会话多一个工具 `set_steps`（Claude 不报计划）。和设计不同的几处写在 [outcomes.md](../design/lead/outcomes.md) OC3–OC5。“用户用它做几件真的事”还没有 |
 | R4 | 三个仓库各有一个检查命令和 `.ycode/run.json`，都在各自的 `ycode/check-command` 分支上，没合进主分支。实测：`ycode-platform` 的 `tools/check.sh` 35 秒，`yremote` 的 `tools/check.sh` 43 秒（新工作树先准备约 30 秒），`ycode-site` 的 `scripts/check.sh` 1 秒；弄坏了都会报。都不含端到端检查。`run.json` 里没有 `check` 这个键，也不加了：跑哪一个由 agent 定（OC7） |
-| R5 | 12-29 和用户定了新的做法（OC7）：不要清单分支、`hand_in` 和写死的检查命令，换成 agent 自己起的后台任务。R5a 做完（12-30）：`start_task` / `check_task`，所有会话都有；Claude 会自己用，Codex 要点名才用（[tasks.md](../design/agent/tasks.md)）。R5b、R5c 没做 |
+| R5 | 12-29 和用户定了新的做法（OC7）：不要清单分支、`hand_in` 和写死的检查命令，换成 agent 自己起的后台任务。R5a 做完（12-30）：`start_task` / `check_task`，所有会话都有；Claude 会自己用，Codex 要点名才用（[tasks.md](../design/agent/tasks.md)）。R5b 做完（12-30）：主分支没动就快进；动过就先带进那一件的工作树，叫做它的会话对一遍，它说好了接着合；默认你点“合并”，每份清单一个“自动合并”开关；子模块的提交和文件夹跟着走。闸门“在 ycode 上真合几件”要等用户用。清理旧工作树（MG7）没做。R5c 没做 |
 | 2a–7 | 没做；2a、2b 换成了 R5a–R5c |

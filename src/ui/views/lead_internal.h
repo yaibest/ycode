@@ -41,8 +41,6 @@ void lead_show_thread(int64_t thread);                               /* a conver
 void lead_show_said(int64_t thread, int seq);                        /* what the person said, in the conversation they said it */
 void lead_show_changes(int64_t thread);                              /* what its conversation changed */
 bool lead_can_open(int64_t thread);                                  /* that conversation is there */
-void lead_tell_keeper(const lead_view *v, const char *text);         /* the person's words to the main conversation */
-void lead_ask_merge(const lead_view *v, const int64_t *item, int n); /* ... that those are to be merged */
 int64_t lead_now(void);                                              /* the core's clock */
 void lead_join(char *out, size_t cap, const char *a, const char *b); /* "a · b", or the one there is */
 const char *lead_repo(const lead_view *v, int64_t project);          /* the member's name in a project group, "" elsewhere */

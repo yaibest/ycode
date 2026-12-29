@@ -114,7 +114,9 @@
  *     handover.c      a conversation of the person's handed over: an item it goes on with itself, or that another one takes over from it
  *     keeper.c        the conversation that keeps a list: its part and the list told to its agent, what the person said in it
  *     woke.c          a turn the list woke it for: what came of it, on the message that began it
- *     commit.c        what an item's conversation changed, committed for it (the pool); uncommitted.c which of it, and the message it wrote (pure: fuzz_work)
+ *     commit.c        what an item's conversation changed, committed for it (the pool); uncommitted.c which of it, the message it wrote, what git's lists say of
+ *                     submodules and of a conflict (pure: fuzz_work)
+ *     land.c          an item that passed merged into the main branch, the main branch brought into its worktree, the submodules on both ways (git, the pool)
  *     ran.c           what an item's conversation really ran before it said that it is done (pure)
  *     pushrule.c      whom each item waits for, and so which one is started next (pure)
  *     workstep.c      what becomes of an item: everything that changes where one stands (pure)

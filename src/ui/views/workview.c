@@ -45,7 +45,9 @@ lead_mark lead_mark_of(const ui_work *w) {
     switch (w->state) {
     case YC_WORK_IDEA: return (lead_mark){ CUI_ICON_PLUS, 0 };
     case YC_WORK_QUEUED: return (lead_mark){ CUI_ICON_CLOCK, 0 };
-    case YC_WORK_DONE: return (lead_mark){ w->why == YC_WAIT_LOOK ? CUI_ICON_EYE : CUI_ICON_CHECK, 0 };
+    case YC_WORK_DONE:
+        if (w->why == YC_WAIT_LAND) return (lead_mark){ 0 };
+        return (lead_mark){ w->why == YC_WAIT_LOOK ? CUI_ICON_EYE : w->why == YC_WAIT_MERGE ? CUI_ICON_CHECK : CUI_ICON_CLOCK, 0 };
     case YC_WORK_MERGED: return (lead_mark){ CUI_ICON_CHECK, KIT_TONE_ADDED };
     case YC_WORK_DROPPED: return (lead_mark){ CUI_ICON_X, 0 };
     case YC_WORK_UNDONE: return (lead_mark){ CUI_ICON_UNDO_2, 0 };

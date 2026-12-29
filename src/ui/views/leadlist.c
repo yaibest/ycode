@@ -1,4 +1,4 @@
-/* The list itself (lead_internal.h), a row an item: what is for the person first; what is done, to look at or not in the main branch yet; then what is being
+/* The list itself (lead_internal.h), a row an item: what is for the person first; what is done, to look at or not in the main branch yet (merged from here); then what is being
  * done and how far that is, what is next in its order (dragged to another place), what an agent found and nobody decided; put off and over, folded. A row
  * goes to the item's conversation, where what it asks is answered. A row's height is known beforehand (one line or two): only those in view are built, and
  * one whose place changes glides there. */
@@ -175,7 +175,10 @@ void lead_menu(cui_ctx *ui, const lead_view *v, const ui_work *w) {
         if (kit_menu_item(ui, TR(lead_yes), .icon = CUI_ICON_CHECK)) ui_work_send(v->project, YC_WORKCMD_YES, w->id, NULL);
     } else if (w->state == YC_WORK_DONE && !taken) {
         if (w->why == YC_WAIT_LOOK && kit_menu_item(ui, TR(lead_fine), .icon = CUI_ICON_CHECK)) ui_work_send(v->project, YC_WORKCMD_LOOKED, w->id, NULL);
-        if (kit_menu_item(ui, TR(lead_merged), .icon = CUI_ICON_GIT_BRANCH)) ui_work_send(v->project, YC_WORKCMD_MERGED, w->id, NULL);
+        if ((w->why == YC_WAIT_LOOK || w->why == YC_WAIT_MERGE) && kit_menu_item(ui, TR(lead_merge), .icon = CUI_ICON_GIT_BRANCH)) ui_work_merge(v->project, w->id, false);
+        if (w->why == YC_WAIT_BUSY && kit_menu_item(ui, TR(lead_merge_now), .icon = CUI_ICON_GIT_BRANCH)) ui_work_merge(v->project, w->id, true);
+        if (w->why == YC_WAIT_UNMERGED && kit_menu_item(ui, w->land == YC_LAND_BRANCH ? TR(lead_merge_anyway) : TR(lead_again), .icon = CUI_ICON_GIT_BRANCH)) ui_work_merge(v->project, w->id, w->land == YC_LAND_BRANCH);
+        if (kit_menu_item(ui, TR(lead_merged), .icon = CUI_ICON_CHECK)) ui_work_send(v->project, YC_WORKCMD_MERGED, w->id, NULL);
     }
     if (there) {
         if (taken) { if (kit_menu_item(ui, TR(lead_give_back), .icon = CUI_ICON_UNDO_2)) ui_cmd(CMD_HANDBACK, 0, w->thread, NULL, NULL, 0, 0); }
@@ -222,8 +225,9 @@ static const char *under(const lead_view *v, const ui_work *w, int part, char *o
         break;
     }
     case DOING: if (w->why != YC_WAIT_WORK || w->fails || w->backs || *w->step) lead_how(v, w, s, sizeof s); break;
+    case PILE: if (w->why != YC_WAIT_MERGE) lead_waits(v, w, s, sizeof s); break;   /* (that it is to be merged its button says) */
     case NEXT:
-        if (w->why == YC_WAIT_AFTER || w->why == YC_WAIT_CLASH || w->why == YC_WAIT_PILE || w->why == YC_WAIT_TREE || w->why == YC_WAIT_LIMIT || w->why == YC_WAIT_NET || (v->hand && (w->flags & YC_WORKF_GO)))
+        if (w->why == YC_WAIT_LANDS || w->why == YC_WAIT_AFTER || w->why == YC_WAIT_CLASH || w->why == YC_WAIT_PILE || w->why == YC_WAIT_TREE || w->why == YC_WAIT_LIMIT || w->why == YC_WAIT_NET || (v->hand && (w->flags & YC_WORKF_GO)))
             lead_waits(v, w, s, sizeof s);
         break;
     case IDEAS: yb_snprintf(s, sizeof s, "%s", TR(lead_found)); break;
@@ -290,7 +294,7 @@ static void mark(const ui_work *w, int part, int n, bool hovered, row_paint *r) 
         break;
     case IDEAS: r->icon = CUI_ICON_PLUS; break;
     case LOOK: r->icon = CUI_ICON_EYE; break;
-    case PILE: r->icon = CUI_ICON_CHECK; break;
+    case PILE: if (w->why == YC_WAIT_LAND) r->mark = M_RUN; else if (w->why == YC_WAIT_MERGE) r->icon = CUI_ICON_CHECK; break;
     case YOURS: r->icon = CUI_ICON_MESSAGE_SQUARE; r->tone = KIT_TONE_WARNING; break;
     case OVER:
         r->icon = w->state == YC_WORK_MERGED ? CUI_ICON_CHECK : w->state == YC_WORK_UNDONE ? CUI_ICON_UNDO_2 : CUI_ICON_X;
@@ -302,19 +306,21 @@ static void mark(const ui_work *w, int part, int n, bool hovered, row_paint *r) 
 }
 
 typedef struct { const char *id, *label; int style, does; } row_button;
-enum { DO_START, DO_YES, DO_NO, DO_FINE };
+enum { DO_START, DO_YES, DO_NO, DO_FINE, DO_MERGE };
 
 static int buttons_of(const lead_view *v, const ui_work *w, int part, row_button b[2]) {
     int n = 0;
     if (part == NEXT && v->hand && !(w->flags & YC_WORKF_GO)) b[n++] = (row_button){ "start", TR(lead_start), KIT_BUTTON_NEUTRAL, DO_START };
     if (part == IDEAS) { b[n++] = (row_button){ "yes", TR(lead_yes), KIT_BUTTON_NEUTRAL, DO_YES }; b[n++] = (row_button){ "no", TR(lead_no), KIT_BUTTON_GHOST, DO_NO }; }
     if (part == LOOK) b[n++] = (row_button){ "fine", TR(lead_fine), KIT_BUTTON_NEUTRAL, DO_FINE };
+    if (part == PILE && w->why == YC_WAIT_MERGE) b[n++] = (row_button){ "merge", TR(lead_merge), KIT_BUTTON_NEUTRAL, DO_MERGE };
     return n;
 }
 
 static void act(const lead_view *v, const ui_work *w, int does) {
     if (does == DO_START) ui_work_start(v->project, w->id);
     else if (does == DO_NO) drop(v, w);
+    else if (does == DO_MERGE) ui_work_merge(v->project, w->id, false);
     else ui_work_send(v->project, does == DO_YES ? YC_WORKCMD_YES : YC_WORKCMD_LOOKED, w->id, NULL);
 }
 
@@ -384,22 +390,11 @@ static void show_more(int part, int pages_most) {
     else if (part < PARTS) UI_L.shown[part] = part <= LOOK ? UI_L.shown[part] + STEP : UI_WORKS_MAX;
 }
 
-/* done, and not in the main branch: the main conversation is told to merge them (ycode does it itself from plan 30's step 2b on) */
-static struct { int64_t project; double at; } told;
-#define TOLD_WAIT 2.0
-static void merge_link(cui_ctx *ui, const lead_view *v, const char *text) {
-    const double left = told.project == v->project ? told.at + TOLD_WAIT - cui_time(ui) : 0;
-    if (left > 0) cui_request_wakeup(ui, (float)left);
-    cui_push_disabled(ui, left > 0);
-    if (lead_link(ui, "ld-merge", text) && left <= 0) {
-        int64_t id[UI_WORKS_MAX];
-        int n = 0;
-        for (int i = 0; i < v->list->n; i++) if (part_of(&v->list->works[i]) == PILE) id[n++] = v->list->works[i].id;
-        lead_ask_merge(v, id, n);
-        told.project = v->project;
-        told.at = cui_time(ui);
-    }
-    cui_pop_disabled(ui);
+static bool to_merge(const lead_view *v, int i) { return part_of(&v->list->works[i]) == PILE && v->list->works[i].why == YC_WAIT_MERGE; }
+
+static void merge_link(cui_ctx *ui, const lead_view *v, const char *text) {   /* all that only wait for that, in their order (each once: what was asked for stands until the list says so) */
+    if (!lead_link(ui, "ld-merge", text)) return;
+    for (int i = 0; i < v->list->n; i++) if (to_merge(v, i) && ui_work_sent(v->project, v->list->works[i].id) <= 0) ui_work_merge(v->project, v->list->works[i].id, false);
 }
 
 static void one_line(cui_ctx *ui, const lead_view *v, const line *l, uint64_t ver, float box_y) {
@@ -538,10 +533,10 @@ static void ready(cui_ctx *ui, const lead_view *v, uint64_t ver, int looks, int 
     if (!looks && !pile) return;
     static line at[LINES];
     lines q = { at, 0, LINES, 0 };
-    const bool keeper = v->l && v->l->keeper;
     line *head = put_head(&q, LOOK, TR(lead_ready), looks + pile);
-    if (pile && keeper) head->act = TR(lead_merge_in);
-    if (pile && !keeper) put(&q, L_NOTE, LOOK, NOTE_H)->text = TR(lead_pile_done);
+    int n = 0;
+    for (int i = 0; i < v->list->n; i++) n += to_merge(v, i);
+    if (n > 1) head->act = TR(lead_merge_all);
     for (int part = LOOK; part <= PILE; part++) {
         int k = 0;
         for (int i = 0; i < v->list->n; i++) if (part_of(&v->list->works[i]) == part && k++ < UI_L.shown[part]) put_work(&q, v, &v->list->works[i], part, 0);

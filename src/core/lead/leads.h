@@ -87,6 +87,7 @@ typedef struct {
     bool whole;                     /* where neither is there: all of it is the item's (the worktree was made for it); false: then nothing is committed */
     const char *index;              /* a file for git's index, in the data folder; gone afterwards */
     const char *message;            /* NULL: only looked at */
+    bool settles;                   /* a merge that is left there, with conflicts its conversation was to settle in the files: as those are now they are taken, and it is finished */
     char *began;                    /* (from here on: what was found) that tree's name, NULL not known */
     char *since; size_t nsince;     /* what is otherwise than then, a NUL after each path; NULL not known */
     int took;                       /* files committed */
@@ -97,6 +98,12 @@ typedef struct {
 } yc_lead_commits;
 void yc_lead_commit(yc_lead_commits *c);
 void yc_lead_commits_free(yc_lead_commits *c);
+
+bool yc_lead_half(const char *folder);   /* a merge, a rebase, a pick is under way there: what is there is half of each. On the pool */
+
+/* ---- land.c: what passed goes into the main branch (docs/design/lead/merge.md MG0) ---- */
+#define YC_LAND_TRIES 3         /* times the main branch is brought into one; when it has moved again then: said, the person's to say */
+void yc_lead_land(yc_lead *l, bool anew);   /* those that are to be merged: the one whose turn it is; anew: so are those that something was in the way of that may be over */
 
 /* ---- handover.c: a conversation of the person's becomes an item (LD9) ---- */
 bool yc_lead_wrote(const char *detail, const char *folder);   /* a tool's row says that it changed a file in there (a plan its agent keeps elsewhere is none of the work) */
@@ -154,7 +161,7 @@ void yc_lead_cmd(const yc_msg *m);              /* CMD_LEAD */
 void yc_lead_keep(const struct ya_conv *t);     /* it keeps its project's list from now on, where it can (CMD_NEW_THREAD's "keeps") */
 void yc_work_cmd(const yc_msg *m);              /* CMD_WORK */
 /* what came of a call: how many of each kind there were, and the first of them. The kinds in the order in which a line says what the call was about */
-enum { YC_DID_ADD = 0, YC_DID_RETURN, YC_DID_PASS, YC_DID_AGAIN /* begun anew, by its conversation or another */, YC_DID_START, YC_DID_CHANGE, YC_DID_DROP, YC_DID_DECIDE, YC_DIDS };
+enum { YC_DID_ADD = 0, YC_DID_RETURN, YC_DID_PASS, YC_DID_MERGE, YC_DID_AGAIN /* begun anew, by its conversation or another */, YC_DID_START, YC_DID_CHANGE, YC_DID_DROP, YC_DID_DECIDE, YC_DIDS };
 #define YC_DID_NAME 120
 typedef struct {
     struct { int n; int64_t item; char name[YC_DID_NAME + 1]; } of[YC_DIDS];   /* name: its title, DECIDE's what was decided; cut */
@@ -173,6 +180,7 @@ bool yc_lead_given(struct ya_conv *t);
 typedef struct {
     unsigned long passes, looks, acted;         /* lists looked at; of them because of the time alone, and of those the ones where something had been missed */
     unsigned long opened, back, stuck, merged, lost;
+    unsigned long landed, brought, unmerged;    /* merged by ycode; main branch brought into one first; times one could not be */
     unsigned long unwritten, notes_lost;        /* times nothing could be written (kept, tried again); records given up for want of room */
     unsigned long nudged, silent;               /* items the main conversation was told of once more; that went to the person, as it said nothing of them */
     int lists, works;

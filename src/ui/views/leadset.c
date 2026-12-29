@@ -1,4 +1,4 @@
-/* The settings of a project's list (lead_internal.h): how many at once, who does its items and with what access, its main conversation. Each change is
+/* The settings of a project's list (lead_internal.h): how many at once, whether what passed is merged unasked, who does its items and with what access, its main conversation. Each change is
  * made at once. And the field that names who does it, which a dialog has too (leaddlg.c). */
 #include "ui/views/lead_internal.h"
 #include "ui/views/roleform.h"
@@ -92,11 +92,12 @@ bool lead_who_field(cui_ctx *ui, lead_who *w, const char *none) {
 
 /* ---- the settings ---- */
 
-static void send(const lead_view *v, int together, const lead_who *w) {   /* w NULL: who does them stays */
+static void send(const lead_view *v, int together, const lead_who *w, const bool *lands) {   /* 0, NULL: that stays */
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
     if (together) yyjson_mut_obj_add_int(d, o, "together", together);
+    if (lands) yyjson_mut_obj_add_bool(d, o, "lands", *lands);
     if (w && (w->role[0] || w->agent[0])) put_who(d, yyjson_mut_obj_add_obj(d, o, "who"), w);
     else if (w) yyjson_mut_obj_add_null(d, o, "who");
     char *s = yyjson_mut_write(d, 0, NULL);
@@ -135,12 +136,19 @@ void lead_settings(cui_ctx *ui, const lead_view *v) {
                     kit_text(ui, TR(lead_s_together), .fill = true);
                     kit_text(ui, TR(lead_s_together_says), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
                 }
-                if (kit_segmented(ui, "ls-together", n, YC_LEAD_TOGETHER, &at)) send(v, at + 1, NULL);
+                if (kit_segmented(ui, "ls-together", n, YC_LEAD_TOGETHER, &at)) send(v, at + 1, NULL, NULL);
+            }
+            cui_row(ui, .width = CUI_FILL, .gap = 12, .align = CUI_ALIGN_CENTER) {
+                cui_column(ui, .width = CUI_FILL, .gap = 1) {
+                    kit_text(ui, TR(lead_s_lands), .fill = true);
+                    kit_text(ui, TR(lead_s_lands_says), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+                }
+                if (kit_switch(ui, "ls-lands", l->lands)) send(v, 0, NULL, &(bool){ !l->lands });
             }
             ROW(ui, TR(lead_s_who), TR(lead_s_who_says)) {
                 char none[200];
                 TRF(none, sizeof none, lead_s_who_same, TS("agent", agent_name(ui_default_agent())));
-                if (lead_who_field(ui, &w, none)) send(v, 0, &w);
+                if (lead_who_field(ui, &w, none)) send(v, 0, &w, NULL);
             }
             if (!w.role[0]) {   /* (a role says it itself) */
                 const char *agent = w.agent[0] ? w.agent : ui_default_agent();
@@ -151,7 +159,7 @@ void lead_settings(cui_ctx *ui, const lead_view *v) {
                         char was[sizeof w.mode];
                         memcpy(was, w.mode, sizeof was);
                         rf_mode(ui, "ls-mode", w.agent, w.mode, sizeof w.mode, TR(lead_s_access_same), false);
-                        if (strcmp(was, w.mode)) send(v, 0, &w);
+                        if (strcmp(was, w.mode)) send(v, 0, &w, NULL);
                     }
                 else {   /* (nothing to pick here: which it is, then what that means) */
                     char own[200];

@@ -7,7 +7,7 @@
 
 void yc_work_free(yc_work *w) {
     if (!w) return;
-    char *const text[] = { w->title, w->done, w->brief, w->touches, w->who, w->gone_title, w->report, w->watch, w->files, w->steps, w->branch, w->tree, w->base, w->tip, w->begun, w->head, w->command };
+    char *const text[] = { w->title, w->done, w->brief, w->touches, w->who, w->gone_title, w->report, w->watch, w->files, w->steps, w->branch, w->tree, w->base, w->tip, w->main, w->begun, w->head, w->unmerged, w->command };
     for (size_t i = 0; i < sizeof text / sizeof text[0]; i++) free(text[i]);
     for (int i = 0; i < w->nsaid; i++) free(w->said[i].text);
     free(w);
@@ -152,7 +152,11 @@ static void let_go(yc_lead *l, const yc_work *of, bool gone) {
     }
 }
 
-static void now_is(yc_work *w, int state) { w->state = state; w->making = w->permit = false; w->until = 0; ask_anew(w); }
+static void unknown(yc_work *w) { w->land = 0; free(w->unmerged); w->unmerged = NULL; }   /* whether it can be merged: to be found out */
+
+static void now_is(yc_work *w, int state) { w->state = state; w->making = w->permit = false; w->until = 0; unknown(w); ask_anew(w); }
+
+static void not_to_land(yc_work *w) { w->flags &= ~(unsigned)(YC_WORKF_LAND | YC_WORKF_CATCH); w->force = false; w->moved = 0; unknown(w); }
 
 /* the person has one begin that they had put off, or told to wait: what they said there of waiting is over (nobody else can: yc_work_stays) */
 static void said_go(yc_work *w) { if (w->source == YC_WORK_HANDED && (w->flags & (YC_WORKF_LATER | YC_WORKF_WAITS))) w->flags |= YC_WORKF_GOAHEAD; }
@@ -182,6 +186,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     case YC_WE_WAIT:
         if (s != YC_WORK_DOING || w->source != YC_WORK_HANDED || w->making || taken || halted) return false;
         now_is(w, YC_WORK_DOING);
+        not_to_land(w);
         w->flags |= YC_WORKF_HALT | YC_WORKF_WAITS;
         break;
     case YC_WE_OPEN:
@@ -206,7 +211,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     case YC_WE_END:
         if (s != YC_WORK_DOING || w->making || taken || halted || untold) return false;
         now_is(w, YC_WORK_BACK);
-        w->flags &= ~(unsigned)(YC_WORKF_LOOSE | YC_WORKF_URGED);   /* (LOOSE: whoever looked at it says so anew) */
+        w->flags &= ~(unsigned)(YC_WORKF_LOOSE | YC_WORKF_URGED | YC_WORKF_CATCH);   /* (LOOSE: whoever looked at it says so anew) */
         l->changed |= l->nstuck != 0;
         l->nstuck = 0;
         break;
@@ -217,17 +222,19 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     case YC_WE_FAIL:
         if (s != YC_WORK_DOING || taken || halted) return false;
         now_is(w, YC_WORK_STUCK);
-        w->flags &= ~(unsigned)YC_WORKF_URGED;
+        w->flags &= ~(unsigned)(YC_WORKF_URGED | YC_WORKF_CATCH);
         w->fails++;
         in_a_row(l, w);
         break;
     case YC_WE_HALT:
         if (s != YC_WORK_DOING || w->making || taken || halted) return false;
         now_is(w, YC_WORK_DOING);
+        not_to_land(w);
         w->flags |= YC_WORKF_HALT;
         break;
     case YC_WE_TAKE:
         if (!begun || !w->thread || w->making || taken) return false;
+        not_to_land(w);
         w->flags = (w->flags | YC_WORKF_TAKEN) & ~(unsigned)YC_WORKF_HALT;
         break;
     case YC_WE_GIVE:   /* (nobody works on it and no turn is to end: it is back. Not told what it is to do: it is now. Waiting for their word, and they said nothing in it: as before) */
@@ -260,6 +267,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         }
         w->again = s == YC_WORK_MERGED ? 2 : 1;
         w->fails = w->backs = 0;
+        not_to_land(w);
         yb_replace(&w->head, NULL);
         now_is(w, w->thread ? YC_WORK_DOING : YC_WORK_QUEUED);
         w->flags = (w->thread ? w->flags : w->flags | YC_WORKF_GO) & ~(unsigned)(YC_WORKF_SEEN | YC_WORKF_EMPTY | YC_WORKF_LOOSE | YC_WORKF_URGED);
@@ -269,7 +277,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         now_is(w, YC_WORK_QUEUED);
         if (w->thread && !(untold && w->was)) w->was = w->thread;   /* (it was never told: what there is of it is in the one before) */
         w->thread = 0;
-        w->flags = (w->flags | (waits ? YC_WORKF_LATER : YC_WORKF_GO)) & ~(unsigned)(YC_WORKF_HALT | YC_WORKF_WAITS | YC_WORKF_LOOSE | YC_WORKF_URGED);   /* (that somebody else is to do it is not yet their word that it begins) */
+        w->flags = (w->flags | (waits ? YC_WORKF_LATER : YC_WORKF_GO)) & ~(unsigned)(YC_WORKF_HALT | YC_WORKF_WAITS | YC_WORKF_LOOSE | YC_WORKF_URGED | YC_WORKF_CATCH);   /* (that somebody else is to do it is not yet their word that it begins) */
         break;
     case YC_WE_LOOKED:
         if (s != YC_WORK_DONE || taken) return false;
@@ -290,7 +298,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         w->thread = 0;
         if (waits) { now_is(w, YC_WORK_QUEUED); w->flags = (w->flags | YC_WORKF_LATER) & ~(unsigned)YC_WORKF_LOOSE; }   /* (nothing is held up by that: another one does it, once they say so) */
         else if (s == YC_WORK_DOING || s == YC_WORK_CHECK) now_is(w, YC_WORK_STUCK);
-        w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_WAITS | YC_WORKF_URGED);
+        w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_WAITS | YC_WORKF_URGED | YC_WORKF_CATCH);
         break;
     case YC_WE_REDO:
         if (s != YC_WORK_DOING || (w->thread && !w->making)) return false;
@@ -313,9 +321,33 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         w->flags = (w->flags & ~(unsigned)YC_WORKF_NUDGED) | (event == YC_WE_NUDGE ? YC_WORKF_NUDGED : YC_WORKF_SILENT);
         break;
     }
+    case YC_WE_LAND:
+        if (s != YC_WORK_DONE || taken || ((w->flags & YC_WORKF_LAND) && !w->land)) return false;
+        not_to_land(w);
+        w->flags |= YC_WORKF_LAND | YC_WORKF_SEEN;
+        if (w->flags & YC_WORKF_EMPTY) now_is(w, YC_WORK_MERGED);
+        break;
+    case YC_WE_UNLAND:
+        if (!(w->flags & YC_WORKF_LAND)) return false;
+        not_to_land(w);
+        break;
+    case YC_WE_CATCH:
+        if (s != YC_WORK_DONE || taken || !(w->flags & YC_WORKF_LAND) || !w->thread) return false;
+        now_is(w, YC_WORK_DOING);
+        w->flags |= YC_WORKF_CATCH;
+        w->moved++;
+        break;
+    case YC_WE_HOLDS:
+        if (s != YC_WORK_DOING || w->making || taken || halted || !(w->flags & YC_WORKF_CATCH)) return false;
+        now_is(w, YC_WORK_DONE);
+        w->flags &= ~(unsigned)(YC_WORKF_CATCH | YC_WORKF_LOOSE | YC_WORKF_URGED);
+        l->changed |= l->nstuck != 0;
+        l->nstuck = 0;
+        break;
     default: return false;
     }
     if (yc_work_over(w->state)) {
+        not_to_land(w);
         w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_WAITS | YC_WORKF_GO | YC_WORKF_LATER | YC_WORKF_TELL | YC_WORKF_LOOSE | YC_WORKF_URGED);
         let_go(l, w, w->state == YC_WORK_DROPPED);
     }
@@ -404,6 +436,7 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now) {
             if (w->state == YC_WORK_QUEUED && yc_lead_mode(l) != YC_LEAD_HAND) move(l, w, ++first);   /* (all of them start there: told to, it is the next) */
             break;
         case YC_WC_DROP: if (yc_work_on(l, w, YC_WE_DROP)) w->ended = now; break;
+        case YC_WC_MERGE: if (yc_work_on(l, w, YC_WE_LAND) && yc_work_over(w->state)) w->ended = now; break;   /* (judged before it, where one call says both) */
         default: break;
         }
     }

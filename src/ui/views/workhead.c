@@ -110,6 +110,7 @@ static void line(cui_ctx *ui, const lead_view *v, const ui_work *w, float turn) 
     if (kit_painted(ui, "lead-line", CUI_FILL, CUI_PX(LINE_H), paint_line, &l, sizeof l).clicked) H.open = !H.open;
     if (l.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
     if (w->state == YC_WORK_DONE && w->why == YC_WAIT_LOOK && !lead_asks(w) && kit_button(ui, "lead-fine", TR(lead_fine), KIT_BUTTON_TINTED, !wait)) ui_work_send(v->project, YC_WORKCMD_LOOKED, w->id, NULL);
+    if (w->state == YC_WORK_DONE && w->why == YC_WAIT_MERGE && !lead_asks(w) && kit_button(ui, "lead-merge", TR(lead_merge), KIT_BUTTON_TINTED, !wait)) ui_work_merge(v->project, w->id, false);
     if (!over && v->list) kit_dropdown(ui, "lead-more", .icon = CUI_ICON_ELLIPSIS, .tip = TR(common_more), .placement = CUI_PLACE_BOTTOM_END, .width = 200) { lead_menu(ui, v, w); }
 }
 

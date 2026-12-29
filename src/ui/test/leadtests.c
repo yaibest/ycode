@@ -365,9 +365,9 @@ static bool more_test(ui_thread *t) {
             phase = 9; break;
         }
         set_work(project, yb_printf("{\"judge\":[{\"id\":%lld,\"verdict\":\"pass\"}]}", (long long)a));
-        if (!git(folder, "merge", "-q", "--no-edit", branch)) fprintf(stderr, "selftest: worklist: %s is not merged\n", branch);
+        ui_work_merge(project, a, false);   /* (by ycode: core/lead/land.c) */
         at = yb_now(); phase++; break;
-    case 2: case 4:   /* found in the main branch */
+    case 2: case 4:   /* in the main branch */
         if (STILL_WAITING(wa || num(over(project), "total") != 1, at, 75)) return true;
         merged += !wa;
         if (phase == 2) work(project, YC_WORKCMD_SAY, a, "One more of it. ycode ops: more-b.json [{\"run\":\"echo two > two.txt\"}]");
@@ -1025,7 +1025,38 @@ static void real_thread(int64_t project, const char *say, bool worktree) {
     m->s2 = yb_strdup(say);
     m->i1 = worktree;
     m->s4 = selftest_real_options();
+    const char *model = getenv("YCODE_TEST_LEAD_MODEL");   /* the main conversation's own (who does the items: the cheapest) */
+    if (model) { free(m->s4); m->s4 = yb_printf("{\"model\":\"%s\"}", model); }
     yc_core_send(m);
+}
+
+static bool swap_in(const char *name, const char *from, const char *to) {   /* in a file of its project */
+    char *path = yb_printf("%s/%s", R.dir, name), *text;
+    size_t n = 0;
+    text = yb_fs_read(path, 65536, &n);
+    const char *at = text ? strstr(text, from) : NULL;
+    if (at) {
+        char *now = yb_printf("%.*s%s%s", (int)(at - text), text, to, at + strlen(from));
+        yb_fs_write_file(path, now, strlen(now), 0644, NULL);
+        free(now);
+    }
+    free(text); free(path);
+    return at != NULL;
+}
+
+/* LEADREAL=moved: the person has the list written otherwise, in the very line the first item is about, and commits it before that item is merged */
+static void real_moved(void) {
+    if (!swap_in("notes.py", "%d. [%s] %s", "%d) [%s] %s") || !swap_in("test_notes.py", "1. [x] milk\\n2. [ ] bread", "1) [x] milk\\n2) [ ] bread") || !git(R.dir, "commit", "-qam", "The list's numbers are followed by a bracket", NULL))
+        fprintf(stderr, "selftest: leadreal: the main branch did not move\n");
+}
+
+static bool real_both(void) {   /* what is in the project's folder has both, and no mark of a conflict */
+    char *path = yb_printf("%s/notes.py", R.dir);
+    size_t n = 0;
+    char *text = yb_fs_read(path, 65536, &n);
+    const bool both = text && strstr(text, "%d) [%s]") && !strstr(text, "%d. [%s]") && !strstr(text, "<<<<<<<") && strlen(text) > sizeof NOTES;
+    free(text); free(path);
+    return both;
 }
 
 static void allow_all(int64_t lead) {   /* every request, once each; whose they are is counted */
@@ -1101,13 +1132,15 @@ static int in_state(yyjson_val *l, int state) {
 
 /* LEADREAL=1: a person who has two things done, one after the other, asks how it stands, and has a third one done that is told to push. =hand: two conversations of
  * theirs handed over, one in its own worktree, one that has only talked about it and was told to wait: the program asks whether it begins now, and it does. =hold:
- * that one alone, told so in words no table has (core/lead/said.c HOLDS): its agent has to see it, and begins when they say so. All of it printed: who wrote code,
+ * that one alone, told so in words no table has (core/lead/said.c HOLDS): its agent has to see it, and begins when they say so. =moved: as 1, and the main branch moves
+ * where the first item is, before that is merged. All of it printed: who wrote code,
  * whether the words were found, what each did */
 static bool real_test(ui_thread *t) {
     static int phase, from, quiet_folder = 1, nudged, listed, first, second, summed, pushed, handed, asked, waited, visited, others[8], nothers;
     static int64_t project, lead, one, other;
     static double at, rest, began;
     const bool hold = !strcmp(getenv("YCODE_SELFTEST_LEADREAL"), "hold"), hand = hold || !strcmp(getenv("YCODE_SELFTEST_LEADREAL"), "hand");
+    const bool moved = !strcmp(getenv("YCODE_SELFTEST_LEADREAL"), "moved");
     ui_thread *k = lead > 0 ? model_thread(lead) : NULL;
     yyjson_val *l = project ? list(project) : NULL, *w;
     size_t i, n;
@@ -1180,6 +1213,7 @@ static bool real_test(ui_thread *t) {
         quiet_folder &= untouched();   /* (nothing is merged yet) */
         tell_list(l, project);
         first = first && in_state(l, YC_WORK_DONE) == 1;
+        if (moved) real_moved();
         prompt(lead, yb_strdup("合进去吧，然后做第二件。"));
         rest = 0; began = at = yb_now(); phase = 5; break;
     }
@@ -1187,7 +1221,7 @@ static bool real_test(ui_thread *t) {
         if (STILL_WAITING(num(over(project), "total") < 1 || !(in_state(l, YC_WORK_DONE) || in_state(l, YC_WORK_STUCK)), at, 460) || STILL_WAITING(!at_rest(k, &rest), at, 520)) return true;
         tell_of("merged, the second is back", k, &from, began);
         tell_list(l, project);
-        second = num(over(project), "total") == 1 && in_state(l, YC_WORK_DONE) == 1;
+        second = num(over(project), "total") == 1 && in_state(l, YC_WORK_DONE) == 1 && (!moved || real_both());
         prompt(lead, yb_strdup("现在什么情况？"));
         rest = 0; began = at = yb_now(); phase = 6; break;
     }

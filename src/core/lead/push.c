@@ -77,6 +77,7 @@ typedef struct {
     char *tree, *base;                     /* its worktree, and the commit it began from; NULL: the project's own folder, nothing is counted */
     char *begun, *refs, *index, *title;    /* yc_work.begun; its checkpoints' names; for commit.c; the message when it wrote none */
     bool whole, commit;                    /* the worktree was made for the item; its turn ended well: what it changed is committed */
+    bool settles;                          /* a merge left there is finished: the main branch was brought into it, and conflicts left to it (land.c), or it did that itself */
     bool may_wait;                         /* the person may have told it to wait: then it says so, and nothing is done yet (yc_work_awaits) */
     bool read;                             /* (from here on: what was found) */
     char *said, *error;
@@ -131,6 +132,7 @@ static void gather_work(void *u) {
     j->c.first = first;
     j->c.whole = j->whole;
     j->c.index = j->index;
+    j->c.settles = j->settles;
     j->c.message = !j->commit || j->failed || (j->may_wait && yc_work_awaits(j->said)) ? NULL : message ? message : j->title;
     yc_lead_commit(&j->c);
     free(first);
@@ -170,7 +172,7 @@ static void report(yc_lead *l, const yc_work *w, yc_thread *t, const gathered *j
     if (!k) return;
     char *facts = t ? yc_thread_facts(t) : NULL, *why = w->state == YC_WORK_STUCK ? yc_treetool_said(w->report) : NULL;
     const yc_back b = { .project = member_name(l, w), .facts = facts, .why = why, .said = t ? t->said : NULL, .dirty = j ? j->c.dirty : -1, .ahead = j ? j->ahead : -1, .files = j && j->nfiles > 0 ? j->nfiles : 0, .change = j ? j->change : NULL, .ran = j ? j->ran : NULL,
-                        .left = j ? j->c.left : NULL, .cannot = j ? j->c.why : NULL, .nleft = j ? j->c.nleft : 0, .before = j ? j->c.before : 0, .hooks = j && j->c.took && j->c.hooks };
+                        .left = j ? j->c.left : NULL, .cannot = j ? j->c.why : NULL, .nleft = j ? j->c.nleft : 0, .before = j ? j->c.before : 0, .hooks = j && j->c.took && j->c.hooks, .moved = w->state == YC_WORK_BACK && (w->flags & YC_WORKF_LAND) };
     size_t at = 0, len = 0;
     char *text = yc_work_back(w, &b, &at, &len);
     yc_queue_report(k, text, &(yc_card){ .kind = YC_CARD_REPORT, .from = t, .end = w->state == YC_WORK_STUCK ? YC_END_ERROR : YC_END_DONE, .files = j ? j->nfiles : -1, .work = w->id, .name = w->title, .body_at = at, .body_len = len });
@@ -237,7 +239,15 @@ static void settle(yc_lead *l, yc_work *w, yc_thread *t, gathered *j) {
         return;
     }
     if (urged(l, w, t, j)) return;
-    char *account = w->flags & YC_WORKF_URGED ? yc_work_account(w->report, j->said) : NULL;
+    const bool caught = w->flags & YC_WORKF_CATCH;
+    if (caught && !yc_work_unready(j->said) && !j->c.why && !loose(j) && j->ahead >= 0 && yc_work_on(l, w, YC_WE_HOLDS)) {   /* it still holds: to be merged, by who does it. Nobody judges it again */
+        char *all = yc_work_account(w->report, j->said);
+        free(w->report);
+        w->report = all;
+        spent(l, w, YC_WL_HOLDS, YC_BY_WORKER, NULL);
+        return;
+    }
+    char *account = caught || (w->flags & YC_WORKF_URGED) ? yc_work_account(w->report, j->said) : NULL;
     if (!yc_work_on(l, w, YC_WE_END)) { free(account); return; }
     free(w->report);
     w->report = account ? account : j->said;
@@ -301,6 +311,7 @@ static void gather(yc_lead *l, yc_work *w, yc_thread *t) {
         const yc_project *p = yc_project_get(w->project);
         j->root = p ? yb_strdup(p->path) : NULL;
         j->whole = w->source != YC_WORK_HANDED || w->was;
+        j->settles = j->whole || (w->flags & YC_WORKF_LAND);
         j->commit = w->state == YC_WORK_DOING && !w->stopping && (t->ended_at <= 0 || t->last_end == YC_END_DONE);
     }
     if (t->loaded) j->ran = yc_work_ran(t->items, t->nitems);
@@ -316,6 +327,7 @@ typedef struct {
     char *root, *tree;                     /* its project's folder; the worktree it was done in before, NULL none */
     bool plain, there;                     /* (found) no git repository; that worktree is there still */
     char *command;                         /* its setup, not agreed to */
+    char *on;                              /* the branch its folder is at, NULL none */
 } opening;
 
 static void open_work(void *u) {
@@ -323,6 +335,7 @@ static void open_work(void *u) {
     j->plain = !yc_git_ref_exists(j->root, "HEAD");
     j->there = !j->plain && j->tree && yb_fs_exists(j->tree) && yc_git_ref_exists(j->tree, "HEAD");
     if (j->plain || j->there) return;
+    j->on = yc_git_branch(j->root);
     j->command = yc_run_setup(j->root);
     if (j->command && yc_store_consented(j->project, YC_CONSENT_SETUP, j->command)) { free(j->command); j->command = NULL; }
 }
@@ -457,6 +470,7 @@ static void opens(yc_lead *l, yc_work *w, opening *j, bool ran) {
         if (!t) held_up(l, w, NULL, YC_T("core-work-no-project"), NULL, true);
         else {
             w->thread = t->id;
+            if (j->on) yb_replace(&w->main, j->on);
             yc_lead_save(l);   /* the item knows its conversation before that is told anything */
             yc_emit_summary(t);   /* (and the windows, that its turns' ends are the item's: YC_SUMMARY_LISTED) */
             if (!(w->flags & YC_WORKF_TELL)) yc_lead_order(l, w, t);   /* (one that takes over from another: look_at, once its folder is there) */
@@ -477,7 +491,7 @@ static void open_after(void *u, bool ran) {
             if (ran) yc_lead_due(l);   /* (not run: with the next look, not at once again) */
         }
     }
-    free(j->root); free(j->tree); free(j->command);
+    free(j->root); free(j->tree); free(j->command); free(j->on);
     free(j);
 }
 
@@ -659,6 +673,7 @@ static void pass(yc_lead *l) {
     const bool anew = l->now->find;
     l->now->due = false;
     l->crowded = !yc_agents_room();
+    yc_lead_land(l, anew);
     for (int i = 0; i < l->nworks; i++) look_at(l, l->works[i], now, anew);   /* (none is freed before the save) */
     left_to_it(l, now);
     find_merged(l);
@@ -743,6 +758,7 @@ void yc_lead_turn_began(yc_thread *t, bool theirs, const char *text) {
         opened(l, w, t);
     }
     yc_work_on(l, w, YC_WE_TURN);
+    if (theirs && text && *text) yc_work_on(l, w, YC_WE_UNLAND);   /* (it is about something else than what was to be merged) */
     if (text && *text) {
         char *s = yb_strndup(text, yb_utf8_cut(text, strlen(text), 400));
         yc_lead_log(l, w, YC_WL_SPOKE, YC_BY_PERSON, 0, s);
@@ -778,7 +794,11 @@ void yc_lead_turn_ended(yc_thread *t) {
         w->changed = true;
         yc_lead_due(l);
     }
-    for (l = yc_leads_all(); l; l = l->next) if (l->crowded) yc_lead_due(l);   /* a place among all the agents is free */
+    for (l = yc_leads_all(); l; l = l->next) {
+        bool due = l->crowded;   /* a place among all the agents is free */
+        for (int i = 0; i < l->nworks && !due && !t->worktree; i++) due = l->works[i]->land == YC_LAND_BUSY && l->works[i]->project == t->project;   /* ... the project's folder is */
+        if (due) yc_lead_due(l);
+    }
 }
 
 bool yc_lead_stop(yc_thread *t) {

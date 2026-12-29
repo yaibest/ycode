@@ -107,7 +107,7 @@ static void bot_says(const yc_own *o, const yc_own_row *r, bool bad, yc_own_say 
 /* what was done with the list of work most of all, how many of it (the one: its name follows), how many other changes */
 static void work_says(const yc_own *o, const yc_own_row *r, bool running, bool bad, yc_own_say *s) {
     static const char *const did[][2] = {
-        { "add", "chat-own-work-add" }, { "return", "chat-own-work-return" }, { "pass", "chat-own-work-pass" }, { "again", "chat-own-work-again" }, { "start", "chat-own-work-start" },
+        { "add", "chat-own-work-add" }, { "return", "chat-own-work-return" }, { "pass", "chat-own-work-pass" }, { "merge", "chat-own-work-merge" }, { "again", "chat-own-work-again" }, { "start", "chat-own-work-start" },
         { "change", "chat-own-work-change" }, { "drop", "chat-own-work-drop" }, { "decide", "chat-own-work-decide" },
         { "stop", "chat-own-work-stop" }, { "go", "chat-own-work-go" }, { "hand", "chat-own-work-hand" }, { "auto", "chat-own-work-auto" } };
     s->tk = YA_TK_LIST;

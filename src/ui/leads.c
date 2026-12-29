@@ -39,6 +39,7 @@ static const char *called(int why) {
     case YC_WAIT_YES: return TR(lead_w_yes);
     case YC_WAIT_LOOK: return TR(lead_w_look);
     case YC_WAIT_MERGE: return TR(lead_w_merge);
+    case YC_WAIT_UNMERGED: return TR(lead_w_unmerged);
     case YC_WAIT_PAUSE: return TR(lead_broken);
     default: return "";
     }
@@ -115,6 +116,8 @@ static void work_of(yyjson_val *o, ui_work *w) {
                     .source = small(o, "source"), .flags = small(o, "flags"), .fails = small(o, "fails"), .backs = small(o, "backs"), .whom = small(o, "whom"), .why = small(o, "why"),
                     .title = str(o, "title"), .gone_title = str(o, "gone_title"), .command = str(o, "command"), .report = str(o, "report"), .who = who_of(yyjson_obj_get(o, "who")) };
     w->nafter = ids(o, "after", w->after, UI_WORK_AFTER);
+    w->land = small(o, "land");
+    w->unmerged = str(o, "unmerged");
     w->steps = small(o, "steps");
     w->at = small(o, "at");
     w->step = str(o, "step");
@@ -160,6 +163,7 @@ static void *list_decode(const ui_res *r) {
     l->keeper = num(o, "thread");
     l->mode = small(o, "mode");
     l->pause = small(o, "pause");
+    l->lands = yyjson_is_true(yyjson_obj_get(o, "lands"));
     l->together = small(o, "together") > 1 ? small(o, "together") : 1;
     l->done = small(today, "done");
     l->tokens = num(today, "tokens");
@@ -355,6 +359,15 @@ int ui_work_send(int64_t project, int what, int64_t item, const char *text) {
     m->i1 = what;
     m->ver = (uint64_t)item;
     m->s1 = yb_strdup(text);
+    return sent(m);
+}
+
+int ui_work_merge(int64_t project, int64_t item, bool anyway) {
+    yc_msg *m = yc_msg_new(CMD_WORK);
+    m->project = project;
+    m->i1 = YC_WORKCMD_LAND;
+    m->i2 = anyway;
+    m->ver = (uint64_t)item;
     return sent(m);
 }
 

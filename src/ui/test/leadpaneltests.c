@@ -325,20 +325,21 @@ static const ui_work *behind(int64_t item) {   /* the one that comes after it */
     return NULL;
 }
 
-/* few: four cards, nothing being done since all wait for them */
-enum { F_YES = 0, F_LOOK, F_MERGE, F_COMMAND };
+/* few: five cards, nothing being done since all wait for them */
+enum { F_YES = 0, F_LOOK, F_MERGE, F_COMMAND, F_UNMERGED, F_ASK };
 static bool i_few(cui_ctx *ui) {
     (void)ui;
-    static const int WHY[] = { YC_WAIT_YES, YC_WAIT_LOOK, YC_WAIT_MERGE, YC_WAIT_COMMAND };
+    static const int WHY[] = { YC_WAIT_YES, YC_WAIT_LOOK, YC_WAIT_MERGE, YC_WAIT_COMMAND, YC_WAIT_UNMERGED };
     const ui_lead *l = ui_lead_of(T.project);
-    for (int i = 0; i < 4; i++) { const ui_work *w = asks(WHY[i]); if (!w) return false; F.item[i] = w->id; }
-    F.shown = l->yours == 4 && !l->doing && !l->look && !strncmp(it(F.item[F_COMMAND])->command, "[ -f package.json ]", 19);
+    for (int i = 0; i < F_ASK; i++) { const ui_work *w = asks(WHY[i]); if (!w) return false; F.item[i] = w->id; }
+    F.shown = l->yours == F_ASK && !l->doing && !l->look && !strncmp(it(F.item[F_COMMAND])->command, "[ -f package.json ]", 19);
     return F.shown;
 }
 static void s_few_end(cui_ctx *ui) { (void)ui; ui_lead_test_list(NULL, 1, 1, 1e6f); }
 static void s_few_yes(cui_ctx *ui) { (void)ui; at_item(F.item[F_YES]); }
 static void s_few_look(cui_ctx *ui) { (void)ui; at_item(F.item[F_LOOK]); }
 static void s_few_merge(cui_ctx *ui) { (void)ui; at_item(F.item[F_MERGE]); }
+static void s_few_unmerged(cui_ctx *ui) { (void)ui; at_item(F.item[F_UNMERGED]); }
 static void s_few_command(cui_ctx *ui) { (void)ui; at_item(F.item[F_COMMAND]); }
 static void s_allow(cui_ctx *ui) { s_few_command(ui); ui_lead_test_press(F.item[F_COMMAND], "allow"); }
 static bool i_allow(cui_ctx *ui) { (void)ui; const ui_work *w = it(F.item[F_COMMAND]); F.went = ui_lead_test_pressed() && w && w->state == YC_WORK_DOING && w->why == YC_WAIT_WORK; return F.went; }
@@ -506,7 +507,7 @@ static void s_bare_log(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_LOG, 0); }
 static void s_bare_set(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_SET, 0); }
 
 static const step FEW[] = {
-    { "few", s_open, i_few }, { "few-end", s_few_end, NULL }, { "few-idea", s_few_yes, i_page }, { "few-look", s_few_look, i_stuck }, { "few-merge", s_few_merge, i_stuck }, { "few-command", s_few_command, i_page },
+    { "few", s_open, i_few }, { "few-end", s_few_end, NULL }, { "few-idea", s_few_yes, i_page }, { "few-look", s_few_look, i_stuck }, { "few-merge", s_few_merge, i_stuck }, { "few-unmerged", s_few_unmerged, i_stuck }, { "few-command", s_few_command, i_page },
     { "few-allowed", s_allow, i_allow }, { NULL, s_fine, i_fine }, { NULL, s_merged, i_merged }, { "few-yes", s_yes, i_yes },
 };
 static void s_none(cui_ctx *ui) { (void)ui; }

@@ -401,6 +401,10 @@ chat-own-work-pass = { $n ->
     [1] 通过：
    *[other] 通过了 { $n } 件
 }
+chat-own-work-merge = { $n ->
+    [1] 让它合进主分支：
+   *[other] 让 { $n } 件合进主分支
+}
 chat-own-work-again = { $n ->
     [1] 重新开始：
    *[other] 重新开始了 { $n } 件

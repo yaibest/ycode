@@ -855,7 +855,7 @@ static void test_keeper(const char *dir) {
         CHECK(tool_says(gk, "set_work", "{\"add\":[{\"title\":\"A\",\"done\":\"x\"}]}", true, "Nothing was changed:\n- add 1: ", "project"));
         CHECK(tool_says(gk, "set_work", "{\"add\":[{\"title\":\"A\",\"done\":\"x\",\"project\":\"api\"}]}", false, "#9 added: nobody asked", "[api]"));
         CHECK(tells(yc_group_brief(gk), "## Across members", "## Working") && tells(yc_group_brief(go), "## Working", "## Across members"));
-        CHECK(tells(yc_session_instructions(gk), "its member's folder, with git", NULL));
+        CHECK(tells(yc_session_instructions(gk), "name it in set_work's merge", "with git"));
         gk->session = yb_strdup("g1");   /* (it began as any other of the group's: "Make the changes yourself") */
         CHECK(IN_ORDER(yc_lead_delta(gk), "in place of", "# This project group", "## Across members", "# You lead this project for the person", "#9 A") && !yc_lead_delta(gk) && !yc_knows_news(gk));
         CHECK(lead_cmd(CMD_LEAD, g->id, YC_LEADCMD_KEEPER, 0, 0, NULL) == YC_LEADNO_OK && IN_ORDER(yc_lead_delta(gk), "you no longer keep", "# This project group", "## Working") && !yc_lead_delta(gk));
@@ -1442,6 +1442,182 @@ static void test_uncommitted(const char *dir) {
     yc_store_close();
 }
 
+static bool waits_why(yc_lead *l, int whom, int why) { const yc_wait q = yc_work_waits(l, lw); if (q.whom != whom || q.why != why) printf("  (whom %d, why %d)\n", q.whom, q.why); return q.whom == whom && q.why == why; }
+/* what passed goes into the main branch (core/lead/land.c; docs/design/lead/merge.md MG0) */
+static int64_t landing_item;
+static yc_thread *landing_keeper;   /* at work while something comes back to it: its reports wait in its queue */
+static bool is_in(void) { return !yc_lead_work(yc_lead_of(lp), landing_item); }
+static bool w_unmerged(void) { return lw->land && lw->land != YC_LAND_BUSY && !lw->job; }
+static bool w_passed_on(void) { return lw->state != YC_WORK_DONE; }
+static bool w_busy(void) { return lw->land == YC_LAND_BUSY; }
+static yc_thread *landing_does(yc_lead *l, yc_thread *k, ya_driver *d, const char *title, const char *root, char *tree, size_t cap) {
+    char branch[80];
+    snprintf(tree, cap, "%s-%s", root, title);
+    snprintf(branch, sizeof branch, "ycode/%s", title);
+    yc_thread *t = does_one(l, k, d, title, root, tree, branch);
+    yb_replace(&lw->main, "main");
+    landing_item = lw->id;
+    return t;
+}
+static void landing_passes(yc_thread *t, const char *tree, const char *cmds, const char *said) {   /* it does that, and it passes */
+    char judge[100];
+    landing_keeper->status = TH_RUNNING;
+    run_git(tree, cmds);
+    ends(t, said);
+    CHECK(loop_until(w_whole) && !given);
+    snprintf(judge, sizeof judge, "{\"judge\":[{\"id\":%lld,\"verdict\":\"pass\"}]}", (long long)landing_item);
+    CHECK(WORK(YC_WORKCMD_SET, 0, judge) == YC_LEADNO_OK && lw->state == YC_WORK_DONE);
+    landing_keeper->status = TH_IDLE;
+}
+#define LAND_IT WORK(YC_WORKCMD_LAND, landing_item, NULL)
+
+static void test_landing(const char *dir) {
+    char path[1100], root[1100], tree[1300];
+    snprintf(path, sizeof path, "%s/landing.db", dir);
+    snprintf(root, sizeof root, "%s/landing", dir);
+    stage(dir);
+    start_over();
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+#define SUB "git -c protocol.file.allow=always submodule "
+    run_git(root, "git init -q -b main ../landing-lib && cd ../landing-lib && git config user.name t && git config user.email t@t && echo 1 > lib.txt && git add -A && git commit -qm lib && cd - && git init -q -b main && "
+                  "git config user.name t && git config user.email t@t && printf 'one\\n' > a.txt && echo b > b.txt && " SUB "add ../landing-lib deps/lib && git -C deps/lib config user.name t && git -C deps/lib config user.email t@t && git add -A && git commit -qm one");
+    yc_settings_set("intros.auto", "false", 0);
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    lp = p->id;
+    yc_leads_init(&CORE.loop);
+    ya_driver keeps_it = YA_DRIVER_CLAUDE;
+    keeps_it.prompt = keep_prompt;
+    yc_thread *k = landing_keeper = a_thread(lp, "main");
+    CHECK(KEEP(k->id) == YC_LEADNO_OK);
+    yc_lead *l = yc_lead_of(lp);
+    k->turn = 1; k->status = TH_RUNNING;   /* (its reports wait in its queue) */
+    yc_leads_start();
+    const unsigned long landed = yc_leads_count.landed, came = yc_leads_count.brought;
+
+    /* the main branch is where it was: a fast-forward. While something is at work in the project's folder it waits for that, but where the person has it done now */
+    yc_thread *t = landing_does(l, k, &keeps_it, "ff", root, tree, sizeof tree);
+    landing_passes(t, tree, "echo two >> a.txt", "Done.");
+    k->status = TH_RUNNING;
+    CHECK(waits_why(l, YC_FOR_PERSON, YC_WAIT_MERGE) && LAND_IT == YC_LEADNO_OK && loop_until(w_busy) && waits_why(l, YC_FOR_APP, YC_WAIT_BUSY) && says_git(root, "log --format=%s", "one") && list_says("\"land\":1"));
+    lead_how = 1;
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(is_in) && says_git(root, "log --format=%s", "ff\none") && says_git(root, "status --porcelain", "") && says_git(root, "symbolic-ref --short HEAD", "main") && log_has(YC_WL_MERGED, YC_BY_APP, 1) && log_has(YC_WL_BROUGHT, YC_BY_APP, 0));
+
+    /* it had moved: brought into its worktree, whoever did it is asked, and it is merged when that ends. Nobody is told, nobody judges it */
+    t = landing_does(l, k, &keeps_it, "moved", root, tree, sizeof tree);
+    landing_passes(t, tree, "echo c > c.txt", "Done.");
+    run_git(root, "echo theirs >> b.txt && git commit -qam 'Their b'");
+    k->status = TH_IDLE;
+    const int told = k->nqueue;
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(was_given) && strstr(given, "What came in, 1 commit:") && strstr(given, " Their b\n") && !strstr(given, "In conflict") && !strstr(given, "both of you changed") && waits_why(l, YC_FOR_WORKER, YC_WAIT_CATCH) && log_has(YC_WL_BROUGHT, YC_BY_APP, 1));
+    CHECK(says_git(root, "log -1 --format=%s", "Their b") && says_git(tree, "log -1 --format=%s", "Merge branch 'main' into ycode/moved"));
+    run_git(tree, "echo cc >> c.txt");   /* (it mends something: committed, and merged with it) */
+    ends(t, "It holds; I ran the tests.");
+    CHECK(loop_until(is_in) && says_git(root, "show HEAD:c.txt", "c\ncc") && says_git(root, "show HEAD:b.txt", "b\ntheirs") && says_git(root, "status --porcelain", "") && log_has(YC_WL_HOLDS, YC_BY_WORKER, 1) && k->nqueue == told);
+
+    /* the same line changed on both sides: settled in the file, no git of its own */
+    t = landing_does(l, k, &keeps_it, "both", root, tree, sizeof tree);
+    landing_passes(t, tree, "echo mine > a.txt", "Done.");
+    run_git(root, "echo theirs > a.txt && git commit -qam 'Their a'");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(was_given) && strstr(given, "Files that both of you changed:\n") && strstr(given, "In conflict:\n") && strstr(given, "a.txt\n") && says_git(tree, "status --porcelain", "UU a.txt"));
+    ends(t, "I looked at it.");   /* (the marks are there still: back, as anything that is not right) */
+    k->status = TH_RUNNING;
+    CHECK(loop_until(w_whole) && k->nqueue && strstr(k->queue[k->nqueue - 1].text, "the conflict in a.txt is not settled") && strstr(k->queue[k->nqueue - 1].text, "It had passed and was to be merged") && says_git(root, "log -1 --format=%s", "Their a"));
+    char judge[160];
+    snprintf(judge, sizeof judge, "{\"judge\":[{\"id\":%lld,\"verdict\":\"return\",\"wrong\":\"Settle it.\"}]}", (long long)landing_item);
+    CHECK(WORK(YC_WORKCMD_SET, 0, judge) == YC_LEADNO_OK && loop_until(was_given));
+    run_git(tree, "echo both > a.txt");
+    ends(t, "Settled.");
+    CHECK(loop_until(w_whole));
+    CHECK(!yc_lead_half(tree) && says_git(tree, "status --porcelain", "") && says_git(tree, "log -1 --format=%s", "Merge branch 'main' into ycode/both"));
+    k->status = TH_IDLE;
+    snprintf(judge, sizeof judge, "{\"judge\":[{\"id\":%lld,\"verdict\":\"pass\"}]}", (long long)landing_item);
+    CHECK(WORK(YC_WORKCMD_SET, 0, judge) == YC_LEADNO_OK && waits_why(l, YC_FOR_PERSON, YC_WAIT_MERGE) && LAND_IT == YC_LEADNO_OK && loop_until(is_in) && says_git(root, "show HEAD:a.txt", "both"));   /* (it was the person who returned it: said once more) */
+
+    /* what the person has there and did not commit is not written over: said, and merged by itself once that is away */
+    t = landing_does(l, k, &keeps_it, "dirty", root, tree, sizeof tree);
+    landing_passes(t, tree, "echo more >> b.txt && echo d > d.txt", "Done.");
+    run_git(root, "echo mine > d.txt && echo other > untouched.txt");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(w_unmerged) && lw->land == YC_LAND_DIRTY && strstr(lw->unmerged, "core-land-dirty\x1f" "1\x1f" "d.txt") && waits_why(l, YC_FOR_PERSON, YC_WAIT_UNMERGED) && lw->asked && says_git(root, "status --porcelain", "?? d.txt\n?? untouched.txt"));
+    run_git(root, "rm d.txt");
+    yc_git_changed_at(root);
+    CHECK(loop_until(is_in) && says_git(root, "log -1 --format=%s", "dirty") && says_git(root, "status --porcelain", "?? untouched.txt"));
+    run_git(root, "rm untouched.txt");
+
+    /* its folder is at another branch: not into that one unasked */
+    t = landing_does(l, k, &keeps_it, "branch", root, tree, sizeof tree);
+    landing_passes(t, tree, "echo e > e.txt", "Done.");
+    run_git(root, "git checkout -q -b elsewhere");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(w_unmerged) && lw->land == YC_LAND_BRANCH && strstr(lw->unmerged, "elsewhere\x1f" "main") && says_git(root, "log -1 --format=%s", "dirty"));
+    lead_how = 1;
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(is_in) && says_git(root, "log -1 --format=%s elsewhere", "branch") && says_git(root, "log -1 --format=%s main", "dirty"));
+    run_git(root, "git checkout -q main && git merge -q elsewhere");
+
+    /* a submodule's commit that is nowhere but in its worktree: brought along, and the branch that is checked out there goes with it. By itself, as the list is set to */
+    CHECK(lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"lands\":true}") == YC_LEADNO_OK && l->lands && list_says("\"lands\":true"));
+    t = landing_does(l, k, &keeps_it, "sub", root, tree, sizeof tree);
+    run_git(tree, SUB "update -q --init && cd deps/lib && git config user.name t && git config user.email t@t && echo 2 >> lib.txt && git commit -qam 'Lib two'");
+    ends(t, "Done.");
+    k->status = TH_RUNNING;
+    CHECK(loop_until(w_whole));
+    k->status = TH_IDLE;
+    snprintf(judge, sizeof judge, "{\"judge\":[{\"id\":%lld,\"verdict\":\"pass\"}]}", (long long)landing_item);
+    CHECK(WORK(YC_WORKCMD_SET, 0, judge) == YC_LEADNO_OK && loop_until(is_in) && says_git(root, "log -1 --format=%s", "sub") && says_git(root, "-C deps/lib log -1 --format=%D/%s", "HEAD -> main/Lib two") && says_git(root, "-C deps/lib for-each-ref '--format=%(refname) %(subject)' refs/ycode", "refs/ycode/list/6 Lib two") && says_git(root, "status --porcelain", ""));
+    CHECK(lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"lands\":false}") == YC_LEADNO_OK && !l->lands);
+
+    /* both sides moved it: a conflict that no file has. Not settled until what is checked out there has both; then it goes in, and the person's own copy stays where it is, as they changed something in it */
+    t = landing_does(l, k, &keeps_it, "subs", root, tree, sizeof tree);
+    landing_passes(t, tree, "git clone -q ../landing/deps/lib deps/lib && cd deps/lib && git config user.name t && git config user.email t@t && echo mine > mine.txt && git add -A && git commit -qm 'Lib mine'", "Done.");
+    run_git(root, "cd deps/lib && echo theirs > theirs.txt && git add -A && git commit -qm 'Lib theirs' && cd ../.. && git commit -qam 'Their lib'");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(was_given) && strstr(given, "In conflict:\n") && strstr(given, "deps/lib\n") && says_git(tree, "-C deps/lib log -1 --format=%s", "Lib mine"));
+    k->status = TH_RUNNING;
+    ends(t, "Fine.");
+    CHECK(loop_until(w_whole) && strstr(k->queue[k->nqueue - 1].text, "the conflict in the submodule deps/lib is not settled"));
+    snprintf(judge, sizeof judge, "{\"judge\":[{\"id\":%lld,\"verdict\":\"return\",\"wrong\":\"Settle it.\"}]}", (long long)landing_item);
+    CHECK(WORK(YC_WORKCMD_SET, 0, judge) == YC_LEADNO_OK && loop_until(was_given));
+    run_git(tree, "cd deps/lib && git merge -q --no-edit $(git -C ../.. ls-tree MERGE_HEAD deps/lib | cut -d' ' -f3 | cut -f1)");
+    ends(t, "Settled.");
+    snprintf(judge, sizeof judge, "{\"judge\":[{\"id\":%lld,\"verdict\":\"pass\"}]}", (long long)landing_item);
+    CHECK(loop_until(w_whole) && !yc_lead_half(tree) && WORK(YC_WORKCMD_SET, 0, judge) == YC_LEADNO_OK);
+    k->status = TH_IDLE;
+    run_git(root, "echo wip >> deps/lib/lib.txt");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(is_in) && says_git(root, "log -1 --format=%s", "Merge branch 'main' into ycode/subs") && says_git(root, "-C deps/lib log -1 --format=%s", "Lib theirs"));
+    run_git(root, "cd deps/lib && git checkout -q lib.txt && git merge -q --ff-only refs/ycode/list/7 && test -f mine.txt && test -f theirs.txt && cd ../.. && test -z \"$(git status --porcelain)\"");
+
+    /* its branch is not what was judged (the main branch was brought in, and the app went before anybody was told): whoever did it is asked */
+    t = landing_does(l, k, &keeps_it, "later", root, tree, sizeof tree);
+    landing_passes(t, tree, "echo f > f.txt", "Done.");
+    run_git(tree, "echo g > g.txt && git add -A && git commit -qm g");
+    k->status = TH_IDLE;
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(was_given) && strstr(given, "otherwise than when you finished"));
+    ends(t, "Not ready: g is not mine.");
+    k->status = TH_RUNNING;
+    CHECK(loop_until(w_whole) && WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":8}]}") == YC_LEADNO_OK);
+
+    /* the main branch moves each time: brought in so many times, then it is the person's to say. Its conversation deleted: another one's, in the same worktree */
+    t = landing_does(l, k, &keeps_it, "chase", root, tree, sizeof tree);
+    landing_passes(t, tree, "echo h > h.txt", "Done.");
+    run_git(root, "git commit -q --allow-empty -m 0");
+    CHECK(LAND_IT == YC_LEADNO_OK);
+    for (int i = 0; i < YC_LAND_TRIES; i++) {
+        CHECK(loop_until(was_given) && strstr(given, "What came in, 1 commit:"));
+        run_git(root, "git commit -q --allow-empty -m more");
+        ends(t, "It holds.");
+    }
+    CHECK(loop_until(w_unmerged) && lw->land == YC_LAND_MOVING && lw->moved == YC_LAND_TRIES && !given);
+    yc_thread_delete(t);
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(w_passed_on) && lw->report && !strcmp(lw->report, YC_T("core-land-anew")) && log_has(YC_WL_AGAIN, YC_BY_APP, 1) && (lw->flags & YC_WORKF_LAND));
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":9}]}") == YC_LEADNO_OK);
+
+    CHECK(yc_leads_count.landed == landed + 7 && yc_leads_count.brought >= came + 3);
+    yb_replace(&given, NULL);
+    yc_leads_close();
+    yc_leads_free();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    yc_store_close();
+}
+
 static bool at_work(const yc_thread *t) { return t->status == TH_STARTING || t->status == TH_RUNNING; }
 static void none_wait(yc_thread *t) { while (t->nqueue) { t->nqueue--; free(t->queue[t->nqueue].text); free(t->queue[t->nqueue].files); free(t->queue[t->nqueue].cards); } }
 static bool quiet(yc_lead *l, yc_thread *k, double secs) {   /* so many seconds later: the list looked at; whether nobody was told anything */
@@ -1470,7 +1646,6 @@ static yc_thread *theirs(ya_driver *d, const char *title, const char *root, cons
 }
 static bool w_held(void) { return lw->flags & YC_WORKF_WAITS; }
 static bool no_limit(void) { return !new_one->limit_until; }
-static bool waits_why(yc_lead *l, int whom, int why) { const yc_wait q = yc_work_waits(l, lw); if (q.whom != whom || q.why != why) printf("  (whom %d, why %d)\n", q.whom, q.why); return q.whom == whom && q.why == why; }
 
 /* one of ycode's own tools, called as an agent's client calls it: over HTTP, with the token of its conversation */
 static struct { uv_tcp_t tcp; uv_connect_t con; char *req; yb_buf in; bool closed; } call;
@@ -2498,7 +2673,7 @@ int main(void) {
     const char *only = getenv("YCODE_CORE_ONLY");   /* the names of those to be run, all without it */
     static const struct { const char *name; void (*run)(const char *dir); } EACH[] = {
         { "output", test_tool_output }, { "spaces", test_spaces }, { "picture", test_picture }, { "lanes", test_lanes }, { "unload", test_unload }, { "leads", test_leads }, { "keeper", test_keeper },
-        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose }, { "room", test_room }, { "tasks", with_tasks },
+        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "landing", test_landing }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose }, { "room", test_room }, { "tasks", with_tasks },
     };
     for (size_t i = 0; i < sizeof EACH / sizeof *EACH; i++)   /* (the lanes always: the loop of the others is made there) */
         if (!only || strstr(only, EACH[i].name) || EACH[i].run == test_lanes) EACH[i].run(dir);

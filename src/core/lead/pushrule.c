@@ -42,6 +42,22 @@ static bool clash(const yc_work *a, const yc_work *b) {
 /* what is to be decided of it: by the main conversation; the person's when there is none, or it said nothing though it was told twice */
 static int decides(const yc_lead *l, const yc_work *w) { return l->thread && !(w->flags & YC_WORKF_SILENT) ? YC_FOR_LEAD : YC_FOR_PERSON; }
 
+/* It is to be merged. One of a project at a time, in their order, and none while another one's conversation looks at what came in with the main branch: that would move under it, and it
+ * would have to look again */
+static yc_wait to_merge(const yc_lead *l, const yc_work *w) {
+    if (w->land == YC_LAND_BUSY) return (yc_wait){ YC_FOR_APP, YC_WAIT_BUSY, 0 };
+    if (w->land) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_UNMERGED, 0 };
+    bool before = true;
+    for (int i = 0; i < l->nworks; i++) {
+        const yc_work *x = l->works[i];
+        if (x == w) { before = false; continue; }
+        if (x->project != w->project || (x->flags & YC_WORKF_TAKEN) || x->permit) continue;
+        if ((x->state == YC_WORK_DOING && (x->flags & YC_WORKF_CATCH) && running(x) && !x->until) || (before && x->state == YC_WORK_DONE && (x->flags & YC_WORKF_LAND) && !x->land))
+            return (yc_wait){ YC_FOR_ITEM, YC_WAIT_LANDS, x->id };
+    }
+    return (yc_wait){ YC_FOR_APP, YC_WAIT_LAND, 0 };
+}
+
 /* What one that has not begun waits for whatever the others are at: the first that holds, in the order the person would have to undo them. why 0: nothing, its turn */
 static yc_wait before_its_turn(const yc_lead *l, const yc_work *w) {
     if (w->flags & YC_WORKF_LATER) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_LATER, 0 };
@@ -51,6 +67,10 @@ static yc_wait before_its_turn(const yc_lead *l, const yc_work *w) {
     if (!told && !hand && yc_lead_paused(l)) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_PAUSE, 0 };
     if (w->command) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_COMMAND, 0 };
     if (!told && hand) return (yc_wait){ YC_FOR_PERSON, YC_WAIT_START, 0 };
+    for (int i = 0; i < l->nworks; i++) {   /* one is about to be merged: this one begins from what is there then */
+        const yc_work *x = l->works[i];
+        if (x->project == w->project && x->state == YC_WORK_DONE && (x->flags & (YC_WORKF_LAND | YC_WORKF_TAKEN)) == YC_WORKF_LAND && !x->permit && to_merge(l, x).why == YC_WAIT_LAND) return (yc_wait){ YC_FOR_ITEM, YC_WAIT_LANDS, x->id };
+    }
     return (yc_wait){ 0 };
 }
 
@@ -98,8 +118,8 @@ yc_wait yc_work_waits(const yc_lead *l, const yc_work *w) {
     }
     case YC_WORK_BACK: return (yc_wait){ decides(l, w), YC_WAIT_JUDGE, 0 };
     case YC_WORK_STUCK: return (yc_wait){ decides(l, w), YC_WAIT_STUCK, 0 };
-    case YC_WORK_DONE: return (yc_wait){ YC_FOR_PERSON, (w->flags & YC_WORKF_LOOK) && !(w->flags & YC_WORKF_SEEN) ? YC_WAIT_LOOK : YC_WAIT_MERGE, 0 };
-    default: return w->making ? (yc_wait){ YC_FOR_APP, YC_WAIT_TREE, 0 } : w->until ? (yc_wait){ YC_FOR_APP, w->net ? YC_WAIT_NET : YC_WAIT_LIMIT, 0 } : (yc_wait){ YC_FOR_WORKER, YC_WAIT_WORK, 0 };
+    case YC_WORK_DONE: return w->flags & YC_WORKF_LAND ? to_merge(l, w) : (yc_wait){ YC_FOR_PERSON, (w->flags & YC_WORKF_LOOK) && !(w->flags & YC_WORKF_SEEN) ? YC_WAIT_LOOK : YC_WAIT_MERGE, 0 };
+    default: return w->making ? (yc_wait){ YC_FOR_APP, YC_WAIT_TREE, 0 } : w->until ? (yc_wait){ YC_FOR_APP, w->net ? YC_WAIT_NET : YC_WAIT_LIMIT, 0 } : (yc_wait){ YC_FOR_WORKER, w->flags & YC_WORKF_CATCH ? YC_WAIT_CATCH : YC_WAIT_WORK, 0 };
     }
 }
 

@@ -272,6 +272,28 @@ static void read_drop(reader *r, yyjson_val *o, int64_t id) {
         for (int k = 0; k < r->out->c[i].nafter; k++) if (r->out->c[i].after[k] == id) { wrong(r, yb_strdup("this call has another item wait for it (after)")); return; }
 }
 
+static const yc_change *change_of(const yc_changes *c, int kind, int64_t id) {
+    for (int i = 0; i < c->n; i++) if (c->c[i].kind == kind && c->c[i].id == id) return &c->c[i];
+    return NULL;
+}
+
+/* the person says that it is to be merged. One that is judged in this same call: once it has passed */
+static void read_merge(reader *r, yyjson_val *x) {
+    const int64_t id = yc_work_number(x);
+    if (id) yb_snprintf(r->at, sizeof r->at, "merge #%lld", (long long)id);
+    yc_work *w = named(r, id, x);
+    if (!w) return;
+    const yc_change *judged = change_of(r->out, YC_WC_JUDGE, id), *changed = change_of(r->out, YC_WC_CHANGE, id);
+    const bool dropped = change_of(r->out, YC_WC_DROP, id) != NULL, goes_on = changed && changed->found && w->state == YC_WORK_DONE;
+    yc_change *c = more(r, YC_WC_MERGE, id);
+    if (w->flags & YC_WORKF_TAKEN) wrong(r, yb_strdup("the person took its conversation over: it is theirs until they give it back"));
+    else if (dropped) wrong(r, yb_strdup("this call drops it"));
+    else if (goes_on) wrong(r, yb_strdup("this call has it go on with more of their words, so it is not finished: either merge it as it is and add what is new as another item, or have it go on now and merge it when it has passed again"));
+    else if (!(judged && judged->pass) && w->state != YC_WORK_DONE) wrong(r, yb_strdup(w->state == YC_WORK_BACK ? "it is back and not judged: only what passed is merged" : "it has not passed yet: only that is merged"));
+    else if (!spoke(r)) wrong(r, yb_strdup("only when the person says so: ask them. (They can have the list merge by itself, in its settings)"));
+    if ((w->flags & YC_WORKF_LAND) && !w->land) c->has = YC_WH_SAME;
+}
+
 static void read_decided(reader *r, yyjson_val *o) {
     yyjson_val *given = yyjson_obj_get(o, "id");
     int64_t id = given && !yyjson_is_null(given) ? yc_work_number(given) : 0;
@@ -283,11 +305,6 @@ static void read_decided(reader *r, yyjson_val *o) {
     text(r, o, "why", YC_WORK_DONE_MAX, "a line", &c->why);
     text(r, o, "undo", YC_WORK_DONE_MAX, "a line", &c->undo);
     if (!c->what || !c->undo) wrong(r, yb_strdup("what you decided (what) and how it is changed back (undo) are needed"));
-}
-
-static const yc_change *change_of(const yc_changes *c, int kind, int64_t id) {
-    for (int i = 0; i < c->n; i++) if (c->c[i].kind == kind && c->c[i].id == id) return &c->c[i];
-    return NULL;
 }
 
 /* the one added that `id` (-1 - its number) names */
@@ -368,7 +385,7 @@ static void read_run(reader *r, yyjson_val *v) {
 
 bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out, yb_buf *no) {
     static const struct { const char *key; int kind; } lists[] = { { "add", YC_WC_ADD }, { "change", YC_WC_CHANGE }, { "judge", YC_WC_JUDGE },
-                                                                  { "start", YC_WC_START }, { "drop", YC_WC_DROP }, { "decided", YC_WC_DECIDED } };
+                                                                  { "start", YC_WC_START }, { "drop", YC_WC_DROP }, { "decided", YC_WC_DECIDED }, { "merge", YC_WC_MERGE } };
     enum { LISTS = sizeof lists / sizeof lists[0] };
     reader *r = yb_calloc(1, sizeof *r);
     r->ask = ask; r->out = out; r->no = no;
@@ -376,7 +393,7 @@ bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out
     yyjson_val *x;
     memset(out, 0, sizeof *out);
     yb_snprintf(r->at, sizeof r->at, "set_work");
-    if (yyjson_is_obj(args)) only(r, args, "add change judge start drop decided run");
+    if (yyjson_is_obj(args)) only(r, args, "add change judge start drop decided merge run");
     read_run(r, yyjson_obj_get(args, "run"));
     const int run = out->run, mode = !ask->lead->thread ? YC_LEAD_HAND : run == YC_RUN_HAND ? YC_LEAD_HAND : run == YC_RUN_AUTO ? YC_LEAD_AUTO : ask->lead->mode;
     r->paused = mode != YC_LEAD_HAND && (run == YC_RUN_STOP || (!run && yc_lead_paused(ask->lead)));
@@ -403,6 +420,7 @@ bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out
             const int kind = lists[k].kind;
             yb_snprintf(r->at, sizeof r->at, "%s %d", lists[k].key, (int)i + 1);
             if (kind == YC_WC_START) { read_start(r, x); continue; }
+            if (kind == YC_WC_MERGE) { read_merge(r, x); continue; }
             if (!yyjson_is_obj(x)) { wrong(r, yb_strdup("it is an object")); continue; }
             if (kind == YC_WC_ADD) { read_add(r, x); continue; }
             if (kind == YC_WC_DECIDED) { read_decided(r, x); continue; }

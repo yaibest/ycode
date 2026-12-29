@@ -809,6 +809,82 @@ static void silence(void) {
 static int64_t sizes(void *u, const char *path) { (void)u; return !strcmp(path, "film.mov") ? YC_LEAD_TAKE_SIZE + 1 : 10; }
 static bool has_path(const yc_picked *p, const char *path) { for (const char *at = p->take; at && at < p->take + p->ntaken; at += strlen(at) + 1) if (!strcmp(at, path)) return true; return false; }
 #define GITS(s) (s), sizeof(s) - 1
+/* what passed goes into the main branch (land.c): what is said of it, whose turn it is, what comes of it */
+static void merging(void) {
+#define DO(w, event) yc_work_on(l, w, YC_WE_##event)
+    yc_lead *l = list_new(YC_LEAD_AUTO, 7);
+    int64_t last = 9;
+    l->together = 3;
+    yc_work *a = put(l, 1, YC_WORK_DONE, "a"), *b = put(l, 2, YC_WORK_DONE, "b"), *c = put(l, 3, YC_WORK_QUEUED, "c"), *d = put(l, 4, YC_WORK_BACK, "d"), *e = put(l, 5, YC_WORK_DONE, "e");
+    a->thread = 51; b->thread = 52; d->thread = 54;
+    e->project = 2;
+    b->flags = YC_WORKF_LOOK;
+    CHECK(waits(l, a, YC_FOR_PERSON, YC_WAIT_MERGE, 0) && waits(l, b, YC_FOR_PERSON, YC_WAIT_LOOK, 0) && yc_lead_next(l) == c && !DO(c, LAND) && !DO(d, LAND) && !DO(a, UNLAND) && !DO(a, CATCH) && !DO(a, HOLDS));
+    /* the main conversation names it when the person says so, no sooner; one that it passes in the same call as well */
+    CHECK(refused(l, "{\"merge\":[1]}", NULL, false, "only when the person says so") && refused(l, "{\"merge\":[4]}", NULL, true, "not judged") && refused(l, "{\"merge\":[3]}", NULL, true, "not passed") && refused(l, "{\"merge\":[77]}", NULL, true, "77"));
+    CHECK(refused(l, "{\"merge\":[4],\"judge\":[{\"id\":4,\"verdict\":\"return\",\"wrong\":\"w\"}]}", NULL, true, "merge #4"));
+    /* not one that this same call has go on, or drops (luna, 2026-12-30: told that both were done, it said so) */
+    CHECK(refused(l, "{\"merge\":[1],\"change\":[{\"id\":1,\"said\":\"and an empty one\"}]}", "Merge it. And an empty one too", true, "this call has it go on") && a->state == YC_WORK_DONE && !a->nsaid);
+    CHECK(refused(l, "{\"merge\":[1],\"drop\":[{\"id\":1,\"why\":\"w\"}]}", NULL, true, "this call drops it"));
+    CHECK(taken(l, "{\"merge\":[2,4],\"judge\":[{\"id\":4,\"verdict\":\"pass\"}]}", NULL, true, &last) && d->state == YC_WORK_DONE && (b->flags & YC_WORKF_SEEN) && taken(l, "{\"merge\":[2]}", NULL, true, &last));
+    /* one of a project at a time, in their order; nothing of that project begins meanwhile */
+    CHECK(waits(l, b, YC_FOR_APP, YC_WAIT_LAND, 0) && waits(l, d, YC_FOR_ITEM, YC_WAIT_LANDS, 2) && waits(l, c, YC_FOR_ITEM, YC_WAIT_LANDS, 2) && !yc_lead_next(l) && DO(e, LAND) && waits(l, e, YC_FOR_APP, YC_WAIT_LAND, 0) && !DO(b, LAND));
+    /* the main branch had moved: its owner looks, and it is merged when that ends well; nobody judges it again */
+    CHECK(DO(b, CATCH) && b->state == YC_WORK_DOING && b->moved == 1 && waits(l, b, YC_FOR_WORKER, YC_WAIT_CATCH, 0) && waits(l, d, YC_FOR_ITEM, YC_WAIT_LANDS, 2) && !DO(b, LAND) && !DO(b, CATCH) && waits(l, c, YC_FOR_ITEM, YC_WAIT_CLASH, 2));
+    CHECK(DO(b, TURN) && DO(b, HOLDS) && b->state == YC_WORK_DONE && waits(l, b, YC_FOR_APP, YC_WAIT_LAND, 0) && !DO(b, HOLDS));
+    /* ... it does not: to be judged as any other, and merged once it passes */
+    CHECK(DO(b, CATCH) && b->moved == 2 && DO(b, END) && b->state == YC_WORK_BACK && !(b->flags & YC_WORKF_CATCH) && waits(l, b, YC_FOR_LEAD, YC_WAIT_JUDGE, 0) && waits(l, d, YC_FOR_APP, YC_WAIT_LAND, 0));
+    CHECK(DO(b, RETURN) && DO(b, END) && DO(b, PASS) && waits(l, b, YC_FOR_APP, YC_WAIT_LAND, 0) && b->moved == 2);
+    /* what is in the way: the person's, who is called; the others go on. Said once more, it is tried once more */
+    b->land = YC_LAND_BUSY;
+    CHECK(waits(l, b, YC_FOR_APP, YC_WAIT_BUSY, 0) && !yc_work_asks(l, b) && waits(l, d, YC_FOR_APP, YC_WAIT_LAND, 0));
+    b->land = YC_LAND_DIRTY;
+    b->unmerged = yb_strdup("a.c");
+    CHECK(waits(l, b, YC_FOR_PERSON, YC_WAIT_UNMERGED, 0) && yc_work_asks(l, b) && waits(l, d, YC_FOR_APP, YC_WAIT_LAND, 0) && DO(b, LAND) && !b->land && !b->unmerged && !b->moved && waits(l, b, YC_FOR_APP, YC_WAIT_LAND, 0));
+    /* they speak in it, take it over, stop it, want more of it: it is not to be merged unasked */
+    CHECK(DO(b, TURN) && DO(b, UNLAND) && b->state == YC_WORK_DOING && !(b->flags & YC_WORKF_LAND) && DO(b, END) && DO(b, PASS) && waits(l, b, YC_FOR_PERSON, YC_WAIT_LOOK, 0));
+    CHECK(DO(b, LAND) && DO(b, CATCH) && DO(b, HALT) && !(b->flags & (YC_WORKF_LAND | YC_WORKF_CATCH)) && DO(b, TURN) && !DO(b, HOLDS) && DO(b, END) && DO(b, PASS) && DO(b, LAND));
+    CHECK(DO(b, TAKE) && !(b->flags & YC_WORKF_LAND) && !DO(b, LAND) && DO(b, GIVE) && b->state == YC_WORK_DONE && DO(b, LAND) && DO(b, MORE) && !(b->flags & YC_WORKF_LAND) && DO(b, END) && DO(b, PASS));
+    /* its conversation is gone in the middle: another one's, and it stays to be merged */
+    CHECK(DO(b, LAND) && DO(b, CATCH) && DO(b, LOST) && b->state == YC_WORK_STUCK && !b->thread && (b->flags & (YC_WORKF_LAND | YC_WORKF_CATCH)) == YC_WORKF_LAND && DO(b, AGAIN));
+    CHECK(DO(b, DROP) && !(b->flags & YC_WORKF_LAND) && DO(d, MERGED) && !(d->flags & YC_WORKF_LAND) && DO(e, MERGED));
+    a->flags |= YC_WORKF_EMPTY;   /* (nothing to merge: finished) */
+    CHECK(taken(l, "{\"merge\":[1]}", NULL, true, &last) && a->state == YC_WORK_MERGED && a->ended);
+    yc_lead_free(l);
+
+    /* conflicts: marks at a line's beginning, all three of them in order */
+#define MARKS(s) yc_lead_marks(s, sizeof s - 1)
+    CHECK(MARKS("a\n<<<<<<< HEAD\nb\n=======\nc\n>>>>>>> master\n") && MARKS("<<<<<<<\r\n=======\r\n>>>>>>> x") && MARKS("<<<<<<< a\n||||||| b\n=======\n>>>>>>> c"));
+    CHECK(!MARKS("Title\n=======\n") && !MARKS(" <<<<<<< a\n=======\n>>>>>>> b") && !MARKS(">>>>>>> a\n=======\n<<<<<<< b\n") && !MARKS("<<<<<<<< a\n=======\n>>>>>>> b\n") && !MARKS("<<<<<<< a\n=======") && !yc_lead_marks(NULL, 0));
+    /* git's rows of what changed: the submodules' */
+#define O1 "1111111111111111111111111111111111111111"
+#define O2 "2222222222222222222222222222222222222222"
+#define NO "0000000000000000000000000000000000000000"
+    static const char raw[] = ":100644 100644 " O1 " " O2 " M\0a.c\0:160000 160000 " O1 " " O2 " M\0third party/x\0:000000 160000 " NO " " O2 " A\0new\0:160000 000000 " O1 " " NO " D\0old\0:160000 160000 " O1;
+    yc_sub_at s[4];
+    CHECK(yc_lead_subs(raw, sizeof raw - 1, s, 4) == 3 && !strcmp(s[0].path, "third party/x") && !strcmp(s[0].was, O1) && !strcmp(s[0].is, O2) && !strcmp(s[1].path, "new") && !s[1].was[0] && !strcmp(s[2].path, "old") && !s[2].is[0]);
+    CHECK(yc_lead_subs(raw, sizeof raw - 1, s, 1) == 1 && !yc_lead_subs(NULL, 0, s, 4) && !yc_lead_subs(":160000 160000 x", 16, s, 4));
+    int n = 0;
+    char *both = yc_lead_in_both("a\0b/c\0d\0e/\0", 11, "b/c\0e/f\0d\0", 11, 2, &n);
+    CHECK(n == 3 && both && !strcmp(both, "b/c\nd"));
+    free(both);
+    CHECK(!yc_lead_in_both("a\0", 2, "b\0", 2, 5, &n) && !n && !yc_lead_in_both(NULL, 0, NULL, 0, 5, &n));
+
+    /* what its owner is told; what it answers */
+    yc_work w = { .id = 12 };
+    char *t = yc_work_moved(&w, &(yc_moved){ .commits = 2, .log = "abc one\ndef two", .nboth = 1, .both = "a.c", .nconflicts = 1, .conflicts = "a.c" });
+    CHECK(strstr(t, "#12") && strstr(t, "abc one") && strstr(t, "Files that both of you changed") && strstr(t, "In conflict:") && strstr(t, "do not commit") && strstr(t, "\"Not ready:\""));
+    free(t);
+    t = yc_work_moved(&w, &(yc_moved){ .commits = 1, .log = "abc one" });
+    CHECK(strstr(t, "1 commit:") && !strstr(t, "conflict") && !strstr(t, "both of you"));
+    free(t);
+    t = yc_work_moved(&w, &(yc_moved){ 0 });
+    CHECK(strstr(t, "otherwise than when you finished") && !strstr(t, "What came in"));
+    free(t);
+    CHECK(yc_work_unready("Not ready: the tests fail") && yc_work_unready("**Not ready:** x") && !yc_work_unready("It is ready.") && !yc_work_unready(NULL) && !yc_work_unready("It holds. Not ready: no"));
+#undef DO
+}
+
 static void committing(void) {
 #define O " N... 100644 100644 100644 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 "
 #define SUB(how) "1 .M S" how " 160000 160000 160000 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 "
@@ -948,7 +1024,7 @@ static void kept(void) {
     w->gone = 2;
     w->gone_title = yb_strdup("gone");
     w->report = yb_strdup("did it"); w->files = yb_strdup("a.c +1 -0\nb.c +2 -2"); w->watch = yb_strdup("w");
-    w->branch = yb_strdup("ycode/x-5"); w->tree = yb_strdup("/a b/t5"); w->base = yb_strdup("abc"); w->tip = yb_strdup("def"); w->was = 44;
+    w->branch = yb_strdup("ycode/x-5"); w->tree = yb_strdup("/a b/t5"); w->base = yb_strdup("abc"); w->tip = yb_strdup("def"); w->was = 44; w->main = yb_strdup("master");
     w->on[w->non++] = 1;
     for (int k = 0; k < YC_WJS; k++) {
         char *json = yc_work_json(w, k);
@@ -957,7 +1033,7 @@ static void kept(void) {
         CHECK(json && again && !strcmp(json, again));
         free(json); free(again);
     }
-    CHECK(r->nsaid == 2 && r->said[0].seq == 12 && !r->said[1].thread && r->nafter == 2 && r->non == 1 && r->on[0] == 1 && r->gone == 2 && r->was == 44 && !strcmp(r->tree, "/a b/t5") && !strcmp(r->tip, "def"));
+    CHECK(r->nsaid == 2 && r->said[0].seq == 12 && !r->said[1].thread && r->nafter == 2 && r->non == 1 && r->on[0] == 1 && r->gone == 2 && r->was == 44 && !strcmp(r->tree, "/a b/t5") && !strcmp(r->tip, "def") && !strcmp(r->main, "master"));
     yc_work_from_json(r, YC_WJ_SAID, "{\"text\":1}");
     yc_work_from_json(r, YC_WJ_WAITS, "{\"after\":[6,\"7\",-1,8],\"gone\":");   /* cut short: nothing of it */
     yc_work_from_json(r, YC_WJ_RESULT, NULL);
@@ -1067,7 +1143,7 @@ static void texts(void) {
     runs();
     for (int k = 0; k < 4; k++) {
         char *s = yc_lead_role_text(k & 1, k & 2);
-        CHECK(yb_utf8_valid(s, strlen(s)) && strlen(s) < 2600 && !strstr(s, "one member of the group") == !(k & 1) && !strstr(s, "in its member's folder, with git") == !(k & 1) && strstr(s, "run no tests"));
+        CHECK(yb_utf8_valid(s, strlen(s)) && strlen(s) < 2300 && !strstr(s, "one member of the group") == !(k & 1) && strstr(s, "set_work's merge") && strstr(s, "run no tests") && strstr(s, "You change no file of the project yourself."));
         free(s);
     }
     changes();
@@ -1471,6 +1547,8 @@ typedef struct {
     bool agreed;                             /* to the repository's setup */
     int over[YC_WORK_STATES], started, calls, refusals, handed, told, urged, nudged, silent, waited, began, stopped, broke;
     bool they;                               /* this step is the person's doing, or answers them */
+    bool lands;                              /* the list merges by itself */
+    int landed, caught, held;                /* merged by the program, the main branch brought in first, how many of those held */
     bool bad;                                /* nothing can be done these days: no network, no quota */
 } world;
 
@@ -1520,6 +1598,7 @@ static void push(world *x) {
         yc_work *w = x->l->works[i];
         if ((w->flags & YC_WORKF_TELL) && w->state == YC_WORK_DOING && !w->making && !(w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)) && !w->until && !of(x, w)->busy && odds(50)) tells_owner(x, w);
     }
+    for (int i = 0; x->lands && !yc_lead_paused(x->l) && i < x->l->nworks; i++) if (yc_work_waits(x->l, x->l->works[i]).why == YC_WAIT_MERGE) HOLDS(yc_work_on(x->l, x->l->works[i], YC_WE_LAND));
     for (yc_work *w; (w = yc_lead_next(x->l));) {
         const yc_lead *l = x->l;
         HOLDS(yc_lead_running(l) < l->together && !w->nafter && !w->gone && w->source != YC_WORK_ADDED && !(w->flags & YC_WORKF_LATER));
@@ -1645,7 +1724,8 @@ said:;
 /* what the person does to one of them */
 static void click(world *x, yc_work *w) {
     talk *t = of(x, w);
-    switch (pick(13)) {
+    switch (pick(15)) {
+    case 13: case 14: { yc_work *done = yc_lead_work(x->l, some(x, 1u << YC_WORK_DONE)); if (done) yc_work_on(x->l, done, YC_WE_LAND); break; }
     case 0: yc_work_on(x->l, w, YC_WE_YES); break;
     case 1: case 2: yc_work_on(x->l, w, YC_WE_GO); break;
     case 3: if (odds(50)) yc_work_on(x->l, w, YC_WE_LATER); else begin(x, w); break;
@@ -1653,7 +1733,7 @@ static void click(world *x, yc_work *w) {
     case 5: if (t && t->busy && yc_work_on(x->l, w, YC_WE_HALT)) t->busy = false; break;
     case 6: yc_work_on(x->l, w, YC_WE_TAKE); break;
     case 7: if (t) yc_work_on(x->l, w, t->busy ? YC_WE_GIVE_BUSY : YC_WE_GIVE); break;
-    case 8: if (t && t->there) speak(x, w); break;   /* says something to its conversation, into its turn where one runs */
+    case 8: if (t && t->there) { speak(x, w); yc_work_on(x->l, w, YC_WE_UNLAND); } break;   /* says something to its conversation, into its turn where one runs */
     case 9: yc_work_on(x->l, w, YC_WE_LOOKED); break;
     case 10: if (!t || !t->busy) yc_work_on(x->l, w, YC_WE_MERGED); break;
     case 11: if (odds(10) && t && !t->busy) { t->there = false; if (w->state == YC_WORK_DOING) yb_replace(&w->report, "deleted"); yc_work_on(x->l, w, YC_WE_LOST); } break;
@@ -1661,10 +1741,25 @@ static void click(world *x, yc_work *w) {
     }
 }
 
+/* it is its turn to be merged: it is in; the main branch had moved; or it could not be */
+static void lands(world *x, yc_work *w) {
+    talk *t = of(x, w);
+    const unsigned k = pick(10);
+    if (k < 5) { HOLDS(yc_work_on(x->l, w, YC_WE_MERGED)); x->landed++; }
+    else if (k < 8 && t) { HOLDS(yc_work_on(x->l, w, YC_WE_CATCH)); x->caught++; speak(x, w); }
+    else if (k < 8) HOLDS(yc_work_on(x->l, w, YC_WE_AGAIN));   /* nobody to be asked: another one takes over */
+    else { w->land = 1 + (int)pick(YC_LAND_FAILED); if (w->land != YC_LAND_BUSY) yb_replace(&w->unmerged, "why"); }
+}
+
 /* what happens to its conversation */
 static void happens(world *x, yc_work *w) {
     if (w->making) { made(x, w); return; }
     talk *t = of(x, w);
+    if (w->state == YC_WORK_DONE && (w->flags & YC_WORKF_LAND) && odds(60)) {
+        if (w->land == YC_LAND_BUSY) w->land = 0;
+        if (yc_work_waits(x->l, w).why == YC_WAIT_LAND) lands(x, w);
+        return;
+    }
     const bool halted = w->flags & YC_WORKF_HALT;
     if (!t || !t->busy) {
         if (t && halted && odds(20)) t->busy = true;   /* a report of one it had sent out wakes it: it waits for the person still */
@@ -1687,6 +1782,7 @@ static void happens(world *x, yc_work *w) {
         if (w->source == YC_WORK_HANDED && !(w->flags & YC_WORKF_GOAHEAD) && odds(40) && yc_work_on(x->l, w, YC_WE_WAIT)) { x->waited++; break; }   /* it says that it is to wait for the person */
         const bool loose = odds(25);   /* files changed, nothing committed */
         if (loose && yc_work_on(x->l, w, YC_WE_URGE)) { x->urged++; speak(x, w); break; }
+        if (!loose && odds(70) && yc_work_on(x->l, w, YC_WE_HOLDS)) { x->held++; break; }
         if (odds(20) && !loose) w->flags |= YC_WORKF_EMPTY;
         if (yc_work_on(x->l, w, YC_WE_END) && loose) w->flags |= YC_WORKF_LOOSE;
     }
@@ -1721,6 +1817,10 @@ static void truth(world *x, long step) {
         HOLDS(q.why != YC_WAIT_WORK || (t && t->there && (t->busy || (w->flags & YC_WORKF_TELL))));   /* said to be done: somebody does it, or is about to be told */
         HOLDS(!(w->flags & YC_WORKF_TELL) || (w->source == YC_WORK_HANDED && w->state != YC_WORK_IDEA && w->state != YC_WORK_CHECK && w->state != YC_WORK_BACK && w->state != YC_WORK_DONE));   /* (none comes back that nobody was told of) */
         HOLDS(!(w->flags & YC_WORKF_TELL) || w->thread || w->was);           /* ... and it is known where it began */
+        HOLDS(!(w->flags & YC_WORKF_CATCH) || (w->state == YC_WORK_DOING && !w->making && w->thread && (w->flags & YC_WORKF_LAND)));
+        HOLDS(!(w->flags & YC_WORKF_LAND) || !(w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)));   /* what they took to themselves is not merged behind their back */
+        HOLDS(!w->land || (w->state == YC_WORK_DONE && (w->flags & YC_WORKF_LAND)));
+        HOLDS(q.why != YC_WAIT_CATCH || t->busy);
         HOLDS(q.why != YC_WAIT_TREE || w->making);
         HOLDS(q.why != YC_WAIT_NOW);                                         /* push has been through */
         HOLDS(q.why != YC_WAIT_STUCK || w->report);
@@ -1803,6 +1903,10 @@ static void to_the_end(world *x) {
             case YC_WAIT_STUCK: HOLDS(yc_work_on(x->l, w, YC_WE_AGAIN)); break;
             case YC_WAIT_LOOK: HOLDS(yc_work_on(x->l, w, YC_WE_LOOKED)); break;
             case YC_WAIT_MERGE: HOLDS(yc_work_on(x->l, w, YC_WE_MERGED)); break;
+            case YC_WAIT_LAND: HOLDS(yc_work_on(x->l, w, YC_WE_MERGED)); break;
+            case YC_WAIT_BUSY: w->land = 0; break;
+            case YC_WAIT_UNMERGED: HOLDS(yc_work_on(x->l, w, YC_WE_LAND)); break;
+            case YC_WAIT_CATCH: t->busy = false; HOLDS(yc_work_on(x->l, w, YC_WE_HOLDS)); break;
             case YC_WAIT_TREE: made(x, w); break;
             case YC_WAIT_WORK: if (w->flags & YC_WORKF_TELL) tells_owner(x, w); t->busy = false; HOLDS(yc_work_on(x->l, w, YC_WE_END)); break;
             default: break;   /* another item, the program */
@@ -1814,9 +1918,9 @@ static void to_the_end(world *x) {
     CHECK(!x->l->nworks);
 }
 
-static int seldom[2];   /* of all the worlds: those that waited for the person's word, those that began by it */
+static int seldom[3];   /* of all the worlds: those that waited for the person's word, those that began by it, those that held with the main branch in them */
 static void at_random(long steps_, int mode, int together, int64_t keeper) {
-    world x = { .l = list_new(mode, keeper), .last = 1000, .nt = 1, .ct = 256 };
+    world x = { .l = list_new(mode, keeper), .last = 1000, .nt = 1, .ct = 256, .lands = together == 3 };
     x.t = yb_calloc((size_t)x.ct, sizeof *x.t);
     x.l->together = together;
     const int before = unit_failures;
@@ -1849,10 +1953,12 @@ static void at_random(long steps_, int mode, int together, int64_t keeper) {
     }
     to_the_end(&x);
     CHECK(x.started > 0 && x.over[YC_WORK_MERGED] > 0 && x.over[YC_WORK_DROPPED] > 0 && x.refusals < x.calls && x.refusals > 0 && x.handed > 0 && x.told > 0 && x.urged > 0 && (x.nudged > 0) == (keeper > 0) && (x.silent > 0) == (keeper > 0) && x.stopped > 0);
+    CHECK(x.landed > 0 && x.caught > 0);
     seldom[0] += x.waited;
+    seldom[2] += x.held;
     seldom[1] += x.began;
     CHECK(keeper ? x.broke > 0 || mode != YC_LEAD_AUTO : !x.broke);   /* (one that is by hand is seldom long enough by itself for three in a row) */
-    if (getenv("YCODE_LEAD_STEPS")) printf("  %ld steps, mode %d, %d at once: %d started, %d merged, %d dropped, %d of %d calls refused, %d handed over, %d told, %d urged, %d nudged, %d left to the person, %d waited for their word, %d began by it, stopped or begun again %d times by them, %d by itself\n", steps_, mode, together, x.started, x.over[YC_WORK_MERGED], x.over[YC_WORK_DROPPED], x.refusals, x.calls, x.handed, x.told, x.urged, x.nudged, x.silent, x.waited, x.began, x.stopped, x.broke);
+    if (getenv("YCODE_LEAD_STEPS")) printf("  %ld steps, mode %d, %d at once: %d started, %d merged, %d dropped, %d of %d calls refused, %d handed over, %d told, %d urged, %d nudged, %d left to the person, %d waited for their word, %d began by it, stopped or begun again %d times by them, %d by itself; %d landed, %d times the main branch came first, %d held\n", steps_, mode, together, x.started, x.over[YC_WORK_MERGED], x.over[YC_WORK_DROPPED], x.refusals, x.calls, x.handed, x.told, x.urged, x.nudged, x.silent, x.waited, x.began, x.stopped, x.broke, x.landed, x.caught, x.held);
     yc_lead_free(x.l);
     free(x.t);
 }
@@ -1868,6 +1974,7 @@ void test_lead(void) {
     their_word();
     silence();
     committing();
+    merging();
     bounds();
     moving();
     kept();
@@ -1881,5 +1988,5 @@ void test_lead(void) {
     at_random(each, YC_LEAD_HAND, 3, 0);
     at_random(each, YC_LEAD_AUTO, 1, 7);
     at_random(each, YC_LEAD_AUTO, 3, 7);
-    CHECK(seldom[0] > 0 && seldom[1] > 0);
+    CHECK(seldom[0] > 0 && seldom[1] > 0 && seldom[2] > 0);
 }

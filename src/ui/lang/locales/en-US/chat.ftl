@@ -487,6 +487,10 @@ chat-own-work-pass = { $n ->
     [one] Passed:
    *[other] Passed { $n }
 }
+chat-own-work-merge = { $n ->
+    [one] To be merged:
+   *[other] { $n } to be merged
+}
 chat-own-work-again = { $n ->
     [one] Started again:
    *[other] Started { $n } again

@@ -85,6 +85,10 @@ static void call(uint8_t how, const char *json, size_t n) {
     if (ok != !no.len || (no.len && !yb_utf8_valid(no.p, no.len))) abort();
     if (ok) {
         yc_changes_do(l, &c, &last, 5);
+        for (int i = 0; i < c.n; i++) {   /* (what was taken is done) */
+            const yc_work *w = c.c[i].kind == YC_WC_MERGE ? yc_lead_work(l, c.c[i].id) : NULL;
+            if (w && w->state != YC_WORK_MERGED && !(w->state == YC_WORK_DONE && (w->flags & YC_WORKF_LAND))) abort();
+        }
         for (int i = 0; i < c.n; i++) if (c.c[i].id && !yc_lead_work(l, c.c[i].id) && c.c[i].id != 90 && c.c[i].id != 91) abort();   /* (a decision may be about one that is over) */
         for (int id = YC_WORK_MERGED + 1; id <= 2 * YC_WORK_MERGED && !(how & 160); id++)   /* (nobody but the person has one of those begin) */
             if ((how & 80) && (id + (how >> 5) - 1) % 4 == YC_WORK_HANDED && (id - 1 - YC_WORK_MERGED == YC_WORK_QUEUED || id - 1 - YC_WORK_MERGED == YC_WORK_DOING) && !yc_work_stays(yc_lead_work(l, id))) abort();
@@ -104,7 +108,7 @@ static void call(uint8_t how, const char *json, size_t n) {
         if (w->state == YC_WORK_DONE && (w->flags & YC_WORKF_LOOSE)) abort();   /* (nothing of it is committed) */
         text(yc_work_text(l, w, &v), 256u << 10);
         size_t at, len;
-        text(yc_work_back(w, &(yc_back){ .said = w->brief, .left = how & 16 ? w->brief : NULL, .cannot = how & 128 ? w->brief : NULL, .nleft = 3, .before = how & 4, .hooks = how & 8 }, &at, &len), YC_LEAD_BACK + YC_LEAD_ACCOUNT);
+        text(yc_work_back(w, &(yc_back){ .said = w->brief, .left = how & 16 ? w->brief : NULL, .cannot = how & 128 ? w->brief : NULL, .nleft = 3, .before = how & 4, .hooks = how & 8, .moved = how & 32 }, &at, &len), YC_LEAD_BACK + YC_LEAD_ACCOUNT);
         const bool tell = w->flags & YC_WORKF_TELL;
         text(yc_work_order(w, &(yc_order){ .git = how & 4, .driver = how & 8, .was = w->was, .here = how & 16, .why = w->report, .same = tell && !w->was, .theirs = tell && w->was,
                                            .told = w->brief, .left = how & 64 ? w->brief : NULL, .nleft = 3, .gone = how & 128 ? "" : NULL }), 128u << 10);
@@ -164,6 +168,41 @@ static void of_git(const char *in, size_t n) {   /* its first byte: how much of 
         if (p.left) text(p.left, YC_LEAD_TEXT);
         free(p.take);
     }
+    /* what merging reads: paths of two lists, submodules at another commit (the bytes, and rows of its own), a conflict's marks */
+    int nboth = 0;
+    char *both = yc_lead_in_both(in + 1, first, in + 1 + first, all - first, 5, &nboth);
+    if (!both != !nboth || nboth < 0) abort();
+    rows.len = 0;
+    for (size_t at = 0; at < all; at += 9) {
+        static const char *const kinds[] = { ":160000 160000 0123456789012345678901234567890123456789 abcdef6789012345678901234567890123456789 M", ":000000 160000 0000000000000000000000000000000000000000 abcdef6789012345678901234567890123456789 A",
+                                             ":160000 000000 0123456789012345678901234567890123456789 0000000000000000000000000000000000000000 D", ":100644 100644 0 1 M", ":160000 160000 01" };
+        yb_buf_puts(&rows, kinds[(uint8_t)in[1 + at] % 5]);
+        yb_buf_append(&rows, "", 1);
+        yb_buf_append(&rows, in + 1 + at, all - at < 9 ? all - at : 9);
+        yb_buf_append(&rows, "", 1);
+    }
+    for (int k = 0; k < 2; k++) {
+        const char *raw = k ? rows.p : in + 1;
+        const size_t nraw = k ? rows.len : all;
+        yc_sub_at subs[4];
+        const int nsubs = yc_lead_subs(raw, nraw, subs, 4);
+        if (nsubs < 0 || nsubs > 4) abort();
+        for (int i = 0; i < nsubs; i++) {
+            if (subs[i].path < raw || subs[i].path + strlen(subs[i].path) >= raw + nraw || !*subs[i].path) abort();
+            if (strchr(subs[i].was, ' ') || strchr(subs[i].is, ' ')) abort();
+        }
+    }
+    yc_lead_marks(in, n);
+    for (int k = 0; k < 2; k++) {
+        char *log = yc_lead_clean(in + 1, first, YC_LEAD_TEXT), *title = yc_lead_clean(in + 1 + first, all - first, YC_WORK_TITLE);
+        yc_work one = { .id = 3, .title = title ? title : "t", .state = YC_WORK_DOING };
+        text(yc_work_moved(&one, &(yc_moved){ .commits = 1 + in[0], .nboth = nboth, .nconflicts = k ? nboth : 0, .log = in[0] & 4 ? log : NULL, .both = both, .conflicts = k ? both : NULL }), 128u << 10);
+        const char *why = log ? yc_work_unready(log) : NULL;
+        if (why && (why < log || why > log + strlen(log))) abort();
+        free(log);
+        free(title);
+    }
+    free(both);
     char *own = yb_strndup(in + 1, all);
     size_t nown = all;
     yc_work_own(own, &nown, in[0] & 2, in + 1 + first, all - first);
@@ -225,6 +264,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             char *held = yc_said_held((const char *const *)said + k, 5 - k);
             if (held && !*held) abort();
             if (held) text(held, YC_SAID_HELD);
+            const char *const unready = yc_work_unready(said[k]);
+            if (unready && (unready < said[k] || unready > said[k] + strlen(said[k]))) abort();
             const char *awaits = yc_work_awaits(said[k]);
             if (awaits && (awaits < said[k] || awaits > said[k] + strlen(said[k]))) abort();
         }

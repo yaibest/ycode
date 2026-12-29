@@ -191,7 +191,7 @@ static uint64_t shown(const yc_lead *l) {
     MIX(l->now->done); MIX(l->now->tokens);
     for (int i = 0; i < l->nworks; i++) {
         const yc_wait q = yc_work_waits(l, l->works[i]);
-        MIX(l->works[i]->id); MIX(q.whom); MIX(q.why); MIX(q.item);
+        MIX(l->works[i]->id); MIX(q.whom); MIX(q.why); MIX(q.item); MIX(l->works[i]->land);
     }
 #undef MIX
     return h;
@@ -346,6 +346,7 @@ static char *listed(const yc_lead *l, int shows, bool reports, size_t *n) {   /*
     yyjson_mut_obj_add_int(d, root, "mode", l->mode);
     if (yc_lead_paused(l)) yyjson_mut_obj_add_int(d, root, "pause", yc_lead_paused(l));
     yyjson_mut_obj_add_int(d, root, "together", l->together);
+    if (l->lands) yyjson_mut_obj_add_bool(d, root, "lands", true);
     yyjson_doc *who = l->who ? yyjson_read(l->who, strlen(l->who), 0) : NULL;
     if (who) yyjson_mut_obj_add_val(d, root, "who", yyjson_val_mut_copy(d, yyjson_doc_get_root(who)));
     yyjson_doc_free(who);

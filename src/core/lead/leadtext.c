@@ -77,7 +77,7 @@ static void began(yb_buf *b, const yc_work *w) {
 
 /* Twelve sentences between the two of them (outcomes.md OC2), since 2026-12-29: what the program sees to is not told, nor what a good model does by itself. The part
  * was four times as long, a sentence for each thing the least of the models had once left out; what it said of splitting had cut a day's work into 17 items, and
- * nothing in it said that whoever judges need not run the tests: two thirds of its time went there. Merging stands here as long as the program does not do it */
+ * nothing in it said that whoever judges need not run the tests: two thirds of its time went there. That the program merges since 2026-12-30 took 60 words out, and put 40 in at the end */
 char *yc_lead_role_text(bool group, bool can_look) {
     (void)can_look;   /* (its tool says what it is for) */
     yb_buf b = { 0 };
@@ -96,10 +96,10 @@ char *yc_lead_role_text(bool group, bool can_look) {
         "- Speak to the person of outcomes, in their language, as you write titles: what is reached, what is stuck, what they are to decide. They see the list beside this "
         "conversation.\n");
     if (group) yb_buf_puts(&b, "\nAn item is done in one member of the group (project). A result that needs two members is an item in each, the one that provides first.\n");
-    yb_buf_puts(&b, "\nWhat passed is merged when the person says so: then merge its branch yourself, in ");
-    yb_buf_puts(&b, group ? "its member's folder" : "the project's folder");
-    yb_buf_puts(&b, ", with git, and nothing more. " SANDBOX ". On a conflict abort it, and have its owner bring the main branch in and settle it (send_to_thread). Pushing and "
-        "releasing are asked for on their own.\n");
+    yb_buf_puts(&b, "\nWhat passed goes into the main branch when the person says so: name it in set_work's merge. ycode merges it, not you; its owner settles what comes up. "
+        "Pushing and releasing are asked for on their own.\n");
+    /* last, where it is minded most: without it luna did the work itself 3 times of 10, with it 0 of 12 (2026-12-30; Claude does not either way) */
+    yb_buf_puts(&b, "\nWhat the person wants done, also when they say to do it now, you put on the list (set_work): there it starts, with its owner. You change no file of the project yourself.\n");
     return yb_buf_take(&b);
 }
 
@@ -131,7 +131,7 @@ static void waits(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_v
         yb_buf_puts(b, "starts after ");
         for (int i = 0; i < w->nafter; i++) {
             const yc_work *a = yc_lead_work(l, w->after[i]);
-            put(b, yb_printf("%s#%lld%s", i ? ", " : "", (long long)w->after[i], a && a->state == YC_WORK_DONE ? " (passed, to be merged)" : ""));
+            put(b, yb_printf("%s#%lld%s", i ? ", " : "", (long long)w->after[i], a && a->state == YC_WORK_DONE ? a->flags & YC_WORKF_LAND ? " (passed, being merged)" : " (passed, to be merged)" : ""));
         }
         break;
     case YC_WAIT_COMMAND: yb_buf_puts(b, "waits for the person to agree to its repository's setup command"); break;
@@ -158,6 +158,18 @@ static void waits(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_v
     }
     case YC_WAIT_LOOK: yb_buf_puts(b, "passed; the person is to look at it"); where(b, w); break;
     case YC_WAIT_MERGE: yb_buf_puts(b, "passed; merged when the person says so"); where(b, w); break;
+    case YC_WAIT_LAND: yb_buf_puts(b, "passed; ycode is merging it"); break;
+    case YC_WAIT_BUSY: yb_buf_puts(b, "passed; ycode merges it when no conversation is at work in the project's folder"); break;
+    case YC_WAIT_CATCH: yb_buf_puts(b, "passed; the main branch had moved, and its owner looks at what came in before ycode merges it"); break;
+    case YC_WAIT_LANDS: put(b, yb_printf(w->state == YC_WORK_DONE ? "passed; ycode merges it after #%lld" : "starts when #%lld is merged", (long long)q.item)); break;
+    case YC_WAIT_UNMERGED: {
+        char *why = v->words && w->unmerged ? v->words(w->unmerged) : NULL;
+        yb_buf_puts(b, "passed, and could not be merged; before the person: ");
+        line(b, why ? why : w->unmerged ? w->unmerged : "git did not say why", 300);
+        free(why);
+        where(b, w);
+        break;
+    }
     default: yb_buf_puts(b, w->state == YC_WORK_MERGED ? "merged" : w->state == YC_WORK_DROPPED ? "dropped" : "finished"); break;
     }
     const bool thread = w->thread && q.why != YC_WAIT_TREE, silent = v->keeper && (w->flags & YC_WORKF_SILENT);
@@ -427,16 +439,25 @@ char *yc_work_begin(const yc_work *w) {
     return yb_buf_take(&b);
 }
 
-const char *yc_work_awaits(const char *said) {
+/* what stands after `head` ("Words:") where an account begins with it; NULL it does not */
+static const char *begins(const char *said, const char *head) {
     if (!said) return NULL;
     said += strspn(said, " \t\r\n#*_>`");
-    if (strncasecmp(said, AWAITS, sizeof AWAITS - 2)) return NULL;   /* (but its colon) */
-    said += sizeof AWAITS - 2;
+    const size_t n = strlen(head) - 1;   /* (but its colon) */
+    if (strncasecmp(said, head, n)) return NULL;
+    said += n;
     said += strspn(said, " *_`");
     if (*said == ':') said++;
     else if (!strncmp(said, "\xef\xbc\x9a", 3)) said += 3;
     else return NULL;
-    said += strspn(said, " \t\r\n*_");
+    return said + strspn(said, " \t\r\n*_");
+}
+
+#define UNREADY "Not ready:"
+const char *yc_work_unready(const char *said) { return begins(said, UNREADY); }
+
+const char *yc_work_awaits(const char *said) {
+    if (!(said = begins(said, AWAITS))) return NULL;
     static const char *const nothing[] = { "no", "none", "nothing", "nobody", "n/a", "无", "没有", "不需要", "不用" }, *const ends[] = { "。", "，", "；", "！", "—", "–" };
     for (size_t i = 0; i < sizeof nothing / sizeof *nothing; i++) {   /* that word and no more: filled in like a form, by one that did it all */
         const size_t n = strlen(nothing[i]);
@@ -474,6 +495,36 @@ char *yc_work_urge(const yc_work *w, const char *left, const char *why) {
     else if (left) { yb_buf_puts(&b, "\nycode does not commit this by itself:\n"); reasons(&b, left, 0); }
     yb_buf_puts(&b, "\nWhat is not committed cannot be merged: commit what belongs to the item there now. " SANDBOX ": that is what asks the person, words at the end of a turn do "
                     "not. Leave what does not belong to it, and name it in your account. What you wrote before is passed on with it: add only what is new.");
+    return yb_buf_take(&b);
+}
+
+static void paths_in(yb_buf *b, const char *paths, int n) {   /* those there is room for; of n */
+    int k = 0;
+    for (const char *p = paths; p && *p; k++) {
+        const size_t e = strcspn(p, "\n");
+        yb_buf_puts(b, "  ");
+        yb_buf_append(b, p, e);
+        yb_buf_puts(b, "\n");
+        p += e + (p[e] == '\n');
+    }
+    if (n > k) put(b, yb_printf("  (and %d more)\n", n - k));
+}
+
+char *yc_work_moved(const yc_work *w, const yc_moved *m) {
+    yb_buf b = { 0 };
+    put(&b, yb_printf("[From ycode: item #%lld passed and is to be merged. This is not a message of the person.]\n\n", (long long)w->id));
+    if (m->log) {
+        put(&b, yb_printf("The main branch has moved since you began, so ycode merged it into this worktree's branch%s. What came in, %d %s:\n", m->nconflicts ? ", as far as that goes" : "", m->commits, m->commits == 1 ? "commit" : "commits"));
+        paths_in(&b, m->log, m->commits);
+    } else yb_buf_puts(&b, "This worktree's branch is otherwise than when you finished: something was committed to it since.\n");
+    if (m->nboth) { yb_buf_puts(&b, "\nFiles that both of you changed:\n"); paths_in(&b, m->both, m->nboth); }
+    if (m->nconflicts) {
+        yb_buf_puts(&b, "\nIn conflict:\n");
+        paths_in(&b, m->conflicts, m->nconflicts);
+        yb_buf_puts(&b, "Settle these in the files, so that both hold (a submodule: merge and commit inside it). As they are when your turn ends, ycode commits them and finishes the merge: do not commit, and do not abort it.\n");
+    }
+    yb_buf_puts(&b, "\nDoes what you made still hold? Look at what came in where it meets yours, and decide what has to be run again. Mend what does not hold, leaving the files uncommitted as before.\n\n"
+                    "End your turn with a line or two on what you looked at and ran; then it is merged, and nobody looks at it before. If it must not be merged as it is, begin with \"" UNREADY "\" and why.");
     return yb_buf_take(&b);
 }
 
@@ -604,6 +655,7 @@ char *yc_work_back(const yc_work *w, const yc_back *k, size_t *at, size_t *len) 
     if (w->thread) put(&b, yb_printf(" (thread %lld)", (long long)w->thread));
     yb_buf_puts(&b, "\n");
     if (k->facts) { yb_buf_puts(&b, k->facts); yb_buf_puts(&b, "\n"); }
+    if (k->moved) yb_buf_puts(&b, "It had passed and was to be merged. The main branch had moved: ycode brought it in, and this is what its owner says. Once it passes again, it is merged.\n");
     if (w->nsaid) {
         if (w->source == YC_WORK_HANDED) began(&b, w);
         else yb_buf_puts(&b, "The person's words:\n");

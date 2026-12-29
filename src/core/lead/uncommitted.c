@@ -220,3 +220,56 @@ char *yc_work_message(const char *said, char **account) {
     if (nbefore || nrest) *account = yb_printf("%.*s%s%.*s", (int)nbefore, before, nbefore && nrest ? "\n\n" : "", (int)nrest, rest);
     return n ? yb_strndup(text, yb_utf8_cut(text, n, YC_WORK_MESSAGE)) : NULL;
 }
+
+/* ---- what is merged (land.c) ---- */
+
+bool yc_lead_marks(const char *text, size_t n) {
+    static const char marks[] = "<=>";
+    int at = 0;
+    for (size_t i = 0; i < n && at < 3;) {
+        const char *line = text + i, *nl = memchr(line, '\n', n - i);
+        const size_t len = nl ? (size_t)(nl - line) : n - i;
+        size_t k = 0;
+        while (k < len && k < 8 && line[k] == marks[at]) k++;
+        if (k == 7 && (len == 7 || line[7] == ' ' || line[7] == '\r')) at++;
+        i += len + 1;
+    }
+    return at == 3;
+}
+
+int yc_lead_subs(const char *raw, size_t n, yc_sub_at *out, int max) {
+    int k = 0;
+    for (size_t i = 0; raw && i < n && k < max;) {   /* ":<mode> <mode> <name> <name> <letter>", a NUL, the path, a NUL */
+        const char *head = raw + i, *end = memchr(head, 0, n - i), *path = end ? end + 1 : NULL, *stop = path && path < raw + n ? memchr(path, 0, (size_t)(raw + n - path)) : NULL;
+        if (!stop) break;
+        i = (size_t)(stop - raw) + 1;
+        if (*head != ':' || end - head < 19 || head[7] != ' ' || head[14] != ' ' || stop == path) continue;
+        const bool was = !memcmp(head + 1, "160000", 6), is = !memcmp(head + 8, "160000", 6);
+        const char *a = head + 15, *b = strchr(a, ' ');
+        const size_t na = b ? (size_t)(b - a) : 0, nb = b ? strcspn(b + 1, " ") : 0;
+        if ((!was && !is) || !na || na > 64 || !nb || nb > 64) continue;
+        yc_sub_at *s = &out[k++];
+        memset(s, 0, sizeof *s);
+        s->path = path;
+        if (was && strspn(a, "0") < na) memcpy(s->was, a, na);
+        if (is && strspn(b + 1, "0") < nb) memcpy(s->is, b + 1, nb);
+    }
+    return k;
+}
+
+char *yc_lead_in_both(const char *a, size_t na, const char *b, size_t nb, int most, int *n) {
+    const paths c = paths_of(b, nb);
+    yb_buf out = { 0 };
+    *n = 0;
+    for (size_t at = 0; a && at < na;) {
+        const char *row = a + at, *end = memchr(row, 0, na - at);
+        if (!end) break;
+        at = (size_t)(end - a) + 1;
+        if (end == row || (!path_there(&c, row, false) && !path_there(&c, row, true))) continue;
+        char *line = ++*n <= most ? yc_lead_path(row, strlen(row)) : NULL;
+        if (line) { if (out.len) yb_buf_puts(&out, "\n"); yb_buf_puts(&out, line); }
+        free(line);
+    }
+    free(c.at);
+    return out.len ? yb_buf_take(&out) : NULL;
+}

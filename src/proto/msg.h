@@ -615,7 +615,13 @@ enum { YC_WORKF_LOOK = 1 /* only the person can say that it is right */, YC_WORK
        YC_WORKF_SILENT = 2048 /* ... nor did it then, or it reads nothing: the person's to decide now (it still may, too) */,
        YC_WORKF_WAITS = 4096 /* with HALT: handed over, and they had told it there to wait, or to show a plan first: it begins when they say so (READY). With
        LATER besides: they said not yet. TAKEN meanwhile: without HALT */,
-       YC_WORKF_GOAHEAD = 8192 /* handed over: they said since that it begins, whatever they had said there of waiting */ };
+       YC_WORKF_GOAHEAD = 8192 /* handed over: they said since that it begins, whatever they had said there of waiting */,
+       YC_WORKF_LAND = 16384 /* it is to be merged into the main branch: the person said so, or the list merges by itself. Until it is in, whatever comes between; not once they say more of it */,
+       YC_WORKF_CATCH = 32768 /* being done, with LAND: the main branch had moved and was brought into its worktree, and its conversation is asked whether it still holds */ };
+/* why one that is to be merged was not (yc_work.land): a conversation is at work in the project's folder; that is at another branch than the item was begun from; files of the
+ * person's that are not committed are in the way; the folder is at no branch or in the middle of a merge, or the item's worktree is gone; the main branch moves faster than it is
+ * brought in; git's own words. BUSY goes on by itself, BRANCH, DIRTY and STATE once that is over, the others when it is asked for again */
+enum { YC_LAND_BUSY = 1, YC_LAND_BRANCH, YC_LAND_DIRTY, YC_LAND_STATE, YC_LAND_MOVING, YC_LAND_FAILED };
 enum { YC_LEAD_HAND = 0 /* what they start; so is every list without a main conversation, whatever its mode */, YC_LEAD_AUTO /* what they asked for, by itself */, YC_LEAD_FULL };
 /* a list that goes by itself and starts nothing new for now: the person stopped it; or it did, YC_LEAD_ROW items in a row being held up: until one that was
  * begun comes back, or the person says so. What is being done is finished */
@@ -627,7 +633,8 @@ enum { YC_LEADF_PAUSE = 3, YC_LEADF_RESTS = 4 };
 #define YC_LEADF_ASKED 8
 enum { YC_LEADCMD_KEEPER = 0, YC_LEADCMD_SET, YC_LEADCMD_MODE, YC_LEADCMD_PAUSE };
 enum { YC_WORKCMD_SET = 0, YC_WORKCMD_YES /* an idea: wanted */, YC_WORKCMD_LATER, YC_WORKCMD_READY /* put off; not any more (one that WAITS too: it begins) */, YC_WORKCMD_LOOKED,
-       YC_WORKCMD_SAY, YC_WORKCMD_AGREE, YC_WORKCMD_MERGED /* it is in the main branch already, however it came there */, YC_WORKCMD_HAND };
+       YC_WORKCMD_SAY, YC_WORKCMD_AGREE, YC_WORKCMD_MERGED /* it is in the main branch already, however it came there */, YC_WORKCMD_HAND,
+       YC_WORKCMD_LAND /* to be merged; i2 1: now, whoever works in the project's folder and whichever branch that is at */ };
 /* EV_LEAD_DONE: not to an item, or a conversation, as it is now; no such item, project, conversation (HAND: or nobody keeps the list); the list is full;
  * what was asked cannot be read; no such agent or role; that conversation cannot keep a list, or be an item of it (sent out by another, a bot's, its agent
  * takes no tools of ycode's; HAND: one that keeps a list, a sub-agent's, one of another project). HAND, of one that worked in the project's folder: files
@@ -651,9 +658,11 @@ enum { YC_WL_ADDED = 1 /* n: YC_WORK_SAID ... */, YC_WL_YES /* an agent's idea a
        YC_WL_HANDED /* n: the conversation handed over */, YC_WL_URGED /* n: tokens it took; nothing of it was committed, and it was told to */,
        YC_WL_NUDGED, YC_WL_SILENT /* the main conversation said nothing of it: told once more; the person's to decide */,
        YC_WL_HELD /* handed over, and its conversation says that they had told it to wait: text what for; n tokens it took */,
-       YC_WL_PAUSE /* the list itself: n YC_LEAD_GOES ... */, YC_WL_MORE /* it was finished, and the person had more to say of it: it goes on */, YC_WLS };
+       YC_WL_PAUSE /* the list itself: n YC_LEAD_GOES ... */, YC_WL_MORE /* it was finished, and the person had more to say of it: it goes on */,
+       YC_WL_BROUGHT /* to be merged, and the main branch had moved: brought into its worktree, n commits; text: how many files are in conflict, "" none */,
+       YC_WL_HOLDS /* ... and whoever did it says that it still holds: n tokens it took */, YC_WLS };
 #define yc_wl_shown(kind) ((kind) != YC_WL_TURN && (kind) != YC_WL_WAITED)
-#define yc_wl_spent(kind) ((kind) == YC_WL_BACK || (kind) == YC_WL_STUCK || (kind) == YC_WL_STOPPED || (kind) == YC_WL_TURN || (kind) == YC_WL_URGED || (kind) == YC_WL_HELD)   /* its n are tokens */
+#define yc_wl_spent(kind) ((kind) == YC_WL_BACK || (kind) == YC_WL_STUCK || (kind) == YC_WL_STOPPED || (kind) == YC_WL_TURN || (kind) == YC_WL_URGED || (kind) == YC_WL_HELD || (kind) == YC_WL_HOLDS)   /* its n are tokens */
 enum { YC_BY_APP = 0, YC_BY_LEAD /* the main conversation */, YC_BY_PERSON, YC_BY_WORKER /* the one that does it */, YC_BY_AGENT /* another conversation, a bot */ };
 /* Whom an unfinished item waits for, and why (core/lead/pushrule.c yc_work_waits: always one thing; what the person reads and what the
  * program goes by are the same answer). ITEM: another item, named beside it */
@@ -662,7 +671,9 @@ enum { YC_WAIT_NOTHING = 0, YC_WAIT_TAKEN, YC_WAIT_PERMIT, YC_WAIT_STOPPED, YC_W
        all */, YC_WAIT_AFTER, YC_WAIT_COMMAND /* one of the repository's, to be agreed to */, YC_WAIT_START, YC_WAIT_PILE /* enough to judge first */, YC_WAIT_ROOM,
        YC_WAIT_CLASH /* one being done changes the same */, YC_WAIT_NOW, YC_WAIT_TREE, YC_WAIT_LIMIT /* its account's: goes on by itself */, YC_WAIT_WORK,
        YC_WAIT_JUDGE, YC_WAIT_STUCK, YC_WAIT_LOOK, YC_WAIT_MERGE, YC_WAIT_HELD /* they had told its conversation to wait: YC_WORKF_WAITS */,
-       YC_WAIT_PAUSE /* the list starts nothing new for now: YC_LEAD_PAUSED, _BROKEN */, YC_WAIT_NET /* its connection was lost: goes on by itself */, YC_WAITS };
+       YC_WAIT_PAUSE /* the list starts nothing new for now: YC_LEAD_PAUSED, _BROKEN */, YC_WAIT_NET /* its connection was lost: goes on by itself */,
+       YC_WAIT_LAND /* being merged */, YC_WAIT_BUSY /* to be merged once the turn that runs in the project's folder is over */, YC_WAIT_UNMERGED /* it could not be: YC_LAND_* */,
+       YC_WAIT_LANDS /* another one of its project is merged first */, YC_WAIT_CATCH /* YC_WORKF_CATCH */, YC_WAITS };
 
 /* batch 23: CMD_SPACE's i1; EV_SPACE_DONE's i1. The names: characters of UTF-8, trimmed, no control ones, none twice (ASCII
  * case aside); past YC_SPACES_MAX a new one is refused */
@@ -936,9 +947,9 @@ enum {
                           new, 2 changed, 3 gone)}], text (what waits, or is live: SKILL.md, then the others after a "==== path ====" line each;
                           a changed file line by line, "+ ", "- " or two spaces before each), cut} */
     RK_LEAD,           /* plan 30 (core/lead/works.c): id a project: its list of work, JSON {thread (its main conversation, 0 none), mode, pause (YC_LEAD_PAUSED,
-                          _BROKEN), together, who, today: {done, tokens}, works: [...], more (how many of the last ones are left out: YC_LEAD_MOST)}. Each of
+                          _BROKEN), together, lands (what passed is merged by itself), who, today: {done, tokens}, works: [...], more (how many of the last ones are left out: YC_LEAD_MOST)}. Each of
                           works, in their order: {id, state, title, project, source, flags, thread, was, fails, backs, tokens, created, started, ended, asked
-                          (since when it goes no further without the person), after: [ids], gone, gone_title, command, who, report (its beginning), whom, why,
+                          (since when it goes no further without the person), after: [ids], gone, gone_title, command, land (YC_LAND_*), unmerged (that in words), who, report (its beginning), whom, why,
                           item} (YC_WORK_*, YC_WORKF_*; whom it waits for, YC_FOR_*, YC_WAIT_*): a number that is 0 and a text that is none are left out.
                           {} it has none yet */
     RK_LEADDONE,       /* id a project, n a page: those that are over, the last first: {total, works: [... as above]}. path: those alone whose title
