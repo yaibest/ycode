@@ -178,4 +178,4 @@
 | 28 | 进行中（12-25）：第 1–3 步做完，见 [28-accounts.md](28-accounts.md) |
 | 29 | 做完（12-25，已合进 master，没推送）；飞书等用户扫一次码。见 [29-bot-reach.md](29-bot-reach.md) |
 | 30 | 在做（12-25 开工，分支 `ycode/lead-list-30-496`）：0b 和开工前的核对做完，1a 的原型等用户看，1b 里不靠界面的部分做完，见 [30-lead.md](30-lead.md) |
-| 32 | 在做（12-28 开工，分支 `ycode/kit-widgets-cui-sync-554`）：全部步骤做完，没有合进 master、没有推送；没试的：手动的中文输入、Windows 真机的贴靠布局，见 [32-cui-kit.md](32-cui-kit.md) |
+| 32 | 做完（12-28，12-29 合进 master 并推送）；没试的：手动的中文输入、Windows 真机的贴靠布局，见 [32-cui-kit.md](32-cui-kit.md) |
