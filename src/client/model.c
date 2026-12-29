@@ -287,7 +287,8 @@ static void page_free(void *data) {
     free(pg);
 }
 
-/* a page's items into the thread's where theirs is not newer; true: one is older than what is known (ask again) */
+/* a page's items into the thread's where theirs is not newer; true: one is older than what is known, or not on it: the page
+ * is of when the thread had fewer (ask again) */
 static bool page_fill(cm_thread *t, int p, const page *pg) {
     bool stale = false;
     for (int k = 0; k < pg->n; k++) {
@@ -317,6 +318,7 @@ static bool page_fill(cm_thread *t, int p, const page *pg) {
         dirtyf("item:%lld:%lld", (long long)t->id, it->seq);
         dirtyf("page:%lld:%lld", (long long)t->id, (long long)p);   /* (its runs count the kinds the content says) */
     }
+    for (int i = p * YC_PAGE_ITEMS + pg->n; i < (p + 1) * YC_PAGE_ITEMS && i < t->nitems && !stale; i++) stale = !t->items[i].loaded;
     return stale;
 }
 

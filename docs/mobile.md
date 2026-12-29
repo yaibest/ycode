@@ -63,6 +63,8 @@ CMake：`ycode_client` 是静态库（base、proto、`os/fs.c`、`src/client/` �
 
 **一帧**：收件箱或链接有动静、或资源的宽限到期时跑一次：对每个用着的键先告诉读模型要哪些资源（会话的索引、显示的条目所在的页），然后 `ui_res_frame_end` 订阅和退订，没被用到的条目内容释放（`cmodel_trim`），再把“用着且脏”的键重新拼。拼出来和上一份字节相同就不升版本、不报变化（第 2 步的端到端里 74 次里 8 次是这样）。
 
+**手里的页比索引短**（2026-12-29）：页（`RK_PAGE`）不跟着会话变，只在要的时候算。刚打开的会话先预取最后一页，`rows:` / `item:` 晚一点才用上，这中间到的条目内容会被 `cmodel_trim` 释放；手里那一页是条目还少的时候取的，里面没有它。`page_fill` 把“页里没有、内容也不在”的条目也算过期，再要一次。以前只比页里有的那几条，这样的条目就一直是骨架，直到离开会话再进来：Android 的 `ownTools` 找不到 `own-card` 就是它。单元测试是 `test_short_page`。
+
 ### 视图
 
 键按屏幕分，每份文档是一个对象，`"v": 1`（`YCC_VIEW_FORMAT`）。字段只加不删；删字段或改含义时升 `v`。
@@ -489,6 +491,8 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 
 - **`.github/workflows/android.yml`**：master 的推送和 PR，改到应用、`src/`（窗口的 `src/ui/` 不算，但它的 `lang/locales/` 算）、`include/`、`third_party/`、mock agent、根目录的 CMake 或这几个脚本时跑；也能手动跑。`build`：wrapper 校验、JDK 21、装 NDK 28.2 和 `platforms;android-37.1`、生成的文字和许可证是最新的、`tools/build-client.sh android`、`assembleDebug assembleRelease assembleDebugAndroidTest`，APK 和 C 库作为 artifact。`test`：用同一份 C 库，构建 `ycoded` 和 `ycode_wireclient`，开 KVM，`reactivecircus/android-emulator-runner` 起 API 35 的 x86_64 模拟器，跑 `tools/android-test.sh`；报告不管成败都上传。
 - **`tools/android-test.sh`**：在临时目录起一个只有 mock agent 的无窗口 core（`ycoded remote enable --host 127.0.0.1`，两个 git 项目经 `ycode_wireclient --spawn ycoded --bridge` 加上），拿直连密钥，跑 `connectedDebugAndroidTest`，结束时停掉 core（它的 helper 跟着退出）；`--host-only` 只起主机、打印 `YCODE_DIRECT`。数据目录是 `~/.ycode` 时拒绝。本机：`YCODE_BIN_DIR=build GRADLE=gradle tools/android-test.sh`（本机 Java 下载 wrapper 的 TLS 有时被断，用 Homebrew 的 gradle 一样）。
+- **12-23 到 12-29 为什么一直红**：两个真的错，都不是测试或模拟器慢。① `ownTools` 找不到 `own-card`：上面“手里的页比索引短”。② `wireclient: the program ended before its line`（`--bots` 那一段每次都这样，第一段偶尔）：Linux 上 bridge 用 `systemd-run` 拉起 core 时，`uv_close` 了一个栈上的 `uv_process_t` 就返回，段错误；`a96d9bd2`（12-25）改写 `yc_core_launch` 时已经没有了。在 Ubuntu 24.04 的容器里用一个假的 `systemd-run` 各跑 40 次：之前 40 次都崩，之后一次没有。`ownTools` 要 25 秒左右，其中 20 秒是报告的节流（`YC_REPORT_THROTTLE`），不是卡住。
+- **本机跑要用默认的 adb 端口**：设了 `ANDROID_ADB_SERVER_PORT` 时 AGP 的测试进程连不上设备，一个测试都不跑，Gradle 却报 `BUILD SUCCESSFUL`；看 `outputs/androidTest-results` 里的 XML 有没有测试。
 - **`release.yml` 的 `android`**：同一个 tag，签名的 APK 进 Release，app bundle 传到 Play（secret 和变量见 `docs/releasing.md` 的“签名”）。`release` 等它做完。
 - **验证**：`actionlint` 过了；在 Ubuntu 24.04 的容器里构建 `ycoded`、用 `tools/android-test.sh --host-only` 起主机，模拟器对着它三个测试都过（Linux 上的主机第一次跑）；`tools/android-test.sh` 在本机从头跑到尾（起主机、三个测试、停主机）。`build` 任务在 Linux 上的 `tools/build-client.sh android` 和 Gradle 构建没在本机复现过（x86_64 的容器镜像拉不下来），要看 GitHub 上第一次跑。签名路径用一把临时密钥在本机试过：`assembleRelease bundleRelease` 出签名的 APK 和 AAB，`apksigner verify` 认得；`verification-metadata.xml` 覆盖到 `bundleRelease` 和 `connectedDebugAndroidTest`。GitHub 上真跑要等推送。
 

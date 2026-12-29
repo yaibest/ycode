@@ -1156,6 +1156,68 @@ static void test_own(void) {
     yyjson_doc_free(d);
 }
 
+/* a page asked for while the thread had fewer items than now, and an item whose content went before a view used it (a
+ * conversation just opened: its last page comes with its index, the app's rows a moment later): the page does not have
+ * the item, so it is asked for again, not taken for the whole and the row a placeholder for good */
+static int pages_again;
+static void sent_pages(yc_msg *m) {
+    if (m->kind == CMD_SUB && m->i1 == RK_PAGE && (m->i3 & RES_FRESH)) pages_again++;
+    yc_msg_free(m);
+}
+static void page_answer(int64_t thread, uint64_t ver, int nitems) {
+    yb_buf b = { 0 };
+    for (int i = 1; i <= nitems; i++) {
+        yc_index_entry e = { .seq = i, .kind = i == 1 ? IT_USER : IT_TOOL, .status = i == 1 ? 0 : YA_TASK_DONE, .ver = (uint64_t)i };
+        yc_page_put(&b, &e, i == 1 ? "go" : "other", i == 1 ? 2 : 5, NULL, NULL, NULL, NULL);
+    }
+    yc_msg *r = ev(EV_RES);
+    r->i1 = RK_PAGE; r->thread = thread; r->i3 = RES_SNAP; r->ver = ver; r->blob = b.p; r->nblob = b.len;
+    ui_res_apply(r);
+    yc_msg_free(r);
+}
+static void frame_with(const char *a, const char *b) {   /* api.c's: the used views, res' frame ended, what was not used goes */
+    ui_res_frame_begin();
+    ycc_view_use(a);
+    if (b) ycc_view_use(b);
+    ui_res_frame_end(0);
+    cmodel_trim();
+}
+static void test_short_page(void) {
+    ui_res_test_reset();
+    ui_res_hooks(sent_pages);
+    cmodel_reset();
+    cmodel_res_kinds();
+    yc_msg *m = ev(EV_THREAD);
+    m->thread = 70; m->project = 1; m->s1 = yb_strdup("new"); m->s2 = yb_strdup("mock");
+    apply(m);
+    frame_with("thread:70", NULL);
+    yb_buf idx = { 0 };
+    yc_index_entry e = { .seq = 1, .kind = IT_USER, .ver = 1 };
+    yc_index_put(&idx, &e);
+    yc_msg *r = ev(EV_RES);
+    r->i1 = RK_ITEMS; r->thread = 70; r->i3 = RES_SNAP; r->ver = 1; r->blob = idx.p; r->nblob = idx.len;
+    ui_res_apply(r);
+    yc_msg_free(r);
+    frame_with("thread:70", NULL);   /* (the last page asked for with it) */
+    page_answer(70, 1, 1);
+    m = ev(EV_ITEM);
+    m->thread = 70; m->seq = 2; m->i1 = IT_TOOL; m->i2 = YA_TASK_DONE; m->ver = 2; m->s1 = yb_strdup("other");
+    apply(m);
+    CHECK(cmodel_item(cmodel_thread(70), 2)->loaded);
+    frame_with("thread:70", NULL);
+    frame_with("thread:70", NULL);
+    CHECK(!cmodel_item(cmodel_thread(70), 2)->loaded);   /* (no view of its rows yet: its content went) */
+    pages_again = 0;
+    frame_with("thread:70", "item:70:2");
+    CHECK(pages_again == 1);
+    frame_with("thread:70", "item:70:2");
+    CHECK(pages_again == 1);   /* (once, not each frame) */
+    page_answer(70, 2, 2);
+    CHECK(cmodel_item(cmodel_thread(70), 2)->loaded);
+    frame_with("thread:70", "item:70:2");
+    CHECK(pages_again == 1 && cmodel_item(cmodel_thread(70), 2)->loaded);
+}
+
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     char dir[512];
@@ -1176,6 +1238,7 @@ int main(int argc, char **argv) {
     test_bots();
     test_questions();
     test_own();
+    test_short_page();
     test_vcache(dir);
     char rm[600];
     yb_snprintf(rm, sizeof rm, "rm -rf '%s'", dir);
