@@ -1085,7 +1085,7 @@ static void texts(void) {
     free(s);
     w->told = 1;
     w->said[w->nsaid++] = (yc_said){ yb_strdup("再加个清空"), 7, 5 };
-    w->done = yb_strdup("能清空");
+    yb_replace(&w->done, "能清空");
     w->untold = YC_WH_SAID | YC_WH_DONE;
     s = yc_work_word(w, NULL, false);
     CHECK(strstr(s, "has changed, by the main conversation") && strstr(s, "> 再加个清空\n") && !strstr(s, "加个标签筛选") && strstr(s, "能清空") && !strstr(s, "To begin from"));

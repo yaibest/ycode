@@ -22,6 +22,7 @@
 - 直连模型 API 的测试：`test_llm`（协议的样本流，`tests/unit/data/llm/`，整段和一个字节一个字节各读一遍）、`test_net` 里的 llm 部分（对着 `tests/mock_net.py` 的 `/v1/chat/completions` 和 `/v1/messages`，按请求里的模型名决定行为）、`fuzz_llm`；自测 DIRECT（假服务）。手动的 DIRECTREAL（`YCODE_SELFTEST_DIRECTREAL=<档案 id>`，真实端点，用人自己的 key：先复制到临时数据目录，测完删掉）。
 - 只跑某几组单元测试：`YCODE_UNIT_ONLY=net,proc build/ycode_unit`（名字去掉 `test_`）；`ycode_core_unit` 是 `YCODE_CORE_ONLY=knows,silent`（名字在它的 `main` 里）。网络层的测试和它在这台 Mac 上的两个坑（假 IP 的 DNS、127.0.0.1 的临时端口被 OrbStack 用光）见 `docs/network.md`；`YCODE_HTTP=curl` 让 core 用 curl 那种实现，`YCODE_TRACE_NET=1` 每个请求打一行。
 - 改到 Windows 或 Linux 代码后跑 `tools/check-cross.sh`：用 Zig 交叉做语法检查，本机没有 Windows 和 Linux；Windows 实机测试在 102windev 上（见下面“在 Windows 上跑”）。
+- **CI 红了怎么在本机复现**（2026-12-29：12-24 起一直是红的，前面一步失败，后面的都没跑到，一共六处）：CI 是 Ubuntu 24.04 和没装任何 agent 的 macOS，和开发机差三样。一是 Linux 上 ASan 带 LeakSanitizer，进程结束时没释放的就是失败，macOS 上没有：测试自己建的也要释放（`test_core.c` 的 `start_over`）。二是没有 `claude`、`codex`：测试不能靠本机装了什么，要 agent 的摆一个假的（`YCODE_TEST_BIN`，`test_core.c` 的 `stage`）。三是旧一点的工具：clang 18 的 UBSan 不许 `NULL + 0`；MinGW-w64 11 的头文件少东西、它的链接器（binutils 2.41）里 libghostty-vt 在链接行上只能出现一次。在 docker 的 `ubuntu:24.04` 里照 `.github/workflows/ci.yml` 装包、跑同样的几步（要 `--cap-add SYS_PTRACE`；代码用 `git ls-files --recurse-submodules` 打包进去，不带 macOS 的 `._` 文件）。
 - 改 CUI 后，在独立构建目录里跑它的 `ctest`。2026-12-28 合并上游后，已知失败只剩 `cui_test_window_state`（窗口管理器给的位置；未改动的上游在这台机器和 openbox 下同样失败）；以前记的 `cui_rtl_layout` 和 `cui_tests` 的 6 条（下拉选择）都过了，再失败就是回归。Linux 的几种后端在 docker 里构建和跑（X11 要一个窗口管理器，如 openbox）。
 
 ## 自测的等待和登记（第 1 批，2026-11-30）

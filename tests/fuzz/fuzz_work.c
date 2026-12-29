@@ -133,7 +133,7 @@ static void of_git(const char *in, size_t n) {   /* its first byte: how much of 
     int files;
     char *s = yc_work_files(in + 1, first, in + 1 + first, all - first, lines, NULL, &files);
     int named = 0;
-    for (const char *p = s; p; p = strchr(p, '\n'), p += p != NULL) named++;
+    for (const char *p = s; p; p = strchr(p, '\n'), p = p ? p + 1 : NULL) named++;
     if (files < named || named > YC_WORK_FILES || (files && !s)) abort();
     if (s) text(s, YC_WORK_FILES_MAX);
     const size_t wrote = (all - first) / 2;
@@ -143,7 +143,7 @@ static void of_git(const char *in, size_t n) {   /* its first byte: how much of 
         char *these = k ? u.maybe : u.its;
         const int n_of = k ? u.nmaybe : u.nits;
         named = 0;
-        for (const char *p = these; p; p = strchr(p, '\n'), p += p != NULL) named++;
+        for (const char *p = these; p; p = strchr(p, '\n'), p = p ? p + 1 : NULL) named++;
         if (named > n_of || named > YC_LEAD_UNSAVED) abort();
         if (these) text(these, YC_LEAD_TEXT);
     }

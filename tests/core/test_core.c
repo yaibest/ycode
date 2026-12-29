@@ -27,8 +27,20 @@ static int checks, failed;
 extern long yc_items_saved;
 extern yc_queue *yc_core_out;   /* (core.c: what goes to the window) */
 
-/* SC19 (core/state.c): what a running command prints is not written until it ends, then whole */
+/* the conversations and projects the test before left, freed (LeakSanitizer looks at the end, on Linux): each test begins with none. Their
+ * drivers are the tests' own, on a stack that is gone: not called */
+static void start_over(void) {
+    for (yc_thread *t = CORE.threads, *n; t; t = n) { n = t->next; t->drv = NULL; yc_thread_free(t); }
+    for (yc_project *q = CORE.projects, *n; q; q = n) {
+        n = q->next;
+        yc_projsum_forget(q);
+        free(q->name); free(q->path); free(q->icon); free(q);
+    }
+    CORE.threads = NULL;
+    CORE.projects = NULL;
+}
 
+/* SC19 (core/state.c): what a running command prints is not written until it ends, then whole */
 static void test_tool_output(const char *dir) {
     char path[1100];
     snprintf(path, sizeof path, "%s/state.db", dir);
@@ -172,8 +184,7 @@ static void test_spaces(const char *dir) {
     char path[1100], a[1100], b[1100], c[1100], ids[64];
     snprintf(path, sizeof path, "%s/spaces.db", dir);
     snprintf(a, sizeof a, "%s/pa", dir); snprintf(b, sizeof b, "%s/pb", dir); snprintf(c, sizeof c, "%s/pc", dir);
-    CORE.threads = NULL;
-    CORE.projects = NULL;
+    start_over();
     if (!yc_core_out) yc_core_out = yc_queue_new();   /* (what it tells the window: nobody reads it here) */
     CHECK(yc_store_open(path));
     yc_spaces_load();
@@ -282,7 +293,7 @@ static void test_unload(const char *dir) {
     char path[1100];
     snprintf(path, sizeof path, "%s/unload.db", dir);
     if (!yc_core_out) yc_core_out = yc_queue_new();   /* (run alone, by its name) */
-    CORE.threads = NULL;
+    start_over();
     CHECK(yc_store_open(path));
     const int64_t project = yc_store_add_project("p", dir);
     yc_thread *t = yc_thread_alloc(yc_store_add_thread(project, "t", "a"), project);
@@ -305,7 +316,7 @@ static void test_unload(const char *dir) {
     t->unwatched_since -= YC_UNLOAD_SECONDS + 1;
     yc_flush_all();
     CHECK(!t->loaded);
-    CORE.threads = NULL;
+    start_over();
     yc_store_close();
 }
 
@@ -375,7 +386,20 @@ static void stage(const char *dir) {   /* what those from here on need of the co
     if (!yb_env_ready()) { yb_env_prepare(); yb_env_init(); }   /* (git is found through PATH, as the core's) */
     if (CORE.data_dir) return;
     CORE.data_dir = yb_strdup(dir);
-    yc_agents_load();   /* (which there are to be: none of them is started) */
+    /* an agent that can be sent to look something up, the same on every machine: a stand-in found before the PATH's (which
+     * may have none, or the person's own), that says nothing if it is started */
+    char bin[1100], path[1200];
+    snprintf(bin, sizeof bin, "%s/bin", dir);
+    snprintf(path, sizeof path, "%s/claude", bin);
+    CHECK(yb_fs_mkdirs(bin, YB_FS_SHARED, NULL));
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f) { fputs("#!/bin/sh\nexit 1\n", f); fclose(f); }
+    uv_fs_t r;
+    uv_fs_chmod(NULL, &r, path, 0755, NULL);
+    uv_fs_req_cleanup(&r);
+    uv_os_setenv("YCODE_TEST_BIN", bin);
+    yc_agents_load();   /* (which there are to be: none of the others is started) */
 }
 static void test_leads(const char *dir) {
     char path[1100], root[1100], tree[1200], text[1400];
@@ -383,8 +407,7 @@ static void test_leads(const char *dir) {
     snprintf(root, sizeof root, "%s/repo", dir);
     snprintf(tree, sizeof tree, "%s/tree", dir);
     stage(dir);
-    CORE.threads = NULL;
-    CORE.projects = NULL;
+    start_over();
     CHECK(yc_store_open(path));
     CHECK(yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
     run_git(root, "git init -q -b main && git config user.name t && git config user.email t@t && echo one > a.txt && git add -A && git commit -qm one");
@@ -617,8 +640,7 @@ static void test_keeper(const char *dir) {
     snprintf(path, sizeof path, "%s/keeper.db", dir);
     snprintf(root, sizeof root, "%s/kept", dir);
     stage(dir);
-    CORE.threads = NULL;
-    CORE.projects = NULL;
+    start_over();
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
     yc_settings_set("intros.auto", "false", 0);   /* (no agent is to write what a project is) */
     yc_project *p = yc_add_project_named(root, "api");
@@ -856,8 +878,7 @@ static void test_handover(const char *dir) {
     snprintf(tree, sizeof tree, "%s/theirs-two", dir);
     snprintf(other, sizeof other, "%s/theirs-three", dir);
     stage(dir);
-    CORE.threads = NULL;
-    CORE.projects = NULL;
+    start_over();
     CHECK(yc_store_open(path) && yb_fs_mkdirs(real, YB_FS_SHARED, NULL) && yb_fs_mkdirs(plain, YB_FS_SHARED, NULL));
     yc_settings_set("intros.auto", "false", 0);
     run_git(dir, "ln -s theirs-one theirs");
@@ -1088,8 +1109,7 @@ static void test_reminder(const char *dir) {
     snprintf(path, sizeof path, "%s/reminder.db", dir);
     snprintf(root, sizeof root, "%s/reminded", dir);
     stage(dir);
-    CORE.threads = NULL;
-    CORE.projects = NULL;
+    start_over();
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
     yc_settings_set("intros.auto", "false", 0);
     yc_project *p = yc_add_project_named(root, "api");
@@ -1254,8 +1274,7 @@ static void test_uncommitted(const char *dir) {
     snprintf(tree, sizeof tree, "%s/loose-blue", dir);
     snprintf(other, sizeof other, "%s/loose-green", dir);
     stage(dir);
-    CORE.threads = NULL;
-    CORE.projects = NULL;
+    start_over();
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
     run_git(root, "git init -q -b main && git config user.name t && git config user.email t@t && echo one > a.txt && echo 1 > lock.txt && git add -A && git commit -qm one");
     yc_settings_set("intros.auto", "false", 0);
@@ -1370,7 +1389,7 @@ static void test_uncommitted(const char *dir) {
 }
 
 static bool at_work(const yc_thread *t) { return t->status == TH_STARTING || t->status == TH_RUNNING; }
-static void none_wait(yc_thread *t) { while (t->nqueue) { t->nqueue--; free(t->queue[t->nqueue].text); free(t->queue[t->nqueue].cards); } }
+static void none_wait(yc_thread *t) { while (t->nqueue) { t->nqueue--; free(t->queue[t->nqueue].text); free(t->queue[t->nqueue].files); free(t->queue[t->nqueue].cards); } }
 static bool quiet(yc_lead *l, yc_thread *k, double secs) {   /* so many seconds later: the list looked at; whether nobody was told anything */
     if (k->ended_at > 0) k->ended_at -= secs;
     for (int i = 0; i < l->nworks; i++) if (l->works[i]->left > 0) l->works[i]->left -= secs;
@@ -1447,8 +1466,7 @@ static void test_waits(const char *dir) {
     snprintf(third, sizeof third, "%s/waits-teal", dir);
     snprintf(fourth, sizeof fourth, "%s/waits-pink", dir);
     stage(dir);
-    CORE.threads = NULL;
-    CORE.projects = NULL;
+    start_over();
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
     run_git(root, "git init -q -b main && git config user.name t && git config user.email t@t && echo one > a.txt && git add -A && git commit -qm one");
     yc_settings_set("intros.auto", "false", 0);
@@ -1612,8 +1630,7 @@ static void test_whose(const char *dir) {
     snprintf(path, sizeof path, "%s/whose.db", dir);
     snprintf(root, sizeof root, "%s/whose", dir);
     stage(dir);
-    CORE.threads = NULL;
-    CORE.projects = NULL;
+    start_over();
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
     yc_settings_set("intros.auto", "false", 0);
     yc_project *p = yc_add_project_named(root, "api");
@@ -1729,8 +1746,7 @@ static void test_silent(const char *dir) {
     snprintf(tree, sizeof tree, "%s/silent-blue", dir);
     snprintf(other, sizeof other, "%s/silent-green", dir);
     stage(dir);
-    CORE.threads = NULL;
-    CORE.projects = NULL;
+    start_over();
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
     run_git(root, "git init -q -b main && echo one > a.txt && git add -A && git commit -qm one");
     yc_settings_set("intros.auto", "false", 0);
@@ -1765,10 +1781,9 @@ static void test_silent(const char *dir) {
     CHECK(quiet(l, k, 0) && quiet(l, k, YC_LEAD_JUDGE_SECS - 5) && !(lw->flags & YC_WORKF_NUDGED) && log_has(YC_WL_NUDGED, YC_BY_APP, 0));
     char *no = NULL;                                               /* (what it asked somebody to look up is still to come) */
     const yc_errand_ask ask = { .kind = YC_ERRAND_CODE, .question = "Where is it?" };
-    if (yc_errands_send(k, &ask, 1, 0, &no)) {
-        CHECK(yc_errands_of(k) && !yc_errands_of(o) && quiet(l, k, 10) && !(lw->flags & YC_WORKF_NUDGED));
-        yc_errands_drop_of(k);
-    } else printf("  (no agent here to send: not tried while an errand of its is out)\n");
+    CHECK(yc_errands_send(k, &ask, 1, 0, &no));   /* (stage's stand-in) */
+    CHECK(yc_errands_of(k) && !yc_errands_of(o) && quiet(l, k, 10) && !(lw->flags & YC_WORKF_NUDGED));
+    yc_errands_drop_of(k);
     free(no);
     CHECK(!yc_errands_of(k));
     CHECK(!quiet(l, k, 0) && (lw->flags & YC_WORKF_NUDGED) && lw->state == YC_WORK_BACK && list_says("\"flags\":1024") && log_has(YC_WL_NUDGED, YC_BY_APP, 1));
@@ -1906,8 +1921,7 @@ static void test_going(const char *dir) {
     snprintf(root, sizeof root, "%s/going", dir);
     snprintf(tree, sizeof tree, "%s/going-four", dir);
     stage(dir);
-    CORE.threads = NULL;
-    CORE.projects = NULL;
+    start_over();
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
     run_git(root, "git init -q -b main && echo one > a.txt && git add -A && git commit -qm one");
     yc_settings_set("intros.auto", "false", 0);
@@ -2076,8 +2090,7 @@ static void test_knows(const char *dir) {
     snprintf(path, sizeof path, "%s/knows.db", dir);
     snprintf(root, sizeof root, "%s/knows", dir);
     stage(dir);
-    CORE.threads = NULL;
-    CORE.projects = NULL;
+    start_over();
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
     run_git(root, "git init -q -b main && echo one > a.txt && git add -A && git commit -qm one");
     yc_settings_set("intros.auto", "false", 0);
@@ -2202,7 +2215,7 @@ static void test_knows(const char *dir) {
     free(told);
     part_is("Be L.");
     CHECK(GIVES(x, "Five.", "Five."));   /* (not asked for: the session was gone, and the new one began with it) */
-    x->session = NULL;
+    yb_replace(&x->session, NULL);
     goes_out(x);
     session_is = "c2";
     CHECK(GIVES(x, "Six.", "Six.") && strstr(begun, "Be L.") && !YA_HOST.instructed(x));
@@ -2282,8 +2295,7 @@ static void test_stopped(const char *dir) {
     snprintf(bare, sizeof bare, "%s/no-git", dir);
     snprintf(empty, sizeof empty, "%s/no-commit", dir);
     stage(dir);
-    CORE.threads = NULL;
-    CORE.projects = NULL;
+    start_over();
     CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL) && yb_fs_mkdirs(bare, YB_FS_SHARED, NULL) && yb_fs_mkdirs(empty, YB_FS_SHARED, NULL));
     run_git(root, "git init -q -b main && echo one > a.txt && git add -A && git commit -qm one");
     run_git(empty, "git init -q -b main");
@@ -2326,6 +2338,7 @@ int main(void) {
     };
     for (size_t i = 0; i < sizeof EACH / sizeof *EACH; i++)   /* (the lanes always: the loop of the others is made there) */
         if (!only || strstr(only, EACH[i].name) || EACH[i].run == test_lanes) EACH[i].run(dir);
+    start_over();
     free(answered);
     yb_fs_rmtree(dir, 8, NULL);
     printf("core unit: %d checks, %d failed\n", checks, failed);
