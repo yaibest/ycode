@@ -100,7 +100,7 @@ static uint64_t last_bot;                     /* the last EV_BOT's with its fold
 static int64_t last_project, last_thread;   /* the ids the last EV_PROJECT and EV_THREAD named (sendf's "@") */
 static int last_srv_ask;                      /* EV_SRV_ASK's number (seq=ask) */
 static const struct { const char *name; int kind; } RKS[] = {   /* `sub`'s */
-    { "servers", RK_SERVERS }, { "server", RK_SERVER }, { "sshconf", RK_SSHCONF }, { "sshaddr", RK_SSHADDR }, { "srvlog", RK_SRVLOG }, { "srvdir", RK_SRVDIR }, { "srvxfers", RK_SRVXFERS },
+    { "desk", RK_DESK }, { "servers", RK_SERVERS }, { "server", RK_SERVER }, { "sshconf", RK_SSHCONF }, { "sshaddr", RK_SSHADDR }, { "srvlog", RK_SRVLOG }, { "srvdir", RK_SRVDIR }, { "srvxfers", RK_SRVXFERS },
 };
 static int last_ask;                          /* the item of the last request an EV_SUMMARY said waits (seq=@) */
 
