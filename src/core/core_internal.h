@@ -22,7 +22,7 @@
  *                     last picks: the options a draft, an old thread or a switch not made yet shows (RK_AGENTOPTS)
  *     accounts.c      an account or provider added, changed or removed from the settings window: agents.json
  *     isocheck.c      whether a CLI keeps accounts apart, tried in an empty folder before one is used (isocheck.h)
- *     logintext.c     what the CLIs' login commands print, read (logintext.h)
+ *     logintext.c     what the CLIs' login commands print, read; what a turn's error is about (logintext.h)
  *     isolate.c       accounts of one CLI kept apart: what an account's folder needs (isolate.h)
  *     providers.c     a provider's models as its API lists them; yc_api_req (core/net's bridge)
  *     modellist.c     that list's shapes parsed, where a base URL's list is (pure)
@@ -390,8 +390,9 @@ typedef struct ya_conv {
     bool prompt_waiting;                   /* a prompt sent, its "before" checkpoint still being made: the agent not told yet */
     bool pinned, archived;                 /* the list's: kept in its row (schema 7) */
     int64_t snooze_until;                  /* out of the list until then (Unix s), 0 not; the core clears it when it passes */
-    int64_t limit_until;                   /* its last turn hit a usage limit that resets then (Unix s): it goes on then, 0 none */
-    int limit_item;                        /* the error item that says so (its seq) */
+    int64_t limit_until;                   /* its last turn hit a usage limit that resets then (Unix s), or lost the way to its model: it goes on then, 0 none */
+    int limit_item;                        /* the error item that says so (its seq); below 0: a lost connection's (yc_limit_net) */
+    int net_tries;                         /* turns that ended so one after another (yc_net_wait); in memory */
     bool unresponsive;
     int handoff_turn;                      /* its turns when its agent was switched (0 never): no rewinding past it */
     int handoff_from;                      /* the next message carries the conversation after this item (handoff.c): 0
@@ -1135,6 +1136,7 @@ typedef struct {
 #define YC_CARD_LEFT "left"                 /* plan 30: what of the list still waits for it, that keeps it (lead/push.c; no thread it is from) */
 #define YC_TELLS_MAX 3                      /* J57: tell_driver calls in one turn; past it refused */
 #define YC_ASK_WAIT 600                     /* J57: an ask waits this long (s) for its answer: then "no one answered" */
+void yc_queue_unreport(yc_thread *t, int64_t work);   /* plan 30: an item's account that waits in its queue is taken out: it was judged without it */
 #define YC_REPORT_THROTTLE 20               /* J58: reports that come this long (s) after the thread's turn ended wait till then */
 #define YC_FACTS_WAIT 5                     /* J58: a report waits this long (s) for its git facts: then sent without them */
 void yc_queue_ask(yc_thread *t, const char *text, const yc_card *card);   /* J57: as yc_queue_report, waking it at once */
@@ -1403,6 +1405,7 @@ void yc_work_say(yc_thread *t, const char *text, const char *card);
 void yc_thread_handed(yc_thread *t, int64_t keeper, int64_t item);   /* a conversation of the person's is an item now, and goes on with it: sent out by keeper from now on */
 void yc_thread_theirs(yc_thread *t);               /* ... and theirs again: nothing is left to be done of it (lead/works.c) */
 void yc_limit_off(yc_thread *t);                   /* its turn that hit a usage limit does not go on by itself when that resets */
+bool yc_limit_net(const yc_thread *t);             /* what it waits for is no limit: its connection was lost, it is tried again (limit_until) */
 bool yc_thread_can_dispatch(const yc_thread *t);   /* it can send others out, and keep a list: not one that was sent out itself, one whose agent takes no tools of ycode's */
 /* handoff.c: the first message to an agent taking a thread over: the conversation so far, then message */
 typedef struct {

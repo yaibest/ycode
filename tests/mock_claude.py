@@ -365,6 +365,7 @@ PHONE_OWN = "ycode ops: phoneown.json " + json.dumps([
     {"tool": "send_to_thread", "ask": True, "args": {"thread_id": "$child", "message": "Look at main.c too.\n\nSay what it returns, and why the comment is there.", "steer": True}}])
 
 MESSAGE = []
+LOST = []
 def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> [{tool, args, ask, bg, sleep}, ...]": ycode's tools called in
     # turn as Claude Code calls them (a tool use, with "ask" its question first, the result), "bg" beside what follows;
     # "$job" in an argument the last job named, "$child" the thread started last; what each answered to <data>/<file>. "late": the
@@ -373,7 +374,8 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
     # {"exit": true}: EnterWorktree and ExitWorktree as 2.1.355 says them (batch 25 AW3), with "ask" its own question first;
     # "$tree" in any of them: the folder create_worktree made last. {"edit": path, "text": all of it}: a file written with its Write tool.
     # Plan 30: {"told": [words]}: which of them it was told, in its system prompt or since;
-    # {"names": true}: ycode's tools it has; {"saw": true}: what its message had before "ycode ops:"; {"message": words}: the commit message at the end of its answer
+    # {"names": true}: ycode's tools it has; {"saw": true}: what its message had before "ycode ops:"; {"message": words}: the commit message at the end of its answer;
+    # {"lost": true}: its connection to the model is lost there, the turn ends with that error
     import re
     name, spec = text.split("ycode ops:", 1)[1].strip().split(None, 1)
     ops, out, last = json.JSONDecoder().raw_decode(spec)[0], [], [0]   # (a child's task has words of ycode after it)
@@ -445,6 +447,7 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
             work(op, out[-1])
             continue
         if "sleep" in op: time.sleep(op["sleep"]); continue
+        if "lost" in op: LOST.append(1); break
         if "message" in op: MESSAGE[:] = [op["message"]]; continue
         if "told" in op or "names" in op or "saw" in op:
             out.append({"told": told(op["told"])} if "told" in op else {"names": " " + " ".join(ycode_tools()) + " "} if "names" in op
@@ -678,6 +681,13 @@ def turn(text):
             work.start()
             while work.is_alive() and not INTERRUPT.is_set(): work.join(0.05)
             stopped = INTERRUPT.is_set() and work.is_alive()
+            if not stopped and LOST:   # (as Claude Code 2.1.3xx says it: its text, then the error)
+                LOST.clear()
+                why = "API Error: Connection dropped (ECONNRESET). Check your network, then try again."
+                say(why)
+                send({"type": "result", "subtype": "success", "is_error": True, "result": why, "session_id": SESSION})
+                ACTIVE.clear()
+                return
             if not stopped: say("Ran them." + ("\n\nCommit message:\n\n" + MESSAGE.pop() if MESSAGE else ""))
             send({"type": "result", "subtype": "error_during_execution" if stopped else "success", "is_error": stopped, "session_id": SESSION,
                   "errors": ["[ede_diagnostic] stop_reason=tool_use"] if stopped else [], "total_cost_usd": 0.0, "usage": {"input_tokens": 1, "output_tokens": 1}})

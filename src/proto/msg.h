@@ -661,7 +661,7 @@ enum { YC_WAIT_NOTHING = 0, YC_WAIT_TAKEN, YC_WAIT_PERMIT, YC_WAIT_STOPPED, YC_W
        all */, YC_WAIT_AFTER, YC_WAIT_COMMAND /* one of the repository's, to be agreed to */, YC_WAIT_START, YC_WAIT_PILE /* enough to judge first */, YC_WAIT_ROOM,
        YC_WAIT_CLASH /* one being done changes the same */, YC_WAIT_NOW, YC_WAIT_TREE, YC_WAIT_LIMIT /* its account's: goes on by itself */, YC_WAIT_WORK,
        YC_WAIT_JUDGE, YC_WAIT_STUCK, YC_WAIT_LOOK, YC_WAIT_MERGE, YC_WAIT_HELD /* they had told its conversation to wait: YC_WORKF_WAITS */,
-       YC_WAIT_PAUSE /* the list starts nothing new for now: YC_LEAD_PAUSED, _BROKEN */, YC_WAITS };
+       YC_WAIT_PAUSE /* the list starts nothing new for now: YC_LEAD_PAUSED, _BROKEN */, YC_WAIT_NET /* its connection was lost: goes on by itself */, YC_WAITS };
 
 /* batch 23: CMD_SPACE's i1; EV_SPACE_DONE's i1. The names: characters of UTF-8, trimmed, no control ones, none twice (ASCII
  * case aside); past YC_SPACES_MAX a new one is refused */

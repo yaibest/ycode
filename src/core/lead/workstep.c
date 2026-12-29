@@ -250,7 +250,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     case YC_WE_RETURN:
         if ((s != YC_WORK_BACK && s != YC_WORK_STUCK) || !w->thread || taken) return false;
         now_is(w, YC_WORK_DOING);
-        w->backs++;
+        w->backs += s == YC_WORK_BACK;   /* (one held up was not wrong: it is told how to go on) */
         break;
     case YC_WE_AGAIN:
         if (taken || (s != YC_WORK_STUCK && !(s == YC_WORK_DOING && halted) && !((s == YC_WORK_BACK || s == YC_WORK_DONE) && !w->thread))) return false;

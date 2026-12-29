@@ -576,6 +576,7 @@ static void look_at(yc_lead *l, yc_work *w, double now, bool anew) {   /* anew: 
     w->permit = t->pending > 0;
     if (w->flags & YC_WORKF_HALT) yc_limit_off(t);   /* it goes on when the person says so, not when that resets */
     w->until = t->limit_until;
+    w->net = yc_limit_net(t);
     if ((w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)) || w->job || runs(t)) return;
     if (t->wt_state == YC_WT_MISSING || t->wt_state == YC_WT_DELETED) { held_up(l, w, t, YC_T("core-work-no-folder"), NULL, true); return; }
     const bool tell = w->flags & YC_WORKF_TELL;   /* handed over, and the one that does it is not told so yet: that comes next, however its turn before ended */
@@ -600,7 +601,7 @@ static void look_at(yc_lead *l, yc_work *w, double now, bool anew) {   /* anew: 
 static void left_to_it(yc_lead *l, double now) {
     yc_thread *k = l->thread ? yc_thread_get(l->thread) : NULL;
     if (!k || CORE.quitting) return;
-    const bool busy = runs(k) || k->prompt_waiting || (k->nqueue && !k->queue_held && !k->cap_wait) || behind(k, now) || yc_errands_of(k);
+    const bool busy = runs(k) || k->prompt_waiting || (k->nqueue && !k->queue_held && !k->cap_wait) || behind(k, now) || yc_errands_of(k) || yc_limit_net(k);   /* (cut off: it goes on by itself, and then reads) */
     const bool reads = yc_lead_still(k) && !k->limit_until && !k->queue_held && !(k->ended_at > 0 && k->last_end == YC_END_STOPPED) && yc_lead_keeps(k);
     yc_work *told[YC_WORKS_MAX];
     int n = 0;
@@ -781,6 +782,8 @@ void yc_lead_git_moved(int64_t root) {
             break;
         }
 }
+
+bool yc_lead_carries(const yc_thread *t) { return yc_leads_all() && (yc_lead_goes_on(t) || yc_lead_keeps(t)); }
 
 bool yc_lead_goes_on(const yc_thread *t) {
     const yc_work *w = yc_lead_work_of(t, NULL);

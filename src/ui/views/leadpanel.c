@@ -225,6 +225,7 @@ void lead_waits(const lead_view *v, const ui_work *w, char *out, size_t cap) {
     case YC_WAIT_NOW: s = TR(lead_w_now); break;
     case YC_WAIT_TREE: s = TR(lead_w_tree); break;
     case YC_WAIT_LIMIT: s = TR(lead_w_limit); break;
+    case YC_WAIT_NET: s = TR(lead_w_net); break;
     case YC_WAIT_WORK: s = fixing ? TR(lead_w_fixing) : TR(lead_w_work); break;
     case YC_WAIT_JUDGE: s = lead ? TR(lead_w_judge_lead) : TR(lead_w_judge); break;
     case YC_WAIT_STUCK: s = lead ? TR(lead_w_stuck_lead) : TR(lead_w_stuck); break;

@@ -173,6 +173,7 @@ static void waits(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_v
     case YC_WAIT_NOW: yb_buf_puts(b, "starts now"); break;
     case YC_WAIT_TREE: yb_buf_puts(b, "its worktree is being made"); break;
     case YC_WAIT_LIMIT: yb_buf_puts(b, "its agent's account is at its limit: it goes on by itself"); break;
+    case YC_WAIT_NET: yb_buf_puts(b, "its connection was lost: it goes on by itself"); break;
     case YC_WAIT_WORK: yb_buf_puts(b, "being done"); break;
     case YC_WAIT_JUDGE:
         yb_buf_puts(b, w->flags & YC_WORKF_LOOSE ? "back, nothing of it committed" : "back");

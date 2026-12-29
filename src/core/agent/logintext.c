@@ -90,14 +90,32 @@ char *yc_login_why(const char *text, size_t n) {
     return why;
 }
 
-bool yc_login_lost(const char *text, size_t n) {
-    static const char *const WORDS[] = { "not logged in", "please run /login", "not signed in", "not authenticated", "authentication required", "authentication_error", "authentication_failed",
-                                         "failed to authenticate", "token has expired", "refresh token", "401 unauthorized", "error: 401", "please log in", "log in again", "sign in again", "please sign in", "login required" };
+static bool says(const char *text, size_t n, const char *const *words, size_t nwords) {   /* one of them, letters small */
     size_t len;
     char *t = plain(text, n < YC_LOGIN_LOST_MAX ? n : YC_LOGIN_LOST_MAX, &len);
     for (size_t i = 0; i < len; i++) if (t[i] >= 'A' && t[i] <= 'Z') t[i] |= 32;
-    bool lost = false;
-    for (size_t i = 0; i < sizeof WORDS / sizeof WORDS[0] && !lost; i++) lost = has(t, WORDS[i]);
+    bool any = false;
+    for (size_t i = 0; i < nwords && !any; i++) any = has(t, words[i]);
     free(t);
-    return lost;
+    return any;
+}
+
+bool yc_login_lost(const char *text, size_t n) {
+    static const char *const WORDS[] = { "not logged in", "please run /login", "not signed in", "not authenticated", "authentication required", "authentication_error", "authentication_failed",
+                                         "failed to authenticate", "token has expired", "refresh token", "401 unauthorized", "error: 401", "please log in", "log in again", "sign in again", "please sign in", "login required" };
+    return says(text, n, WORDS, sizeof WORDS / sizeof WORDS[0]);
+}
+
+/* Claude Code's (Node's codes in brackets), Codex's (reqwest's), the APIs' for a server with no room */
+bool yc_net_dropped(const char *text, size_t n) {
+    static const char *const WORDS[] = { "econnreset", "econnrefused", "econnaborted", "enotfound", "eai_again", "etimedout", "enetunreach", "enetdown", "ehostunreach", "epipe", "socket hang up", "connection dropped",
+                                         "connection error", "connection reset", "connection refused", "connection closed before", "fetch failed", "network error", "network is unreachable", "request timed out",
+                                         "stream disconnected", "error sending request", "dns error", "tls handshake", "overloaded", "api error: 500", "api error: 502", "api error: 503", "api error: 504",
+                                         "api error: 529", "502 bad gateway", "503 service unavailable", "504 gateway timeout" };
+    return !yc_login_lost(text, n) && says(text, n, WORDS, sizeof WORDS / sizeof WORDS[0]);
+}
+
+int yc_net_wait(int tries) {
+    static const int first[] = { 60, 120, 300, 600 };
+    return tries < 0 || tries >= 24 ? 0 : tries < 4 ? first[tries] : 900;
 }

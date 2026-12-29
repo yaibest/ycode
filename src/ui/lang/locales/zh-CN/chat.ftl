@@ -138,6 +138,7 @@ chat-steer-queued = 那一轮已经结束：改为排队
 chat-unresponsive = Agent 没有响应停止请求。
 chat-force-stop = 强制停止
 chat-limit-continue = 额度在 { $time } 重置，到时自动继续。
+chat-net-continue = 连接断了，{ $time } 自动继续。
 chat-limit-cancel = 不用了
 chat-quote = 引用到输入框
 composer-stashed = 暂存 { $n }

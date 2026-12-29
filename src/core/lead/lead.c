@@ -175,6 +175,7 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
     said_run(lines, l, c.run, did->run != 0);
     log_run(l, mode, whose);
     deed todo[2 * YC_WORK_CHANGES];
+    yc_thread *keeper = l->thread ? yc_thread_get(l->thread) : NULL;
     int n = 0;
     for (int i = 0; i < c.n; i++) {
         const yc_change *x = &c.c[i];
@@ -207,6 +208,7 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
             if (held && (x->has & YC_WH_WHO) && w->state == YC_WORK_QUEUED && !(w->flags & YC_WORKF_LATER)) yc_lead_log(l, w, YC_WL_AGAIN, whose, 0, NULL);
             break;
         case YC_WC_JUDGE:
+            if (keeper) yc_queue_unreport(keeper, w->id);   /* (its account came while the main conversation was at work, and it was looked at without) */
             yc_lead_log(l, w, x->pass ? YC_WL_PASSED : YC_WL_RETURNED, whose, 0, x->why);
             if (x->pass && w->state == YC_WORK_MERGED) yc_lead_log(l, w, YC_WL_MERGED, YC_BY_APP, 0, NULL);   /* (nothing of it is to be merged) */
             if (x->pass || w->state != YC_WORK_DOING) break;
@@ -222,6 +224,7 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
             }
             break;
         case YC_WC_DROP:
+            if (keeper) yc_queue_unreport(keeper, w->id);
             yc_lead_log(l, w, YC_WL_DROPPED, whose, 0, x->why);
             if (stops) todo[n++] = (deed){ .thread = was[i].thread, .stop = !was[i].making, .gone = was[i].making };
             break;

@@ -138,6 +138,16 @@ void test_isolate(void) {
     static const char *const KEPT[] = { "", "API Error: 529 Overloaded", "You've hit your limit \xc2\xb7 resets 3pm", "process exited with status 1", "connection refused", "4010 files changed" };
     for (size_t i = 0; i < sizeof KEPT / sizeof KEPT[0]; i++) CHECK(!yc_login_lost(KEPT[i], strlen(KEPT[i])));
 
+    static const char *const NET[] = { "API Error: Connection dropped (ECONNRESET). A VPN, firewall, or security software can cause this.", "API Error: Connection error.", "API Error: Request timed out.", "TypeError: fetch failed",
+                                       "API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}", "stream disconnected before completion: error sending request for url (https://x/v1)", "getaddrinfo ENOTFOUND api.anthropic.com" };
+    for (size_t i = 0; i < sizeof NET / sizeof NET[0]; i++) CHECK(yc_net_dropped(NET[i], strlen(NET[i])));
+    static const char *const OWN[] = { "", "process exited with status 1", "You've hit your limit \xc2\xb7 resets 3pm", "API Error: 400 prompt is too long", "Failed to authenticate. API Error: 401 connection error", "Not logged in",
+                                       "API Error: 429 rate_limit_error", "5290 files changed" };
+    for (size_t i = 0; i < sizeof OWN / sizeof OWN[0]; i++) CHECK(!yc_net_dropped(OWN[i], strlen(OWN[i])));
+    int all = 0, tries = 0;
+    for (int s; (s = yc_net_wait(tries)); tries++) { CHECK(s >= 60 && s <= 900); all += s; }
+    CHECK(tries == 24 && all > 4 * 3600 && all < 6 * 3600 && !yc_net_wait(-1));
+
     table();
     texts();
     char buf[256], *work = unit_tmpdir(buf, sizeof buf, "ycode-isolate");

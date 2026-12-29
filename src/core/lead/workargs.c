@@ -244,7 +244,9 @@ static void read_judge(reader *r, yyjson_val *o, int64_t id) {
     if (!bad) wrong(r, yb_strdup("say in wrong what is wrong, all of it"));
     if (!w->thread) wrong(r, yb_strdup("its conversation is gone: what is wrong goes into its brief (change), and start gives it to another"));
     else if (r->ask->person) return;   /* (as often as they like) */
-    else if (w->backs >= YC_WORK_BACKS && w->state == YC_WORK_STUCK) wrong(r, yb_printf("it was returned %d times already: start it again with someone else (change, who), or ask the person", w->backs));
+    else if (w->state == YC_WORK_STUCK) {   /* (it was not wrong, so that is not counted; but told so often, telling it does not help) */
+        if (w->fails >= YC_WORK_FAILS && !spoke(r)) wrong(r, yb_printf("it was held up %d times: ask the person", w->fails));
+    }
     else if (w->backs >= YC_WORK_BACKS && loose) wrong(r, yb_printf("it was returned %d times already, and still nothing of it is committed: ask the person", w->backs));
     else if (w->backs >= YC_WORK_BACKS)
         wrong(r, yb_printf("it was returned %d times already. If what the person asked for is there, pass it, and put the rest in watch; if it is not, ask the person", w->backs));

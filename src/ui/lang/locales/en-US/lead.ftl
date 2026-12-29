@@ -88,6 +88,7 @@ lead-w-pause = The list is stopped
 lead-w-now = About to start
 lead-w-tree = Its worktree is being made
 lead-w-limit = At the usage limit; it goes on by itself after that
+lead-w-net = The connection was lost; it goes on by itself in a while
 lead-w-work = Being done
 lead-w-fixing = What was wrong is being put right
 lead-w-judge-lead = Done; the main conversation looks at it

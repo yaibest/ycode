@@ -216,7 +216,7 @@ static const char *under(const lead_view *v, const ui_work *w, int part, char *o
     switch (part) {
     case DOING: if (w->why != YC_WAIT_WORK || w->fails || w->backs) lead_waits(v, w, s, sizeof s); break;
     case NEXT:
-        if (w->why == YC_WAIT_AFTER || w->why == YC_WAIT_CLASH || w->why == YC_WAIT_PILE || w->why == YC_WAIT_TREE || w->why == YC_WAIT_LIMIT || (v->hand && (w->flags & YC_WORKF_GO)))
+        if (w->why == YC_WAIT_AFTER || w->why == YC_WAIT_CLASH || w->why == YC_WAIT_PILE || w->why == YC_WAIT_TREE || w->why == YC_WAIT_LIMIT || w->why == YC_WAIT_NET || (v->hand && (w->flags & YC_WORKF_GO)))
             lead_waits(v, w, s, sizeof s);
         break;
     case IDEAS: yb_snprintf(s, sizeof s, "%s", TR(lead_found)); break;
@@ -269,7 +269,7 @@ static void mark(const ui_work *w, int part, int n, bool hovered, row_paint *r) 
     r->mark = M_ICON;
     r->icon = CUI_ICON_CLOCK;
     switch (part) {
-    case DOING: if (w->why != YC_WAIT_LIMIT) r->mark = M_RUN; break;
+    case DOING: if (w->why != YC_WAIT_LIMIT && w->why != YC_WAIT_NET) r->mark = M_RUN; break;
     case NEXT:
         r->mark = hovered ? M_GRIP : M_NUMBER;
         yb_snprintf(r->number, sizeof r->number, "%d", n);

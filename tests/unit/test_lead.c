@@ -173,6 +173,9 @@ static void waiting(void) {
     /* one that was started */
     CHECK(waits(l, c, YC_FOR_WORKER, YC_WAIT_WORK, 0));
     c->until = 5;
+    c->net = true;
+    CHECK(waits(l, c, YC_FOR_APP, YC_WAIT_NET, 0) && yc_lead_running(l) == 1);
+    c->net = false;
     CHECK(waits(l, c, YC_FOR_APP, YC_WAIT_LIMIT, 0) && yc_lead_running(l) == 1);   /* (it goes on by itself: its place is kept) */
     c->making = true;
     CHECK(waits(l, c, YC_FOR_APP, YC_WAIT_TREE, 0));
@@ -236,6 +239,7 @@ static void steps(void) {
     CHECK(yc_work_on(l, a, YC_WE_HALT) && !yc_work_on(l, a, YC_WE_END) && !yc_work_on(l, a, YC_WE_FAIL) && yc_work_on(l, a, YC_WE_TURN) && !(a->flags & YC_WORKF_HALT));
     CHECK(yc_work_on(l, a, YC_WE_END) && a->state == YC_WORK_BACK);
     CHECK(yc_work_on(l, a, YC_WE_RETURN) && a->backs == 1 && a->state == YC_WORK_DOING && yc_work_on(l, a, YC_WE_FAIL) && a->state == YC_WORK_STUCK && a->fails == 1);
+    CHECK(yc_work_on(l, a, YC_WE_RETURN) && a->backs == 1 && yc_work_on(l, a, YC_WE_FAIL) && a->fails == 2);   /* (told how to go on: that is not to be wrong once more) */
     CHECK(yc_work_on(l, a, YC_WE_AGAIN) && !a->thread && a->was == 50 && yc_lead_next(l) == a && yc_work_on(l, a, YC_WE_OPEN));
     CHECK(yc_work_on(l, a, YC_WE_REDO) && a->state == YC_WORK_QUEUED && yc_work_on(l, a, YC_WE_OPEN));              /* the app went meanwhile */
     a->thread = 51;
@@ -586,6 +590,9 @@ static void asking(void) {
     CHECK(taken(l, "{\"change\":[{\"id\":1,\"who\":\"cheap\"}]}", NULL, false, &last) && a->state == YC_WORK_QUEUED && a->was == 61 && !a->thread && yc_lead_next(l) == a);
     CHECK(yc_work_on(l, a, YC_WE_OPEN) && yc_work_on(l, a, YC_WE_FAIL) && !a->thread);
     CHECK(refused(l, "{\"judge\":[{\"id\":1,\"verdict\":\"return\",\"wrong\":\"x\"}]}", NULL, false, "its conversation is gone") && taken(l, "{\"start\":[1]}", NULL, false, &last) && yc_work_on(l, a, YC_WE_OPEN) && yc_work_on(l, a, YC_WE_FAIL));
+    a->thread = 62;   /* ... as with going on where it was */
+    CHECK(refused(l, "{\"judge\":[{\"id\":1,\"verdict\":\"return\",\"wrong\":\"go on\"}]}", NULL, false, "held up 3 times") && !a->backs);
+    a->thread = 0;
     CHECK(a->fails == YC_WORK_FAILS && refused(l, "{\"start\":[1]}", NULL, false, "held up 3 times") && refused(l, "{\"change\":[{\"id\":1,\"who\":\"cheap\"}]}", NULL, false, "held up 3 times") &&
           taken(l, "{\"start\":[1]}", NULL, true, &last));
     /* dropped by the one that keeps the list: only what nobody asked for */

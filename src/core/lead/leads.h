@@ -68,6 +68,7 @@ void yc_lead_turn_ended(struct ya_conv *t);
 void yc_lead_changed(const struct ya_conv *t);  /* it stops at something only the person can answer, or its account's limit; or not any more */
 void yc_lead_settled(const struct ya_conv *t);  /* its worktree is there, or could not be made */
 void yc_lead_thread_gone(const struct ya_conv *t);   /* it is deleted */
+bool yc_lead_carries(const struct ya_conv *t);  /* it does an item, or keeps a list: when its connection is lost it is tried again by itself */
 bool yc_lead_goes_on(const struct ya_conv *t);  /* its turn was cut off by the end of the app: it is to go on by itself */
 void yc_lead_git_moved(int64_t root);           /* the commits of a folder are others now (seen by its watch, or ycode's own git) */
 void yc_lead_order(yc_lead *l, yc_work *w, struct ya_conv *t);   /* what it is to do, said to it; one that takes over from a conversation of the person's: once that has been read (handover.c) */

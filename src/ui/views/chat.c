@@ -1805,7 +1805,7 @@ static void worktree_bar(cui_ctx *ui, ui_thread *t) {
     }
 }
 
-/* under an error that was a usage limit: when it goes on by itself (msg.h), and "Don't" */
+/* under an error that was a usage limit, or a lost connection: when it goes on by itself (msg.h), and "Don't" */
 static void limit_line(cui_ctx *ui, ui_thread *t, const ui_item *it) {
     const char *at = it->input ? strstr(it->input, "\"continue_at\":") : NULL;
     long long when = at ? atoll(at + 14) : 0;
@@ -1820,7 +1820,8 @@ static void limit_line(cui_ctx *ui, ui_thread *t, const ui_item *it) {
 #endif
     strftime(hm, sizeof hm, "%H:%M", &lt);
     char line[160];
-    TRF(line, sizeof line, chat_limit_continue, TS("time", hm));
+    if (strstr(at, "\"net\":true")) TRF(line, sizeof line, chat_net_continue, TS("time", hm));
+    else TRF(line, sizeof line, chat_limit_continue, TS("time", hm));
     cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_left = 4) {
         kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED);
         if (kit_link(ui, "limit-cancel", TR(chat_limit_cancel))) ui_cmd(CMD_NO_AUTO_CONTINUE, 0, t->id, NULL, NULL, 0, 0);

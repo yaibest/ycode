@@ -99,7 +99,7 @@ yc_wait yc_work_waits(const yc_lead *l, const yc_work *w) {
     case YC_WORK_BACK: return (yc_wait){ decides(l, w), YC_WAIT_JUDGE, 0 };
     case YC_WORK_STUCK: return (yc_wait){ decides(l, w), YC_WAIT_STUCK, 0 };
     case YC_WORK_DONE: return (yc_wait){ YC_FOR_PERSON, (w->flags & YC_WORKF_LOOK) && !(w->flags & YC_WORKF_SEEN) ? YC_WAIT_LOOK : YC_WAIT_MERGE, 0 };
-    default: return w->making ? (yc_wait){ YC_FOR_APP, YC_WAIT_TREE, 0 } : w->until ? (yc_wait){ YC_FOR_APP, YC_WAIT_LIMIT, 0 } : (yc_wait){ YC_FOR_WORKER, YC_WAIT_WORK, 0 };
+    default: return w->making ? (yc_wait){ YC_FOR_APP, YC_WAIT_TREE, 0 } : w->until ? (yc_wait){ YC_FOR_APP, w->net ? YC_WAIT_NET : YC_WAIT_LIMIT, 0 } : (yc_wait){ YC_FOR_WORKER, YC_WAIT_WORK, 0 };
     }
 }
 

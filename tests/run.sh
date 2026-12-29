@@ -276,6 +276,10 @@ fresh
 run "the list of work: another folder's first run"
 lists "the core gone in the middle of an item" "selftest: worklist left=1" YCODE_SELFTEST_WORKLIST=left
 lists "gone on with by the next core" "selftest: worklist again on=1 back=1 over=1" YCODE_SELFTEST_WORKLIST=after
+# its connection lost in the middle of it: said so, gone on with by itself; not held up, nobody woken. Shot worklist-net
+fresh
+run "the list of work: a lost connection, the folder's first run"
+lists "a lost connection" "selftest: worklist net waited=1 line=1 back=1 clean=1" YCODE_NET_WAIT=4 YCODE_SELFTEST_WORKLIST=net
 # by its agent's own hand: the main conversation adds and starts with set_work, is told what is other than when it last looked, passes, stops, goes on;
 # another conversation of the project only adds
 fresh

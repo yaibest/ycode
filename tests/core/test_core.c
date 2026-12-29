@@ -481,6 +481,22 @@ static void test_leads(const char *dir) {
     CHECK(loop_until(w_failed) && lw->report && !strcmp(lw->report, "the network is down") && lw->fails == 1);
     CHECK(k->nqueue == 1 && k->queue[0].reports == 2 && strstr(k->queue[0].text, "item #1 of the list is held up"));   /* (the two reports in one message) */
 
+    /* the main conversation looked at one while it was at work, and judged it: its account is not said to it once more. Of three in one message the others stay whole, each card at
+     * its own words */
+    static const char *const accounts[] = { "Account of 7: fine.", "Account of 8: fine too.", "Account of 7 again." };
+    for (int i = 0; i < 3; i++) yc_queue_report(k, accounts[i], &(yc_card){ .kind = YC_CARD_REPORT, .from = t, .end = YC_END_DONE, .files = -1, .work = i == 1 ? 8 : 7, .body_at = 11, .body_len = strlen(accounts[i]) - 11 });
+    CHECK(k->nqueue == 1 && k->queue[0].reports == 5);
+    yc_queue_unreport(k, 7);
+    CHECK(k->nqueue == 1 && k->queue[0].reports == 3 && !strstr(k->queue[0].text, "Account of 7") && strstr(k->queue[0].text, "\n\nAccount of 8: fine too.") && strstr(k->queue[0].text, "is held up"));
+    yyjson_doc *cd = yyjson_read(k->queue[0].cards, strlen(k->queue[0].cards), 0);
+    yyjson_val *c8 = yyjson_arr_get(yyjson_doc_get_root(cd), 2);
+    CHECK(yyjson_arr_size(yyjson_doc_get_root(cd)) == 3 && !strcmp(k->queue[0].text + yyjson_get_uint(yyjson_obj_get(c8, "body_at")), "8: fine too."));
+    yyjson_doc_free(cd);
+    yc_queue_unreport(k, 8);
+    CHECK(k->queue[0].reports == 2 && !strstr(k->queue[0].text, "Account of"));
+    yc_queue_unreport(k, 1);   /* (both of #1's: nothing is left to say) */
+    CHECK(!k->nqueue);
+
     /* merged by hand, however: found in the main branch */
     run_git(root, "git merge -q --no-ff -m merged ycode/one");
     yc_leads_stats before, now;

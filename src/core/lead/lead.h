@@ -65,6 +65,7 @@ typedef struct yc_work {
     char *head;                        /* the main branch's commit its work was last looked for in, NULL not looked for since it is back */
     bool plain;                        /* its project is no git repository: done in the folder itself, one at a time */
     int64_t until;                     /* its account's limit reached: its conversation goes on by itself then (Unix seconds), 0 not */
+    bool net;                          /* ... no: its connection was lost */
     double left;                       /* since when it has been left to the main conversation, or that was told so once more (yb_now; push.c); 0 it is not */
     char *command;                     /* its repository's setup, which the person has not agreed to: not started before */
 } yc_work;

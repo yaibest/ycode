@@ -1,4 +1,4 @@
-/* What the CLIs' login commands print (agent/login.c), read as text: agy's and Grok's have no JSON. Pure, over bytes with a
+/* What the CLIs' login commands print (agent/login.c), read as text: agy's and Grok's have no JSON. And what a turn's error is about. Pure, over bytes with a
  * length; tests/unit/test_isolate.c, tests/fuzz/fuzz_logintext.c. */
 #ifndef YC_LOGINTEXT_H
 #define YC_LOGINTEXT_H
@@ -25,5 +25,10 @@ char *yc_login_why(const char *text, size_t n);   /* why a command failed: its l
 /* a turn's error says its agent is not signed in (any more): the CLIs' own words, and a 401. Only for telling its owner: words of
  * another kind may be taken for it, a new wording not */
 bool yc_login_lost(const char *text, size_t n);
+
+/* ... says that the way to the model was cut, or its server had no room or broke down: nothing the agent did, and over by itself. In the CLIs' and
+ * their HTTP libraries' own words; one that is not known is taken for the agent's */
+bool yc_net_dropped(const char *text, size_t n);
+int yc_net_wait(int tries);   /* seconds until it is tried once more, so many having failed one after another; 0: no more (some five hours of it) */
 
 #endif

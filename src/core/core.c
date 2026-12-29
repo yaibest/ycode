@@ -530,9 +530,9 @@ void yc_queue_report_json(yc_thread *t, const char *text, const char *card) { qu
 void yc_queue_ask(yc_thread *t, const char *text, const yc_card *card) { chain_n.asks++; queue_card(t, text, card, true); }
 void yc_queue_now(yc_thread *t, const char *text, const yc_card *card) { queue_card(t, text, card, true); }
 
-/* J60: a card's JSON with base added to its body's place (merged after another message's text) */
-static char *card_rebase(const char *json, size_t base) {
-    if (!base) return yb_strdup(json);
+/* J60: a card's JSON with base added to its body's place (merged after another message's text); and where its own text is there, by which it is taken out
+ * again (yc_queue_unreport) */
+static char *card_rebase(const char *json, size_t base, size_t len) {
     yyjson_doc *d = yyjson_read(json, strlen(json), 0);
     yyjson_mut_doc *m = d ? yyjson_doc_mut_copy(d, NULL) : NULL;
     yyjson_doc_free(d);
@@ -540,9 +540,45 @@ static char *card_rebase(const char *json, size_t base) {
     if (!yyjson_mut_is_obj(o)) { yyjson_mut_doc_free(m); return yb_strdup(json); }
     yyjson_mut_val *at = yyjson_mut_obj_get(o, "body_at");
     if (at) yyjson_mut_set_uint(at, yyjson_mut_get_uint(at) + base);
+    yyjson_mut_obj_add_uint(m, o, "from_at", base);
+    yyjson_mut_obj_add_uint(m, o, "from_len", len);
     char *r = yyjson_mut_write(m, 0, NULL);
     yyjson_mut_doc_free(m);
     return r ? r : yb_strdup(json);
+}
+
+void yc_queue_unreport(yc_thread *t, int64_t work) {
+    bool any = false;
+    for (int i = 0; i < t->nqueue; i++) {
+        if (t->queue[i].reports <= 0 || !t->queue[i].cards) continue;
+        yyjson_doc *d = yyjson_read(t->queue[i].cards, strlen(t->queue[i].cards), 0);
+        yyjson_mut_doc *m = d ? yyjson_doc_mut_copy(d, NULL) : NULL;
+        yyjson_doc_free(d);
+        yyjson_mut_val *arr = m ? yyjson_mut_doc_get_root(m) : NULL, *c, *o;
+        for (size_t k = 0; k < yyjson_mut_arr_size(arr);) {
+            c = yyjson_mut_arr_get(arr, k);
+            const char *kind = yyjson_mut_get_str(yyjson_mut_obj_get(c, "kind"));
+            size_t at = (size_t)yyjson_mut_get_uint(yyjson_mut_obj_get(c, "from_at")), len = (size_t)yyjson_mut_get_uint(yyjson_mut_obj_get(c, "from_len")), all = strlen(t->queue[i].text);
+            if (!kind || strcmp(kind, YC_CARD_REPORT) || yyjson_mut_get_sint(yyjson_mut_obj_get(c, "work")) != work || !len || at > all || len > all - at) { k++; continue; }
+            const size_t gap = at + len < all ? 2 : 0, before = !gap && at >= 2 ? 2 : 0;   /* the empty line between two goes with it: after it, or before the last one */
+            memmove(t->queue[i].text + at - before, t->queue[i].text + at + len + gap, all - at - len - gap + 1);
+            yyjson_mut_arr_remove(arr, k);
+            size_t x, n;
+            yyjson_mut_arr_foreach(arr, x, n, o) {
+                static const char *const places[] = { "body_at", "from_at" };
+                for (int p = 0; p < 2; p++) {
+                    yyjson_mut_val *v = yyjson_mut_obj_get(o, places[p]);
+                    if (v && yyjson_mut_get_uint(v) > at) yyjson_mut_set_uint(v, yyjson_mut_get_uint(v) - len - gap);
+                }
+            }
+            t->queue[i].reports--;
+            any = true;
+        }
+        if (arr && any) { free(t->queue[i].cards); t->queue[i].cards = yyjson_mut_write(m, 0, NULL); }
+        yyjson_mut_doc_free(m);
+        if (!t->queue[i].reports) queue_drop(t, i--);
+    }
+    if (any) queue_emit(t);
 }
 
 void yc_chain_stats(unsigned *throttled, unsigned *asks, unsigned *answered, unsigned *cap_waits) {
@@ -562,7 +598,7 @@ static void queue_report(yc_thread *t, const char *text, const char *card, bool 
         free(t->queue[at].text);
         t->queue[at].text = m;
         t->queue[at].reports++;
-        char *c = card ? card_rebase(card, base) : NULL;
+        char *c = card ? card_rebase(card, base, strlen(text)) : NULL;
         if (c) {   /* appended to its cards: "[a,b]" + c -> "[a,b,c]" */
             const char *old = t->queue[at].cards;
             char *both = old && strlen(old) >= 2 ? yb_printf("%.*s%s%s]", (int)(strlen(old) - 1), old, strlen(old) > 2 ? "," : "", c) : yb_printf("[%s]", c);
@@ -572,7 +608,7 @@ static void queue_report(yc_thread *t, const char *text, const char *card, bool 
         }
         queue_emit(t);
     } else {
-        char *c = card ? yb_strdup(card) : NULL, *arr = c ? yb_printf("[%s]", c) : NULL;
+        char *c = card ? card_rebase(card, 0, strlen(text)) : NULL, *arr = c ? yb_printf("[%s]", c) : NULL;
         const int from = msg_from;   /* (whoever has the core say it now) */
         const char *const cards = msg_cards;
         msg_from = YC_FROM_AGENT;
@@ -1134,7 +1170,7 @@ static void cmd_message(yc_thread *t, const char *text, const char *files_json, 
 
 /* the error item's word on going on: called off or done */
 static void limit_done(yc_thread *t) {
-    yc_item *e = t->limit_item ? yc_item_get(t, t->limit_item) : NULL;
+    yc_item *e = t->limit_item ? yc_item_get(t, abs(t->limit_item)) : NULL;
     t->limit_until = 0;
     t->limit_item = 0;
     yc_save_resume(t);
@@ -1151,23 +1187,29 @@ static void check_limits(void) {
     if (margin < 0) { const char *m = getenv("YCODE_LIMIT_MARGIN"); margin = m ? atoll(m) : YC_LIMIT_MARGIN; }
     int64_t now = (int64_t)time(NULL);
     for (yc_thread *t = CORE.threads; t; t = t->next) {
-        if (!t->limit_until || now < t->limit_until + margin || turn_runs(t)) continue;
+        if (!t->limit_until || now < t->limit_until + (yc_limit_net(t) ? 0 : margin) || turn_runs(t)) continue;
         if (!t->loaded) {   /* nobody looked at it since the app started: the next time round, its items here; unreadable (the toast said so), it does not go on */
             if (t->load_failed) limit_done(t); else yc_thread_load(t);
             continue;
         }
-        const yc_item *e = yc_item_get(t, t->limit_item);
+        const yc_item *e = yc_item_get(t, abs(t->limit_item));
         int last_user = -1;
         bool output = false;
         for (int i = 0; i < t->nitems; i++) if (t->items[i].kind == IT_USER) last_user = i;
         for (int i = last_user + 1; i < t->nitems; i++) output |= t->items[i].kind == IT_TEXT || t->items[i].kind == IT_TOOL;
         bool latest = e && t->nitems && t->items[t->nitems - 1].seq <= e->seq + 1;   /* nothing after the error but a note */
         char *again = !output && last_user >= 0 ? yb_strdup(t->items[last_user].text.p) : NULL;
-        char *files = !output && last_user >= 0 ? yb_strdup(t->items[last_user].input) : NULL;
+        const yc_item *u = again ? &t->items[last_user] : NULL;
+        const bool carded = u && yc_item_carded(u);   /* (another conversation's, or ycode's: said again as that, not as the person's) */
+        char *files = u ? yb_strdup(u->input) : NULL;
+        prompt_is_report = u && u->title && !strcmp(u->title, "report");
+        msg_cards = carded ? files : NULL;
         limit_done(t);
         msg_from = t->turn_from;   /* (going on: the turn's own) */
         limit_reset = true;
-        if (latest) cmd_message(t, again ? again : "Continue where you left off.", files, false);
+        if (latest) cmd_message(t, again ? again : "Continue where you left off.", carded ? NULL : files, false);
+        prompt_is_report = false;
+        msg_cards = NULL;
         limit_reset = false;
         msg_from = YC_FROM_OWNER;
         free(again);
@@ -1217,6 +1259,7 @@ void yc_thread_theirs(yc_thread *t) {
 }
 
 void yc_limit_off(yc_thread *t) { if (t->limit_until) limit_done(t); }
+bool yc_limit_net(const yc_thread *t) { return t->limit_until && t->limit_item < 0; }
 
 static void cmd_mark(yc_thread *t, int what, int64_t value) {
     if (t->parent && what != YC_MARK_ARCHIVE) return;   /* a sub-agent's conversation is not in the list; archived, it is off its

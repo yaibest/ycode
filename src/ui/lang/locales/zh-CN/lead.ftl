@@ -84,6 +84,7 @@ lead-w-pause = 清单停着
 lead-w-now = 马上开始
 lead-w-tree = 在准备工作树
 lead-w-limit = 额度用完了，过后自己接着做
+lead-w-net = 网络断了，过一会儿自己接着做
 lead-w-work = 在做
 lead-w-fixing = 在改退回来的
 lead-w-judge-lead = 做完了，主会话在看

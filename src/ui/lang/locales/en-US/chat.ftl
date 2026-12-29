@@ -186,6 +186,7 @@ chat-steer-queued = Came too late for that turn: queued
 chat-unresponsive = The agent did not stop when asked.
 chat-force-stop = Stop it by force
 chat-limit-continue = Goes on by itself at { $time }, when the usage limit resets.
+chat-net-continue = The connection was lost. Goes on by itself at { $time }.
 chat-limit-cancel = Don't
 chat-quote = Quote in the message
 composer-stashed = { $n ->

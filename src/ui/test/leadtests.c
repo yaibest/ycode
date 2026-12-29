@@ -327,6 +327,42 @@ static bool left_test(ui_thread *t) {
     return true;
 }
 
+/* WORKLIST=net: the connection of the one that does an item is lost in the middle of it. It is not held up, nobody is woken for it: it is said what it waits
+ * for, it goes on by itself (YCODE_NET_WAIT) and comes back as any other. Shot worklist-net */
+#define CUT "One whose connection is lost"
+static bool net_test(ui_thread *t) {
+    static int phase, waited, line;
+    static int64_t project, th;
+    static double at;
+    ui_thread *w = th > 0 ? model_thread(th) : NULL;
+    yyjson_val *l = project ? list(project) : NULL, *wa = titled(l, CUT);
+    switch (phase) {
+    case 0:
+        if (!t) return true;
+        project = t->project;
+        set_work(project, yb_strdup("{\"add\":[{\"ref\":\"cut\",\"title\":\"" CUT "\",\"who\":\"mock-claude\",\"brief\":\"ycode ops: worklist-n.json [{\\\"run\\\":\\\"echo half > half.txt\\\"},{\\\"lost\\\":true}]\"}],\"start\":[\"cut\"]}"));
+        at = yb_now(); phase = 1; break;
+    case 1: {
+        th = num(wa, "thread");
+        if (th && M.selected != th) ui_select_thread(th);
+        const ui_item *last = w && w->nitems ? &w->items[w->nitems - 1] : NULL;
+        if (STILL_WAITING(!is(wa, YC_WORK_DOING, YC_FOR_APP, YC_WAIT_NET) || !last || last->kind != IT_ERROR, at, 30)) return true;
+        waited = is(wa, YC_WORK_DOING, YC_FOR_APP, YC_WAIT_NET);
+        line = last && last->input && strstr(last->input, "\"net\":true") != NULL;
+        selftest_shot("worklist-net");
+        at = yb_now(); phase = 2; break;
+    }
+    case 2:
+        if (selftest_shooting() || STILL_WAITING(!is(wa, YC_WORK_BACK, YC_FOR_PERSON, YC_WAIT_JUDGE) || !happened(project), at, 30)) return true;
+        fprintf(stderr, "selftest: worklist net waited=%d line=%d back=%d clean=%d\n", waited, line, is(wa, YC_WORK_BACK, YC_FOR_PERSON, YC_WAIT_JUDGE) && w && w->turns == 2,
+                !num(wa, "fails") && !num(wa, "backs") && !was(project, YC_WL_STUCK, YC_BY_APP, CUT));
+        if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+        phase = 3; break;
+    default: selftest_done("YCODE_SELFTEST_WORKLIST");
+    }
+    return true;
+}
+
 /* WORKLIST=hand: conversations of the person's handed over to the main one. One in a worktree of its own goes on there, is told that it is an item now, and
  * comes back. One in the project's folder is not taken while what its agent wrote is not committed, nor unasked while something else changed there that may
  * be its doing; then another takes over from it, in a worktree of its own, with what was said and done. Once more: they are items already. The main one is
@@ -654,7 +690,7 @@ static bool tools_test(ui_thread *t) {
     case 8: {
         const ui_item *last = report_to(k);
         if (STILL_WAITING(!is(wc, YC_WORK_BACK, YC_FOR_LEAD, YC_WAIT_JUDGE) || !last, at, 40)) return true;
-        goes_on = num(wc, "backs") == 1 && num(wc, "thread") == th && says(last, HAND);
+        goes_on = !num(wc, "backs") && num(wc, "thread") == th && says(last, HAND);
         ui_cmd(CMD_NEW_THREAD, project, 0, "mock-claude", "Beside it: make the box wider. ycode ops: lead-6.json [" KNOWS ",{\"tool\":\"set_work\",\"args\":{\"start\":[1]}},"
                "{\"tool\":\"set_work\",\"args\":{\"add\":[{\"title\":\"Wider\",\"said\":\"make the box wider\",\"done\":\"it is\"}]}}]", 0, 0);
         at = yb_now(); phase = 9; break;
@@ -1191,7 +1227,7 @@ bool selftest_lead(void) {
     ui_thread *t = model_thread(M.selected);
     if (getenv("YCODE_SELFTEST_LEADREAL")) return real_test(t);
     const char *how = getenv("YCODE_SELFTEST_WORKLIST");
-    if (how) return !strcmp(how, "tools") ? tools_test(t) : !strcmp(how, "hand") ? hand_test(t) : !strcmp(how, "left") || !strcmp(how, "after") ? left_test(t) : list_test(t);
+    if (how) return !strcmp(how, "tools") ? tools_test(t) : !strcmp(how, "hand") ? hand_test(t) : !strcmp(how, "net") ? net_test(t) : !strcmp(how, "left") || !strcmp(how, "after") ? left_test(t) : list_test(t);
     if (getenv("YCODE_SELFTEST_WORKSAID")) return said_test(t);
     if (getenv("YCODE_SELFTEST_LEADSWAP")) return swap_test(t);
     return false;

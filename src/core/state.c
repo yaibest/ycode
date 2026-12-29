@@ -3,6 +3,7 @@
  * agent does through the yc_ev_* functions; they never touch items directly. */
 #include "core/core_internal.h"
 #include "core/agent/errand.h"
+#include "core/agent/logintext.h"
 #include "core/usage/usage.h"
 #include "present/toolrow.h"
 #include "tool/tooldetail.h"
@@ -1879,15 +1880,21 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     t->turn_started_ms = 0;
     t->ended_at = yb_now();   /* J58: reports that come soon after wait a little (core.c queue_report) */
     yc_emit_summary(t);
-    if (!error) t->limit_until = 0;   /* a limit said but the turn went well: nothing to go on with */
+    if (!error) t->limit_until = t->net_tries = 0;   /* a limit said but the turn went well: nothing to go on with */
+    bool net = false;
+    if (error && !t->limit_until && yc_lead_carries(t) && yc_net_dropped(error, strlen(error))) {   /* plan 30: nobody sits before it, and it is nobody's fault */
+        const char *e = getenv("YCODE_NET_WAIT");   /* (tests) */
+        const int secs = yc_net_wait(t->net_tries);
+        if (secs) { t->net_tries++; net = true; t->limit_until = (int64_t)time(NULL) + (e && *e ? atoi(e) : secs); }
+    }
     if (error) {
         yc_add_note(t, IT_ERROR, error);
         if (t->limit_until) {   /* a usage limit: the error says when it goes on (msg.h YC_LIMIT_MARGIN) */
             yc_item *e = &t->items[t->nitems - 1];
-            char *in = yb_printf("{\"continue_at\":%lld}", (long long)t->limit_until);
+            char *in = yb_printf("{\"continue_at\":%lld%s}", (long long)t->limit_until, net ? ",\"net\":true" : "");
             yb_replace(&e->input, in);
             free(in);
-            t->limit_item = e->seq;
+            t->limit_item = net ? -e->seq : e->seq;
             yc_item_emit(t, e);
             yc_item_save(t, e);
         }
