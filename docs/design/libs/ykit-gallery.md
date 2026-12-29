@@ -1,6 +1,6 @@
 # YKit 的 gallery
 
-2026-12-21 定（只记设计，还没做） · 上级设计：[共享库](libs.md)（LB3 YKit、LB8 每个库都要带的） · 代码将放在 `yaibest/ykit` 的 `examples/`、`tests/`、`tools/`
+2026-12-21 定，12-22 做完（五步都做了） · 上级设计：[共享库](libs.md)（LB3 YKit、LB8 每个库都要带的） · 代码在 `yaibest/ykit` 的 `examples/`、`tests/`、`tools/`
 
 YKit 有了 gallery，就能在它自己的仓库里看到、截图、fuzz 每一个部件，不必再跑整个 ycode。这份设计讲做成什么样、和 ycode 的测试怎么分工；分几步做在末尾的“步骤”一节。
 

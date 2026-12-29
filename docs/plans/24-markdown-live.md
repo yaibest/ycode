@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[Markdown 所见即所得编辑](../design/editor/markdown-live.md)（ML1–ML9）
 
-**状态**：2026-12-23 步骤 0–5 做完，在分支 `ycode/markdown-live`，没有合并、没有推送。还差要人试的两项：用拼音写一段（macOS），Windows 的输入法。实现说明在 [`docs/editor.md`](../editor.md)。
+**状态**：2026-12-23 步骤 0–5 做完，同日合进 master 并推送。macOS 的拼音用户试过；还差 Windows 的输入法没试。实现说明在 [`docs/editor.md`](../editor.md)。
 
 按键到出帧（Release，每帧在文件中间打一个字，机器同时有别的负载）：
 

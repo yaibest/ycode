@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[角色](../design/roles/roles.md)、[调度和派出的会话](../design/roles/dispatch.md)、[技能](../design/roles/skills.md)、[MCP](../design/roles/mcp.md)、[CLI 接口核对](../design/roles/basis.md)
 
-**状态**：要做，排在第 7 批之后（2026-12-01 定，取消 11-30 的“先不实现”）。照下面的顺序开工。
+**状态**：大部分做完（2026-12-01、12-02），没做的写在下面各步的括号里，实现说明在 [`docs/roles.md`](../roles.md)。第 7 步（bot 和角色合一）12-23 被[第 21 批](21-bot-assistant.md)取代。
 
 **已定（用户，11-30）**：
 

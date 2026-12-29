@@ -2,7 +2,7 @@
 
 设计在 [`design/remote/`](design/remote/remote.md)（[传输](design/remote/transport.md)、[平台](design/remote/platform.md)），计划是[第 9 批](plans/09-remote.md)。这里写做成了什么样、和设计不同的地方、怎么测。
 
-**进度（2026-12-16）**：第 0 步做完；第 1 步（SSH）的主线做完：bridge、`link_ssh`、窗口内切换环境、askpass、同一次 ssh 会话里装主机的构建、远程时添加项目、同时答审批。第 2 步做完：libnpf 0.9.28 vendored（本仓库的补丁 0001–0004）、主机的辅助进程、窗口的直连 link 和连接对话框的“直连”、紧凑帧、zstd、四条通道和跨通道的顺序、远程终端的信用、上传走大块通道。第 3 步做完主线：平台（`ycode-platform`，Go，https://github.com/yaibest/ycode-platform ）、主机在平台上注册和登录账号、认领码和浏览器登录、分享码和二维码、设备经配对链接连上、设备表、设置页（“本机作为主机”和“连接的环境”两个标签）。第 4 步在平台那边做了套餐和额度、中转服务器（按套餐、地区，主机测量、账号选择）、一键安装向导、公开仓库和发版；打洞和 UDP 信令还没做。在真实网络里跑过：香港的平台和中转（ycc.yai.best）、Windows 做主机（102windev）。没做的列在末尾。
+**进度（2026-12-29）**：第 0 步做完；第 1 步（SSH）的主线做完：bridge、`link_ssh`、窗口内切换环境、askpass、同一次 ssh 会话里装主机的构建、远程时添加项目、同时答审批。第 2 步做完：libnpf 0.9.28 vendored（本仓库的补丁 0001–0004）、主机的辅助进程、窗口的直连 link 和连接对话框的“直连”、紧凑帧、zstd、四条通道和跨通道的顺序、远程终端的信用、上传走大块通道。第 3 步做完主线：平台（`ycode-platform`，Go，https://github.com/yaibest/ycode-platform ）、主机在平台上注册和登录账号、认领码和浏览器登录、分享码和二维码、设备经配对链接连上、设备表、设置页（“本机作为主机”和“连接的环境”两个标签）。第 4 步在平台那边做了套餐和额度、中转服务器（按套餐、地区，主机测量、账号选择）、一键安装向导、公开仓库和发版；NAT 探测和打洞单独成了[第 16 批](plans/16-punch.md)，也做完了（平台 `v0.1.3` 起，2026-12-18）：能打洞就直连，打不通才走中转。UDP 信令、多个信令服务器还没做。远程桌面（第 19 批）做完，见下面那一节。在真实网络里跑过：香港的平台和中转（ycc.yai.best）、Windows 做主机（102windev）。没做的列在末尾。
 
 **怎么用**（三种连法，都在命令面板的“连接到远程…”里）：
 
@@ -140,7 +140,7 @@
 
 ## 第 3 步：平台
 
-- **平台**：`ycode-platform`（Go，Apache-2.0，https://github.com/yaibest/ycode-platform ，公开；本地检出在本仓库旁边的 `../ycode-platform`）。WSS 里的 Noise XK、型号凭证注册（9 位编号）、签名的服务器列表、呼叫和握手转发、UDP 中转和 WS 中转、账号和网页、控制台、分享码、套餐和额度、中转服务器。没做：UDP 信令、打洞、多个信令服务器。和 ycode 的约定在它的 `CONTRACT.md`；它的 e2e 用真的 libnpf。自建：`ycode-platform serve --data DIR --public HOST`，`config [--link]` 导出平台配置。
+- **平台**：`ycode-platform`（Go，Apache-2.0，https://github.com/yaibest/ycode-platform ，公开；本地检出在本仓库旁边的 `../ycode-platform`）。WSS 里的 Noise XK、型号凭证注册（9 位编号）、签名的服务器列表、呼叫和握手转发、UDP 中转和 WS 中转、账号和网页、控制台、分享码、套餐和额度、中转服务器、NAT 探测和打洞（第 16 批）。没做：UDP 信令、多个信令服务器。和 ycode 的约定在它的 `CONTRACT.md`；它的 e2e 用真的 libnpf。自建：`ycode-platform serve --data DIR --public HOST`，`config [--link]` 导出平台配置。
 - **平台配置**（`proto/platform.c`，`fuzz_platform`）：JSON 或 `ycode://platform/<base64url>`；id = 第一把根公钥的 SHA-256 前 16 位十六进制。主机存 `remote/platform.json`，设备（窗口这边的本机 core）存 `remote/platforms/<id>.json`（最多 8 个），经 `EV_ENVS` 的 s2 整份给窗口（libnpf 要根公钥和列表；UI 不读盘）。
 - **主机**：`ycode remote platform import <文件|链接>`（辅助进程重启）、`login <账号> <口令>`、`claim <认领码>`、`pair [--uses N] [--hours H] [--label T]`、`password <口令>`。辅助进程有平台时是 `NPF_ROLE_NODE`：型号凭证、`no_hosted_trust = 1`、`machine_peers = 1`、`remote_admin = off`，同时仍监听直连。账号做所有者要 libnpf 的 `by_login`（一个只设这一位的模块，`npf_register_module`：内部接口，CONTRACT.md 第 2 节）；没有所有者时分享码会被平台拒绝。辅助进程和外面说话用文件：状态写 `remote/host-status.json`（编号、在线、所有者、错误；core 每 2 s 在 IO 车道读一次，进 `RK_REMOTE`），请求放 `remote/requests/<id>.req`（分享码、配对口令），回答在 `.out`；账号在 `remote/host-account.json`，平台回答后（收下或拒绝）删掉：拒绝的不再每秒重发，错误（平台的错误键和说明）进状态，有了所有者时清掉。
 - **换了平台时重新注册**（2026-12-17）：节点在平台上的身份（编号、凭证）在 `remote/host-node`，它只属于那个平台。原来换平台（导入另一个平台、平台换了密钥重装）后还用旧身份，新平台一直回 `unauthenticated`，主机再也上不了线（102windev 在 ycc.yai.best 重装后就是这样）。现在文件夹里记着它的平台 id（`platform-id`）；辅助进程启动时对不上，就把旧文件夹改名为 `host-node.<旧 id>.old`（不删：换回去时可以手动放回）再起，在新平台上重新注册。没有这个标记的旧文件夹当作现在这个平台的。测试：`tests/run.sh` 平台组的 “another platform imported”。
@@ -328,7 +328,7 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 本仓库里第 0–3 步和第 5 步的显示缓存都做完了，“远程时行为不同的”表除大文件外全部做完。剩下的：
 
 - **要真机或别的系统**：两台机器在局域网里用直连模式连上、跑一轮、断网恢复；从 Mac 连一台 Linux 跑一轮真实 agent、开终端、看 diff、拔网线再插回；Windows 当客户端（`ssh.exe`、askpass 要 `.exe`）。都没跑过（限速转发器下的数字见 `docs/testing.md` 的 REMOTEBENCH）。
-- **第 4 步，在平台仓库里**：做了套餐和额度（Free 档 128 kbit/s，头 15 s 不限、之后 10 s 内降下来）、中转服务器（按套餐和地区、主机测量、账号选择）、真实部署（ycc.yai.best）、公开仓库和发版。还没做：NAT 探测和打洞（`probe`、`punch_start` / `punch_result` / `punch_update` / `punch_info`、`nat_check`、`pub_proof`）、UDP 信令、多个信令服务器。完成标准是真实 NAT 下直连比例和打洞耗时的实测，本机环回测不出来。现在平台上的会话都走中转（UDP 或 WS）。
+- **第 4 步，在平台仓库里**：做了套餐和额度（Free 档 128 kbit/s，头 15 s 不限、之后 10 s 内降下来）、中转服务器（按套餐和地区、主机测量、账号选择）、真实部署（ycc.yai.best）、公开仓库和发版；NAT 探测和打洞在[第 16 批](plans/16-punch.md)做完。还没做：UDP 信令、多个信令服务器。打洞还差一项实测：在正式平台上跑一天，把直连比例和从接通到直连的 P50 / P95（控制台的“打洞”页）写进这里。2026-12-18 从测试平台的 134 条呼叫记录算过一次：24 小时内打洞的 91 次里 67 次直连（74%），占全部接通的 54%。
 - **第 5 步按实测决定**：预取通道、前缀增量、预置字典。要先有“流式文字为主”的会话字节数作开和关的对比，没有收益的不做。
 - **计划里放在“之后”的**：64 MB 以上的文件按 1 MB 一块的只读 range 资源（要给文本库加按需取块的模式；现在提示“暂时还不能打开”）；设置页的设备名单还没显示 libnpf 的配对行本身。
 

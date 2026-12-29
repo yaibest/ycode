@@ -1,6 +1,8 @@
 # 共享库：ybase、YKit、YAgent
 
-2026-12-20 定（只记设计，还没做） · 计划：[第 18 批](../../plans/18-libs.md) · 调研和实测：`research/ycode-库拆分工程设计.html`
+2026-12-20 定，12-21 做完（第 0–6 步，经过在计划里） · 计划：[第 18 批](../../plans/18-libs.md) · 调研和实测：`research/ycode-库拆分工程设计.html`
+
+三个库都已经拆出来，ycode 以 submodule 引用（`third_party/ybase`、`ykit`、`yagent`），现在各有什么见 [`docs/structure.md`](../../structure.md)。之后[第 19 批](../../plans/19-desktop.md)又加了第四个共用的库 `libyremote`（远程桌面的引擎和控制页，从 YRemote 拆出），它不在这份设计里，只在下面的依赖图里补上了。下文写的“现在”都是 12-20 动手之前的样子。
 
 ycode 和 YRemote（`../yremote`）用的是同一套底层和界面部件，以后的应用也一样。这份设计把能共用的代码拆成三个自有的库，供各个应用以 submodule 引入。它只回答“拆成什么样、为什么”；先后和完成标准在计划里。
 
@@ -14,7 +16,7 @@ ycode 和 YRemote（`../yremote`）用的是同一套底层和界面部件，以
 | 名字 | YKit：仓库 `cui-kit` 改名为 `ykit`，target `cuikit` 改为 `ykit`，头文件目录 `cuikit/` 改为 `ykit/` |
 | 语言和许可证 | 三个库都是纯 C99、Apache-2.0，和 ycode 的规则一样；平台代码只在系统要求时用 Objective-C |
 
-## 现状（12-20 实测）
+## 拆之前的状况（12-20 实测，当时的，不再更新）
 
 - **两个应用钉的版本已经漂开**：CUI 是 ycode `e2fcd01`、YRemote `7d1767b`；libnpf 是 ycode `78de12c`、YRemote `bf7948f`，两边都从 fork 的 `ycode` 分支取。只有 cui-kit 一致（`77b8ce7`）。
 - **YRemote 重复实现了底层**：`base/util`、`sha256`（内容和 ycode 的不同）、`os/{proc,fs,http,wake,clipboard,ipc,svc,time,font}`。
@@ -41,9 +43,20 @@ ycode 和 YRemote（`../yremote`）用的是同一套底层和界面部件，以
                  └──────────────┬───────────────┘
                                 ▼
                  libuv yyjson sqlite zstd …（应用提供）
+
+libyremote（远程桌面，12-22 起）在应用和上面这几个库之间：
+
+  应用 ──► yremote_ui（控制页）───► YKit、CUI
+                 │
+                 ▼
+  应用 ──► yremote_core（引擎）───► libnpf、ybase
+                 │
+                 ▼
+           libuv yyjson monocypher（应用提供）
 ```
 
 - YKit 依赖 CUI 和 ybase；YAgent 只依赖 ybase；两者互不依赖。
+- libyremote 不依赖 YAgent，也没有别的库依赖它。ycode 只有 macOS 和 Windows 上的 `ycode` 链接它，`ycoded` 和 Linux 的构建不带。
 - 无界面进程（`ycode --core`、`ycoded`、YRemote 的 service 和 host）只链 ybase，需要时再加 YAgent，从不链 CUI。
 
 ## ybase（LB2）

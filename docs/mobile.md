@@ -164,7 +164,7 @@ adb push /tmp/cc-android /data/local/tmp/cc && adb shell /data/local/tmp/cc 10.0
 
 主机照 `tests/run.sh` 第 29 组：临时数据目录带 mock agent，`ycode remote enable --port <端口> --host 127.0.0.1`，加一个项目，`ycode remote key` 取密钥。
 
-CI 还没加这两个目标（要 macOS 上的 Xcode 和 NDK），记在“还没做”里。
+CI 里 Android 的 12-18 加了（`android.yml`）；iOS 的还没加，记在“还没做”里。
 
 ## 第 4 步：C 库补齐第一版（2026-12-17）
 
