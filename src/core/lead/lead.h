@@ -22,7 +22,8 @@
 #define YC_WORK_AFTER 16               /* others one waits for; refused */
 #define YC_WORK_TOUCHES 40             /* folders and files it names; refused */
 #define YC_WORK_CHANGES 20             /* changes in one set_work; refused */
-#define YC_WORK_BACKS 2                /* times one is returned; a third is refused */
+#define YC_WORK_BACKS 2                /* times one is returned to the same conversation; once more: another one takes it over ... */
+#define YC_WORK_BACKS_MOST 5           /* ... and is told so often too: then it is the person's to say */
 #define YC_WORK_FAILS 3                /* times one was held up: after them it is started again only when the person says so */
 #define YC_WORK_PILE 3                 /* this many to judge: none is started */
 
@@ -61,6 +62,7 @@ typedef struct yc_work {
     unsigned job;                      /* what is being looked at for it, on the pool, before it goes on (push.c); 0 nothing. An answer of an older one is dropped */
     unsigned untold;                   /* YC_WH_*: changed since its conversation was told what it is to do */
     int told;                          /* of said: those it was told */
+    int again;                         /* it was finished, and the person has more to say of it (YC_WE_MORE): its conversation is not told so yet. 1; 2: it was in the main branch */
     int64_t counted;                   /* of tokens: those its record has */
     char *head;                        /* the main branch's commit its work was last looked for in, NULL not looked for since it is back */
     bool plain;                        /* its project is no git repository: done in the folder itself, one at a time */
@@ -89,6 +91,8 @@ typedef struct yc_lead {
 } yc_lead;
 
 yc_work *yc_lead_work(const yc_lead *l, int64_t id);   /* NULL: none such among the unfinished */
+
+int64_t yc_work_number(yyjson_val *v);                 /* an item's number as agents write it: 12, "12", "#12"; 0 none (workargs.c) */
 
 /* ---- said.c, pure ---- */
 /* s as it is compared: no white space, punctuation or symbols, letters small, full width forms plain. *chars: how many
@@ -136,6 +140,7 @@ typedef struct {
     int64_t in_thread;
     int in_seq;
     const char *why, *what, *undo;     /* JUDGE: why is what is wrong, or (pass) what to keep in mind; DROP: why; DECIDED: all three */
+    bool another;                      /* JUDGE: returned once too often: another conversation takes it over */
 } yc_change;
 
 typedef struct {
@@ -182,6 +187,7 @@ enum {                                 /* what happens to an item */
                                         * to judge it. Once: not one that was back like that, or was told so since it was last back */
     YC_WE_NUDGE,                       /* it is the main conversation's to decide, and that has long been at rest and said nothing of it: it is told once more */
     YC_WE_SILENT,                      /* ... nor did it then, or it reads nothing: the person's to decide. Both until it stands otherwise: then it is asked anew */
+    YC_WE_MORE,                        /* the person has more to say of one that is finished, merged or not: whoever did it goes on with it; that one gone: another does */
     YC_WE_WAIT,                        /* handed over, and the person had told it to wait: it does not begin until they say so (READY; a word of theirs to it, by which it judges itself) */
     YC_WES
 };
@@ -247,6 +253,7 @@ typedef struct {
     const char *told;                  /* ... what was said and done in it (yc_handoff_told); NULL it is not known */
     const char *left;                  /* ... what is not committed there, and so not here, a path a line; NULL nothing it may have had a part in */
     int nleft;                         /* how many of them in all */
+    const char *wrong;                 /* what was still wrong when it was returned once too often, and this one takes it over; NULL not that */
 } yc_order;
 char *yc_work_order(const yc_work *w, const yc_order *o);   /* the message its conversation starts with */
 /* for the system prompt of a conversation begun for it: which language the person reads, by their words. NULL those do not say (its order asks for "the
@@ -274,6 +281,7 @@ typedef struct {
     bool hooks;                        /* ycode committed it, and the repository's hooks did not look at that */
     int files;                         /* files changed in all, where w->files has not all of them; 0: it has */
     const char *change;                /* what would be merged (yc_work_change), NULL not known, or none */
+    const char *ran;                   /* yc_work_ran's, NULL nothing is known of it */
 } yc_back;
 /* to the main conversation, one that is back or stuck; where the account is in it: *at, *len (what is there of it) */
 char *yc_work_back(const yc_work *w, const yc_back *b, size_t *at, size_t *len);

@@ -255,6 +255,7 @@ lead-l-automatic = 从这里起自动
 lead-l-urged = 它没有提交，叫它提交
 lead-l-nudged = 又问了主会话一次
 lead-l-silent = 主会话没有表态，归你看
+lead-l-more = 做完又接着说
 lead-l-held = 它等着，你让它等的
 lead-l-pause = 你停下了清单
 lead-l-goes = 清单接着做

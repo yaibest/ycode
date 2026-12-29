@@ -49,6 +49,7 @@ int yc_lead_waiting(int64_t project, int64_t *keeper);   /* how many of its proj
 /* what changed is written, with what happened, and told to the clients; those that are over are freed: no pointer to one stands after it.
  * Not between yc_store_begin and yc_store_commit */
 void yc_lead_save(yc_lead *l);
+yc_work *yc_lead_bring_back(yc_lead *l, int64_t id);   /* one that is merged, among the others again for what is said of it now (YC_WE_MORE); the next save puts it away when it did not go on. NULL: none such, no room */
 void yc_leads_project_gone(int64_t project);    /* it leaves the list of projects: its list with it (its rows go or stay as the project's do) */
 void yc_lead_tell_again(int64_t project);       /* EV_LEAD though nothing changed: the project is a new one to the clients */
 char *yc_res_lead_now(yc_rkey key, size_t *n, char **err);   /* RK_LEAD */

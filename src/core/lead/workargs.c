@@ -57,7 +57,7 @@ static bool text(reader *r, yyjson_val *o, const char *key, size_t most, const c
     return true;
 }
 
-static int64_t number(yyjson_val *v) {   /* 12, "12", "#12"; 0 none */
+int64_t yc_work_number(yyjson_val *v) {
     if (yyjson_is_int(v)) { int64_t n = yyjson_get_sint(v); return n > 0 ? n : 0; }
     const char *s = yyjson_get_str(v);
     if (!s) return 0;
@@ -76,7 +76,7 @@ static yc_work *named(reader *r, int64_t id, yyjson_val *given) {
     if (w) return w;
     int s = r->ask->over(r->ask->u, id);
     wrong(r, yb_printf(s < 0 ? "there is no #%lld in this list" : s == YC_WORK_DROPPED ? "#%lld was dropped: add a new item if it is wanted after all"
-                       : "#%lld is finished and merged: what should be different is a new item", (long long)id));
+                       : "#%lld is finished and merged: when the person says more about it, change it with their words (said) and it goes on; something else is a new item", (long long)id));
     return NULL;
 }
 
@@ -97,7 +97,7 @@ static void read_after(reader *r, yyjson_val *o, yc_change *c) {
         int64_t id = 0;
         const char *s = yyjson_get_str(x);
         for (int k = 0; s && k < r->nref && !id; k++) if (r->ref[k] && !strcmp(r->ref[k], s)) id = -1 - k;
-        if (!id) id = number(x);
+        if (!id) id = yc_work_number(x);
         if (!id) { wrong(r, yb_printf("after: \"%.*s\" is neither an item's number nor the ref of one added here", s ? (int)yb_utf8_cut(s, strlen(s), 60) : 1, s ? s : "?")); continue; }
         if (id > 0 && !yc_lead_work(r->ask->lead, id)) {
             int st = r->ask->over(r->ask->u, id);
@@ -197,8 +197,14 @@ static void read_change(reader *r, yyjson_val *o, int64_t id) {
     if (!w) return;
     yc_change *c = more(r, YC_WC_CHANGE, id);
     only(r, o, "id " ITEM_KEYS " place");
-    if (w->state == YC_WORK_DONE) { wrong(r, yb_strdup("it is finished: what should be different is a new item")); return; }
     read_item(r, o, c, w);
+    if (w->state == YC_WORK_DONE || w->state == YC_WORK_MERGED) {   /* the person has more to say of it: whoever did it goes on with that */
+        if (!c->found) wrong(r, yb_strdup("it is finished: it goes on when the person says more about it (said, their words); something else is a new item"));
+        else if (w->flags & YC_WORKF_TAKEN) wrong(r, yb_strdup("the person took its conversation over: it is theirs until they give it back"));
+        if (w->nsaid == YC_WORK_SAIDS) wrong(r, yb_strdup("it has as many of the person's words as it may: what they want besides is a new item"));
+        if (c->has & (YC_WH_AFTER | YC_WH_WHO | YC_WH_LATER)) wrong(r, yb_strdup("it is finished: after, who and later are for one that has not begun"));
+        return;
+    }
     const bool waiting = w->state == YC_WORK_IDEA || w->state == YC_WORK_QUEUED, halted = w->state == YC_WORK_DOING && (w->flags & YC_WORKF_HALT);
     if ((c->has & YC_WH_AFTER) && !waiting && w->state != YC_WORK_STUCK) wrong(r, yb_strdup("after: it has been started, it waits for no other"));
     if ((c->has & YC_WH_WHO) && !waiting) {   /* (another conversation takes it over: yc_changes_do) */
@@ -209,7 +215,7 @@ static void read_change(reader *r, yyjson_val *o, int64_t id) {
     }
     yyjson_val *place = yyjson_obj_get(o, "place");
     if (place && !yyjson_is_null(place)) {
-        int64_t p = number(place);
+        int64_t p = yc_work_number(place);
         if (!p) wrong(r, yb_strdup("place is a number: 1 is next"));
         else if (w->state != YC_WORK_QUEUED && w->state != YC_WORK_IDEA) wrong(r, yb_strdup("it has been started: it has no place in what comes next"));
         else { c->has |= YC_WH_PLACE; c->place = p > YC_WORKS_MAX ? YC_WORKS_MAX : (int)p; }
@@ -242,14 +248,15 @@ static void read_judge(reader *r, yyjson_val *o, int64_t id) {
         return;
     }
     if (!bad) wrong(r, yb_strdup("say in wrong what is wrong, all of it"));
+    c->another = !r->ask->person && !loose && w->state == YC_WORK_BACK && w->thread && (w->backs + 1) % (YC_WORK_BACKS + 1) == 0;   /* (the person says it to whom they like) */
     if (!w->thread) wrong(r, yb_strdup("its conversation is gone: what is wrong goes into its brief (change), and start gives it to another"));
     else if (r->ask->person) return;   /* (as often as they like) */
     else if (w->state == YC_WORK_STUCK) {   /* (it was not wrong, so that is not counted; but told so often, telling it does not help) */
         if (w->fails >= YC_WORK_FAILS && !spoke(r)) wrong(r, yb_printf("it was held up %d times: ask the person", w->fails));
     }
     else if (w->backs >= YC_WORK_BACKS && loose) wrong(r, yb_printf("it was returned %d times already, and still nothing of it is committed: ask the person", w->backs));
-    else if (w->backs >= YC_WORK_BACKS)
-        wrong(r, yb_printf("it was returned %d times already. If what the person asked for is there, pass it, and put the rest in watch; if it is not, ask the person", w->backs));
+    else if (w->backs >= YC_WORK_BACKS_MOST)
+        wrong(r, yb_printf("it was returned %d times already, and two conversations did it. If what the person asked for is there, pass it, and put the rest in watch; if it is not, ask the person", w->backs));
 }
 
 static void read_drop(reader *r, yyjson_val *o, int64_t id) {
@@ -267,7 +274,7 @@ static void read_drop(reader *r, yyjson_val *o, int64_t id) {
 
 static void read_decided(reader *r, yyjson_val *o) {
     yyjson_val *given = yyjson_obj_get(o, "id");
-    int64_t id = given && !yyjson_is_null(given) ? number(given) : 0;
+    int64_t id = given && !yyjson_is_null(given) ? yc_work_number(given) : 0;
     if (given && !yyjson_is_null(given) && !id) { wrong(r, yb_strdup("id is an item's number")); return; }
     if (id && !yc_lead_work(r->ask->lead, id) && r->ask->over(r->ask->u, id) < 0) { wrong(r, yb_printf("there is no #%lld in this list", (long long)id)); return; }
     yc_change *c = more(r, YC_WC_DECIDED, id);
@@ -295,7 +302,7 @@ static void read_start(reader *r, yyjson_val *x) {
     int64_t id = 0;
     const char *s = yyjson_get_str(x);
     for (int k = 0; s && k < r->nref && !id; k++) if (r->ref[k] && !strcmp(r->ref[k], s)) id = -1 - k;
-    if (!id) id = number(x);
+    if (!id) id = yc_work_number(x);
     if (id > 0) yb_snprintf(r->at, sizeof r->at, "start #%lld", (long long)id);
     if (id && change_of(r->out, YC_WC_START, id)) return;   /* (twice: once) */
     bool idea = false, again = false;   /* again: it was held up, the person stopped it, or it is back and its conversation is gone */
@@ -399,7 +406,7 @@ bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out
             if (!yyjson_is_obj(x)) { wrong(r, yb_strdup("it is an object")); continue; }
             if (kind == YC_WC_ADD) { read_add(r, x); continue; }
             if (kind == YC_WC_DECIDED) { read_decided(r, x); continue; }
-            const int64_t id = number(yyjson_obj_get(x, "id"));
+            const int64_t id = yc_work_number(yyjson_obj_get(x, "id"));
             if (id) yb_snprintf(r->at, sizeof r->at, "%s #%lld", lists[k].key, (long long)id);
             if (id && (change_of(out, YC_WC_CHANGE, id) || change_of(out, YC_WC_JUDGE, id) || change_of(out, YC_WC_DROP, id) || (kind == YC_WC_DROP && change_of(out, YC_WC_START, id)))) {
                 wrong(r, yb_strdup("this call says something about it already: one thing for each item"));

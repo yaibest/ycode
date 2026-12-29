@@ -100,8 +100,10 @@ char *yc_lead_delta(yc_thread *t) {
 /* Its part, told once and far above, does not hold with the least of the models: asked for two changes in so many words, Claude's haiku at low effort made them itself in 6 of 6
  * conversations, and kept to the list in all 29 that had this line right before the words (2026-12-27). A longer one, or one that speaks of "now", held less often. Since
  * 2026-12-28 it says that one word changed is an item too (asked for one, haiku kept to the list in 2 of 12 without these words, in 18 of 20 with them) and that a mere mention
- * is none: with the first alone, Codex's luna noted a passing remark as work in 3 of 20, and a list begins what is on it by itself; with both in none of 12 */
-static const char REMINDER[] = "[From ycode: you keep the list of work: what the person asks here to have done goes on it (set_work), one word changed in a file too, and what they only ask or mention does not: those who do the items change the files.]\n\n";
+ * is none: with the first alone, Codex's luna noted a passing remark as work in 3 of 20, and a list begins what is on it by itself; with both in none of 12.
+ * Tried without it again on 2026-12-29, with the shorter part: Opus did as well (51 of 51), haiku made the change itself in 10 of 12, and in none of 12 with it. That more
+ * about a finished item goes to that item: haiku did so in 4 of 6 with these words, in 1 of 6 without */
+static const char REMINDER[] = "[From ycode: you keep the list of work: what the person asks here to have done goes on it (set_work: more about something done before goes to that item, by change), one word changed in a file too, and what they only ask or mention does not: those who do the items change the files.]\n\n";
 
 const char *yc_lead_reminder(const yc_thread *t) { return t->keeps && yc_lead_keeps(t) ? REMINDER : NULL; }
 

@@ -276,6 +276,10 @@ fresh
 run "the list of work: another folder's first run"
 lists "the core gone in the middle of an item" "selftest: worklist left=1" YCODE_SELFTEST_WORKLIST=left
 lists "gone on with by the next core" "selftest: worklist again on=1 back=1 over=1" YCODE_SELFTEST_WORKLIST=after
+# done and merged, and more is said of it, in the list and in its conversation: the same one goes on, and what comes back is what it changed since
+fresh
+run "the list of work: more is said, the folder's first run"
+lists "more is said of one that is merged" "selftest: worklist more merged=2 again=1 own=1 direct=1 one=1" YCODE_SELFTEST_WORKLIST=more
 # its connection lost in the middle of it: said so, gone on with by itself; not held up, nobody woken. Shot worklist-net
 fresh
 run "the list of work: a lost connection, the folder's first run"

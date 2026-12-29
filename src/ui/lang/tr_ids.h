@@ -2143,6 +2143,7 @@ enum {
     TR_lead_l_later,
     TR_lead_l_looked,
     TR_lead_l_merged,
+    TR_lead_l_more,
     TR_lead_l_nudged,
     TR_lead_l_passed,
     TR_lead_l_passed_you,

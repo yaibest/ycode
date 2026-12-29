@@ -650,7 +650,7 @@ enum { YC_WL_ADDED = 1 /* n: YC_WORK_SAID ... */, YC_WL_YES /* an agent's idea a
        YC_WL_HANDED /* n: the conversation handed over */, YC_WL_URGED /* n: tokens it took; nothing of it was committed, and it was told to */,
        YC_WL_NUDGED, YC_WL_SILENT /* the main conversation said nothing of it: told once more; the person's to decide */,
        YC_WL_HELD /* handed over, and its conversation says that they had told it to wait: text what for; n tokens it took */,
-       YC_WL_PAUSE /* the list itself: n YC_LEAD_GOES ... */, YC_WLS };
+       YC_WL_PAUSE /* the list itself: n YC_LEAD_GOES ... */, YC_WL_MORE /* it was finished, and the person had more to say of it: it goes on */, YC_WLS };
 #define yc_wl_shown(kind) ((kind) != YC_WL_TURN && (kind) != YC_WL_WAITED)
 #define yc_wl_spent(kind) ((kind) == YC_WL_BACK || (kind) == YC_WL_STUCK || (kind) == YC_WL_STOPPED || (kind) == YC_WL_TURN || (kind) == YC_WL_URGED || (kind) == YC_WL_HELD)   /* its n are tokens */
 enum { YC_BY_APP = 0, YC_BY_LEAD /* the main conversation */, YC_BY_PERSON, YC_BY_WORKER /* the one that does it */, YC_BY_AGENT /* another conversation, a bot */ };

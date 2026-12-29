@@ -309,7 +309,7 @@ static void foot(cui_ctx *ui, const lead_view *v, const ui_work *w) {
     if (!says && !there && (own || w->state == YC_WORK_STUCK || w->state == YC_WORK_MERGED || going || done)) return;   /* (nothing to do with it from here) */
     kit_separator(ui);
     cui_column(ui, .width = CUI_FILL, .pad_x = LEAD_PAD, .pad_y = 10, .gap = 8) {
-        if (says) lead_say(ui, v, w, going ? TR(lead_ask_more) : TR(lead_wrong), w->state == YC_WORK_MERGED ? LEAD_SAY_ADD : LEAD_SAY_TELL);
+        if (says) lead_say(ui, v, w, going ? TR(lead_ask_more) : TR(lead_wrong), LEAD_SAY_TELL);
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
             if (w->state == YC_WORK_QUEUED && !own) {
                 if (later) { if (kit_button(ui, "ready", TR(lead_put_back), KIT_BUTTON_PRIMARY, !wait)) ui_work_send(p, YC_WORKCMD_READY, w->id, NULL); }

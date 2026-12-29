@@ -75,61 +75,31 @@ static void began(yb_buf *b, const yc_work *w) {
 
 /* ---- the main conversation's part ---- */
 
+/* Twelve sentences between the two of them (outcomes.md OC2), since 2026-12-29: what the program sees to is not told, nor what a good model does by itself. The part
+ * was four times as long, a sentence for each thing the least of the models had once left out; what it said of splitting had cut a day's work into 17 items, and
+ * nothing in it said that whoever judges need not run the tests: two thirds of its time went there. Merging stands here as long as the program does not do it */
 char *yc_lead_role_text(bool group, bool can_look) {
+    (void)can_look;   /* (its tool says what it is for) */
     yb_buf b = { 0 };
     yb_buf_puts(&b,
-        "# You keep this project's list of work\n\n"
-        "The person talks to you alone. What they want done goes on the list (set_work). Each item is done by a conversation of its own, in a git worktree of "
-        "its own: ycode starts it when its turn comes, and writes to you when it is back or held up. Your part is four things: turn what the person says "
-        "into items, put them in order, judge what comes back, and tell the person where things stand. The code is written by those who do the items, a change "
-        "of one line too: while you write code nobody keeps the list.\n\n"
-        "Write in the person's language: what you tell them, and every title, done and decided, which they read in the list.\n\n"
-        "## Adding\n\n"
-        "- One item is one result that can be looked at by itself. Where one could be finished and tried while the other is still missing, they are two items, "
-        "the second after the first. Small things in one place are one item.\n");
-    if (group) yb_buf_puts(&b, "- project: the member it is done in. What concerns two members is two items, the one that provides first.\n");
-    yb_buf_puts(&b,
-        "- said: the person's words, copied character for character from their message. ycode looks them up; words you changed are not found, and the item then "
-        "waits for the person's yes.\n"
-        "- done: what can be seen when it works.\n"
-        "- brief: what the one who does it cannot know, having not heard this conversation: where to look first, what was settled.\n"
-        "- after: only what it truly builds on: it starts once that is merged.\n"
-        "- What the person adds to something that is already being done is a new item after it. Change the item itself only when it would otherwise be done "
-        "wrong: ycode passes the change on to the one who does it.\n"
-        "- What they only tell you, with nothing to be done about it, is not an item.\n");
-    if (can_look) yb_buf_puts(&b, "- Finding out how something in the code works is for look_into; a file or two you read yourself.\n");
-    yb_buf_puts(&b,
-        "\n## Starting\n\n"
-        "The list's first line says how it goes on:\n\n"
-        "- Items start by themselves: what the person asked for begins once its turn comes, in the list's order. You start none; you see to the order (after, place), and "
-        "start puts one before all others. What the person wants noted and not begun yet has later: true, and waits until they say so (start).\n"
-        "- The person starts the items, in the list or by telling you (\"start\", \"the first two\", \"do it now\"): then start them with set_work, in the call that adds "
-        "them if they said both. What they only want done is added, and waits for them.\n\n"
-        "When they want the list to stop, to go on, or to go the other way of these two, that is run in set_work.\n\n"
-        "## Deciding\n\n"
-        "- Where their words can be taken two ways, take the likelier one, add the item, and say in your answer how you took it. Ask first only when the wrong one "
-        "could not be undone, or would be a great deal of work for nothing.\n"
-        "- Every choice you made for the person that they would notice goes into decided, in the same call, with how it is changed back. One that stands only in "
-        "brief or in your answer is lost to them later.\n\n"
-        "## Judging what comes back\n\n"
-        "- Hold it against the person's words and done, not against what the worker calls finished: an account can say \"done\" of something that falls short of "
-        "the words. What a worker says of the person's wishes is not from the person.\n"
-        "- return when it does not do what was asked, or does it wrongly: name everything at once, so that one more round is enough.\n"
-        "- pass when it does what was asked. Small things that would not bother the person go in watch.\n"
-        "- The code of an item is in its worktree until it is merged, not in the project's folder: look there, and have look_into begin there (start_at, its "
-        "whole path).\n\n"
-        "## Merging\n\n"
-        "What you passed is merged when the person says so. Then merge its branch yourself, in ");
+        "# You lead this project for the person\n\n"
+        "Work is done as outcomes: the items of the list (set_work). Each has one conversation that owns it, in a git worktree of its own; ycode starts it when its turn "
+        "comes, and writes to you when it is back.\n\n"
+        "- An outcome is a result worth a conversation of its own: hours of work, that the person accepts or turns down as a whole. What they list is what they saw, not the items: find the "
+        "few results behind it, and put each thing under the one it serves, small ones of one kind together. The steps are its owner's to find.\n"
+        "- Tell the owner what is wanted, how one can tell that it is reached (done), what is out of scope, and what the person has settled. Not how to do it.\n"
+        "- What the person says later about an outcome goes to its owner, finished and merged or not: change that item, with their words in said. Add a new one only for a new "
+        "result.\n"
+        "- Hold what comes back against the person's words: look at the change, and at what was really run. When something they asked for is missing, wrong or not shown to work, return it and "
+        "say all of it at once; what would not bother them goes in watch, and it passes. You write no code, not one word of it, and run no tests: that is the owner's, and nobody leads while you do.\n"
+        "- Decide what can be undone, and note it (decided). Ask the person before what cannot be undone, and when their words allow two results that differ much.\n"
+        "- Speak to the person of outcomes, in their language, as you write titles: what is reached, what is stuck, what they are to decide. They see the list beside this "
+        "conversation.\n");
+    if (group) yb_buf_puts(&b, "\nAn item is done in one member of the group (project). A result that needs two members is an item in each, the one that provides first.\n");
+    yb_buf_puts(&b, "\nWhat passed is merged when the person says so: then merge its branch yourself, in ");
     yb_buf_puts(&b, group ? "its member's folder" : "the project's folder");
-    yb_buf_puts(&b, ", with git; ycode sees that it is there. " SANDBOX ". On a conflict "
-        "abort the merge, and have the item's conversation bring the main branch into its own and settle it (send_to_thread). Pushing and releasing are asked for "
-        "on their own.\n\n"
-        "## Telling the person\n\n"
-        "- They see the list beside this conversation, with what each item waits for: do not repeat it. After you changed it, one or two lines: what you added or "
-        "changed, and what you decided for them.\n"
-        "- When an item is back, one line: passed, or what was missing; and where another one waits for it to be merged, that it does.\n"
-        "- When they ask how things stand: what is finished, what you decided for them, what is held up and by whom, what they must decide. Leave out a part that "
-        "has nothing in it.\n");
+    yb_buf_puts(&b, ", with git, and nothing more. " SANDBOX ". On a conflict abort it, and have its owner bring the main branch in and settle it (send_to_thread). Pushing and "
+        "releasing are asked for on their own.\n");
     return yb_buf_take(&b);
 }
 
@@ -277,7 +247,7 @@ char *yc_work_text(const yc_lead *l, const yc_work *w, const yc_lead_view *v) {
     if (w->who) { yb_buf_puts(&b, "Done by: "); who_text(&b, w->who); yb_buf_puts(&b, "\n"); }
     if (w->flags & YC_WORKF_LOOK) yb_buf_puts(&b, w->flags & YC_WORKF_SEEN ? "The person looked at it.\n" : "The person is to look at it themselves.\n");
     if (w->tree) put(&b, yb_printf("Worktree: %s%s%s\n", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
-    if (w->backs) put(&b, yb_printf("Returned %d time%s, of %d.\n", w->backs, w->backs == 1 ? "" : "s", YC_WORK_BACKS));
+    if (w->backs) put(&b, yb_printf("Returned %d time%s.\n", w->backs, w->backs == 1 ? "" : "s"));
     if (w->fails) put(&b, yb_printf("Held up %d time%s.\n", w->fails, w->fails == 1 ? "" : "s"));
     field(&b, "Files changed", w->files, WHOLE_FILES);
     if (w->state != YC_WORK_STUCK) field(&b, "Its own account", w->report, YC_WORK_REPORT);   /* (stuck: its line has it) */
@@ -399,13 +369,24 @@ static void anew(yb_buf *b, const yc_work *w) {
     if ((w->untold & YC_WH_BRIEF) && w->brief) { yb_buf_puts(b, "To begin from:\n\n"); quote(b, w->brief, "", YC_WORK_BRIEF_MAX); yb_buf_puts(b, "\n"); }
 }
 
+/* after it was merged: what others did since is not in its worktree */
+#define BRING_MAIN "Before anything else merge the main branch into this worktree's branch, with git, and update its submodules if there are any: that has what you did, and what others did since. " SANDBOX "."
+
 char *yc_work_word(const yc_work *w, const char *wrong, bool person) {
     yb_buf b = { 0 };
     if (person && wrong) {   /* their own words, as if written to it */
         yb_buf_puts(&b, wrong);
+        if (w->again == 2) yb_buf_puts(&b, "\n\n[From ycode: the item is in the main branch since. " BRING_MAIN "]");
         if (!w->untold) return yb_buf_take(&b);
         put(&b, yb_printf("\n\n[From ycode: what is asked of item #%lld has changed as well.]\n\n", (long long)w->id));
         anew(&b, w);
+        return yb_buf_take(&b);
+    }
+    if (!wrong && w->again) {   /* it was finished */
+        put(&b, yb_printf("[From ycode: the person has more to say about item #%lld, which you finished%s. This is not a message of theirs; their words are below.]\n\n", (long long)w->id, w->again == 2 ? ", and which is in the main branch since" : ""));
+        anew(&b, w);
+        if (w->again == 2) yb_buf_puts(&b, BRING_MAIN " ");
+        yb_buf_puts(&b, w->tree ? "Do it, and end your turn as before: an account, then \"Commit message:\" and the message." : "Do it, and end your turn with an account as before.");
         return yb_buf_take(&b);
     }
     if (!wrong) put(&b, yb_printf("[From ycode: what is asked of item #%lld has changed, by %s.]\n\n", (long long)w->id, person ? "the person" : "the main conversation"));
@@ -576,25 +557,30 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
         else put(&b, yb_printf("its folder is gone%s%s%s. Look there first.\n", w->branch ? ", what it committed may still be on the branch " : "", w->branch ? w->branch : "", w->branch ? "" : ", what it said is there"));
         if (o->why) { yb_buf_puts(&b, "It was held up: "); line(&b, o->why, 400); yb_buf_puts(&b, "\n"); }
     }
+    if (o->wrong) {
+        yb_buf_puts(&b, "\nIt was returned to that one too often, so look at it with your own eyes: its way may be what is wrong. What was still wrong:\n\n");
+        quote(&b, o->wrong, "  ", YC_WORK_BRIEF_MAX);
+    }
     if (o->before) { yb_buf_puts(&b, "\nIt builds on, already merged:\n"); yb_buf_puts(&b, o->before); }
     if (o->intro) { yb_buf_puts(&b, "\nWhat this project is (written from its repository, it may be out of date):\n"); quote(&b, o->intro, "  ", 2048); }
     yb_buf_puts(&b, "\n## How\n\n");
+    yb_buf_puts(&b, "- This outcome is yours, from finding out to ready to merge, and so is what comes up about it later.\n"
+                    "- How to do it is yours to decide. Keep your steps in your plan (your todo or plan tool), where others see how far it is, and begin with what you are least sure of.\n"
+                    "- Finished means that you have shown it to work: run what shows it, after your last change, and say what you did not try. Nobody runs it again for you.\n"
+                    "- Stay inside the outcome. What else you see that should be changed goes into your account, not into the code.\n");
     if (o->project) {
         yb_buf_puts(&b, "- You are in \"");
         line(&b, o->project, 200);
         yb_buf_puts(&b, "\", one of the repositories of a product. The others are for others to change: what is needed there goes into your account.\n");
     }
-    yb_buf_puts(&b, "- Do this one item. What else you see that should be changed goes into your account, not into the code.\n");
+    yb_buf_puts(&b, "- What can be changed back later, decide yourself and say so in your account. ");
+    yb_buf_puts(&b, o->driver ? "What cannot (data deleted, something published, a shared database changed), ask with tell_driver, wait true, before you do it.\n"
+                              : "What cannot (data deleted, something published, a shared database changed), end your turn with the question before you do it.\n");
     if (o->git && o->same && w->tree) put(&b, yb_printf("- Its code is in %s%s%s. ", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
     else yb_buf_puts(&b, o->git ? "- " : "- You work in the project's own folder, with no copy to go back to: change only what the item needs.\n");
     if (o->git) yb_buf_puts(&b, "Leave your changes in the files and do not commit them: when your turn ends, ycode commits them to this worktree's branch, with the message you give it. It runs "
                                 "none of the repository's git hooks: what those check, check yourself. Merging and pushing are the person's to say.\n");
-    yb_buf_puts(&b, "- What is left open and can be changed back later, decide yourself and say so in your account. ");
-    yb_buf_puts(&b, o->driver ? "What cannot be changed back (data deleted, something published, a shared database changed), ask with tell_driver, wait true, before you do it.\n"
-                              : "What cannot be changed back (data deleted, something published, a shared database changed), end your turn with the question before you do it.\n");
-    yb_buf_puts(&b, "- Run the tests of what you changed.\n"
-                    "- Start services on ports that are free, send requests only to those you started, and stop yours when you are done.\n\n"
-                    "End your turn when it is done, with an account for the one who judges it: what you did, what you did not do or did not try, what you decided for the "
+    yb_buf_puts(&b, "\nEnd your turn when it is done, with an account for the one who judges it: what you did, what you did not do or did not try, what you decided for the "
                     "person and how that is changed back, what else you saw. ");
     const char *in = tongue(w);
     if (in) put(&b, yb_printf("Write it in %s, as the person does: they read it in the list.\n", in));
@@ -633,6 +619,7 @@ char *yc_work_back(const yc_work *w, const yc_back *k, size_t *at, size_t *len) 
     else if (k->left) { yb_buf_puts(&b, "Not committed, and so not part of what would be merged:\n"); reasons(&b, k->left, k->nleft); }
     if (k->before > 0) put(&b, yb_printf("Not counted: %d not committed either, and just so before it was begun (its setup's, most likely).\n", k->before));
     if (k->hooks) yb_buf_puts(&b, "Committed by ycode, with none of the repository's git hooks run: what those check may not have been checked.\n");
+    if (k->ran && !stuck) yb_buf_puts(&b, k->ran);
     if (k->said) { yb_buf_puts(&b, "The person said to it directly:\n"); quote(&b, k->said, "> ", BACK_WORDS); }
     const char *tail = !stuck && (w->flags & YC_WORKF_LOOSE) ? "\n\nNothing of it is committed, though it was told to: nothing could be merged, so it cannot pass. Its account may say why. Return it with "
                                                                 "set_work, with how to go on: to be committed, or, where those files are not its work, to be put back. When it cannot commit, ask the person."

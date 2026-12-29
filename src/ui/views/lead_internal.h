@@ -65,8 +65,8 @@ bool lead_asks(const ui_work *w);                                    /* it goes 
 void lead_card(cui_ctx *ui, const lead_view *v, const ui_work *w, bool own);   /* own: in its own view, without its title */
 void lead_broken_card(cui_ctx *ui, const lead_view *v);
 bool lead_sent(cui_ctx *ui, const lead_view *v, int64_t item);       /* something was asked for it, the list does not show it yet (two seconds at most): its buttons wait */
-/* a field for a few words about an item, and what they do: returned to the one who did it with them, told to it, or a new item before all others (it is in the main branch) */
-enum { LEAD_SAY_TELL = 0, LEAD_SAY_RETURN, LEAD_SAY_ADD };
+/* a field for a few words about an item, and what they do: returned to the one who did it with them, or told to it (finished, merged: it goes on with that) */
+enum { LEAD_SAY_TELL = 0, LEAD_SAY_RETURN };
 void lead_say(cui_ctx *ui, const lead_view *v, const ui_work *w, const char *hint, int how);
 #define LEAD_CARD(ui) cui_column((ui), .width = CUI_FILL, .pad_x = 12, .pad_y = 11, .gap = 7, .bg = kit_c(kit_pal()->group_bg), .border = 1, \
                                  .border_color = kit_over(kit_pal()->group_bg, kit_pal()->popup_border), .radius = 8)

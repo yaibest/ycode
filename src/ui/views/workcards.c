@@ -47,7 +47,6 @@ void lead_say(cui_ctx *ui, const lead_view *v, const ui_work *w, const char *hin
     if (S[k].seq && ui_lead_answered(S[k].seq, &why, &made)) {
         if (why && !S[k].text[0]) memcpy(S[k].text, S[k].sent, sizeof S[k].text);   /* (not taken: given back) */
         S[k].seq = 0;
-        if (!why && how == LEAD_SAY_ADD) { lead_show(LEAD_LIST); lead_list_seek(made); return; }
     }
     if (S[k].seq) cui_request_wakeup(ui, 1);
     const bool wait = lead_sent(ui, v, w->id);
@@ -58,13 +57,7 @@ void lead_say(cui_ctx *ui, const lead_view *v, const ui_work *w, const char *hin
     }
     if (!go || wait || !S[k].text[strspn(S[k].text, " \t")]) return;
     memcpy(S[k].sent, S[k].text, sizeof S[k].sent);
-    if (how == LEAD_SAY_ADD) {
-        char about[400];   /* (for the one who does it: which one they mean) */
-        lead_cut(w->title, 200, about, sizeof about);
-        char *brief = yb_printf("It is about item #%lld, \"%s\", which is in the main branch already.", (long long)w->id, about);
-        S[k].seq = ui_work_add(v->project, v->group ? w->project : 0, S[k].text, brief, 0, true);
-        free(brief);
-    } else S[k].seq = how == LEAD_SAY_RETURN ? ui_work_judge(v->project, w->id, false, S[k].text) : ui_work_send(v->project, YC_WORKCMD_SAY, w->id, S[k].text);
+    S[k].seq = how == LEAD_SAY_RETURN ? ui_work_judge(v->project, w->id, false, S[k].text) : ui_work_send(v->project, YC_WORKCMD_SAY, w->id, S[k].text);
     S[k].text[0] = 0;
 }
 

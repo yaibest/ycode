@@ -327,6 +327,56 @@ static bool left_test(ui_thread *t) {
     return true;
 }
 
+/* WORKLIST=more: one that is done and merged, and the person has more to say of it: in the list, then in its conversation itself. The same conversation goes on, in the same worktree;
+ * what comes back is what it changed since, and no new item is made */
+#define MORE "Said more about"
+static bool more_test(ui_thread *t) {
+    static int phase, merged, again, own, direct, one;
+    static int64_t project, a, th;
+    static char folder[700], branch[200];
+    static double at;
+    ui_thread *w = th > 0 ? model_thread(th) : NULL;
+    yyjson_val *l = project ? list(project) : NULL, *wa = titled(l, MORE), *o = a ? whole(a) : NULL;
+    const bool back = is(wa, YC_WORK_BACK, YC_FOR_PERSON, YC_WAIT_JUDGE) && num(o, "state") == YC_WORK_BACK && w && !ui_thread_busy(w);
+    switch (phase) {
+    case 0:
+        if (!t) return true;
+        project = t->project;
+        yb_snprintf(folder, sizeof folder, "%s", model_project(project)->path);
+        set_work(project, yb_strdup("{\"add\":[{\"ref\":\"m\",\"title\":\"" MORE "\",\"who\":\"mock-claude\",\"brief\":\"ycode ops: more-a.json [{\\\"run\\\":\\\"echo one > one.txt\\\"}]\"}],\"start\":[\"m\"]}"));
+        at = yb_now(); phase = 1; break;
+    case 1: case 3: case 5:   /* back: passed, merged */
+        a = num(wa, "id"); th = num(wa, "thread");
+        if (th && M.selected != th) ui_select_thread(th);   /* (what was said to it is read below) */
+        if (STILL_WAITING(!back || !happened(project) || (phase == 5 && (w->turns < 3 || !was(project, YC_WL_MORE, YC_BY_PERSON, MORE))) || (phase == 3 && !says(user_item(w, -1), "One more")), at, 40)) return true;
+        if (w && w->branch) yb_snprintf(branch, sizeof branch, "%s", w->branch);
+        if (phase == 3) {
+            const ui_item *last = user_item(w, -1);
+            again = w->turns == 2 && says(last, "One more of it.") && says(last, "in the main branch since") && !num(wa, "backs");
+            own = !strcmp(str(o, "files"), "two.txt +1 -0");
+            if (!own) fprintf(stderr, "selftest: worklist more files \"%s\"\n", str(o, "files"));
+        }
+        if (phase == 5) {
+            direct = w->turns == 3 && !strcmp(str(o, "files"), "three.txt +1 -0") && num(wa, "thread") == th;
+            one = yyjson_arr_size(yyjson_obj_get(l, "works")) == 1 && was(project, YC_WL_MORE, YC_BY_PERSON, MORE);
+            fprintf(stderr, "selftest: worklist more merged=%d again=%d own=%d direct=%d one=%d\n", merged, again, own, direct, one);
+            ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            phase = 9; break;
+        }
+        set_work(project, yb_printf("{\"judge\":[{\"id\":%lld,\"verdict\":\"pass\"}]}", (long long)a));
+        if (!git(folder, "merge", "-q", "--no-edit", branch)) fprintf(stderr, "selftest: worklist: %s is not merged\n", branch);
+        at = yb_now(); phase++; break;
+    case 2: case 4:   /* found in the main branch */
+        if (STILL_WAITING(wa || num(over(project), "total") != 1, at, 75)) return true;
+        merged += !wa;
+        if (phase == 2) work(project, YC_WORKCMD_SAY, a, "One more of it. ycode ops: more-b.json [{\"run\":\"echo two > two.txt\"}]");
+        else ui_cmd(CMD_PROMPT, 0, th, "And here. ycode ops: more-c.json [{\"run\":\"echo three > three.txt\"}]", NULL, 0, 0);
+        at = yb_now(); phase++; break;
+    default: selftest_done("YCODE_SELFTEST_WORKLIST");
+    }
+    return true;
+}
+
 /* WORKLIST=net: the connection of the one that does an item is lost in the middle of it. It is not held up, nobody is woken for it: it is said what it waits
  * for, it goes on by itself (YCODE_NET_WAIT) and comes back as any other. Shot worklist-net */
 #define CUT "One whose connection is lost"
@@ -506,12 +556,12 @@ static bool hand_test(ui_thread *t) {
 /* ---- the main conversation, by its agent: the mock calls the tools its message has, and writes down what they answered ---- */
 
 /* what a message's agent is asked first: does its system prompt have the main conversation's part, which tools has it, what stood before the message */
-#define KNOWS "{\"told\":[\"You keep this project's list of work\"]},{\"names\":true},{\"saw\":true}"
+#define KNOWS "{\"told\":[\"You lead this project for the person\"]},{\"names\":true},{\"saw\":true}"
 #define PART "[From ycode: the person has this conversation keep the project's list of work."   /* (one that has begun already: with its next message, then the list) */
 #define PART_LIST "\n## The list, as it is now\n\n"
 #define ITSELF "Items start by themselves, in this order, one at a time.\n"
 #define NO_PART "[From ycode: you no longer keep this project's list of work"
-#define REMINDS "[From ycode: you keep the list of work: what the person asks here to have done goes on it (set_work), one word changed in a file too, and what they only ask or mention does not: those who do the items change the files.]\n\n"   /* (each time) */
+#define REMINDS "[From ycode: you keep the list of work: what the person asks here to have done goes on it (set_work: more about something done before goes to that item, by change), one word changed in a file too, and what they only ask or mention does not: those who do the items change the files.]\n\n"   /* (each time) */
 enum { TOLD = 1, NAMES, SAW, FIRST };   /* where its answers are (the first of all: which of a server's tools it has); then those after KNOWS */
 
 typedef struct { char file[32]; yyjson_doc *doc; } answered;
@@ -866,8 +916,8 @@ static bool swap_test(ui_thread *t) {
         at = yb_now(); phase = 7; break;
     case 7: {
         if (STILL_WAITING(!b || !b->agent || strcmp(b->agent, "mock") || ui_thread_busy(b), at, 30)) return true;
-        char *s = data_text("mock-acp-prompt.txt"), *once = s ? strstr(s, "# You keep this project's list of work") : NULL;
-        acp = s && has(s, "[ycode list of work]\n# You keep this project's list of work") && !strstr(once + 1, "# You keep this project's list of work") && has(s, "the list of work, as it is now.") && has(s, SWAPPED) && has(s, "quick, how does it stand");
+        char *s = data_text("mock-acp-prompt.txt"), *once = s ? strstr(s, "# You lead this project for the person") : NULL;
+        acp = s && has(s, "[ycode list of work]\n# You lead this project for the person") && !strstr(once + 1, "# You lead this project for the person") && has(s, "the list of work, as it is now.") && has(s, SWAPPED) && has(s, "quick, how does it stand");
         free(s);
         acp_forgets(true);
         keep(project, one);
@@ -880,7 +930,7 @@ static bool swap_test(ui_thread *t) {
         char *s = data_text("mock-acp-prompt.txt");
         const bool ok = s && !strncmp(s, "new ", 4) && has(s, "quick, how does it stand") && has(s, "quick, not yours");
         if (phase == 8) forgot = ok && has(s, NO_PART) && hasnt(s, "[ycode list of work]") && hasnt(s, "the list of work, as it is now.");
-        else forgot = forgot && ok && has(s, "[ycode list of work]\n# You keep this project's list of work") && has(s, "the list of work, as it is now.") && has(s, "quick, yours after all");
+        else forgot = forgot && ok && has(s, "[ycode list of work]\n# You lead this project for the person") && has(s, "the list of work, as it is now.") && has(s, "quick, yours after all");
         free(s);
         turns = b->turns;
         if (phase == 8) { keep(project, two); prompt(two, yb_strdup("quick, yours after all")); at = yb_now(); phase = 9; break; }
@@ -1227,7 +1277,7 @@ bool selftest_lead(void) {
     ui_thread *t = model_thread(M.selected);
     if (getenv("YCODE_SELFTEST_LEADREAL")) return real_test(t);
     const char *how = getenv("YCODE_SELFTEST_WORKLIST");
-    if (how) return !strcmp(how, "tools") ? tools_test(t) : !strcmp(how, "hand") ? hand_test(t) : !strcmp(how, "net") ? net_test(t) : !strcmp(how, "left") || !strcmp(how, "after") ? left_test(t) : list_test(t);
+    if (how) return !strcmp(how, "tools") ? tools_test(t) : !strcmp(how, "hand") ? hand_test(t) : !strcmp(how, "net") ? net_test(t) : !strcmp(how, "more") ? more_test(t) : !strcmp(how, "left") || !strcmp(how, "after") ? left_test(t) : list_test(t);
     if (getenv("YCODE_SELFTEST_WORKSAID")) return said_test(t);
     if (getenv("YCODE_SELFTEST_LEADSWAP")) return swap_test(t);
     return false;

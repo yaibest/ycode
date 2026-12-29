@@ -55,6 +55,7 @@ const char *lead_note_says(const ui_lead_note *r, char *more, size_t cap) {
     case YC_WL_URGED: return TR(lead_l_urged);
     case YC_WL_NUDGED: return TR(lead_l_nudged);
     case YC_WL_SILENT: return TR(lead_l_silent);
+    case YC_WL_MORE: lead_cut(text, 400, more, cap); return TR(lead_l_more);
     case YC_WL_HELD: lead_cut(text, 400, more, cap); return TR(lead_l_held);
     case YC_WL_PAUSE: return r->n == YC_LEAD_PAUSED ? TR(lead_l_pause) : r->n == YC_LEAD_BROKEN ? TR(lead_l_broken) : TR(lead_l_goes);
     default: return "";

@@ -250,7 +250,19 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     case YC_WE_RETURN:
         if ((s != YC_WORK_BACK && s != YC_WORK_STUCK) || !w->thread || taken) return false;
         now_is(w, YC_WORK_DOING);
-        w->backs += s == YC_WORK_BACK;   /* (one held up was not wrong: it is told how to go on) */
+        w->backs += s == YC_WORK_BACK;   /* (one held up was not wrong: it is told how to go on, that is not counted) */
+        break;
+    case YC_WE_MORE:
+        if ((s != YC_WORK_DONE && s != YC_WORK_MERGED) || taken) return false;
+        if (s == YC_WORK_MERGED) {   /* what it did is there: what comes now is what is its own from here */
+            if (w->tip) { free(w->base); w->base = w->tip; w->tip = NULL; }
+            w->ended = 0;
+        }
+        w->again = s == YC_WORK_MERGED ? 2 : 1;
+        w->fails = w->backs = 0;
+        yb_replace(&w->head, NULL);
+        now_is(w, w->thread ? YC_WORK_DOING : YC_WORK_QUEUED);
+        w->flags = (w->thread ? w->flags : w->flags | YC_WORKF_GO) & ~(unsigned)(YC_WORKF_SEEN | YC_WORKF_EMPTY | YC_WORKF_LOOSE | YC_WORKF_URGED);
         break;
     case YC_WE_AGAIN:
         if (taken || (s != YC_WORK_STUCK && !(s == YC_WORK_DOING && halted) && !((s == YC_WORK_BACK || s == YC_WORK_DONE) && !w->thread))) return false;
@@ -311,6 +323,14 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     return true;
 }
 
+/* returned, and it had been told twice before: it does not see what is wrong. Another one does it, in the same worktree */
+static void to_another(yc_work *w) {
+    now_is(w, YC_WORK_QUEUED);
+    w->was = w->thread;
+    w->thread = 0;
+    w->flags = (w->flags | YC_WORKF_GO) & ~(unsigned)(YC_WORKF_LOOSE | YC_WORKF_URGED);
+}
+
 /* ---- what was asked for, done ---- */
 
 static void put_said(yc_work *w, const yc_change *c) {
@@ -356,6 +376,7 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now) {
         switch (x->kind) {
         case YC_WC_CHANGE:
             given(w, x);
+            if (x->found) yc_work_on(l, w, YC_WE_MORE);   /* (one that is finished) */
             if (x->found && (w->source == YC_WORK_ADDED || w->source == YC_WORK_AGREED)) w->source = YC_WORK_SAID;
             if (x->found) yc_work_on(l, w, YC_WE_YES);
             if (x->has & YC_WH_WHO) yc_work_on(l, w, YC_WE_AGAIN);
@@ -374,7 +395,9 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now) {
             break;
         case YC_WC_JUDGE:
             if (x->pass) yb_replace(&w->watch, x->why);
-            if (yc_work_on(l, w, x->pass ? YC_WE_PASS : YC_WE_RETURN) && yc_work_over(w->state)) w->ended = now;
+            if (!yc_work_on(l, w, x->pass ? YC_WE_PASS : YC_WE_RETURN)) break;
+            if (yc_work_over(w->state)) w->ended = now;
+            if (x->another) to_another(w);
             break;
         case YC_WC_START:
             if (!yc_work_on(l, w, YC_WE_GO) && !yc_work_on(l, w, YC_WE_READY)) yc_work_on(l, w, YC_WE_AGAIN);   /* (READY: one that waits for their word goes on itself) */

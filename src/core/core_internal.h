@@ -112,6 +112,7 @@
  *     keeper.c        the conversation that keeps a list: its part and the list told to its agent, what the person said in it
  *     woke.c          a turn the list woke it for: what came of it, on the message that began it
  *     commit.c        what an item's conversation changed, committed for it (the pool); uncommitted.c which of it, and the message it wrote (pure: fuzz_work)
+ *     ran.c           what an item's conversation really ran before it said that it is done (pure)
  *     pushrule.c      whom each item waits for, and so which one is started next (pure)
  *     workstep.c      what becomes of an item: everything that changes where one stands (pure)
  *     workargs.c      set_work's arguments read against the list, every mistake named (pure: fuzz_work); said.c whose words they are
@@ -1149,6 +1150,7 @@ void yc_chain_stats(unsigned *throttled, unsigned *asks, unsigned *answered, uns
 void yc_chain_answered(void);                /* J57: an ask answered (counted) */
 void yc_chain_save(yc_thread *t);   /* J56: the chain's state into its row, when it changed */
 char *yc_card_json(const yc_card *c, size_t base);
+char *yc_work_ran(const yc_item *items, int n);   /* lead/ran.c: the commands of its last turn since it last changed a file, and which failed, as lines for who judges it; malloc'd */
 bool yc_item_carded(const yc_item *it);   /* handoff.c: a message (IT_USER, IT_STEER) whose input is such cards: another thread's words, or ycode's; not the files a person sent with it */
 void yc_queue_read(yc_thread *t, const char *json);   /* core.c: its row's queue, into it (YC_QUEUE at most: the first ones) */
 char *yc_thread_facts(const yc_thread *t);   /* J54: its model, thinking, context, spending, last turn's time: a line for an agent */   /* J60: one card, a JSON object; base added to body_at (a merged message) */

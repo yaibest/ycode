@@ -262,6 +262,7 @@ lead-l-automatic = Automatic from here on
 lead-l-urged = It had committed nothing; it was told to
 lead-l-nudged = The main conversation was asked once more
 lead-l-silent = The main conversation said nothing of it: yours to look at
+lead-l-more = More was said after it was finished
 lead-l-held = It waits, as you had told it to
 lead-l-pause = You stopped the list
 lead-l-goes = The list goes on
