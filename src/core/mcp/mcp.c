@@ -1155,10 +1155,13 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         if (!t || t->driven != caller->id) { send_tool(c, id, "That is not a thread you drive (start it with start_thread; one the person took over is theirs).", true); return; }
         const yc_work *item = yc_lead_work_of(t, NULL);   /* plan 30: it does an item of the list */
         if (!strcmp(name, "stop_thread")) {
+            const bool waited = t->cap_wait && !item;   /* G46: no turn of it to stop, and no report to come */
             yc_lead_stop(t);
             yc_driven_stop(t);
             char *text = item ? yb_printf("Thread %lld is being stopped: #%lld, which it does, is held up then. With set_work: judge it with return and how to go on, start it again (another "
                                           "conversation, in the same worktree), or drop it.", (long long)t->id, (long long)item->id)
+                              : waited ? yb_printf("Thread %lld was not at work: it waited for a place among the agents at work. It does not go on by itself now, and no report comes. What it was sent is kept "
+                                                   "in its queue: if you send it something, that goes first and what is kept goes after it.", (long long)t->id)
                               : yb_printf("Thread %lld is being stopped; its report comes to you.", (long long)t->id);
             send_tool(c, id, text, false);
             free(text);
@@ -1202,7 +1205,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         else yc_lead_goes(t);
         yc_driven_send(t, msg, steer);
         char *text = yb_printf("Sent to thread %lld%s. Its report comes to you when the turn ends.", (long long)t->id,
-                               !busy ? "; it starts now" : can_steer ? " into its running turn" : steer ? "; this agent cannot be steered, so it is queued after the running turn" : "; queued after its running turn");
+                               !busy ? t->cap_wait ? "; it waits for a place among the agents at work, and goes after what the thread was sent before" : "; it starts now" : can_steer ? " into its running turn" : steer ? "; this agent cannot be steered, so it is queued after the running turn" : "; queued after its running turn");
         send_tool(c, id, text, false);
         free(text);
         return;

@@ -1725,6 +1725,108 @@ static void test_whose(const char *dir) {
     yc_store_close();
 }
 
+/* what is sent to one that waits for a place among the agents (agents.startedAtOnce, G46) goes after what it was sent before, whoever says it: when a place frees, over
+ * an end of the app, and as its items are read. Stopped as it waits, it does not begin by itself */
+static yc_thread *waiter;
+static bool waiter_in(void) { return waiter->loaded; }
+static bool waiter_reads(void) { return waiter->loading || waiter->loaded; }
+static void place(yc_thread *other, bool free) {   /* one more at work, or it ended */
+    other->status = free ? TH_IDLE : TH_RUNNING;
+    yb_replace(&given, NULL);
+    if (free) yc_queue_room();
+}
+static bool goes(yc_thread *t, const char *text) {   /* that is what its agent is given next; and it ends */
+    const bool ok = loop_until(was_given) && given_as(text, NULL);
+    yb_replace(&given, NULL);
+    if (at_work(t)) yc_ev_turn_ended(t, "end_turn", NULL);
+    return ok;
+}
+static void test_room(const char *dir) {
+    char path[1100], root[1100], args[200];
+    snprintf(path, sizeof path, "%s/room.db", dir);
+    snprintf(root, sizeof root, "%s/room", dir);
+    stage(dir);
+    start_over();
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    yc_settings_set("intros.auto", "false", 0);
+    yc_settings_set("agents.startedAtOnce", "1", 0);
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    lp = p->id;
+    yc_queues_init(&CORE.loop);
+    yc_mcp_start();
+    ya_driver takes = YA_DRIVER_CLAUDE;   /* (it is only kept what it is given) */
+    takes.prompt = keep_prompt;
+    yc_thread *o = a_thread(lp, "main"), *t = a_thread(lp, "sent out");
+    o->driver = t->driver = &takes;
+    t->driven = t->origin = o->id;
+    t->report_quiet = true;
+    waiter = t;
+
+    /* the task waits; then the one that drives it says more, and the person does: all in the order they were sent, one turn each */
+    place(o, false);
+    yc_driven_send(t, "The task.", false);
+    CHECK(t->cap_wait && !at_work(t) && t->nqueue == 1);
+    bool no = false;
+    snprintf(args, sizeof args, "{\"thread_id\":%lld,\"message\":\"And this.\"}", (long long)t->id);
+    CHECK(tells(tool(o, "send_to_thread", args, &no), "it waits for a place", "it starts now") && !no);
+    t->report_quiet = true;   /* (that turned its reports on: they would have the other one work) */
+    they_say(t, "Mine.", NULL, false);
+    CHECK(!given && !at_work(t) && t->cap_wait && t->nqueue == 3 && waits_as(t, 0, "The task.", YC_FROM_AGENT, true) && waits_as(t, 1, "And this.", YC_FROM_AGENT, true) && waits_as(t, 2, "Mine.", YC_FROM_OWNER, false));
+    yc_queue_room();   /* (looked at, and still no place) */
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    CHECK(!at_work(t) && t->cap_wait && t->nqueue == 3 && waits_as(t, 0, "The task.", YC_FROM_AGENT, true));
+    place(o, true);
+    they_say(t, "Mine too.", NULL, false);   /* (there is a place, and it has not begun yet) */
+    CHECK(goes(t, "The task.") && goes(t, "And this.") && goes(t, "Mine.") && goes(t, "Mine too.") && !t->nqueue && !t->cap_wait);
+
+    /* over an end of the app: its row has the order; what is said as its items are read goes after */
+    place(o, false);
+    yc_driven_send(t, "The task.", false);
+    yc_driven_send(t, "And this.", false);
+    yc_thread *x = a_thread(lp, "after a restart");
+    yc_queue_read(x, row_of(t).queue);
+    CHECK(x->nqueue == 2 && waits_as(x, 0, "The task.", YC_FROM_AGENT, true) && waits_as(x, 1, "And this.", YC_FROM_AGENT, true));
+    none_wait(x);
+    if (!t->unwatched_since) yc_flush_all();
+    t->unwatched_since -= YC_UNLOAD_SECONDS + 1;
+    yc_flush_all();
+    CHECK(!t->loaded);
+    place(o, true);
+    CHECK(loop_until(waiter_reads));
+    they_say(t, "Mine.", NULL, false);
+    CHECK(loop_until(waiter_in) && goes(t, "The task.") && goes(t, "And this.") && goes(t, "Mine.") && !t->nqueue);
+
+    /* stopped as it waits: held, whoever frees a place; what it is sent then goes, and what waited after it */
+    place(o, false);
+    yc_driven_send(t, "The task.", false);
+    snprintf(args, sizeof args, "{\"thread_id\":%lld}", (long long)t->id);
+    CHECK(tells(tool(o, "stop_thread", args, &no), "was not at work", "is being stopped") && !no);
+    CHECK(t->queue_held && !t->cap_wait && t->nqueue == 1);
+    place(o, true);
+    for (int i = 0; i < 20; i++) uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    CHECK(!given && !at_work(t) && t->nqueue == 1);
+    they_say(t, "Do this instead.", NULL, false);
+    CHECK(goes(t, "Do this instead.") && goes(t, "The task.") && !t->nqueue);
+
+    /* sent now by the person: that one first, the others as they were; there is still to be a place */
+    place(o, false);
+    yc_driven_send(t, "The task.", false);
+    they_say(t, "Mine.", NULL, false);
+    queue_cmd(t, YC_QUEUE_SEND_NOW, t->queue[1].id);
+    CHECK(!at_work(t) && t->cap_wait && t->nqueue == 2 && waits_as(t, 0, "Mine.", YC_FROM_OWNER, false) && waits_as(t, 1, "The task.", YC_FROM_AGENT, true));
+    place(o, true);
+    CHECK(goes(t, "Mine.") && goes(t, "The task.") && !t->nqueue);
+
+    yc_settings_set("agents.startedAtOnce", NULL, 0);
+    yb_replace(&row.queue, NULL);
+    yc_mcp_stop();
+    yc_queues_close();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    yc_store_close();
+}
+
 /* what came of the last turn is on the message that began it, one the list woke it for (lead/woke.c): the window folds them by that */
 static yc_woke woke_of(const yc_thread *t) {
     for (int i = t->nitems - 1; i >= 0; i--) if (t->items[i].kind == IT_USER) return yc_woke_get(t->items[i].resolved);
@@ -2334,7 +2436,7 @@ int main(void) {
     const char *only = getenv("YCODE_CORE_ONLY");   /* the names of those to be run, all without it */
     static const struct { const char *name; void (*run)(const char *dir); } EACH[] = {
         { "output", test_tool_output }, { "spaces", test_spaces }, { "picture", test_picture }, { "lanes", test_lanes }, { "unload", test_unload }, { "leads", test_leads }, { "keeper", test_keeper },
-        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose },
+        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose }, { "room", test_room },
     };
     for (size_t i = 0; i < sizeof EACH / sizeof *EACH; i++)   /* (the lanes always: the loop of the others is made there) */
         if (!only || strstr(only, EACH[i].name) || EACH[i].run == test_lanes) EACH[i].run(dir);
