@@ -57,15 +57,20 @@ if how != "empty":
 events = []   # (when, which item, what, whose, a number, text)
 
 
+def steps(done):   # as the item keeps them (core/lead/lead.h YC_STEP_*)
+    all = (("Look where it is", "看清楚现在怎么做的"), ("The smallest one that works", "先做通最小的一个"), ("The rest of it", "补齐其余的"), ("Its tests", "补测试"), ("Try it in the app", "在应用里走一遍"))
+    return "\n".join(("+" if i < done else ">" if i == done else "-") + say(*one) for i, one in enumerate(all)) if done else None
+
+
 def work(title, state, said=None, source=SAID, flags=0, done=None, brief=None, after=(), gone=None, touches=None, who=None, talk=False, report=None, watch=None,
-         files=None, tokens=0, ago=3600, took=0, ended=0, fails=0, backs=0, branch=None, yours=0):
-    """yours: so many seconds it has waited for the person (without it the core says now, and which of them comes first is chance)"""
+         files=None, tokens=0, ago=3600, took=0, ended=0, fails=0, backs=0, branch=None, yours=0, at=0):
+    """yours: so many seconds it has waited for the person (without it the core says now, and which of them comes first is chance); at: how many of the steps are done, which it said"""
     global places
     places += 1
     waits = {}
     if after: waits["after"] = list(after)
     if gone: waits.update(gone=9999, gone_title=gone)
-    result = {k: v for k, v in (("report", report), ("watch", watch), ("files", files)) if v}
+    result = {k: v for k, v in (("report", report), ("watch", watch), ("files", files), ("steps", steps(at))) if v}
     created = now - ago
     cur = db.execute(
         "INSERT INTO works(lead_id, place, state, source, project_id, title, said, done, brief, waits, touches, who, flags, thread_id, fails, backs, result, git, tokens, created, started, ended, asked)"
@@ -149,22 +154,22 @@ def whole():
     login = squeezed = work(say("The sign-in page is squeezed in a narrow window", "登录页在窄窗口里挤成一团"), QUEUED, said=say("The sign-in page is squeezed when the window is narrow", "窗口拉窄的时候登录页挤成一团，看一下"),
                  brief=say("long ask", "long ask"), done=say("Nothing overlaps at 360 points", "360 宽的时候不重叠"), ago=5000, touches="src/login")
     upload = work(say("Say why an upload failed", "上传失败的时候说清楚原因"), QUEUED, said=say("Say why an upload failed", "上传失败就说为什么失败"), brief="hang", ago=4800, touches="src/upload")
-    work(say("Drag an item in the folder tree to move it", "目录树里拖动就能移动文件"), DOING, flags=HALT, talk=True, tokens=412_000, said=say("I want to drag files in the tree", "目录树里我想直接拖"), ago=9000, yours=7000)
-    work(say("The old import script talks to the new API", "旧的导入脚本换成新接口"), DOING, flags=TAKEN, talk=True, tokens=1_240_000, said=say("Move the import script over to the new API", "导入脚本还在用旧接口，换掉"), ago=30_000, yours=21_000)
+    work(say("Drag an item in the folder tree to move it", "目录树里拖动就能移动文件"), DOING, flags=HALT, talk=True, tokens=412_000, at=3, said=say("I want to drag files in the tree", "目录树里我想直接拖"), ago=9000, yours=7000)
+    work(say("The old import script talks to the new API", "旧的导入脚本换成新接口"), DOING, flags=TAKEN, talk=True, tokens=1_240_000, at=2, said=say("Move the import script over to the new API", "导入脚本还在用旧接口，换掉"), ago=30_000, yours=21_000)
     work(say("One place for the colours", "颜色收到一个地方管"), DOING, flags=HALT | WAITS, source=HANDED, talk=True, tokens=88_000, said=say("Show me a plan before you touch anything", "先给我看方案，别动手"), ago=20_000, yours=12_000)
-    sorting = work(say("Sorting by size is wrong for folders", "文件夹按大小排序不对"), STUCK, flags=SILENT, talk=True, fails=2, tokens=2_300_000, said=say("Sorting by size is wrong for folders", "文件夹按大小排不对"), ago=40_000, yours=9_000,
+    sorting = work(say("Sorting by size is wrong for folders", "文件夹按大小排序不对"), STUCK, flags=SILENT, talk=True, fails=2, tokens=2_300_000, at=2, said=say("Sorting by size is wrong for folders", "文件夹按大小排不对"), ago=40_000, yours=9_000,
          report=say("Waiting for the person: is a folder's size what is in it, or nothing? The two views in the app do not agree.", "等你定：文件夹的大小算里面的总和，还是不算？现在两个视图做法不一样。"))
     work(say("Right-to-left text in the editor", "编辑器里从右往左的文字"), BACK, flags=LOOSE | SILENT, talk=True, tokens=640_000, said=say("Arabic is drawn backwards", "阿拉伯文是反着的"), ago=26_000, yours=6_000,
          report=say("The caret and the selection follow the text now. Two files are changed and not committed: the hook of the repository refuses them.", "光标和选区都跟着文字走了。有两个文件改了没提交：仓库的钩子不让。"),
          files="src/ui/edit.c +120 -44\ntests/unit/test_edit.c +61 -0")
-    work(say("Cache the thumbnails", "缩略图留一份缓存"), BACK, talk=True, tokens=310_000, said=say("Thumbnails are slow", "缩略图太慢"), ago=8000, report=say("They are kept in a folder of 200 MB at most, the oldest go.", "存在一个最多 200 MB 的目录里，满了丢最旧的。"),
+    work(say("Cache the thumbnails", "缩略图留一份缓存"), BACK, talk=True, tokens=310_000, at=5, said=say("Thumbnails are slow", "缩略图太慢"), ago=8000, report=say("They are kept in a folder of 200 MB at most, the oldest go.", "存在一个最多 200 MB 的目录里，满了丢最旧的。"),
          files="src/thumb.c +88 -12\nsrc/thumb.h +6 -1\ntests/unit/test_thumb.c +40 -0")
     work(say("Rights of a shared folder", "共享文件夹的权限"), QUEUED, gone=say("The table of rights", "权限表"), flags=SILENT, said=say("Then the rights of a shared folder", "然后做共享文件夹的权限"), ago=60_000, yours=4_000)
     for en, cn, more in (("A setting nobody reads is still saved", "有个没人用的设置还在保存", "src/settings.c"), ("The test of the clock fails near midnight", "时钟的测试在半夜会失败", "tests/clock.c"),
                          ("Two copies of the same date code", "日期的代码有两份一样的", "src/date.c")):
         work(say(en, cn), IDEA, source=ADDED, brief=say(f"Found while at {more}.", f"改 {more} 的时候看到的。"), ago=7000)
     for i, (en, cn) in enumerate((("The empty page has a drawing", "空页面配了一张图"), ("The colours of the chart", "图表的配色换了一套"))):
-        work(say(en, cn), DONE, flags=LOOK, talk=True, tokens=205_000, said=say("Make it look better", "弄好看一点"), ago=90_000 - i, report=say("Three states are drawn: nothing yet, nothing found, no rights.", "画了三种：还没有、没找到、没权限。"),
+        work(say(en, cn), DONE, flags=LOOK, talk=True, tokens=205_000, at=5, said=say("Make it look better", "弄好看一点"), ago=90_000 - i, report=say("Three states are drawn: nothing yet, nothing found, no rights.", "画了三种：还没有、没找到、没权限。"),
              files="src/ui/empty.c +70 -3", branch="ycode/empty")
     for i in range(6):
         work(title(700 + i), DONE, talk=i < 2, tokens=rnd.randrange(90_000, 900_000), said=say("As it is said.", "照这个改。"), ago=70_000 - i * 1000, report=say("Done, with its tests.", "改好了，测试也补上了。"),
@@ -244,7 +249,7 @@ def bare():
     work(say("Totals are rounded once, at the end", "合计只在最后四舍五入一次"), BACK, talk=True, tokens=410_000, said=say("The total is a cent off", "合计差一分钱"), ago=30_000, yours=25_000, branch="ycode/round-once",
          report=say("The lines keep their full numbers, the total is rounded. Two old tests had the wrong sum in them; they are right now.", "每一行留着完整的数，只有合计取整。两个旧测试里写的和本来就是错的，也改对了。"),
          files="src/bill/total.c +18 -26\ntests/total.c +44 -6")
-    work(say("Remind of a bill that is late", "过期没付的账单提醒一下"), STUCK, talk=True, fails=2, tokens=900_000, said=say("Remind them when a bill is late", "过期了就提醒对方"), ago=26_000, yours=20_000,
+    work(say("Remind of a bill that is late", "过期没付的账单提醒一下"), STUCK, talk=True, fails=2, tokens=900_000, at=1, said=say("Remind them when a bill is late", "过期了就提醒对方"), ago=26_000, yours=20_000,
          report=say("There is no address to send from: the settings have none.", "没有发件地址：设置里是空的。"))
     for i, (en, cn) in enumerate((("Search in the bills", "账单里能搜索"), ("Copy last month's bill", "照上个月的再开一张"))):
         work(say(en, cn), DONE, talk=True, tokens=250_000 + i * 90_000, said=say("As it is said.", "照这个做。"), ago=70_000 - i * 1000, report=say("Done, with its tests.", "改好了，测试也补上了。"), files=f"src/bill/part{i}.c +{40 + i} -3", branch=f"ycode/bill-{i}")
@@ -267,7 +272,7 @@ def stood():
              "要么有一个外面的地址，要么让代理放行这一个；这两样都不在仓库里，我也不知道这里的代理归谁管。"),
             ("Photos keep the place where they were taken", "照片留着拍摄的地方", "The library that reads the place does not build with this compiler.", "读拍摄地点的那个库，用这里的编译器编不过。"))):
         at = now - 3000 + i * 700
-        w = work(say(en, cn), STUCK, flags=SILENT, talk=True, fails=2, tokens=600_000 + i * 200_000, said=say("I want that.", "我要这个。"), ago=now - at + 4000, yours=now - at, report=say(why, wieso), branch=f"ycode/album-{i}")
+        w = work(say(en, cn), STUCK, flags=SILENT, talk=True, fails=2, tokens=600_000 + i * 200_000, at=4, said=say("I want that.", "我要这个。"), ago=now - at + 4000, yours=now - at, report=say(why, wieso), branch=f"ycode/album-{i}")
         events.extend([(at - 4000, w, L_ADDED, LEAD, SAID, None), (at - 3900, w, L_STARTED, APP, 0, None), (at, w, L_STUCK, WORKER, 600_000, None)])
         held.append(w)
     db.execute("UPDATE leads SET opts = ? WHERE id = ?", (json.dumps({"together": 2, "stuck": held}), lead))

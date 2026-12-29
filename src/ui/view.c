@@ -161,8 +161,8 @@ static void notify_answer(const char *full, int action) {
     } else if (sscanf(id, "end-%lld", &th) == 1 && model_thread(th)) ui_go_to_thread(th);   /* 12-10: its project switched to */
     else if (sscanf(id, "lead-%lld", &th) == 1 && model_project(th)) {
         const ui_lead *l = ui_lead_of(th);
-        if (l && l->keeper) ui_go_to_thread(l->keeper);
-        ui_lead_open(th);
+        if (l && l->keeper) ui_go_to_thread(l->keeper);   /* (its project first) */
+        if (!ui_lead_go_waiting(th)) ui_lead_open(th);
         M.front = true;
     }
     else if (sscanf(id, "bot-%lld-%lld", &bot, &th) == 2) { if (th && model_thread(th)) ui_go_to_thread(th); else if (model_bot(bot)) ui_bot_page_open(bot); }

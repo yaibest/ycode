@@ -434,6 +434,9 @@ static int64_t bench_focus(int64_t project) {
  * first running one alone, as before */
 int64_t ui_project_focus(int64_t project) {
     const ui_project *g = model_project(project);
+    const ui_lead *l = ui_lead_of(project);
+    const ui_thread *k = l && l->keeper ? model_thread(l->keeper) : NULL;
+    if (k && focusable(k, project)) return k->id;   /* plan 30 (OC5): the project's name is the way to its main conversation, whatever else goes on in it */
     if (ui_lay()->focus_last || (g && g->group)) return bench_focus(project);   /* (a project group: gone back to as it was left, in every layout) */
     bool page = ui_lay()->thread_page;
     for (int pass = page ? 1 : 0; pass < 2; pass++)

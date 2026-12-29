@@ -31,7 +31,7 @@ char *yc_work_json(const yc_work *w, int part) {
         ids(d, o, "on", w->on, w->non);
         if (w->gone) { yyjson_mut_obj_add_int(d, o, "gone", w->gone); add(d, o, "gone_title", w->gone_title); }
         break;
-    case YC_WJ_RESULT: add(d, o, "report", w->report); add(d, o, "watch", w->watch); add(d, o, "files", w->files); break;
+    case YC_WJ_RESULT: add(d, o, "report", w->report); add(d, o, "watch", w->watch); add(d, o, "files", w->files); add(d, o, "steps", w->steps); break;
     case YC_WJ_GIT:
         add(d, o, "branch", w->branch); add(d, o, "tree", w->tree); add(d, o, "base", w->base); add(d, o, "tip", w->tip); add(d, o, "begun", w->begun);
         if (w->was) yyjson_mut_obj_add_int(d, o, "was", w->was);
@@ -73,13 +73,53 @@ void yc_work_from_json(yc_work *w, int part, const char *json) {
         w->gone = above(yyjson_obj_get(o, "gone"));
         take(&w->gone_title, o, "gone_title");
         break;
-    case YC_WJ_RESULT: take(&w->report, o, "report"); take(&w->watch, o, "watch"); take(&w->files, o, "files"); break;
+    case YC_WJ_RESULT: take(&w->report, o, "report"); take(&w->watch, o, "watch"); take(&w->files, o, "files"); take(&w->steps, o, "steps"); break;
     case YC_WJ_GIT:
         take(&w->branch, o, "branch"); take(&w->tree, o, "tree"); take(&w->base, o, "base"); take(&w->tip, o, "tip"); take(&w->begun, o, "begun");
         w->was = above(yyjson_obj_get(o, "was"));
         break;
     }
     yyjson_doc_free(d);
+}
+
+/* ---- its conversation's plan ---- */
+
+char *yc_work_steps(const char *plan) {
+    yyjson_doc *d = plan ? yyjson_read(plan, strlen(plan), 0) : NULL;
+    yb_buf b = { 0 };
+    size_t i, n;
+    yyjson_val *x;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
+        if (i == YC_WORK_STEPS) break;
+        const char *is = yyjson_get_str(yyjson_obj_get(x, "status")), *text = yyjson_get_str(yyjson_obj_get(x, "content"));
+        if (!text) continue;
+        const char *end = text + strcspn(text, "\r\n");
+        const size_t k = yb_utf8_cut(text, (size_t)(end - text), YC_WORK_STEP);
+        if (!k) continue;
+        const char mark = is && !strcmp(is, "completed") ? YC_STEP_DONE : is && !strcmp(is, "in_progress") ? YC_STEP_NOW : YC_STEP_NEXT;
+        if (b.len) yb_buf_puts(&b, "\n");
+        yb_buf_append(&b, &mark, 1);
+        yb_buf_append(&b, text, k);
+    }
+    yyjson_doc_free(d);
+    return b.len ? yb_buf_take(&b) : NULL;
+}
+
+bool yc_work_step_at(const char *steps, int *done, int *of, const char **now, size_t *n) {
+    const char *next = NULL;
+    *done = *of = 0;
+    *now = NULL;
+    for (const char *s = steps; s && *s;) {
+        const size_t k = strcspn(s, "\n");
+        ++*of;
+        *done += *s == YC_STEP_DONE;
+        if (*s == YC_STEP_NOW && !*now) *now = s;
+        if (*s == YC_STEP_NEXT && !next) next = s;
+        s += k + (s[k] != 0);
+    }
+    if (!*now) *now = next;   /* (none is said to be going on: the first that is left) */
+    *n = *now ? strcspn(++*now, "\n") : 0;
+    return *of > 0;
 }
 
 /* ---- a list's own ---- */
@@ -147,6 +187,17 @@ void yc_work_show(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_work *w, bool w
     if (w->report) {
         const size_t n = strlen(w->report);
         yyjson_mut_obj_add_strn(d, o, "report", w->report, whole ? n : yb_utf8_cut(w->report, n, SHORT_REPORT));
+    }
+    if (whole) add(d, o, "steps", w->steps);
+    else {   /* how far it is, and at what */
+        int done, of;
+        const char *now;
+        size_t n;
+        if (yc_work_step_at(w->steps, &done, &of, &now, &n)) {
+            yyjson_mut_obj_add_int(d, o, "steps", of);
+            num(d, o, "at", done);
+            if (n) yyjson_mut_obj_add_strn(d, o, "step", now, n);
+        }
     }
     if (!whole) return;
     ids(d, o, "on", w->on, w->non);

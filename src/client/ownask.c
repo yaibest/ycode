@@ -25,7 +25,7 @@ static const char *const KIND[YC_OWN_COUNT] = {
     [YC_OWN_READ] = "chat-own-ask-read", [YC_OWN_START] = "chat-own-ask-start", [YC_OWN_SEND] = "chat-own-ask-send", [YC_OWN_WAIT] = "chat-own-ask-wait",
     [YC_OWN_STOP] = "chat-own-ask-stop", [YC_OWN_TELL] = "chat-own-ask-tell", [YC_OWN_THREADS] = "chat-own-ask-threads", [YC_OWN_ROLES] = "chat-own-ask-roles",
     [YC_OWN_PROJECTS] = "chat-own-ask-projects", [YC_OWN_SEARCH] = "chat-own-ask-search", [YC_OWN_WORKTREE] = "chat-own-ask-worktree", [YC_OWN_LOOK] = "chat-own-ask-look",
-    [YC_OWN_WORKLIST] = "chat-own-ask-worklist", [YC_OWN_SET_WORK] = "chat-own-ask-work",
+    [YC_OWN_WORKLIST] = "chat-own-ask-worklist", [YC_OWN_SET_WORK] = "chat-own-ask-work", [YC_OWN_STEPS] = "chat-own-ask-steps",
 };
 
 static const char *str(yyjson_val *o, const char *k) { const char *s = yyjson_get_str(yyjson_obj_get(o, k)); return s ? s : ""; }
@@ -51,7 +51,7 @@ void yc_own_ask_short_of(const yc_own_asked *a, yc_own_ask_short *s) {
 }
 
 bool yc_own_ask_plain(int tool) {
-    return tool == YC_OWN_READ || tool == YC_OWN_WAIT || tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS || tool == YC_OWN_SEARCH || tool == YC_OWN_STOP || tool == YC_OWN_AUTOS || tool == YC_OWN_WORKLIST;
+    return tool == YC_OWN_READ || tool == YC_OWN_WAIT || tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS || tool == YC_OWN_SEARCH || tool == YC_OWN_STOP || tool == YC_OWN_AUTOS || tool == YC_OWN_WORKLIST || tool == YC_OWN_STEPS;
 }
 
 /* ---- the rows ---- */

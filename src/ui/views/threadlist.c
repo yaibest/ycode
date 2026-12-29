@@ -360,13 +360,14 @@ static void shimmer_text(cui_ctx *ui, float x, float right, cui_rect line, float
 
 /* ---- rows ---- */
 
+typedef struct { char yours[48], doing[48], look[12]; } kept_paint;   /* plan 30: how a list of work stands, "" nothing to say: what waits for the person, what is being done (or that it is stopped), what there is to look at */
+
 typedef struct {
     char title[256], when[48], ask[256], initials[8], plus[16], minus[16];
     char place[80];          /* batch 23: said before the title: its project (the activity), its space (a search); "" not */
     bool flat;               /* the activity's: no group to be a level in from */
     int mark;                /* 0 none, 2 waiting, 3 error, 4 worktree, 5 it keeps the project's list of work */
-    bool keeps;              /* plan 30: ... in the time's place how that stands, "" nothing to say: what is being done (or that it is stopped), what waits for the person, what there is to look at */
-    char doing[48], yours[48], look[12];
+    kept_paint kept;         /* plan 30: ... in the time's place how that stands */
     bool running;            /* its title shimmers (its mark stays the agent's) */
     double now;
     char agent[48];          /* its agent's id: mark 0 is its mark (look/brandicons.h), else the thread icon */
@@ -406,15 +407,13 @@ static void paint_mark(cui_ctx *ui, int mark, const char *agent, const ui_role *
 #define KEPT_TITLE 64.0f      /* the main conversation's title has so much room at least: what is said of its list gives way, what waits for the person last */
 #define KEPT_EYE 17.0f        /* the eye before how many there are to look at */
 
-static float paint_kept(cui_ctx *ui, const row_paint *r, cui_rect line, float left, float right) {   /* where the title ends, for it */
+static float paint_kept(cui_ctx *ui, const kept_paint *r, cui_rect line, float left, float right) {   /* where the title ends, for it */
     const kit_palette *p = kit_pal();
-    const char *dot = " \xc2\xb7 ", *says[3] = { r->doing, r->yours, r->look };
-    const kit_color colors[3] = { p->text_dim, p->warning, p->text_dim };
+    const char *dot = " \xc2\xb7 ", *says[3] = { r->yours, r->doing, r->look };
+    const kit_color colors[3] = { p->warning, p->text_dim, p->text_dim };
     const float gap = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, dot, -1).width, ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, line.y, line.h);
     float w[3], used = 0;
-    static const int by_need[3] = { 1, 0, 2 };
-    for (int k = 0; k < 3; k++) {
-        const int i = by_need[k];
+    for (int i = 0; i < 3; i++) {   /* (what matters most is first) */
         w[i] = says[i][0] ? cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, says[i], -1).width + (i == 2 ? KEPT_EYE : 0) : 0;
         const float more = w[i] + (used > 0 ? gap : 0);
         if (w[i] > 0 && used > 0 && right - used - more - 8 < left + KEPT_TITLE) w[i] = 0;
@@ -470,7 +469,7 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
             right -= mw + pw + 4 + 8;
         }
     } else if (r->hovered) right -= 24;   /* the "more" button's place */
-    else if (r->keeps && (r->doing[0] || r->yours[0] || r->look[0])) right = paint_kept(ui, r, line, lx, right);
+    else if (r->kept.doing[0] || r->kept.yours[0] || r->kept.look[0]) right = paint_kept(ui, &r->kept, line, lx, right);
     else if (r->when[0]) {
         float ww = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->when, -1).width;
         cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - ww, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, line.y, line.h) },
@@ -574,6 +573,13 @@ cui_rect ui_thread_list_test_row(int64_t thread, int group) {
 static bool anchor_now;   /* batch 23: this frame the selected row stays where it is on screen */
 static float list_in;     /* what is built now is so much further in: the projects under a space's title */
 
+static void stands(const ui_lead *l, int more, kept_paint *k) {   /* more: that wait besides, for the person */
+    if (l->yours + more) TRF(k->yours, sizeof k->yours, lead_waits_n, TN("n", l->yours + more));
+    if (l->doing) TRF(k->doing, sizeof k->doing, lead_row_doing, TN("n", l->doing));
+    else if (l->pause) yb_snprintf(k->doing, sizeof k->doing, "%s", TR(lead_row_stopped));
+    if (l->look) yb_snprintf(k->look, sizeof k->look, "%d", l->look);
+}
+
 bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time_t now) {
     bool opened = false;
     cui_push_id_int(ui, (int)t->id);
@@ -592,12 +598,8 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
     rp.running = row_running(t);
     rp.mark = ui_thread_waits(t) ? 2 : rp.running ? 0 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;
     if (kept) {
-        rp.keeps = true;
         if (!t->pending && (rp.running || t->status != TH_ERROR)) rp.mark = 5;
-        if (kept->doing) TRF(rp.doing, sizeof rp.doing, lead_row_doing, TN("n", kept->doing));
-        else if (kept->pause) yb_snprintf(rp.doing, sizeof rp.doing, "%s", TR(lead_row_stopped));
-        if (kept->yours) TRF(rp.yours, sizeof rp.yours, lead_waits_n, TN("n", kept->yours));
-        if (kept->look) yb_snprintf(rp.look, sizeof rp.look, "%d", kept->look);
+        stands(kept, 0, &rp.kept);
     }
     rp.now = kit_anim_time(ui);
     rp.selected = M.selected == t->id && !ui_desk_shown();   /* (the remote desktop in front: its row has the mark; this one's click comes back) */
@@ -636,8 +638,7 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
         if (r.clicked || test_open == t->id) {
             test_open = 0;
             opened = true;
-            if (kept && two && !t->pending) ui_lead_open(kept->project);   /* what waits is in its list */
-            else ui_select_thread(t->id);
+            if (!(kept && two && !t->pending && ui_lead_go_waiting(kept->project))) ui_select_thread(t->id);   /* (what waits is in another conversation) */
             t->seen_sent = 0;   /* (the one shown already, marked unread: clicked, it is looked at) */
             if (rp.review && t->review.turn > 0) {   /* its turn's changes: they are what it waits on */
                 int turn = t->review.turn;
@@ -703,7 +704,7 @@ static void located(cui_ctx *ui, cui_rect head) {
 
 /* ---- a project's header: its badge and name, the count, and on hover a new thread there ---- */
 
-typedef struct { char name[128], initials[8], count[16]; int color; bool hovered, selected, running, group; float turn; double now; float tools, in; } project_head_paint;   /* tools: what stands at its right while hovered */
+typedef struct { char name[128], initials[8], count[16]; int color; bool hovered, selected, running, group; float turn; double now; float tools, in; kept_paint kept; } project_head_paint;   /* tools: what stands at its right while hovered; kept: in the count's place */
 static int heads_running;   /* self test: the headers drawn running by the last build of the list (counted as they build) */
 int ui_threadlist_test_heads_running(void) { return heads_running; }
 
@@ -724,7 +725,8 @@ static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
     kit_icon_chevron(ui, x + 18, cy, 6, g->turn * 1.57079633f, kit_c(p->text_dim));
     ui_small_badge(ui, x + 29, cy, g->color, g->initials, g->group);
     float right = row.x + row.w - 16 - (g->hovered ? g->tools : 0);
-    if (!g->hovered && g->count[0]) {
+    if (!g->hovered && (g->kept.yours[0] || g->kept.doing[0] || g->kept.look[0])) right = paint_kept(ui, &g->kept, row, x + 50, right);
+    else if (!g->hovered && g->count[0]) {
         float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, g->count, -1).width;
         cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - w, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) }, kit_c(p->text_dim), g->count, -1);
         right -= w + 8;
@@ -736,6 +738,13 @@ static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
 
 static struct { int64_t project; cui_rect r; } hot_head, next_head;   /* a header hovered while on its buttons, as the rows */
 
+/* its main conversation, when the project's name stands for it: it has no row of its own. NULL: none; a list without names; pinned and the like, it is listed there */
+static const ui_thread *head_keeps(const ui_project *pr) {
+    const ui_lead *l = ui_lay()->threads_flat ? NULL : ui_lead_of(pr->id);
+    const ui_thread *k = l && l->keeper ? model_thread(l->keeper) : NULL;
+    return k && k->project == pr->id && !set_apart(k) ? k : NULL;
+}
+
 /* running: one of its threads' rows would shimmer; shown on the header while the group is folded, so a folded
  * project still says it is working */
 static float project_head(cui_ctx *ui, ui_project *pr, int count, bool running, time_t now) {
@@ -745,13 +754,18 @@ static float project_head(cui_ctx *ui, ui_project *pr, int count, bool running, 
     ui_initials_of(pr->name, gp.initials);
     gp.group = pr->group;
     gp.color = ui_badge_color(pr);
-    gp.selected = draft_shown_project() == pr->id;
+    const ui_thread *k = head_keeps(pr);   /* plan 30 (OC5): its name is its main conversation's row, and how its list stands is said here */
+    gp.selected = draft_shown_project() == pr->id || (k && !ui_desk_shown() && ui_lead_page_of(model_thread(M.selected)) == pr->id);
+    if (k) {
+        stands(ui_lead_of(pr->id), k->pending > 0, &gp.kept);
+        if (k->status == TH_ERROR && !gp.kept.yours[0] && !row_running(k)) yb_snprintf(gp.kept.yours, sizeof gp.kept.yours, "%s", TR(lead_row_error));
+    }
     if (count) yb_snprintf(gp.count, sizeof gp.count, "%d", count);
     gp.tools = 3 * KIT_BUTTON_SMALL;
     gp.in = list_in;
     float fold = kit_fold_progress(ui, "fold", !pr->collapsed);
     gp.turn = fold;
-    gp.running = running && pr->collapsed;
+    gp.running = (running && pr->collapsed) || (k && row_running(k));
     gp.now = kit_anim_time(ui);
     if (gp.running) { heads_running++; kit_wake_anim(ui, 0); }
     cui_vec2 m = cui_mouse_pos(ui);
@@ -910,7 +924,7 @@ static bool icontains(const char *s, const char *q) {
 static int group_rows = THREADS_SHOWN;   /* this frame's: THREADS_SHOWN, the setting's, or as many as fit (ui_layout.threads_flat) */
 static bool shown_in_group(int rank, const ui_thread *t) { return rank < group_rows || M.selected == t->id; }
 
-static bool in_group(const ui_project *pr, const ui_thread *t) { return t->project == pr->id && !t->driven && !set_apart(t); }
+static bool in_group(const ui_project *pr, const ui_thread *t) { return t->project == pr->id && !t->driven && !set_apart(t) && !(ui_lead_kept_by(t->id) && !ui_lay()->threads_flat); }   /* (the main conversation: the project's name is its row, head_keeps) */
 
 /* which of its threads have a row: the newest group_rows of those with nothing to see, and every one that has (waiting,
  * running, stopped, to review: TO_SEE_MOST of them), the selected one; in the list's order. The flat list: the newest
@@ -925,7 +939,7 @@ static void pick_rows(const ui_project *pr, bool *has) {
     for (int i = 0; i < M.nthreads; i++) {
         const ui_thread *t = M.threads[i];
         if (!in_group(pr, t)) continue;
-        if (l && t->id == l->keeper) has[i] = true;   /* the main conversation: always, before the others (project_group) */
+        if (l && t->id == l->keeper) has[i] = true;   /* the main conversation, in a list without the projects' names: always, before the others (project_group) */
         else if (!flat && see < TO_SEE_MOST && to_see(t)) { see++; has[i] = true; }
         else has[i] = shown_in_group(n++, t);
     }
@@ -1063,6 +1077,7 @@ cui_rect ui_thread_list_test_view(float *scrolled) { if (scrolled) *scrolled = l
 static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
     bool *has = cui_frame_alloc(ui, (size_t)M.nthreads + 1);   /* which of its threads have a row */
     pick_rows(pr, has);
+    const ui_thread *keeps = head_keeps(pr);
     int count = 0, rows = 0, apart = 0, sent_rows = 0, senders = 0;
     sender by[SENDERS];
     signed char *who = cui_frame_alloc(ui, (size_t)M.nthreads + 1);   /* each thread's sender (its place in by), -1 none */
@@ -1078,7 +1093,7 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
             if (shown_in_group(by[k].n++, t)) { who[i] = (signed char)k; by[k].shown++; sent_rows++; }
             running |= row_running(t);
         }
-        if (t->project != pr->id || t->driven) continue;
+        if (t->project != pr->id || t->driven || t == keeps) continue;
         if (set_apart(t)) apart++;
         else {
             count++;
@@ -1091,7 +1106,7 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
     bool flat = ui_lay()->threads_flat;
     float fold = flat ? 1 : project_head(ui, pr, count, running, now);   /* flat: no header, always open */
     bool more = count > rows;
-    bool empty = !count && !apart && !senders && (!spaced() || pr == model_current_project());   /* "No threads yet": not when its threads are pinned, snoozed or archived */
+    bool empty = !count && !apart && !senders && !keeps && (!spaced() || pr == model_current_project());   /* "No threads yet": not when its threads are pinned, snoozed or archived */
     float full = (float)(rows + more + empty + sent_rows + senders) * KIT_TREE_ROW;
     if (kit_fold_begin(ui, fold, flat || !pr->collapsed, full)) {
         const ui_lead *l = ui_lead_of(pr->id);   /* the main conversation, then the newest first */

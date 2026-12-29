@@ -243,6 +243,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     free(once); free(twice);
     yb_replace(&a->who, json);
     shown(a);
+    char *plan = yc_work_steps(json);   /* as a driver's plan; and what a row has for one */
+    int done, of;
+    const char *now;
+    size_t len;
+    if (plan && (!yc_work_step_at(plan, &done, &of, &now, &len) || of > YC_WORK_STEPS || done > of || len > YC_WORK_STEP)) abort();
+    if (plan) text(plan, YC_WORK_STEPS * (YC_WORK_STEP + 2));
+    yc_work_step_at(json, &done, &of, &now, &len);
+    if (now && (now < json || now + len > json + strlen(json))) abort();
     char *words = yc_lead_clean(json, strlen(json), YC_LEAD_TEXT);   /* (as what git says of it comes) */
     text(yc_work_urge(a, words, NULL), (size_t)512 << 10);
     text(yc_work_urge(a, NULL, words), (size_t)512 << 10);

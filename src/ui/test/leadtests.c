@@ -184,13 +184,14 @@ static bool list_test(ui_thread *t) {
         if (selftest_shooting() || STILL_WAITING(!noted("lead", project, HELLO), at, 5)) return true;
         char *id = yb_printf("lead-%lld", (long long)project);
         called = noted("lead", project, NULL) == 1 && !noted("end", th, NULL) && w && w->listed && ui_leads_waiting() == 1;
+        ui_lead_open(project);   /* (from its page) */
         ui_notify_test_answer(id, YB_NOTIFY_OPEN);
         free(id);
         at = yb_now(); phase = 31; break;
     }
-    case 31: {
+    case 31: {   /* to the conversation of the one that waits */
         const ui_thread *page = ui_shown_thread();
-        const bool so = page && page->is_draft && ui_lead_page_of(page) == project;
+        const bool so = page && page->id == th && ui_lead_page_of(page) == project;
         if (STILL_WAITING(!so, at, 5)) return true;
         called = called && so;
         ui_select_thread(th);

@@ -72,8 +72,8 @@
  *     botcards.c    a bot's cards in its conversation: an automation it made, what it asks its owner
  *     botpage.c     the bot page: its conversation (its header, the others in its menu) beside its panel (overview, one automation, memory, settings)
  *     sidepage.c    a page with a panel beside its conversation (sidepage.h): where that is and how it opens; the bot page's, the list of work's
- *     leadpanel.c, leadlist.c, workcards.c, leadbar.c, workview.c, leadlog.c, leadset.c, leaddlg.c  plan 30: a project's list of work beside its main
- *                   conversation: lead_internal.h has who draws what
+ *     leadpanel.c, leadlist.c, workhead.c, workcards.c, workview.c, leadlog.c, leadset.c, leaddlg.c  plan 30: a project's list of work beside its main
+ *                   conversation and those that do its items: lead_internal.h has who draws what
  *     askbody.c     a request a conversation stopped on, answered in a card where that is not in front
  *     roles.c     roles: RK_ROLES (the bots' records too), avatars, the settings' Roles page, a role's card
  *     roleform.c  the fields a role's card and a bot's settings share (roleform.h)
@@ -1104,17 +1104,22 @@ int ui_group_project_menu(cui_ctx *ui, const ui_project *p);   /* a project's me
 const char *ui_remove_text(const ui_project *p);     /* what removing it is called in a menu */
 void ui_group_where(cui_ctx *ui);                    /* over the search: which member it is on */
 void ui_group_show_changes(cui_ctx *ui, ui_project *g, const ui_project *member);   /* the Git view, on that member */
-/* views/leadpanel.c and those it names (plan 30): a project's list of work, beside its main conversation or a page of its own */
-int64_t ui_lead_page_of(const ui_thread *t);         /* the project whose list's page t (a conversation, a draft) is shown on, 0 none */
+/* views/leadpanel.c and those it names (plan 30): a project's list of work, beside its main conversation and those that do its items, or a page of its own */
+int64_t ui_lead_page_of(const ui_thread *t);         /* the project whose list t (its main conversation, one that does an item of it, a draft) is shown with, 0 none */
 void ui_lead_page(cui_ctx *ui, ui_thread *t);
-int64_t ui_lead_page_drawing(void);                  /* the project whose main conversation is drawn on its page now (chat.c), 0 none */
+int64_t ui_lead_page_drawing(void);                  /* the project whose list's page is drawn now (chat.c), 0 none */
+int64_t ui_lead_page_item(void);                     /* ... the item its conversation does, 0 the main one */
 float ui_lead_page_room(void);                       /* ... the width that gives it */
-void ui_lead_header(cui_ctx *ui);                    /* ... in its header: the panel's toggle */
-void ui_lead_asks(cui_ctx *ui, const ui_thread *t);  /* views/leadbar.c: ... over its message box: what waits for the person, while the panel is not beside it (nothing in any other conversation) */
+void ui_lead_header(cui_ctx *ui);                    /* ... in its header: the panel's toggle, what waits for the person while that is away */
+bool ui_lead_title(cui_ctx *ui, const ui_thread *t); /* views/workhead.c: ... its title there: the project's name, or that (the way back) and the item; false: as any other's */
+void ui_lead_line(cui_ctx *ui, const ui_thread *t);  /* ... under the header: how the item is, and what there is to know of it unfolded (nothing in the main one) */
+const char *ui_lead_says_to(const ui_thread *t);     /* ... in its message box while that is empty: whom it is said to; NULL as in any other. The frame's */
+void ui_lead_asks(cui_ctx *ui, const ui_thread *t);  /* ... over the message box: what the item asks of the person */
 bool ui_lead_panel_open(void);
 void ui_lead_panel_toggle(void);
 void ui_lead_forget(void);                           /* another environment is current: what is open of the lists, half typed in them, gone */
-void ui_lead_open(int64_t project);                  /* the page come to, at the list; at one item of it */
+void ui_lead_open(int64_t project);                  /* the page come to, at the list; at one item of it: its conversation, where it has one */
+bool ui_lead_go_waiting(int64_t project);            /* to what waits for the person on it; false: nothing does */
 void ui_lead_open_item(int64_t project, int64_t item);
 void ui_lead_make_keeper(int64_t project);           /* a draft that will be the main conversation from its first message on */
 void ui_lead_hand(int64_t thread, int64_t project);  /* a conversation handed over to the one that keeps project's (asked about first, when it has to be) */
@@ -1126,9 +1131,9 @@ void ui_lead_dialogs(cui_ctx *ui);
 int ui_lead_test_view(int64_t *item);                /* self tests: the panel's view, the item it is at */
 void ui_lead_test_show(int view, int64_t item);
 char ui_lead_test_drew(void);                        /* 'b' beside, 'o' over the conversation, 'n' away */
-int ui_lead_test_bar(int64_t *item, int *at, bool *open);   /* over the message box: how many wait (0: it is not there), the one shown (-1: the list itself, that stopped), its place */
-void ui_lead_test_bar_card(float *shown, float *whole);   /* the card's height, and what is in it */
-void ui_lead_test_bar_does(int what);                /* as a click there would: 1 the next, 2 the one before, 3 folded or unfolded, 4 the list */
+int64_t ui_lead_test_card(float *shown, float *whole);   /* the item whose card is over the message box, 0 none; its height, and what is in it */
+bool ui_lead_test_unfolded(void);                    /* what there is to know of the item is there, under its line; as a click on that */
+void ui_lead_test_unfold(bool open);
 int ui_lead_test_built(double *ms);                  /* the rows built last frame, how long the list took */
 cui_rect ui_lead_test_row(int64_t item);             /* where its row was, h 0 not built */
 void ui_lead_test_list(const char *find, int later_open, int over_open, float y);   /* -1: as it is */

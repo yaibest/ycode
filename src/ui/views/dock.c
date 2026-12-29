@@ -213,6 +213,7 @@ float dock_slide(cui_ctx *ui, slide_book *b, int64_t key, float at, bool snap) {
  * the person (the summary's first "w" line); else as its row (ui_open_project) */
 void ui_dock_open(int64_t project) {
     const ui_project *p = model_project(project);
+    if (ui_lead_go_waiting(project)) return;   /* plan 30: what waits on its list, in its own conversation */
     if (ui_lay()->focus_last) { ui_open_project(project); return; }
     if (!ui_lay()->thread_page) {   /* (12-10: one to review first of all, then one waiting; the thread page as it was) */
         int64_t th = ui_project_focus(project);

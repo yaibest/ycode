@@ -21,7 +21,7 @@ static const words WORDS[YC_OWN_COUNT] = {
     [YC_OWN_SSH_EXEC] = { "chat-tool-execute-now", NULL, "chat-tool-execute-failed", NULL },   /* (done: the command alone, as any command's) */
     [YC_OWN_SSH_WAIT] = W("wait"), [YC_OWN_SSH_INPUT] = W("ssh-input"), [YC_OWN_SSH_STOP] = W("stop"), [YC_OWN_SSH_OUTPUT] = W("ssh-output"),
     [YC_OWN_SSH_LIST] = W("ssh-list"), [YC_OWN_SSH_DOWNLOAD] = W("ssh-get"), [YC_OWN_SSH_UPLOAD] = W("ssh-put"),
-    [YC_OWN_WORKLIST] = W("worklist"), [YC_OWN_SET_WORK] = W("work"),
+    [YC_OWN_WORKLIST] = W("worklist"), [YC_OWN_SET_WORK] = W("work"), [YC_OWN_STEPS] = W("steps"),
     [YC_OWN_AUTOS] = W("autos"), [YC_OWN_AUTO_NEW] = WA("auto-new"), [YC_OWN_AUTO_CHANGE] = WA("auto-change"), [YC_OWN_AUTO_DELETE] = WA("auto-delete"),
     [YC_OWN_ASK] = W("ask"), [YC_OWN_PURPOSE] = WA("purpose"), [YC_OWN_REMEMBER] = WA("remember"), [YC_OWN_FORGET] = W("forget"), [YC_OWN_INTRO] = W("intro"), [YC_OWN_REPLY] = W("reply"),
 };
@@ -136,6 +136,12 @@ void yc_own_say_of(const yc_own *o, const yc_own_row *r, yc_own_say *s) {
     if (yc_own_is_server(o->tool)) { server_says(o, r, running, bad, s); return; }
     if (yc_own_is_bot(o->tool)) { bot_says(o, r, bad, s); return; }
     if (yc_own_is_work(o->tool)) { work_says(o, r, running, bad, s); return; }
+    if (o->tool == YC_OWN_STEPS) {
+        s->tk = YA_TK_LIST;
+        if (bad) line_of(s->arg, sizeof s->arg, r->output);
+        else if (!running && o->name[0]) { s->verb = "chat-own-steps-at"; line_of(s->arg, sizeof s->arg, o->name); }
+        return;
+    }
     if (o->tool == YC_OWN_LOOK) {   /* agents sent to find something out: how many; the one's question */
         s->tk = YA_TK_AGENT;
         s->n = o->nthreads ? o->nthreads : o->nasks;

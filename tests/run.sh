@@ -304,8 +304,8 @@ fresh
 run "the list of work: handed over, the folder's first run"
 lists "handed over" "selftest: leadswap first=1 moved=1 told=1 left=1 acp=1 forgot=1 bare=1 compacted=1" YCODE_SELFTEST_LEADSWAP=1
 #@ group 39
-# plan 30, the list of work as the person sees it (leadpaneltests.c; docs/design/lead/lead.md LD8): the panel beside the conversation, the cards over the
-# message box, the turns it was woken for, the menus; on the lists tests/seed_lead.py puts in the data folder. Shots lead-*, few-*, bare-*, stood-*, empty-*, group-*
+# plan 30, the list of work as the person sees it (leadpaneltests.c; docs/design/lead/lead.md LD8): the panel beside the conversation, an item's own
+# conversation, the turns the main one was woken for, the menus; on the lists tests/seed_lead.py puts in the data folder. Shots lead-*, few-*, bare-*, stood-*, empty-*, group-*
 panels() {   # panels <the list> <layout> <window> <the line it must say> [an argument of the program]
     local kind=$1 lay=$2 win=$3 want=$4 how=$1; shift 4
     [ "$kind" = whole ] && how=1
@@ -319,15 +319,15 @@ panels() {   # panels <the list> <layout> <window> <the line it must say> [an ar
     then echo "ok    the list of work seen: $kind"
     else echo "FAIL  the list of work seen: $kind"; grep "selftest: leadpanel\|gave up\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out "${BASH_LINENO[0]}"; fail=1; fi
 }
-# a hundred that are not over, five hundred that are: what is built stays what is in view; the pointer opens one and puts one in another place; what no word came back about
-# is in its field again, and nothing half done is kept for another computer's lists
-panels whole C 1100x600 "selftest: leadpanel came=1 few=1 over=1 log=1 draft=1 bar=1 folds=1 put=1 menus=1 opened=1 moved=1 added=1 stopped=1 lost=1 forgot=1"
+# a hundred that are not over, five hundred that are: what is built stays what is in view; an item's conversation says how far it is; the pointer opens one and puts one in another place
+panels whole C 1100x600 "selftest: leadpanel came=1 few=1 over=1 talks=1 steps=1 log=1 draft=1 named=1 folds=1 put=1 menus=1 opened=1 moved=1 dropped=1 stopped=1"
 # what waits holds up what comes after it: the cards' buttons
 panels few B 900x700 "selftest: leadpanel few shown=1 allowed=1 freed=1 begun=1"
-# no main conversation: a page of its own, by hand; come to as the menu bar starts the window
-panels bare C 1100x700 "selftest: leadpanel bare page=1 passed=1 begun=1 again=1" --open-list=1
-# it stopped by itself: said first over the message box, a card higher than its room; gone on with, a turn the main conversation is woken for while that runs
-panels stood C 900x500 "selftest: leadpanel stood shown=1 first=1 tall=1 went=1 now=1 active=1"
+# no main conversation: a page of its own, by hand; come to as the menu bar starts the window; what no word came back about is in its field again, and nothing half done is
+# kept for another computer's lists
+panels bare C 1100x700 "selftest: leadpanel bare page=1 passed=1 begun=1 again=1 added=1 lost=1 forgot=1" --open-list=1
+# it stopped by itself: said at the list's top; what one asks in a small window; gone on with, a turn the main conversation is woken for while that runs
+panels stood C 900x500 "selftest: leadpanel stood shown=1 small=1 went=1 now=1 active=1"
 # none yet: its first item, its first main conversation, a project group's
 panels empty A 900x700 "selftest: leadpanel empty none=1 first=1 draft=1 keeper=1 member=1 group=1"
 #@ group 1

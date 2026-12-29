@@ -330,6 +330,7 @@ void yc_leads_get_stats(yc_leads_stats *out) {
 
 static yyjson_mut_val *show(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_lead *l, const yc_work *w, bool whole) {
     yc_work_show(d, o, w, whole);
+    if (whole) yyjson_mut_obj_add_int(d, o, "list", l->project);
     const yc_wait q = yc_work_waits(l, w);
     yyjson_mut_obj_add_int(d, o, "whom", q.whom);
     yyjson_mut_obj_add_int(d, o, "why", q.why);

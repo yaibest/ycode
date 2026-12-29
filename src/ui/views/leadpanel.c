@@ -1,5 +1,5 @@
-/* A project's list of work, as a panel beside its main conversation or a page of its own (lead_internal.h has who draws what;
- * docs/design/lead/lead.md LD8). Where the panel is and how it opens: sidepage.c, as the bot page's. A project without a main
+/* A project's list of work, as a panel beside its main conversation and beside each that does an item of it: gone from one to another the panel stays (lead_internal.h
+ * has who draws what; docs/design/lead/outcomes.md OC5). Where the panel is and how it opens: sidepage.c, as the bot page's. A project without a main
  * conversation has the list alone, on the page its draft would have: nothing of it goes on by itself, and the way to one is at
  * its top. The lists are the core's (EV_LEAD, RK_LEAD). */
 #include "ui/views/lead_internal.h"
@@ -17,7 +17,7 @@ static struct {
     int64_t item;            /* LEAD_ITEM's */
 } LP;
 
-static int64_t drawing;      /* the project whose main conversation is drawn in its page now, 0 none (chat.c's header, its width) */
+static int64_t drawing;      /* the project whose list's page is drawn now, 0 none (chat.c's header, its width) */
 static const lead_view *page_v;   /* ... its list */
 int64_t ui_lead_page_drawing(void) { return drawing; }
 const lead_view *lead_page_view(void) { return page_v; }
@@ -25,13 +25,26 @@ float ui_lead_page_room(void) { return drawing ? LP.side.conv_w : 0; }
 bool ui_lead_panel_open(void) { return ui_side_open(&LP.side); }
 void ui_lead_panel_toggle(void) { ui_side_toggle(&LP.side); }
 
+int64_t ui_lead_page_item(void) { return page_v ? page_v->at : 0; }
+
+/* the project on whose list the item is that this conversation does or did, 0 none: by the main one, which drives it or did; else by the item itself. One the person
+ * had handed over is theirs again once it is over */
+static int64_t item_list(const ui_thread *t) {
+    if (t->work <= 0 || t->parent || t->id <= 0) return 0;
+    const int64_t by = t->driven ? t->driven : t->taken_from;
+    const ui_lead *l = by ? ui_lead_kept_by(by) : NULL;
+    if (l) return l->project;
+    const ui_work_whole *w = ui_work_use(t->work, NULL);
+    return !w || !w->w.id || !model_project(w->list) || (w->w.source == YC_WORK_HANDED && yc_work_over(w->w.state)) ? 0 : w->list;
+}
+
 int64_t ui_lead_page_of(const ui_thread *t) {
     if (!t) return 0;
     const ui_project *p = model_project(t->project);
     if (!p || p->bot) return 0;   /* (a bot's folder has none) */
     if (t->is_draft) return t->draft_keeps || t->draft_list ? p->id : 0;
     const ui_lead *l = ui_lead_of(p->id);
-    return l && l->keeper == t->id ? p->id : 0;
+    return l && l->keeper == t->id ? p->id : item_list(t);
 }
 
 /* ---- opened from elsewhere ---- */
@@ -45,12 +58,28 @@ static void at_project(int64_t project) {
 
 void lead_show(int view) {
     if (drawing) ui_side_show(&LP.side);   /* (from the conversation) */
-    if (view == LEAD_SET || view == LEAD_ITEM) { if (LP.view < LEAD_ITEM) LP.from = LP.view; }
+    if ((view == LEAD_SET || view == LEAD_ITEM) && LP.view < LEAD_ITEM) LP.from = LP.view;
     LP.view = view;
+}
+
+/* the conversation that does it, 0 there is none to go to */
+static int64_t talk_of(int64_t item) {
+    const ui_lead_list *l = ui_lead_list_use(LP.project, NULL);
+    const ui_work *w = l ? ui_work_in(l, item) : NULL;
+    if (!w) { const ui_work_whole *x = ui_work_use(item, NULL); if (x && x->w.id) w = &x->w; }
+    if (w) return lead_can_open(w->thread) ? w->thread : 0;
+    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->work == item && !M.threads[i]->parent) return M.threads[i]->id;   /* (not here yet: the newest that had it) */
+    return 0;
 }
 
 void lead_show_item(int64_t item) {
     if (item <= 0) return;
+    const int64_t talk = talk_of(item);
+    if (talk) {
+        if (LP.view == LEAD_ITEM) LP.view = LEAD_LIST;
+        lead_show_thread(talk);
+        return;
+    }
     LP.item = item;
     lead_show(LEAD_ITEM);
 }
@@ -61,6 +90,8 @@ static void open_at(int64_t project, int view, int64_t item) {   /* its page com
     const ui_lead *l = ui_lead_of(project);
     ui_thread *k = l && l->keeper ? model_thread(l->keeper) : NULL;
     at_project(project);
+    const int64_t talk = item ? talk_of(item) : 0;
+    if (talk) { LP.view = LP.from = LEAD_LIST; lead_show_thread(talk); return; }
     if (k) {
         if (M.selected != k->id || LP.side.of != project) { ui_select_thread(k->id); LP.side.fresh = LP.side.want = true; LP.side.shut = false; }
         else ui_side_show(&LP.side);
@@ -82,6 +113,19 @@ static void open_at(int64_t project, int view, int64_t item) {   /* its page com
 }
 void ui_lead_open(int64_t project) { open_at(project, LEAD_LIST, 0); }
 void ui_lead_open_item(int64_t project, int64_t item) { open_at(project, LEAD_LIST, item); }
+
+bool ui_lead_go_waiting(int64_t project) {
+    const ui_lead *l = ui_lead_of(project);
+    if (!l) return false;
+    for (int i = M.nthreads - 1; l->keeper && i >= 0; i--) {   /* (the newest is first: the one that has waited longest) */
+        const ui_thread *t = M.threads[i];
+        if (t->driven == l->keeper && t->pending > 0) { ui_select_thread(t->id); return true; }
+    }
+    if (!ui_lead_waiting(l)) return false;
+    if (l->call) ui_lead_open_item(project, l->call);
+    else ui_lead_open(project);   /* (the list itself, that stopped; what they did themselves) */
+    return true;
+}
 
 /* A conversation that will be the main one: a draft; its first message makes it, and it is told so from the start (CMD_NEW_THREAD's keeps). The one there is
  * goes on until then */
@@ -306,28 +350,29 @@ bool lead_link(cui_ctx *ui, const char *id, const char *text) {
 
 /* ---- how the list goes ---- */
 
+static void its_menu(cui_ctx *ui, const lead_view *v, bool asked) {   /* what is asked for seldom: how it goes, the record, the settings */
+    const bool keeper = v->l && v->l->keeper, automatic = keeper && v->l->mode != YC_LEAD_HAND;
+    if (keeper) {
+        if (kit_menu_item(ui, TR(lead_auto_item), .checked = automatic, .disabled = asked)) ui_lead_send(v->project, YC_LEADCMD_MODE, 0, automatic ? YC_LEAD_HAND : YC_LEAD_AUTO, NULL);
+        if (automatic && !v->l->pause && kit_menu_item(ui, TR(lead_stop), .icon = CUI_ICON_SQUARE, .disabled = asked)) ui_lead_send(v->project, YC_LEADCMD_PAUSE, 0, 1, NULL);
+        kit_menu_separator(ui);
+    }
+    if (kit_menu_item(ui, TR(lead_tab_log), .icon = CUI_ICON_CLOCK)) lead_show(LEAD_LOG);
+    if (kit_menu_item(ui, TR(lead_settings), .icon = CUI_ICON_SETTINGS)) lead_show(LEAD_SET);
+}
+
 static void head(cui_ctx *ui, const lead_view *v) {
-    const bool inner = LP.view >= LEAD_ITEM, asked = lead_sent(ui, v, 0);   /* asked: something of the list itself, not answered yet */
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .pad_left = inner ? 8 : 12, .pad_right = 8, .gap = 6, .align = CUI_ALIGN_CENTER) {
-        if (inner) {
-            if (ui_icon_button(ui, "ld-back", ICON_BACK, KIT_BUTTON, TR(lead_back))) LP.view = LP.from;
-            kit_text(ui, LP.view == LEAD_SET ? TR(lead_settings) : TR(lead_title), .medium = true, .nowrap = true);
-        } else {
-            if (v->whole) cui_box(ui, .max_width = 220, .pad_right = 6) { kit_text(ui, v->p->name ? v->p->name : "", .medium = true, .nowrap = true); }
-            const char *tabs[] = { TR(lead_tab_list), TR(lead_tab_log) };
-            int at = LP.view;
-            if (kit_segmented(ui, "ld-tabs", tabs, 2, &at)) lead_show(at);
-        }
+    const bool inner = LP.view != LEAD_LIST, asked = lead_sent(ui, v, 0);   /* asked: something of the list itself, not answered yet */
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .pad_left = inner ? 8 : LEAD_PAD, .pad_right = 8, .gap = 6, .align = CUI_ALIGN_CENTER) {
+        if (inner && ui_icon_button(ui, "ld-back", ICON_BACK, KIT_BUTTON, TR(lead_back))) LP.view = LP.view == LEAD_LOG ? LEAD_LIST : LP.from;
+        if (v->whole && !inner) cui_box(ui, .max_width = 220) { kit_text(ui, v->p->name ? v->p->name : "", .medium = true, .nowrap = true); }
+        kit_text(ui, LP.view == LEAD_SET ? TR(lead_settings) : LP.view == LEAD_LOG ? TR(lead_tab_log) : TR(lead_title), .medium = !v->whole || inner, .tone = v->whole && !inner ? KIT_TONE_DIM : KIT_TONE_TEXT, .nowrap = true);
         if (ui_lay()->own_bars) ui_drag_area(ui, "drag-lead", CUI_FILL);
         else cui_box(ui, .width = CUI_FILL) {}
-        if (!inner && v->l && v->l->keeper) {
-            if (v->l->pause == YC_LEAD_PAUSED) { if (kit_button(ui, "ld-go", TR(lead_go_on), KIT_BUTTON_PRIMARY, !asked)) ui_lead_send(v->project, YC_LEADCMD_PAUSE, 0, 0, NULL); }
-            else if (v->l->mode != YC_LEAD_HAND && !v->l->pause && kit_button_ex(ui, "ld-stop", TR(lead_stop), KIT_BUTTON_GHOST, !asked, TR(lead_stop_tip)))
-                ui_lead_send(v->project, YC_LEADCMD_PAUSE, 0, 1, NULL);
-        }
+        if (!inner && v->l && v->l->keeper && v->l->pause == YC_LEAD_PAUSED && kit_button(ui, "ld-go", TR(lead_go_on), KIT_BUTTON_PRIMARY, !asked)) ui_lead_send(v->project, YC_LEADCMD_PAUSE, 0, 0, NULL);
         const ui_work *w = LP.view == LEAD_ITEM ? ui_work_in(v->list, LP.item) : NULL;   /* (one that is over: what there is to do with it is at its foot) */
         if (w) kit_dropdown(ui, "ld-more", .icon = CUI_ICON_ELLIPSIS, .tip = TR(common_more), .placement = CUI_PLACE_BOTTOM_END, .width = 200) { lead_menu(ui, v, w); }
-        if (!inner && ui_icon_button(ui, "ld-set", ICON_GEAR, KIT_BUTTON, TR(lead_settings))) lead_show(LEAD_SET);
+        if (!inner) kit_dropdown(ui, "ld-menu", .icon = CUI_ICON_ELLIPSIS, .tip = TR(common_more), .placement = CUI_PLACE_BOTTOM_END, .width = 220) { its_menu(ui, v, asked); }
         if (!v->whole && ui_icon_button(ui, "ld-close", ICON_CLOSE, KIT_BUTTON, TR(lead_close))) LP.side.shut = true;
     }
     kit_separator(ui);
@@ -341,34 +386,15 @@ static void no_keeper(cui_ctx *ui, const lead_view *v) {   /* at the top of a li
     }
 }
 
-static void strip(cui_ctx *ui, const lead_view *v) {   /* by hand or automatic; today's; in a line what that means now */
+static void notice(cui_ctx *ui, const lead_view *v) {   /* a line, where it does not simply go on by itself */
     const bool keeper = v->l && v->l->keeper;
     if (v->whole && !keeper) cui_box(ui, .width = CUI_FILL, .pad_x = LEAD_PAD, .pad_top = 14, .pad_bottom = 4) { no_keeper(ui, v); }
-    cui_column(ui, .width = CUI_FILL, .pad_x = LEAD_PAD, .pad_top = 10, .gap = 6) {
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            const char *modes[] = { TR(lead_mode_hand), TR(lead_mode_auto) };
-            int at = keeper && v->l->mode != YC_LEAD_HAND;
-            cui_box(ui, .id = "ld-modes", .opacity = keeper ? 1.0f : 0.5f) {
-                cui_push_disabled(ui, !keeper || lead_sent(ui, v, 0));
-                if (kit_segmented(ui, "ld-mode", modes, 2, &at)) ui_lead_send(v->project, YC_LEADCMD_MODE, 0, at ? YC_LEAD_AUTO : YC_LEAD_HAND, NULL);
-                cui_pop_disabled(ui);
-            }
-            cui_box(ui, .width = CUI_FILL) {}
-            char s[80], n[40], k[24];
-            TRF(n, sizeof n, lead_today, TN("n", v->list ? v->list->done : 0));
-            kit_count_text(k, sizeof k, v->list ? (long long)v->list->tokens : 0);
-            lead_join(s, sizeof s, n, v->list && v->list->tokens ? k : "");
-            if (v->list && (v->list->done || v->list->tokens)) {
-                if (kit_link(ui, "ld-today", s)) lead_show(LEAD_LOG);
-                kit_tooltip(ui, TR(lead_see_log), UI_K_NONE);
-            }
-        }
-        const char *says = !keeper ? v->whole ? NULL : v->l && v->l->mode == YC_LEAD_HAND ? TR(lead_by_hand_says) : TR(lead_first_message) : v->l->pause == YC_LEAD_PAUSED ? TR(lead_stopped_by_you) : v->l->mode == YC_LEAD_HAND ? TR(lead_by_hand_says) : NULL;
-        if (says) kit_text(ui, says, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
-    }
+    const char *says = keeper ? v->l->pause == YC_LEAD_PAUSED ? TR(lead_stopped_by_you) : v->l->mode == YC_LEAD_HAND ? TR(lead_by_hand_says) : NULL
+                              : v->whole ? NULL : v->at || (v->l && v->l->mode == YC_LEAD_HAND) ? TR(lead_by_hand_says) : TR(lead_first_message);
+    if (says) cui_box(ui, .width = CUI_FILL, .pad_x = LEAD_PAD, .pad_top = 10) { kit_text(ui, says, .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
 }
 
-/* ---- one added at the panel's foot ---- */
+/* ---- one added, where there is no conversation to say it to ---- */
 
 static struct { char text[LEAD_SAY_CAP], sent[LEAD_SAY_CAP]; int64_t project, in; int seq; } ADD;   /* in: a group's member chosen, 0 not; sent: kept until the core has it */
 
@@ -435,7 +461,7 @@ static void panel(cui_ctx *ui, const lead_view *v) {
             if (LP.view == LEAD_ITEM) lead_item(ui, v, LP.item);
             else if (LP.view == LEAD_LOG) lead_log(ui, v);
             else if (LP.view == LEAD_SET) lead_settings(ui, v);
-            else { strip(ui, v); lead_list(ui, v); adder(ui, v); }
+            else { notice(ui, v); lead_list(ui, v); if (v->whole) adder(ui, v); }
         }
     }
 }
@@ -453,11 +479,13 @@ static void its_conversation(cui_ctx *ui, void *user) {
 static void its_panel(cui_ctx *ui, void *user) { panel(ui, &((const shown *)user)->v); }
 
 void ui_lead_page(cui_ctx *ui, ui_thread *t) {
-    shown s = { t, { .project = t->project, .p = model_project(t->project) } };
+    const int64_t project = ui_lead_page_of(t);
+    shown s = { t, { .project = project, .p = model_project(project) } };
     s.v.l = ui_lead_of(s.v.project);
     s.v.hand = ui_lead_by_hand(s.v.l);
     s.v.group = s.v.p->group;
     s.v.whole = t->is_draft && !t->draft_keeps;
+    s.v.at = t->is_draft || (s.v.l && s.v.l->keeper == t->id) ? 0 : t->work;
     s.v.list = ui_lead_list_use(s.v.project, NULL);
     at_project(s.v.project);
     if (s.v.whole) {
@@ -469,7 +497,13 @@ void ui_lead_page(cui_ctx *ui, ui_thread *t) {
     ui_side_page(ui, &LP.side, "lead-page", its_conversation, its_panel, &s);
 }
 
-void ui_lead_header(cui_ctx *ui) {   /* in the conversation's header: the panel's toggle (what waits while that is away: leadbar.c) */
+void ui_lead_header(cui_ctx *ui) {   /* in the conversation's header: the panel's toggle, and what waits for the person while that is away */
+    const lead_view *v = page_v;
+    if (!ui_lead_panel_open() && v && v->l && v->l->yours) {
+        char s[40];
+        TRF(s, sizeof s, lead_waits_n, TN("n", v->l->yours));
+        kit_text(ui, s, .small = true, .tone = KIT_TONE_WARNING, .nowrap = true);
+    }
     if (ui_icon_toggle(ui, "h-lead", ICON_LIST, KIT_BUTTON, TR(lead_title), ui_lead_panel_open())) ui_lead_panel_toggle();
 }
 
@@ -477,8 +511,7 @@ void ui_lead_forget(void) {
     at_project(0);
     memset(&ADD, 0, sizeof ADD);
     lead_list_forget();
-    lead_cards_forget();
-    lead_bar_forget();
+    lead_head_forget();
     lead_item_forget();
     lead_log_forget();
     lead_dialogs_forget();

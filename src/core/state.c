@@ -1336,6 +1336,7 @@ void yc_ev_plan(yc_thread *t, const char *entries_json) {
     it->text.len = 0;
     yb_buf_puts(&it->text, entries_json ? entries_json : "[]");
     yc_item_emit(t, it);
+    yc_lead_planned(t, entries_json);   /* plan 30: how far its item is */
 }
 
 yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, const char *options_json, const char *token) {

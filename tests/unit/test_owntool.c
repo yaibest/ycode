@@ -86,6 +86,14 @@ static void works(void) {
     s = said("{\"own\":{\"t\":\"worklist\"}}", YA_TASK_DONE, "x", "20 items", NULL);
     CHECK(!strcmp(s.verb, "chat-own-worklist-done") && !s.arg_name && !s.how);
 
+    /* how far one that does an item is: the step it is at; none, all are done */
+    s = said("{\"own\":{\"t\":\"set_steps\",\"name\":\"Write it\"}}", YA_TASK_DONE, "x", "Step 2 of 3.", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-steps-at") && !strcmp(s.arg, "Write it") && !s.arg_name && s.mark == 2);
+    s = said("{\"own\":{\"t\":\"set_steps\"}}", YA_TASK_DONE, "x", "All 3 steps done.", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-steps-done") && !s.arg[0]);
+    s = said("{\"own\":{\"t\":\"set_steps\"}}", YA_TASK_FAILED, "x", "There are no steps yet: give them, with at.", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-steps-fail") && !strcmp(s.arg, "There are no steps yet: give them, with at."));
+
     /* those it added: number and title, no more than a call can add; what is neither is left out */
     yc_own o;
     const char *add = OWN_WORK("\"did\":\"add\",\"item\":7,\"items\":[[7,\"The export\"],[8,3],[0,\"none\"],[\"9\",\"none\"],8,[],[10]],\"name\":\"The export\",\"n\":3");

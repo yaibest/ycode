@@ -7,7 +7,7 @@
 
 void yc_work_free(yc_work *w) {
     if (!w) return;
-    char *const text[] = { w->title, w->done, w->brief, w->touches, w->who, w->gone_title, w->report, w->watch, w->files, w->branch, w->tree, w->base, w->tip, w->begun, w->head, w->command };
+    char *const text[] = { w->title, w->done, w->brief, w->touches, w->who, w->gone_title, w->report, w->watch, w->files, w->steps, w->branch, w->tree, w->base, w->tip, w->begun, w->head, w->command };
     for (size_t i = 0; i < sizeof text / sizeof text[0]; i++) free(text[i]);
     for (int i = 0; i < w->nsaid; i++) free(w->said[i].text);
     free(w);

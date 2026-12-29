@@ -3,30 +3,21 @@
 lead-title = List of work
 lead-open = Open the list of work
 lead-close = Put it away
-lead-tab-list = List
 lead-tab-log = Record
 lead-back = Back to the list
 lead-settings = List settings
 lead-stop = Stop
-lead-stop-tip = What is being done is finished; nothing new is started
 lead-go-on = Go on
-lead-mode-hand = By hand
-lead-mode-auto = Automatic
-lead-today = { $n } done today
-lead-see-log = See the record
+lead-auto-item = Goes on by itself
 lead-stopped-by-you = You stopped it. What is being done is finished; nothing new is started.
 lead-by-hand-says = What you start is done, nothing else
 lead-first-message = Goes on by itself once you have sent the first message
 lead-waits-n = { $n } for you
 # where a list is only named: the main conversation's row, a notification
 lead-waits-in = { $n } on its list for you
-# over the main conversation's message box, while the list is not beside it: the card of one at a time
-lead-ask-before = The one before
-lead-ask-after = The next one
-lead-ask-fold = Not now: only how many
-lead-ask-show = Show what they are
 lead-row-doing = { $n } running
 lead-row-stopped = Stopped
+lead-row-error = Error
 lead-note-more = { $n } for you in all
 lead-note-rests = { $project }: the list has come to its end
 lead-note-over = Everything on it is done.
@@ -45,16 +36,14 @@ lead-tools-off = “Let agents use other threads” is off in the settings: the 
 ## Its parts
 
 lead-yours = For you
-lead-look = To look at
-lead-look-note = holds nothing up
-lead-pile = { $n } not in the main branch
-lead-pile-judged = The main conversation has looked at them; they are not in the main branch yet.
-lead-pile-done = Merge them as you usually do, then pick “It is there already” in their menus.
+lead-pile-done = Once merged, pick “It is there already” in their menus
 lead-merge = { $n ->
     [one] Have it merged
    *[other] Have them merged
 }
 lead-merge-words = Merge #{ $ids } into the main branch.
+lead-ready = Done
+lead-merge-in = Have them merged
 lead-doing = Being done
 lead-next = Next
 lead-ideas = Not decided
@@ -116,22 +105,17 @@ lead-stuck-lead = The main conversation has no way out of it either.
 lead-again = Try again
 lead-swap = Someone else…
 lead-drop = Drop it
-lead-tell-how = Tell it how…
 lead-gone = Still to be done?
 lead-gone-says = “{ $title }”, which it waited for, was dropped.
 lead-gone-one = What it waited for was dropped.
 lead-anyway = Do it all the same
-lead-taken = You took this one over
-lead-taken-says = The list leaves it alone; the others go on.
 lead-give-back = Give it back
 lead-open-thread = Open its conversation
 lead-done-look = Done, for you to look at
 lead-fine = Fine
 lead-see-changes = See the changes
-lead-wrong = What is wrong…
-lead-loose = It committed nothing: there is nothing to take. Tell it what to do.
+lead-loose = It has not committed anything, so there is nothing to merge. Tell it below what to do.
 lead-silent = The main conversation was asked twice and said nothing of it.
-lead-permit = It asks you something
 lead-command = Before it begins, this command sets its worktree up
 lead-allow = Allow
 lead-halted = You stopped it
@@ -160,6 +144,15 @@ lead-down = One down
 lead-not-now = Not for now
 lead-put-back = Put it back
 
+## In its conversations (views/workhead.c)
+
+lead-main = main conversation
+lead-to-main = Back to the main conversation
+lead-about = Goal and progress
+lead-elsewhere = Another conversation does this now.
+lead-say-main = Tell the main conversation what you want, or ask it
+lead-say-to = Say something about “{ $title }”…
+
 ## One of them
 
 lead-said = What you said
@@ -182,13 +175,12 @@ lead-files = { $n ->
 lead-files-more = { $n } more
 lead-waits-for = After
 lead-behind = Waiting for it
+lead-steps = Steps
 lead-went = How it went
 lead-doer = Who does it
 lead-doer-tokens = { $n } tokens
-lead-ask-more = One more thing it is to do…
 lead-take-over = Take it over
 lead-halt = Stop
-lead-halt-tip = Stops this turn; the item is yours until you say otherwise
 lead-want-again = Wanted again
 lead-gone-item = There is no such item any more.
 lead-whole = Show all of it

@@ -11,7 +11,7 @@ static const char *const NAMES[YC_OWN_COUNT] = {
     [YC_OWN_PROJECTS] = "list_projects", [YC_OWN_SEARCH] = "search_threads", [YC_OWN_WORKTREE] = "create_worktree", [YC_OWN_LOOK] = "look_into", [YC_OWN_SSH_HOSTS] = "ssh_hosts",
     [YC_OWN_SSH_EXEC] = "ssh_exec", [YC_OWN_SSH_WAIT] = "ssh_wait", [YC_OWN_SSH_INPUT] = "ssh_input", [YC_OWN_SSH_STOP] = "ssh_stop",
     [YC_OWN_SSH_OUTPUT] = "ssh_output", [YC_OWN_SSH_LIST] = "ssh_list", [YC_OWN_SSH_DOWNLOAD] = "ssh_download", [YC_OWN_SSH_UPLOAD] = "ssh_upload",
-    [YC_OWN_WORKLIST] = "worklist", [YC_OWN_SET_WORK] = "set_work",
+    [YC_OWN_WORKLIST] = "worklist", [YC_OWN_SET_WORK] = "set_work", [YC_OWN_STEPS] = "set_steps",
     [YC_OWN_AUTOS] = "list_automations", [YC_OWN_AUTO_NEW] = "create_automation", [YC_OWN_AUTO_CHANGE] = "update_automation",
     [YC_OWN_AUTO_DELETE] = "delete_automation", [YC_OWN_ASK] = "ask_owner", [YC_OWN_PURPOSE] = "set_purpose", [YC_OWN_REMEMBER] = "remember", [YC_OWN_INTRO] = "set_project_intro",
     [YC_OWN_FORGET] = "forget", [YC_OWN_REPLY] = "reply" };

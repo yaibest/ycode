@@ -44,6 +44,8 @@ typedef struct {                 /* a text: "" none */
     int state, source, flags, fails, backs, whom, why, nafter;   /* YC_WORK_*, YC_WORKF_*; whom it waits for and what for: YC_FOR_*, YC_WAIT_* (item: which one) */
     int64_t after[UI_WORK_AFTER];
     const char *title, *gone_title, *command, *report;
+    int steps, at;               /* its conversation's plan, as RK_LEAD has it: how many steps (0 it made none), how many are done; the one it is at */
+    const char *step;
     ui_work_who who;
 } ui_work;
 typedef struct {                 /* RK_LEAD */
@@ -61,6 +63,8 @@ typedef struct { void *doc; int total, decided, n, nweeks; ui_lead_note *rows; u
 typedef struct {                 /* RK_WORK */
     void *doc;
     ui_work w;                   /* its report whole; id 0: there is none of that number */
+    int64_t list;                /* the project whose list it is on */
+    const char *steps;           /* that plan, a step a line: '+' done, '>' it is at it, '-' to come, then its words */
     const char *done, *brief, *touches, *watch, *files, *branch, *tree, *base;
     int64_t on[UI_WORK_AFTER];
     struct { const char *text; int64_t thread; int seq; } said[UI_WORK_SAIDS];

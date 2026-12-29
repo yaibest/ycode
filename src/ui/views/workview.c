@@ -1,6 +1,6 @@
-/* One item whole, in the list's panel (lead_internal.h): what it asks, as its card; the person's own words, and what counts as done; what the one who did
- * it said last, what was decided for them, what it changed; what it waits for and what waits for it; what went on. At its foot, outside
- * the scroll: a field for a few words to the one who does it, and what can be done with it as it is now. */
+/* What there is to know of an item (lead_internal.h): the person's own words, what counts as done, its steps, what was decided for them, what it changed; what it
+ * waits for and what waits for it; what went on. In its conversation that is unfolded from the line at its top (workhead.c); one that has no
+ * conversation (not begun, deleted since) has it in the panel, with what it asks, and at the foot what can be done with it. */
 #include "ui/views/lead_internal.h"
 #include "ui/views/threadlist_internal.h"
 #include "proto/link.h"
@@ -30,26 +30,34 @@ static void words(cui_ctx *ui, const char *id, const char *text) {   /* (to be c
 }
 
 /* ---- the state, under its title ---- */
-typedef struct { const char *icon; int tone; } mark_paint;
-static void paint_mark(cui_ctx *ui, cui_rect r, void *user) {
-    const mark_paint *m = user;
+void lead_mark_draw(cui_ctx *ui, cui_rect r, const lead_mark *m) {
     const kit_palette *p = kit_pal();
     if (!m->icon) { ui_state_icon(ui, TILE_RUNNING, (cui_vec2){ r.x + r.w / 2, r.y + r.h / 2 }, 14, 1); return; }
     cui_draw_icon(ui, m->icon, (cui_rect){ r.x, r.y + (r.h - 14) / 2, 14, 14 }, 14,
                   kit_c(m->tone == KIT_TONE_WARNING ? p->warning : m->tone == KIT_TONE_ADDED ? p->git[KIT_GIT_ADDED] : p->text_dim));
 }
 
-static mark_paint mark_of(const ui_work *w) {
-    if (lead_asks(w)) return (mark_paint){ CUI_ICON_MESSAGE_SQUARE, KIT_TONE_WARNING };
+static void paint_mark(cui_ctx *ui, cui_rect r, void *user) { lead_mark_draw(ui, r, user); }
+
+lead_mark lead_mark_of(const ui_work *w) {
+    if (w->why == YC_WAIT_TAKEN) return (lead_mark){ CUI_ICON_USER, 0 };
+    if (lead_asks(w)) return (lead_mark){ CUI_ICON_MESSAGE_SQUARE, KIT_TONE_WARNING };
     switch (w->state) {
-    case YC_WORK_IDEA: return (mark_paint){ CUI_ICON_PLUS, 0 };
-    case YC_WORK_QUEUED: return (mark_paint){ CUI_ICON_CLOCK, 0 };
-    case YC_WORK_DONE: return (mark_paint){ w->why == YC_WAIT_LOOK ? CUI_ICON_EYE : CUI_ICON_CHECK, 0 };
-    case YC_WORK_MERGED: return (mark_paint){ CUI_ICON_CHECK, KIT_TONE_ADDED };
-    case YC_WORK_DROPPED: return (mark_paint){ CUI_ICON_X, 0 };
-    case YC_WORK_UNDONE: return (mark_paint){ CUI_ICON_UNDO_2, 0 };
-    default: return (mark_paint){ 0 };
+    case YC_WORK_IDEA: return (lead_mark){ CUI_ICON_PLUS, 0 };
+    case YC_WORK_QUEUED: return (lead_mark){ CUI_ICON_CLOCK, 0 };
+    case YC_WORK_DONE: return (lead_mark){ w->why == YC_WAIT_LOOK ? CUI_ICON_EYE : CUI_ICON_CHECK, 0 };
+    case YC_WORK_MERGED: return (lead_mark){ CUI_ICON_CHECK, KIT_TONE_ADDED };
+    case YC_WORK_DROPPED: return (lead_mark){ CUI_ICON_X, 0 };
+    case YC_WORK_UNDONE: return (lead_mark){ CUI_ICON_UNDO_2, 0 };
+    default: return (lead_mark){ 0 };
     }
+}
+
+void lead_how(const lead_view *v, const ui_work *w, char *out, size_t cap) {
+    char s[320] = "";
+    const bool on = w->state == YC_WORK_DOING && w->why == YC_WAIT_WORK && *w->step;
+    if (!on || w->fails || w->backs) lead_waits(v, w, s, sizeof s);
+    lead_join(out, cap, s, on ? w->step : "");
 }
 
 static void top(cui_ctx *ui, const lead_view *v, const ui_work *w) {
@@ -61,7 +69,7 @@ static void top(cui_ctx *ui, const lead_view *v, const ui_work *w) {
         lead_time(w->ended, hm, sizeof hm);
         yb_snprintf(s, sizeof s, "%s \xc2\xb7 %s %s", more, when, hm);
     } else yb_snprintf(s, sizeof s, "%s", more);
-    mark_paint m = mark_of(w);
+    lead_mark m = lead_mark_of(w);
     cui_column(ui, .width = CUI_FILL, .gap = 4) {
         cui_selectable(ui, "title") { kit_text(ui, w->title, .medium = true, .fill = true, .anywhere = true); }
         cui_row(ui, .width = CUI_FILL, .gap = 7) {
@@ -203,21 +211,20 @@ static void files(cui_ctx *ui, const ui_work_whole *w) {
 }
 
 /* ---- others it waits for, that wait for it ---- */
-typedef struct { char title[204]; mark_paint m; bool hovered; } other_paint;
+typedef struct { char title[204]; lead_mark m; bool hovered; } other_paint;
 static void paint_other(cui_ctx *ui, cui_rect r, void *user) {
     const other_paint *o = user;
     const kit_palette *p = kit_pal();
     const kit_color below = o->hovered ? kit_item_color(false, false, true) : p->editor_bg;
     if (o->hovered) cui_draw_rect(ui, (cui_rect){ r.x - 6, r.y, r.w + 12, r.h }, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(below));
-    mark_paint m = o->m;
-    paint_mark(ui, (cui_rect){ r.x, r.y, 14, r.h }, &m);
+    lead_mark_draw(ui, (cui_rect){ r.x, r.y, 14, r.h }, &o->m);
     ui_faded_text(ui, r.x + 21, r.x + r.w, r, KIT_FONT, p->text, below, o->title);
 }
 static void other(cui_ctx *ui, const ui_work *w) {
     other_paint o;
     memset(&o, 0, sizeof o);
     lead_cut(w->title, sizeof o.title - 4, o.title, sizeof o.title);
-    o.m = mark_of(w);
+    o.m = lead_mark_of(w);
     cui_push_id_int(ui, (int)w->id);
     o.hovered = kit_hovering(ui, "other");
     if (kit_painted(ui, "other", CUI_FILL, CUI_PX(LINE_H), paint_other, &o, sizeof o).clicked) lead_show_item(w->id);
@@ -303,38 +310,121 @@ static void went(cui_ctx *ui, const ui_work_whole *w) {
 
 static void foot(cui_ctx *ui, const lead_view *v, const ui_work *w) {
     const int64_t p = v->project;
-    const bool own = lead_asks(w), there = lead_can_open(w->thread), taken = w->flags & YC_WORKF_TAKEN, later = w->flags & YC_WORKF_LATER, wait = lead_sent(ui, v, w->id);
-    const bool going = w->state == YC_WORK_DOING || w->state == YC_WORK_CHECK || w->state == YC_WORK_BACK, done = w->state == YC_WORK_DONE, over = w->state == YC_WORK_DROPPED || w->state == YC_WORK_UNDONE;
-    const bool says = !own && !taken && (((going || done) && w->thread) || w->state == YC_WORK_MERGED);
-    if (!says && !there && (own || w->state == YC_WORK_STUCK || w->state == YC_WORK_MERGED || going || done)) return;   /* (nothing to do with it from here) */
+    const bool asks = lead_asks(w), later = w->flags & YC_WORKF_LATER, wait = lead_sent(ui, v, w->id), next = w->state == YC_WORK_QUEUED && !asks, idea = w->state == YC_WORK_IDEA && !asks;
+    const bool look = w->state == YC_WORK_DONE && !asks && w->why == YC_WAIT_LOOK, over = w->state == YC_WORK_DROPPED || w->state == YC_WORK_UNDONE;
+    if (!next && !idea && !look && !over) return;   /* (nothing to do with it from here) */
     kit_separator(ui);
-    cui_column(ui, .width = CUI_FILL, .pad_x = LEAD_PAD, .pad_y = 10, .gap = 8) {
-        if (says) lead_say(ui, v, w, going ? TR(lead_ask_more) : TR(lead_wrong), LEAD_SAY_TELL);
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            if (w->state == YC_WORK_QUEUED && !own) {
-                if (later) { if (kit_button(ui, "ready", TR(lead_put_back), KIT_BUTTON_PRIMARY, !wait)) ui_work_send(p, YC_WORKCMD_READY, w->id, NULL); }
-                else {
-                    if (kit_button(ui, "start", v->hand ? TR(lead_start) : TR(lead_now), KIT_BUTTON_PRIMARY, !wait && !(v->hand && (w->flags & YC_WORKF_GO)))) ui_work_start(p, w->id);
-                    if (kit_button(ui, "later", TR(lead_not_now), KIT_BUTTON_NEUTRAL, !wait)) ui_work_send(p, YC_WORKCMD_LATER, w->id, NULL);
-                }
+    cui_row(ui, .width = CUI_FILL, .pad_x = LEAD_PAD, .pad_y = 10, .gap = 8, .align = CUI_ALIGN_CENTER) {
+        if (next) {
+            if (later) { if (kit_button(ui, "ready", TR(lead_put_back), KIT_BUTTON_PRIMARY, !wait)) ui_work_send(p, YC_WORKCMD_READY, w->id, NULL); }
+            else {
+                if (kit_button(ui, "start", v->hand ? TR(lead_start) : TR(lead_now), KIT_BUTTON_PRIMARY, !wait && !(v->hand && (w->flags & YC_WORKF_GO)))) ui_work_start(p, w->id);
+                if (kit_button(ui, "later", TR(lead_not_now), KIT_BUTTON_NEUTRAL, !wait)) ui_work_send(p, YC_WORKCMD_LATER, w->id, NULL);
             }
-            if (w->state == YC_WORK_IDEA && !own) {
-                if (kit_button(ui, "yes", TR(lead_yes), KIT_BUTTON_PRIMARY, !wait)) ui_work_send(p, YC_WORKCMD_YES, w->id, NULL);
-                if (kit_button(ui, "no", TR(lead_no), KIT_BUTTON_NEUTRAL, !wait)) ui_work_drop(p, w->id);
-            }
-            if (done && !own && w->why == YC_WAIT_LOOK && kit_button(ui, "fine", TR(lead_fine), KIT_BUTTON_PRIMARY, !wait)) ui_work_send(p, YC_WORKCMD_LOOKED, w->id, NULL);
-            if (over && kit_button(ui, "again", TR(lead_want_again), KIT_BUTTON_NEUTRAL, ui_work_sent(p, -1) <= 0)) { ui_work_add(p, v->group ? w->project : 0, w->title, NULL, 0, false); lead_show(LEAD_LIST); }
-            if (there && !(own && taken) && kit_button(ui, "open", TR(lead_open_thread), KIT_BUTTON_NEUTRAL, true)) lead_show_thread(w->thread);
-            if (there && !taken && (going || w->state == YC_WORK_STUCK) && kit_button(ui, "mine", TR(lead_take_over), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_TAKEOVER, 0, w->thread, NULL, NULL, 0, 0);
             cui_box(ui, .width = CUI_FILL) {}
-            if (there && !own && !taken && (w->state == YC_WORK_DOING || w->state == YC_WORK_CHECK) && !(w->flags & YC_WORKF_HALT)
-                && kit_button_ex(ui, "halt", TR(lead_halt), KIT_BUTTON_GHOST, true, TR(lead_halt_tip))) ui_cmd(CMD_CANCEL, 0, w->thread, NULL, NULL, 0, 0);
-            if (w->state == YC_WORK_QUEUED && !own && kit_button(ui, "drop", TR(lead_drop), KIT_BUTTON_GHOST, !wait)) ui_work_drop(p, w->id);
+            if (kit_button(ui, "drop", TR(lead_drop), KIT_BUTTON_GHOST, !wait)) ui_work_drop(p, w->id);
+        }
+        if (idea) {
+            if (kit_button(ui, "yes", TR(lead_yes), KIT_BUTTON_PRIMARY, !wait)) ui_work_send(p, YC_WORKCMD_YES, w->id, NULL);
+            if (kit_button(ui, "no", TR(lead_no), KIT_BUTTON_NEUTRAL, !wait)) ui_work_drop(p, w->id);
+        }
+        if (look && kit_button(ui, "fine", TR(lead_fine), KIT_BUTTON_PRIMARY, !wait)) ui_work_send(p, YC_WORKCMD_LOOKED, w->id, NULL);
+        if (over && kit_button(ui, "again", TR(lead_want_again), KIT_BUTTON_NEUTRAL, ui_work_sent(p, -1) <= 0)) { ui_work_add(p, v->group ? w->project : 0, w->title, NULL, 0, false); lead_show(LEAD_LIST); }
+    }
+}
+
+/* ---- its conversation's plan ---- */
+
+#define PIP_W 13.0f
+#define PIP_GAP 3.0f
+#define PIPS 8               /* more steps than that: in numbers */
+static void pips_text(char *s, size_t cap, int at, int of) { yb_snprintf(s, cap, "%d/%d", at, of); }
+float lead_pips_w(cui_ctx *ui, int of) {
+    char s[32];
+    if (of <= PIPS) return of > 0 ? (float)of * (PIP_W + PIP_GAP) - PIP_GAP : 0;
+    pips_text(s, sizeof s, of, of);
+    return cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, s, -1).width;
+}
+void lead_pips(cui_ctx *ui, cui_rect r, int at, int of) {
+    const kit_palette *p = kit_pal();
+    if (of > PIPS) {
+        char s[32];
+        pips_text(s, sizeof s, at, of);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + r.w - cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, s, -1).width, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), s, -1);
+        return;
+    }
+    const float x = r.x + r.w - lead_pips_w(ui, of);
+    for (int i = 0; i < of; i++)
+        cui_draw_rect(ui, (cui_rect){ x + (float)i * (PIP_W + PIP_GAP), r.y + (r.h - 3) / 2, PIP_W, 3 }, CUI_CORNERS(1.5f), kit_c(i < at ? p->git[KIT_GIT_ADDED] : i == at ? p->accent : p->popup_border));
+}
+
+typedef struct { char text[204], mark; bool still; } step_paint;   /* still: it is not being done now */
+static void paint_step(cui_ctx *ui, cui_rect r, void *user) {
+    const step_paint *s = user;
+    const kit_palette *p = kit_pal();
+    const cui_vec2 c = { r.x + 7, r.y + r.h / 2 };
+    if (s->mark == '+') kit_icon_check(ui, c.x, c.y, 10, kit_c(p->git[KIT_GIT_ADDED]));
+    else if (s->mark == '>' && !s->still) ui_state_icon(ui, TILE_RUNNING, c, 14, 1);
+    else cui_draw_circle(ui, c, 2.5f, kit_c(p->text_dim));
+    ui_faded_text(ui, r.x + 21, r.x + r.w, r, KIT_FONT, s->mark == '+' ? p->text_muted : p->text, p->editor_bg, s->text);
+}
+
+static void steps(cui_ctx *ui, const ui_work_whole *w) {
+    if (!*w->steps) return;
+    const bool still = w->w.state != YC_WORK_DOING || w->w.why != YC_WAIT_WORK;
+    FIELD(ui, TR(lead_steps)) {
+        cui_column(ui, .width = CUI_FILL) {
+            int i = 0;
+            for (const char *s = w->steps; *s; i++) {
+                const size_t n = strcspn(s, "\n");
+                step_paint x;
+                memset(&x, 0, sizeof x);
+                x.mark = *s;
+                x.still = still;
+                yb_snprintf(x.text, sizeof x.text, "%.*s", n > 1 ? (int)yb_utf8_cut(s + 1, n - 1, sizeof x.text - 1) : 0, s + 1);
+                cui_push_id_int(ui, i);
+                const cui_canvas_result c = kit_painted(ui, "step", CUI_FILL, CUI_PX(LINE_H), paint_step, &x, sizeof x);
+                if (c.hovered && cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, x.text, -1).width > c.rect.w - 21) kit_tooltip(ui, x.text, UI_K_NONE);
+                if (x.mark == '>' && !still) kit_wake_anim(ui, UI_STATE_FPS);
+                cui_pop_id(ui);
+                s += n + (s[n] != 0);
+            }
         }
     }
 }
 
 /* ---- all of it ---- */
+
+static void begun(int64_t item) { if (SEE.item != item) { memset(&SEE, 0, sizeof SEE); SEE.item = item; SEE.files = FILES_SHOWN; } }
+
+void lead_item_fields(cui_ctx *ui, const lead_view *v, const ui_work_whole *w, bool talk) {
+    const ui_work *x = &w->w;
+    const ui_project *p = model_project(x->project ? x->project : v->project);
+    char s[300];
+    begun(x->id);
+    said(ui, w);
+    const char *from = x->source == YC_WORK_ADDED ? TR(lead_from_agent) : x->source == YC_WORK_AGREED ? TR(lead_from_agreed) : x->source == YC_WORK_HANDED ? TR(lead_from_handed) : NULL;
+    if (from) FIELD(ui, TR(lead_from)) { kit_text(ui, from, .fill = true); }
+    if (*w->done) FIELD(ui, TR(lead_done_when)) { words(ui, "done", w->done); }
+    if (*w->brief) FIELD(ui, TR(lead_brief)) { long_text(ui, "brief", w->brief, SAID_SHOWN, WHOLE_BRIEF, false, 0); }
+    if (*x->report && !talk) FIELD(ui, TR(lead_report)) { long_text(ui, "report", yc_tr_core_rot(x->report), REPORT_SHOWN, WHOLE_REPORT, true, p ? p->root : 0); }
+    steps(ui, w);
+    if (*w->watch) FIELD(ui, TR(lead_watch)) { words(ui, "watch", w->watch); }
+    decided(ui, v, w);
+    files(ui, w);
+    others(ui, v, x);
+    went(ui, w);
+    FIELD(ui, TR(lead_doer)) {
+        char who[200], n[24], t[60];
+        const ui_thread *does = model_thread(x->thread);
+        const ui_work_who by = { true, does ? does->role : NULL, does ? does->agent : NULL, x->who.set ? x->who.model : "", "", "" };
+        lead_who_name(does ? &by : &x->who, v->list ? &v->list->who : NULL, who, sizeof who);
+        kit_count_text(n, sizeof n, (long long)x->tokens);
+        TRF(t, sizeof t, lead_doer_tokens, TS("n", n));
+        lead_join(s, sizeof s, who, x->tokens ? t : "");
+        kit_text(ui, s, .tone = KIT_TONE_MUTED, .fill = true);
+    }
+}
 
 static int test_end;         /* self test: its end, for so many frames */
 void ui_lead_test_item_end(void) { test_end = 20; }
@@ -342,7 +432,6 @@ void ui_lead_test_item_end(void) { test_end = 20; }
 void lead_item(cui_ctx *ui, const lead_view *v, int64_t item) {
     const ui_res *r;
     const ui_work_whole *w = ui_work_use(item, &r);
-    if (SEE.item != item) { memset(&SEE, 0, sizeof SEE); SEE.item = item; SEE.files = FILES_SHOWN; }
     if (!w) {
         cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad_x = LEAD_PAD, .pad_top = 14) { ui_res_wait(ui, r, "li-wait", 7, 40, 0); }
         return;
@@ -352,35 +441,13 @@ void lead_item(cui_ctx *ui, const lead_view *v, int64_t item) {
         return;
     }
     const ui_work *x = &w->w;
-    const ui_project *p = model_project(x->project ? x->project : v->project);
-    char s[300];
     cui_push_id_int(ui, (int)item);   /* (each its own scroll) */
     if (test_end > 0) { test_end--; cui_scroll_jump(ui, "li-scroll", 1e6f); }
     cui_scroll(ui, .id = "li-scroll", .width = CUI_FILL, .height = CUI_FILL) {
         cui_column(ui, .width = CUI_FILL, .pad_x = LEAD_PAD, .pad_top = 12, .pad_bottom = 18, .gap = 14) {
             top(ui, v, x);
-            if (lead_asks(x)) lead_card(ui, v, x, true);
-            said(ui, w);
-            const char *from = x->source == YC_WORK_ADDED ? TR(lead_from_agent) : x->source == YC_WORK_AGREED ? TR(lead_from_agreed) : x->source == YC_WORK_HANDED ? TR(lead_from_handed) : NULL;
-            if (from) FIELD(ui, TR(lead_from)) { kit_text(ui, from, .fill = true); }
-            if (*w->done) FIELD(ui, TR(lead_done_when)) { words(ui, "done", w->done); }
-            if (*w->brief) FIELD(ui, TR(lead_brief)) { long_text(ui, "brief", w->brief, SAID_SHOWN, WHOLE_BRIEF, false, 0); }
-            if (*x->report) FIELD(ui, TR(lead_report)) { long_text(ui, "report", yc_tr_core_rot(x->report), REPORT_SHOWN, WHOLE_REPORT, true, p ? p->root : 0); }
-            if (*w->watch) FIELD(ui, TR(lead_watch)) { words(ui, "watch", w->watch); }
-            decided(ui, v, w);
-            files(ui, w);
-            others(ui, v, x);
-            went(ui, w);
-            FIELD(ui, TR(lead_doer)) {
-                char who[200], n[24], t[60];
-                const ui_thread *does = model_thread(x->thread);
-                const ui_work_who by = { true, does ? does->role : NULL, does ? does->agent : NULL, x->who.set ? x->who.model : "", "", "" };
-                lead_who_name(does ? &by : &x->who, v->list ? &v->list->who : NULL, who, sizeof who);
-                kit_count_text(n, sizeof n, (long long)x->tokens);
-                TRF(t, sizeof t, lead_doer_tokens, TS("n", n));
-                lead_join(s, sizeof s, who, x->tokens ? t : "");
-                kit_text(ui, s, .tone = KIT_TONE_MUTED, .fill = true);
-            }
+            if (lead_asks(x)) lead_card(ui, v, x);
+            lead_item_fields(ui, v, w, false);
         }
     }
     foot(ui, v, x);

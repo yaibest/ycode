@@ -75,6 +75,9 @@ def run_prompt(rid, sid, text):
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex, "content": {"type": "text", "text": "group=%d members=%d" % (grouped is not None, len(re.findall(r"(?m)^- \[\d+\]", grouped.group(1))) if grouped else 0)}})
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
     text = re.sub(r"(?s)^\[ycode role: [^\]]*\].*?\[/ycode role\]\n\n", "", text)   # a role's background (batch 8): what it is asked comes after
+    if "ycode's set_steps" in text and ("long ask" in text or re.search(r"\bhang\b", text)):   # plan 30: how far one that does an item is, as ACP says it
+        update(sid, {"sessionUpdate": "plan", "entries": [{"content": c, "status": k, "priority": "medium"} for c, k in (("Look where it is", "completed"), ("Write it", "in_progress"), ("Its tests", "pending"),
+                                                                                                                        ("Try it in the app", "pending"), ("The words for it", "pending"))]})
     if re.search(r"\bhang\b", text):   # (a word: "change" is not it) a stop it never takes: only killing it ends the turn (ycode's force stop)
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "h", "content": {"type": "text", "text": "Working on it"}})
         while True: time.sleep(1)

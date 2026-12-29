@@ -80,7 +80,7 @@
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
  *     treetool.c      plan 25: create_worktree: what it checks, what it answers, the core's messages said to an agent
- *     leadtool.c      plan 30: worklist and set_work, for the conversation that keeps the list and the others of its project
+ *     leadtool.c      plan 30: worklist and set_work, for the conversation that keeps the list and the others of its project; set_steps, for one that does an item
  *     errandtool.c    plan 26: look_into: what it checks (the errands themselves: agent/errand.c)
  *     searchtool.c    plan 29: search_threads: a bot's search of its conversations, begun, answered
  *     owncall.c       plan 25: a call of these tools and its row in the conversation told together (owncall.h: the row's "own")

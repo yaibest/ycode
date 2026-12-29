@@ -115,6 +115,9 @@ static void work_of(yyjson_val *o, ui_work *w) {
                     .source = small(o, "source"), .flags = small(o, "flags"), .fails = small(o, "fails"), .backs = small(o, "backs"), .whom = small(o, "whom"), .why = small(o, "why"),
                     .title = str(o, "title"), .gone_title = str(o, "gone_title"), .command = str(o, "command"), .report = str(o, "report"), .who = who_of(yyjson_obj_get(o, "who")) };
     w->nafter = ids(o, "after", w->after, UI_WORK_AFTER);
+    w->steps = small(o, "steps");
+    w->at = small(o, "at");
+    w->step = str(o, "step");
 }
 
 static ui_work *works_of(yyjson_val *arr, int *n) {
@@ -206,6 +209,14 @@ static void *whole_decode(const ui_res *r) {
     w->doc = d;
     work_of(o, &w->w);
     w->done = str(o, "done");
+    w->list = num(o, "list");
+    w->steps = str(o, "steps");
+    for (const char *s = w->steps; *s;) {   /* (as RK_LEAD says it) */
+        const size_t k = strcspn(s, "\n");
+        w->w.steps++;
+        w->w.at += *s == '+';
+        s += k + (s[k] != 0);
+    }
     w->brief = str(o, "brief");
     w->touches = str(o, "touches");
     w->watch = str(o, "watch");

@@ -1,12 +1,13 @@
 /* The self test of the list of work as the person sees it (plan 30, docs/design/lead/lead.md LD8; ui/views/leadpanel.c and the files beside it):
  * YCODE_SELFTEST_LEADPANEL, in a data folder tests/seed_lead.py has put a list in: a hundred items that are not over in every state there is, five hundred that
- * are, the record of eight weeks. Each view is come to and a picture of it taken; with the panel away, what waits is over the message box, a card at a time, and
- * the turns the list woke the conversation for are rows; from the menu of its row and of its project the list is come to; the rows built stay those in view; the pointer opens an item, puts one in
- * another place; one is added at the foot. selftest.c calls it. Mock agents. =look: the pictures alone, in the layout YCODE_LEAD_LAYOUT says (A, B, C);
- * YCODE_LEAD_FROM: once the list is there, on from the first picture whose name begins so.
+ * are, the record of eight weeks. Each view is come to and a picture of it taken; an item with a conversation is that conversation: how it is under its header, what it
+ * asks over its message box; with the panel away, the turns the list woke the main one for are rows; the project's name in the sidebar is the way to that, the list is come to
+ * from its menu; the rows built stay those in view; the pointer opens an item, puts one in another place. selftest.c calls it. Mock agents. =look: the pictures
+ * alone, in the layout YCODE_LEAD_LAYOUT says (A, B, C); YCODE_LEAD_FROM: once the list is there, on from the first picture whose name begins so.
  * The other lists of seed_lead.py: =few, what waits holds up what comes after it: each card, and what its buttons do; =bare, no conversation keeps it: the
- * list as a page of its own, by hand (started with --open-list=<its project>, as the menu bar starts it: there by itself); =stood, it stopped by itself:
- * what it says first over the message box, a card higher than its room, and once it goes on a turn it is woken for, while that runs; =empty, none yet: the first item, the first main conversation, then a project group's. */
+ * list as a page of its own, by hand, with the field that adds to it (started with --open-list=<its project>, as the menu bar starts it: there by itself); =stood, it stopped by
+ * itself: what it says of that, one held up in a small window, and once it goes on a turn it is woken for, while that runs; =empty, none yet: the first item, the first main
+ * conversation, then a project group's. */
 #include "ui/ui_internal.h"
 #include "ui/test/selftest.h"
 #include "ui/views/threadlist_internal.h"
@@ -28,12 +29,12 @@ static struct {
     int most;                /* rows built in a frame, at most so far */
     double slowest;
     int64_t item;            /* the one a step is about */
-    int came, few, opened, moved, added, logged, folded, drawn, stopped, bar, folds, put, menus, lost, forgot;
+    int came, few, opened, moved, dropped, added, logged, folded, drawn, stopped, talks, told, named, folds, put, menus, lost, forgot;
     char why[300];           /* what the step that is waited for sees: said when it is given up */
 } T;
 
 /* the other lists' (below) */
-static struct { int64_t item[8], group, member; int shown, went, freed, begun, passed, again, page, none, first, keeper, chosen, grouped, tall, now, active; char *dir; } F;
+static struct { int64_t item[8], group, member; int shown, went, freed, begun, passed, again, page, none, first, keeper, chosen, grouped, small, now, active; char *dir; } F;
 
 static const ui_lead_list *works(void) { return ui_lead_list_use(T.project, NULL); }
 
@@ -82,20 +83,39 @@ static bool i_open(cui_ctx *ui) {   /* two at it, and one that asks */
     if (so) T.came = l->yours == 5 && l->look == 2 && l->left == 100;
     return so;
 }
-static void s_cards(cui_ctx *ui) { (void)ui; ui_lead_test_list(NULL, -1, -1, 440); }
-static void s_cards_end(cui_ctx *ui) { (void)ui; ui_lead_test_list(NULL, -1, -1, 900); }
-static void s_next(cui_ctx *ui) { (void)ui; ui_lead_test_list(NULL, -1, -1, 1600); }
+static void s_cards(cui_ctx *ui) { (void)ui; ui_lead_test_list(NULL, -1, -1, 250); }
+static void s_next(cui_ctx *ui) { (void)ui; ui_lead_test_list(NULL, -1, -1, 1100); }
 static void s_over(cui_ctx *ui) { (void)ui; ui_lead_test_list(NULL, 1, 1, 1e6f); }
 static bool i_over(cui_ctx *ui) { (void)ui; const ui_lead_over *o = ui_lead_over_use(T.project, NULL, 0, NULL); T.folded = o && o->total == 500; return o != NULL; }
 static void s_find(cui_ctx *ui) { (void)ui; ui_lead_test_list("csv", 0, 0, 0); }
 static void s_found(cui_ctx *ui) { (void)ui; ui_lead_test_list("", -1, -1, 0); }
 
-static void s_doing(cui_ctx *ui) { (void)ui; const ui_work *w = one(YC_WORK_DOING, YC_WAIT_WORK); if (w) ui_lead_test_show(V_ITEM, w->id); }
-static void s_permit(cui_ctx *ui) { (void)ui; const ui_work *w = one(YC_WORK_DOING, YC_WAIT_PERMIT); if (w) ui_lead_test_show(V_ITEM, w->id); }
-static void s_stuck(cui_ctx *ui) { (void)ui; const ui_work *w = one(YC_WORK_STUCK, -1); if (w) ui_lead_test_show(V_ITEM, w->id); }
-static void s_done(cui_ctx *ui) { (void)ui; const ui_work *w = one(YC_WORK_DONE, YC_WAIT_MERGE); if (w) ui_lead_test_show(V_ITEM, w->id); }
-static void s_done_end(cui_ctx *ui) { (void)ui; ui_lead_test_item_end(); }
-static void s_was(cui_ctx *ui) { (void)ui; const ui_lead_over *o = ui_lead_over_use(T.project, NULL, 0, NULL); if (o && o->n) ui_lead_test_show(V_ITEM, o->works[0].id); }
+/* one of it: its conversation, with the panel as it was; one without: the panel */
+static void at_item(int64_t item) { T.item = item; ui_lead_open_item(T.project, item); }
+static bool talks(void) {   /* its conversation is what is shown, and it is that item's */
+    const ui_thread *t = ui_shown_thread();
+    return t && T.item > 0 && t->work == T.item && ui_lead_page_of(t) == T.project;
+}
+static bool asked(void) { float shown, whole; const int64_t of = ui_lead_test_card(&shown, &whole); return of == T.item && shown > 60 && shown <= whole + 1; }   /* what it asks, over the message box */
+static void s_doing(cui_ctx *ui) { (void)ui; const ui_work *w = one(YC_WORK_DOING, YC_WAIT_WORK); if (w) at_item(w->id); }
+static bool i_doing(cui_ctx *ui) {   /* how far it is: what its agent said its steps are */
+    (void)ui;
+    float a, b;
+    const ui_work *w = works() ? ui_work_in(works(), T.item) : NULL;
+    T.talks = talks() && !ui_lead_test_card(&a, &b);
+    T.told = w && w->steps == 5 && w->at == 1 && !strcmp(w->step, "Write it");
+    return T.talks && T.told;
+}
+static void s_about(cui_ctx *ui) { (void)ui; ui_lead_test_unfold(true); }
+static bool i_about(cui_ctx *ui) { (void)ui; return ui_lead_test_unfolded(); }
+static void s_permit(cui_ctx *ui) { (void)ui; const ui_work *w = one(YC_WORK_DOING, YC_WAIT_PERMIT); if (w) at_item(w->id); }
+static bool i_permit(cui_ctx *ui) { (void)ui; float a, b; return talks() && ui_shown_thread()->pending && !ui_lead_test_card(&a, &b); }   /* (its own card asks it, once) */
+static void s_stuck(cui_ctx *ui) { (void)ui; const ui_work *w = one(YC_WORK_STUCK, -1); if (w) at_item(w->id); }
+static bool i_stuck(cui_ctx *ui) { (void)ui; return talks() && asked(); }
+static void s_done(cui_ctx *ui) { (void)ui; const ui_work *w = one(YC_WORK_DONE, YC_WAIT_MERGE); if (w) at_item(w->id); }
+static bool i_talks(cui_ctx *ui) { (void)ui; return talks(); }
+static void s_was(cui_ctx *ui) { (void)ui; const ui_lead_over *o = ui_lead_over_use(T.project, NULL, 0, NULL); if (o && o->n) at_item(o->works[0].id); }
+static bool i_page(cui_ctx *ui) { (void)ui; int64_t at; return ui_lead_test_view(&at) == V_ITEM && at == T.item && ui_shown_thread() && !ui_shown_thread()->work; }   /* (none did it that is there still) */
 static void s_log(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_LOG, 0); ui_lead_test_log(0); }
 static void s_decided(cui_ctx *ui) { (void)ui; ui_lead_test_log(1); }
 static bool i_log(cui_ctx *ui) { (void)ui; const int n = ui_lead_test_log(-1); T.logged = n > 3 && n < 60; return n > 3; }
@@ -103,7 +123,7 @@ static void s_set(cui_ctx *ui) { (void)ui; ui_lead_test_log(0); ui_lead_test_sho
 static void s_list(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_LIST, 0); ui_lead_test_list("", 0, 0, 0); }
 
 /* the pointer on the row of the one that is looked for: its page */
-static void s_click(cui_ctx *ui) { (void)ui; ui_lead_test_list(NULL, -1, -1, 1600); T.sub = 0; T.item = 0; }
+static void s_click(cui_ctx *ui) { (void)ui; ui_lead_open(T.project); ui_lead_test_list(NULL, -1, -1, 1100); T.sub = 0; T.item = 0; }
 static bool i_click(cui_ctx *ui) {
     if (yb_now() - T.since < 0.5) return false;
     if (!T.item) {   /* one of those next that is in the middle of what is seen */
@@ -140,16 +160,19 @@ static bool i_drag(cui_ctx *ui) {
     return T.moved;
 }
 
-/* the one that was put off goes, so that there is a place (a hundred are the most); then one is added at the foot, by hand */
-static void s_add(cui_ctx *ui) {
+/* the one that was put off goes */
+static void s_drop(cui_ctx *ui) {
     (void)ui;
     const ui_lead_list *l = works();
-    for (int i = 0; l && i < l->n; i++) if (l->works[i].why == YC_WAIT_LATER) { ui_work_drop(T.project, l->works[i].id); break; }
-    T.sub = 0;
+    for (int i = 0; l && i < l->n; i++) if (l->works[i].why == YC_WAIT_LATER) { ui_work_drop(T.project, T.item = l->works[i].id); break; }
 }
+static bool i_drop(cui_ctx *ui) { (void)ui; T.dropped = ui_lead_of(T.project)->left == 99 && !ui_work_in(works(), T.item); return T.dropped; }
+
+/* one is added at the foot of the page, where there is no conversation to say it to */
+static int had;
+static void s_add(cui_ctx *ui) { (void)ui; ui_lead_open(T.project); had = ui_lead_of(T.project)->left; T.sub = 0; }
 static bool i_add(cui_ctx *ui) {
     const ui_lead *l = ui_lead_of(T.project);
-    if (T.sub == 0 && l->left != 99) return false;
     if (T.sub == 0) ui_lead_test_type(TR(lead_title));
     if (T.sub == 4) cui_input_key(ui, CUI_KEY_ENTER, true, 0);
     if (T.sub == 5) cui_input_key(ui, CUI_KEY_ENTER, false, 0);
@@ -157,7 +180,7 @@ static bool i_add(cui_ctx *ui) {
     const ui_lead_list *w = works();
     const ui_work *last = NULL;
     for (int i = 0; w && i < w->n; i++) if (!last || w->works[i].id > last->id) last = &w->works[i];
-    T.added = l->left == 100 && last && !strcmp(last->title, TR(lead_title)) && last->source == YC_WORK_SAID && ui_lead_test_row(last->id).h > 0;
+    T.added = l->left == had + 1 && last && !strcmp(last->title, TR(lead_title)) && last->source == YC_WORK_SAID && ui_lead_test_row(last->id).h > 0;
     return T.added;
 }
 
@@ -171,7 +194,7 @@ static bool i_go(cui_ctx *ui) { (void)ui; return !ui_lead_of(T.project)->pause; 
 static void s_lost(cui_ctx *ui) { (void)ui; ui_lead_test_lost(WORDS); }
 static bool i_lost(cui_ctx *ui) { (void)ui; T.lost = !strcmp(ui_lead_test_typed(), WORDS); return T.lost; }
 /* as if another computer's core were come to, whose projects and items may have these numbers: nothing of the lists is left, nor of what was open or half typed in them */
-static void s_forget(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_ITEM, T.item); T.sub = 0; }
+static void s_forget(cui_ctx *ui) { (void)ui; const ui_work *w = one(YC_WORK_IDEA, -1); if (w) at_item(w->id); T.sub = 0; }
 static bool i_forget(cui_ctx *ui) {
     (void)ui;
     int64_t item = 0;
@@ -203,27 +226,17 @@ static int item_of(int own, int from) {   /* its first row of that tool of ycode
     for (int i = from; k && i < k->nitems; i++) if (k->items[i].own == own && k->items[i].handed) return i;
     return -1;
 }
-static struct { int n, first; bool open; } bar;
-static void s_away(cui_ctx *ui) { (void)ui; if (ui_lead_panel_open()) ui_lead_panel_toggle(); if (keeper()) keeper()->at_bottom = true; }
-static bool i_away(cui_ctx *ui) {   /* the first of those that wait, with how many there are; the last row of turns: eleven looked at, one of them returned; its items' conversations not counted once more */
+static void s_away(cui_ctx *ui) { (void)ui; ui_select_thread(keeper()->id); if (ui_lead_panel_open()) ui_lead_panel_toggle(); keeper()->at_bottom = true; }
+static bool i_away(cui_ctx *ui) {   /* the last row of turns: eleven looked at, one of them returned; nothing over its message box */
     (void)ui;
-    int64_t item;
-    int at, rows;
-    bool open;
-    bar.n = ui_lead_test_bar(&item, &at, &open);
+    int rows;
+    float a, b;
     const char *s = ui_woke_test_last(&rows);
     char want[200];
     TRF(want, sizeof want, chat_woke_n, TN("n", 11), TS("what", ""));
-    yb_snprintf(T.why, sizeof T.why, "%d wait, %d by the core; at %lld, place %d, %s; panel %d, behind %d; \"%s\"", bar.n, ui_lead_of(T.project)->yours, (long long)item, at,
-                open ? "open" : "folded", ui_lead_panel_open(), ui_chat_test_behind(), s);
-    return bar.n == 7 && ui_lead_of(T.project)->yours == bar.n - 2 /* (one they took over, one they stopped: no other waits for those) */ && open && item > 0 && !at && !ui_lead_panel_open() && !ui_chat_test_behind() && !strncmp(s, want, strcspn(want, ":\xef")) && strstr(s, "|shut");
+    yb_snprintf(T.why, sizeof T.why, "%d by the core; panel %d, behind %d; \"%s\"", ui_lead_of(T.project)->yours, ui_lead_panel_open(), ui_chat_test_behind(), s);
+    return ui_lead_of(T.project)->yours == 5 && !ui_lead_panel_open() && !ui_lead_test_card(&a, &b) && !ui_chat_test_behind() && !strncmp(s, want, strcspn(want, ":\xef")) && strstr(s, "|shut");
 }
-static void s_next_card(cui_ctx *ui) { (void)ui; int64_t i; bool o; ui_lead_test_bar(&i, &bar.first, &o); ui_lead_test_bar_does(1); }
-static bool i_next_card(cui_ctx *ui) { (void)ui; int64_t i; int at; bool o; ui_lead_test_bar(&i, &at, &o); return at == bar.first + 1; }
-static void s_fold(cui_ctx *ui) { (void)ui; ui_lead_test_bar_does(3); }
-static bool i_fold(cui_ctx *ui) { (void)ui; int64_t i; int at; bool o; T.bar = ui_lead_test_bar(&i, &at, &o) == bar.n && !o; return T.bar; }
-static void s_unfold(cui_ctx *ui) { s_fold(ui); }
-static bool i_unfold(cui_ctx *ui) { (void)ui; int64_t i; int at; bool o; ui_lead_test_bar(&i, &at, &o); return o; }
 static int row_head(void) {   /* where the last row of those turns begins: the first after what was said last by the person */
     const ui_thread *k = keeper();
     int at = -1;
@@ -266,26 +279,35 @@ static bool i_menu_at(cui_ctx *ui, int64_t row) {
     if (m.h > 0) in_menu = m;
     return in_menu.h > 0 && yb_now() - T.since > 1;
 }
-static bool i_menu(cui_ctx *ui) { return i_menu_at(ui, ui_lead_of(T.project)->keeper); }
+static cui_rect head_row(void) { return ui_thread_list_test_row(-T.project, UI_ROW_LIST); }   /* the project's name in the sidebar, where that has one: its main conversation's row too */
+static bool i_menu(cui_ctx *ui) { return i_menu_at(ui, head_row().h > 0 ? -T.project : ui_lead_of(T.project)->keeper); }
 static bool i_menu_picked(cui_ctx *ui) { return picked(ui, 1); }
 static void s_menu_project(cui_ctx *ui) { s_menu(ui); if (ui_pref(PREF_LAYOUT) == LAYOUT_IDE) { ui_sidebar_test_project_menu(); T.sub = 7; } }
 static bool in_dock(void) { return ui_pref(PREF_LAYOUT) == LAYOUT_BENCH; }   /* the workbench: projects are in the Dock, not in the sidebar */
 static bool i_menu_project(cui_ctx *ui) { return in_dock() || i_menu_at(ui, -T.project); }
 static bool i_project_picked(cui_ctx *ui) { return in_dock() || picked(ui, 2); }
 static void s_pick(cui_ctx *ui) { (void)ui; T.sub = 0; }
+/* from an item's conversation to the main one, by the project's name; where the sidebar has none of it, as the Dock does */
+static void s_named(cui_ctx *ui) { s_done(ui); M.sidebar_shown = true; T.sub = 0; }
+static bool i_named(cui_ctx *ui) {
+    if (yb_now() - T.since < 0.8) return false;
+    if (head_row().h > 0) { if (T.sub <= 6 && !pressed(ui, head_row())) return false; }
+    else if (!T.sub++) ui_select_thread(ui_project_focus(T.project));
+    T.named = M.selected == ui_lead_of(T.project)->keeper;
+    return T.named;
+}
 
 static const step LOOKS[] = {
-    { "lead-panel", s_open, i_open }, { "lead-cards", s_cards, NULL }, { "lead-cards-end", s_cards_end, NULL }, { "lead-next", s_next, NULL }, { "lead-over", s_over, i_over }, { "lead-find", s_find, NULL }, { NULL, s_found, NULL },
-    { "lead-item-doing", s_doing, NULL }, { "lead-item-permit", s_permit, NULL }, { "lead-item-stuck", s_stuck, NULL }, { "lead-item-done", s_done, NULL }, { "lead-item-done-end", s_done_end, NULL },
-    { "lead-item-over", s_was, NULL }, { "lead-log", s_log, i_log }, { "lead-decided", s_decided, i_log }, { "lead-settings", s_set, NULL }, { NULL, s_list, NULL },
-    { "lead-swap", s_swap, NULL }, { "lead-change", s_change, NULL }, { NULL, s_closed, NULL }, { "lead-draft", s_draft, i_draft }, { NULL, s_back, i_open },
-    { "lead-talk", s_away, i_away }, { "lead-talk-next", s_next_card, i_next_card }, { "lead-talk-fold", s_fold, i_fold }, { "lead-talk-woke", s_woke, i_woke },
-    { "lead-talk-put", s_put, i_put }, { NULL, s_unfold, i_unfold }, { NULL, s_put_click, i_put_click },
+    { "lead-panel", s_open, i_open }, { "lead-cards", s_cards, NULL }, { "lead-next", s_next, NULL }, { "lead-over", s_over, i_over }, { "lead-find", s_find, NULL }, { NULL, s_found, NULL },
+    { "lead-item-doing", s_doing, i_doing }, { "lead-item-about", s_about, i_about }, { "lead-item-permit", s_permit, i_permit }, { "lead-item-stuck", s_stuck, i_stuck },
+    { "lead-item-done", s_done, i_talks }, { "lead-item-done-about", s_about, i_about }, { "lead-item-over", s_was, i_page },
+    { "lead-log", s_log, i_log }, { "lead-decided", s_decided, i_log }, { "lead-settings", s_set, NULL }, { NULL, s_list, NULL },
+    { "lead-swap", s_swap, NULL }, { "lead-change", s_change, NULL }, { NULL, s_closed, NULL }, { "lead-draft", s_draft, i_draft }, { "lead-named", s_named, i_named }, { NULL, s_back, i_open },
+    { "lead-talk", s_away, i_away }, { "lead-talk-woke", s_woke, i_woke }, { "lead-talk-put", s_put, i_put }, { NULL, s_put_click, i_put_click },
     { "lead-menu", s_menu, i_menu }, { NULL, s_pick, i_menu_picked }, { "lead-menu-project", s_menu_project, i_menu_project }, { NULL, s_pick, i_project_picked },
 };
 static const step DOES[] = {
-    { "lead-clicked", s_click, i_click }, { NULL, s_drag, i_drag }, { "lead-added", s_add, i_add }, { "lead-stopped", s_stop, i_stop }, { NULL, s_go, i_go },
-    { "lead-lost", s_lost, i_lost }, { NULL, s_forget, i_forget },
+    { "lead-clicked", s_click, i_click }, { NULL, s_drag, i_drag }, { "lead-dropped", s_drop, i_drop }, { "lead-stopped", s_stop, i_stop }, { NULL, s_go, i_go },
 };
 #define N(a) ((int)(sizeof(a) / sizeof *(a)))
 
@@ -314,26 +336,26 @@ static bool i_few(cui_ctx *ui) {
     return F.shown;
 }
 static void s_few_end(cui_ctx *ui) { (void)ui; ui_lead_test_list(NULL, 1, 1, 1e6f); }
-static void s_few_yes(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_ITEM, F.item[F_YES]); }
-static void s_few_look(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_ITEM, F.item[F_LOOK]); }
-static void s_few_merge(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_ITEM, F.item[F_MERGE]); }
-static void s_few_command(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_ITEM, F.item[F_COMMAND]); }
-static void s_allow(cui_ctx *ui) { s_list(ui); ui_lead_test_press(F.item[F_COMMAND], "allow"); }
+static void s_few_yes(cui_ctx *ui) { (void)ui; at_item(F.item[F_YES]); }
+static void s_few_look(cui_ctx *ui) { (void)ui; at_item(F.item[F_LOOK]); }
+static void s_few_merge(cui_ctx *ui) { (void)ui; at_item(F.item[F_MERGE]); }
+static void s_few_command(cui_ctx *ui) { (void)ui; at_item(F.item[F_COMMAND]); }
+static void s_allow(cui_ctx *ui) { s_few_command(ui); ui_lead_test_press(F.item[F_COMMAND], "allow"); }
 static bool i_allow(cui_ctx *ui) { (void)ui; const ui_work *w = it(F.item[F_COMMAND]); F.went = ui_lead_test_pressed() && w && w->state == YC_WORK_DOING && w->why == YC_WAIT_WORK; return F.went; }
-static void s_fine(cui_ctx *ui) { (void)ui; ui_lead_test_press(F.item[F_LOOK], "fine"); }
+static void s_fine(cui_ctx *ui) { s_few_look(ui); ui_lead_test_press(F.item[F_LOOK], "fine"); }
 static bool i_fine(cui_ctx *ui) {   /* looked at: it still is in the way of the next one, until it is in the main branch */
     (void)ui;
     const ui_work *w = it(F.item[F_LOOK]);
     return ui_lead_test_pressed() && w && w->asked && w->why == YC_WAIT_MERGE;
 }
-static void s_merged(cui_ctx *ui) { (void)ui; const ui_work *w = behind(F.item[F_MERGE]); T.item = w ? w->id : 0; ui_lead_test_press(F.item[F_MERGE], "merged"); }
+static void s_merged(cui_ctx *ui) { s_few_merge(ui); const ui_work *w = behind(F.item[F_MERGE]); T.item = w ? w->id : 0; ui_lead_test_press(F.item[F_MERGE], "merged"); }
 static bool i_merged(cui_ctx *ui) {   /* the one after it waits for it no more */
     (void)ui;
     const ui_work *w = T.item ? it(T.item) : NULL;
     F.freed = ui_lead_test_pressed() && !it(F.item[F_MERGE]) && w && w->why != YC_WAIT_AFTER;
     return F.freed;
 }
-static void s_yes(cui_ctx *ui) { (void)ui; ui_lead_test_press(F.item[F_YES], "yes"); }
+static void s_yes(cui_ctx *ui) { s_few_yes(ui); ui_lead_test_press(F.item[F_YES], "yes"); }
 static bool i_yes(cui_ctx *ui) { (void)ui; const ui_work *w = it(F.item[F_YES]); F.begun = ui_lead_test_pressed() && w && w->state != YC_WORK_IDEA && !w->asked; return F.begun; }
 
 /* bare: a page of its own; what comes back is for the person to look at, what is next begins when they say so */
@@ -349,10 +371,10 @@ static bool i_bare(cui_ctx *ui) {
     return F.page;
 }
 static bool i_there(cui_ctx *ui) { (void)ui; const ui_thread *d = model_draft(T.project, false); return d && d->draft_list && M.draft_project == T.project; }   /* by what the program was started with */
-static void s_bare_item(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_ITEM, F.item[B_JUDGE]); }
-static void s_pass(cui_ctx *ui) { s_list(ui); ui_lead_test_press(F.item[B_JUDGE], "fine"); }
+static void s_bare_item(cui_ctx *ui) { (void)ui; at_item(F.item[B_JUDGE]); }
+static void s_pass(cui_ctx *ui) { s_bare_item(ui); ui_lead_test_press(F.item[B_JUDGE], "fine"); }
 static bool i_pass(cui_ctx *ui) { (void)ui; const ui_work *w = it(F.item[B_JUDGE]); F.passed = ui_lead_test_pressed() && w && w->state == YC_WORK_DONE && !w->asked; return F.passed; }
-static void s_start(cui_ctx *ui) { (void)ui; ui_lead_test_list(NULL, 0, 0, 1e6f); T.sub = 0; }
+static void s_start(cui_ctx *ui) { (void)ui; ui_lead_open(T.project); ui_lead_test_list(NULL, 0, 0, 1e6f); T.sub = 0; }
 static bool i_start(cui_ctx *ui) {   /* the button at the row's end, by the pointer */
     if (yb_now() - T.since < 0.6) return false;
     const cui_rect r = ui_lead_test_row(F.item[B_NEXT]);
@@ -361,7 +383,7 @@ static bool i_start(cui_ctx *ui) {   /* the button at the row's end, by the poin
     F.begun = w && w->state == YC_WORK_DOING && w->why == YC_WAIT_WORK;
     return F.begun;
 }
-static void s_again(cui_ctx *ui) { (void)ui; ui_lead_test_press(F.item[B_STUCK], "again"); }
+static void s_again(cui_ctx *ui) { (void)ui; at_item(F.item[B_STUCK]); ui_lead_test_press(F.item[B_STUCK], "again"); }
 static bool i_again(cui_ctx *ui) { (void)ui; const ui_work *w = it(F.item[B_STUCK]); F.again = ui_lead_test_pressed() && w && w->state != YC_WORK_STUCK; return F.again; }
 
 /* empty: a list that is made by its first item; a main conversation, from the draft on; a group's, where an item is in one of the members */
@@ -435,41 +457,31 @@ static bool i_member(cui_ctx *ui) {   /* the second member, from the menu at the
 static void s_group_keeper(cui_ctx *ui) { (void)ui; ui_lead_make_keeper(F.group); }
 static bool i_group_keeper(cui_ctx *ui) { (void)ui; const ui_thread *d = model_draft(F.group, false); F.grouped = d && d->draft_keeps && ui_lead_page_of(d) == F.group && ui_lead_test_drew() != 'n'; return F.grouped; }
 
-/* stood: over the message box the list's own word comes first */
+/* stood: the list's own word is at its top */
 static bool i_stood(cui_ctx *ui) {
     (void)ui;
     const ui_lead *l = ui_lead_of(T.project);
     F.shown = l->pause == YC_LEAD_BROKEN && l->yours == 4 && !l->doing && !l->call && asks(YC_WAIT_STUCK) && one(YC_WORK_QUEUED, YC_WAIT_PAUSE);
     return F.shown;
 }
-static bool i_stood_bar(cui_ctx *ui) { (void)ui; int64_t i; int at; bool o; F.first = ui_lead_test_bar(&i, &at, &o) == 4 && o && !at && i == -1 && !ui_lead_panel_open(); return F.first; }
-static void s_tall(cui_ctx *ui) { (void)ui; T.sub = 0; }
-static bool i_tall(cui_ctx *ui) {   /* on to the one with much to say: it has a part of the pane, the rest is come to by scrolling; the conversation keeps its room */
+static void s_small(cui_ctx *ui) { (void)ui; const ui_work *w = asks(YC_WAIT_STUCK); if (w) at_item(w->id); if (ui_lead_panel_open()) ui_lead_panel_toggle(); }
+static bool i_small(cui_ctx *ui) {   /* what it asks has a part of the pane at most, the rest is come to by scrolling; the conversation keeps its room */
     (void)ui;
-    int64_t i;
-    int at;
-    bool o;
+    const ui_thread *t = ui_shown_thread();
     float shown, whole;
-    ui_lead_test_bar(&i, &at, &o);
-    const ui_work *w = i > 0 ? it(i) : NULL;
-    if (!w || !w->report || strlen(w->report) < 300) { if (yb_now() - T.since > 0.4 * T.sub) { T.sub++; ui_lead_test_bar_does(1); } return false; }
-    ui_lead_test_bar_card(&shown, &whole);
-    F.tall = keeper()->view_h > 150 && shown > 80 && whole > 80 && shown <= whole + 1 && shown < 0.43f * keeper()->pane_h && (whole < 0.4f * keeper()->pane_h || shown < whole);
-    if (!F.tall && yb_now() - T.since > 20) { fprintf(stderr, "selftest: leadpanel card %.0f of %.0f, view %.0f of %.0f\n", shown, whole, keeper()->view_h, keeper()->pane_h); T.since = 0; }
-    return F.tall;
+    ui_lead_test_card(&shown, &whole);
+    F.small = talks() && asked() && t->view_h > 150 && shown < 0.46f * t->pane_h && !ui_lead_panel_open();
+    yb_snprintf(T.why, sizeof T.why, "card %.0f of %.0f, view %.0f of %.0f", shown, whole, t->view_h, t->pane_h);
+    return F.small;
 }
-static void s_go_on(cui_ctx *ui) { (void)ui; T.sub = 0; }
-static bool i_go_on(cui_ctx *ui) {   /* back at the first card, its button: the next one begins */
+static void s_small_about(cui_ctx *ui) { s_about(ui); }
+static void s_go_on(cui_ctx *ui) { s_open(ui); ui_lead_test_list(NULL, -1, -1, 0); ui_lead_test_press(0, "go-on"); }
+static bool i_go_on(cui_ctx *ui) {   /* the button at the list's top: the next one begins */
     (void)ui;
-    int64_t i;
-    int at;
-    bool o;
-    ui_lead_test_bar(&i, &at, &o);
-    if (T.sub < 100 && at > 0) { if (yb_now() - T.since > 0.4 * T.sub) { T.sub++; ui_lead_test_bar_does(2); } return false; }
-    if (T.sub < 100) { T.sub = 100; ui_lead_test_press(0, "go-on"); }
     F.went |= ui_lead_test_pressed();
     return F.went && !ui_lead_of(T.project)->pause;
 }
+static void s_now(cui_ctx *ui) { s_away(ui); }
 static bool i_now(cui_ctx *ui) {   /* it is back, and the main conversation at it: a row says which */
     (void)ui;
     int rows;
@@ -494,17 +506,18 @@ static void s_bare_log(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_LOG, 0); }
 static void s_bare_set(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_SET, 0); }
 
 static const step FEW[] = {
-    { "few", s_open, i_few }, { "few-end", s_few_end, NULL }, { "few-idea", s_few_yes, NULL }, { "few-look", s_few_look, NULL }, { "few-merge", s_few_merge, NULL }, { "few-command", s_few_command, NULL },
+    { "few", s_open, i_few }, { "few-end", s_few_end, NULL }, { "few-idea", s_few_yes, i_page }, { "few-look", s_few_look, i_stuck }, { "few-merge", s_few_merge, i_stuck }, { "few-command", s_few_command, i_page },
     { "few-allowed", s_allow, i_allow }, { NULL, s_fine, i_fine }, { NULL, s_merged, i_merged }, { "few-yes", s_yes, i_yes },
 };
 static void s_none(cui_ctx *ui) { (void)ui; }
 static const step BARE[] = {
-    { NULL, s_none, i_there }, { "bare", s_open, i_bare }, { "bare-end", s_few_end, NULL }, { "bare-item", s_bare_item, NULL }, { "bare-log", s_bare_log, NULL }, { "bare-settings", s_bare_set, NULL },
+    { NULL, s_none, i_there }, { "bare", s_open, i_bare }, { "bare-end", s_few_end, NULL }, { "bare-item", s_bare_item, i_stuck }, { NULL, s_back, NULL }, { "bare-log", s_bare_log, NULL }, { "bare-settings", s_bare_set, NULL },
     { NULL, s_pass, i_pass }, { NULL, s_start, i_start }, { "bare-begun", s_again, i_again },
+    { "bare-added", s_add, i_add }, { "bare-lost", s_lost, i_lost }, { NULL, s_forget, i_forget },
 };
 static const step STOOD[] = {
-    { "stood", s_open, i_stood }, { "stood-log", s_bare_log, NULL }, { NULL, s_list, NULL }, { "stood-bar", s_away, i_stood_bar }, { "stood-tall", s_tall, i_tall }, { NULL, s_go_on, i_go_on },
-    { "stood-now", s_none, i_now }, { "stood-active", s_active, i_active },
+    { "stood", s_open, i_stood }, { "stood-log", s_bare_log, NULL }, { NULL, s_list, NULL }, { "stood-small", s_small, i_small }, { "stood-small-about", s_small_about, i_about }, { "stood-went", s_go_on, i_go_on },
+    { "stood-now", s_now, i_now }, { "stood-active", s_active, i_active },
 };
 static const step EMPTY[] = {
     { "empty", s_open, i_empty }, { "empty-one", s_first, i_first }, { "empty-draft", s_draft, i_draft }, { "empty-keeper", s_say, i_say },
@@ -545,10 +558,10 @@ bool selftest_leadpanel(cui_ctx *ui) {
         T.few = T.most > 10 && T.most < 100;   /* (some 60, of 600; a part drawn for the first time builds about a screen of itself: two in one frame came to 68) */
         fprintf(stderr, "selftest: leadpanel most %d rows built, the slowest list %.2f ms, drawn %c\n", T.most, T.slowest, ui_lead_test_drew() ? ui_lead_test_drew() : '-');
         if (few) fprintf(stderr, "selftest: leadpanel few shown=%d allowed=%d freed=%d begun=%d\n", F.shown, F.went, F.freed, F.begun);
-        else if (bare) fprintf(stderr, "selftest: leadpanel bare page=%d passed=%d begun=%d again=%d\n", F.page, F.passed, F.begun, F.again);
-        else if (stood) fprintf(stderr, "selftest: leadpanel stood shown=%d first=%d tall=%d went=%d now=%d active=%d\n", F.shown, F.first, F.tall, F.went, F.now, F.active);
+        else if (bare) fprintf(stderr, "selftest: leadpanel bare page=%d passed=%d begun=%d again=%d added=%d lost=%d forgot=%d\n", F.page, F.passed, F.begun, F.again, T.added, T.lost, T.forgot);
+        else if (stood) fprintf(stderr, "selftest: leadpanel stood shown=%d small=%d went=%d now=%d active=%d\n", F.shown, F.small, F.went, F.now, F.active);
         else if (empty) fprintf(stderr, "selftest: leadpanel empty none=%d first=%d draft=%d keeper=%d member=%d group=%d\n", F.none, F.first, T.drawn, F.keeper, F.chosen, F.grouped);
-        else if (GO.nb) fprintf(stderr, "selftest: leadpanel came=%d few=%d over=%d log=%d draft=%d bar=%d folds=%d put=%d menus=%d opened=%d moved=%d added=%d stopped=%d lost=%d forgot=%d\n", T.came, T.few, T.folded, T.logged, T.drawn, T.bar, T.folds, T.put, T.menus == 3, T.opened, T.moved, T.added, T.stopped, T.lost, T.forgot);
+        else if (GO.nb) fprintf(stderr, "selftest: leadpanel came=%d few=%d over=%d talks=%d steps=%d log=%d draft=%d named=%d folds=%d put=%d menus=%d opened=%d moved=%d dropped=%d stopped=%d\n", T.came, T.few, T.folded, T.talks, T.told, T.logged, T.drawn, T.named, T.folds, T.put, T.menus == 3, T.opened, T.moved, T.dropped, T.stopped);
         else fprintf(stderr, "selftest: leadpanel looked=%d\n", T.at);
         ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
         selftest_done("YCODE_SELFTEST_LEADPANEL");

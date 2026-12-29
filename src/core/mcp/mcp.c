@@ -10,6 +10,7 @@
  *   create_worktree   a worktree for the caller itself, attached to its conversation (treetool.c); held until it is made
  *   look_into      agents sent to look something up for the caller (errandtool.c, agent/errand.c); held until all are back
  *   worklist, set_work   the project's list of work: for the conversation that keeps it, which starts no threads beside it (leadtool.c)
+ *   set_steps      how far it is: for a conversation that does an item of that list (leadtool.c)
  *   search_threads a bot's: what was said before (searchtool.c); held until the search is back
  *   wait_thread    held until that thread's turn ends (no polling: the agents' one lesson), or a timeout
  * The person still sees every thread, and an agent's MCP calls ask for permission as its other tools do. */

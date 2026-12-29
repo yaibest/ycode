@@ -967,6 +967,33 @@ static void kept(void) {
     yc_lead_free(l);
 }
 
+static void plans(void) {   /* a conversation's plan, as its item keeps it */
+    int done, of;
+    const char *now;
+    size_t n;
+    char *s = yc_work_steps("[{\"content\":\"Look\\nround\",\"status\":\"completed\"},{\"content\":\"\"},{\"status\":\"pending\"},{\"content\":\"Mend it\",\"status\":\"in_progress\"},{\"content\":\"Try it\",\"status\":\"pending\"}]");
+    CHECK(s && !strcmp(s, "+Look\n>Mend it\n-Try it"));
+    CHECK(yc_work_step_at(s, &done, &of, &now, &n) && done == 1 && of == 3 && n == 7 && !strncmp(now, "Mend it", n));
+    free(s);
+    CHECK(yc_work_step_at("+a\n-b\n-c", &done, &of, &now, &n) && done == 1 && of == 3 && n == 1 && *now == 'b');
+    CHECK(yc_work_step_at("+a\n+b", &done, &of, &now, &n) && done == 2 && of == 2 && !now && !n);
+    CHECK(!yc_work_step_at(NULL, &done, &of, &now, &n) && !yc_work_step_at("", &done, &of, &now, &n));
+    CHECK(!yc_work_steps(NULL) && !yc_work_steps("[]") && !yc_work_steps("{\"content\":1") && !yc_work_steps("[1,\"a\"]"));
+    yb_buf b = { 0 };   /* more of them than are kept, each longer than is */
+    yb_buf_puts(&b, "[");
+    for (int i = 0; i < 60; i++) {
+        yb_buf_puts(&b, i ? ",{\"content\":\"" : "{\"content\":\"");
+        for (int k = 0; k < 100; k++) yb_buf_puts(&b, "\xe6\xad\xa5");
+        yb_buf_puts(&b, "\"}");
+    }
+    yb_buf_puts(&b, "]");
+    char *json = yb_buf_take(&b);
+    s = yc_work_steps(json);
+    CHECK(yc_work_step_at(s, &done, &of, &now, &n) && !done && of == YC_WORK_STEPS && n <= YC_WORK_STEP && yb_utf8_valid(s, strlen(s)));
+    free(s);
+    free(json);
+}
+
 /* ---- what agents are told ---- */
 
 static const char *project_name(void *u, int64_t id) { (void)u; return id == 2 ? "record-web" : "record-api"; }
@@ -1826,6 +1853,7 @@ void test_lead(void) {
     bounds();
     moving();
     kept();
+    plans();
     texts();
     files();
     const char *n = getenv("YCODE_LEAD_STEPS");   /* the rules changed: a million once */

@@ -333,7 +333,11 @@ char *yc_store_work_json(int64_t id, const char *now, size_t *n) {
     sqlite3_stmt *st = now ? NULL : ASK(rd, "SELECT " COLS " FROM works WHERE id = ?", id);
     if (st && sqlite3_step(st) == SQLITE_ROW) w = row(st);
     sqlite3_finalize(st);
-    if (w) yc_work_show(d, root, w, true);
+    if (w) {
+        yc_work_show(d, root, w, true);
+        const int64_t list = one(ASK(rd, "SELECT leads.project_id FROM leads JOIN works ON works.lead_id = leads.id WHERE works.id = ?", id));
+        if (list > 0) yyjson_mut_obj_add_int(d, root, "list", list);   /* (whose list it is on: a project group's item is done in a member) */
+    }
     if (w || now) {
         yyjson_mut_val *arr = yyjson_mut_obj_add_arr(d, root, "log");
         st = ASK(rd, "SELECT * FROM (SELECT id, at, kind, whose, n, text FROM work_log WHERE work_id = ? AND kind NOT IN (?, ?) ORDER BY id DESC LIMIT ?) ORDER BY id", id,

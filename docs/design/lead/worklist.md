@@ -149,6 +149,8 @@ CREATE TABLE command_consents(               -- 你同意过的、来自仓库�
 
 答复是每一样的结果，加上清单现在的样子。拒绝时写明现在能做什么。
 
+做一项的会话一个（12-29）：**`set_steps`**，`steps` 是全部步骤（最多 30），`at` 是正在做第几步，比步数多一就是都做完了；只给 `at` 就是挪一步。每次都不问你。
+
 - 一次调用里，同一件只能出现在 `change`、`judge`、`drop` 其中一样里。
 - 本来就是那样的，不算错，也不因此整个拒绝，答复里写“还是原样”。你说“以后每件都等我说开始”，luna 10 次里有 6 次在 `run: hand` 之外又给每一件写上 `later: true`；说“自己做下去就行”，它给每一件写上 `later: false`。照字面做，前一种会把它们全收进“先不做”，后一种会整个被拒绝，而它回话说已经改好了（12-28）。
 - **做完的、合并了的，你又说了话就接着做**（12-29，[OC1](outcomes.md)）：`change` 带上 `said`（你的原话，程序照样核对），这一件从“做完”回到“在做”，话由程序交给原来的会话；会话删掉了的，换一个会话在原来的工作树里开。合并过的从那次合并以后算改动，退回次数归零，记录里记一条“又说了”。`after`、`who`、`later` 这时不能改。你直接在它的会话里说也一样（`push.c` 的 `goes_on_again`）；交过来又合并了的会话不算，那以后是你自己的。不带你的话的改、再表态、再放下照旧拒绝。放下的不能再改：想要就加一件新的。
@@ -477,13 +479,13 @@ GIT_CONFIG_PARAMETERS='url./ask-the-person-before-you-push/.pushInsteadOf='
 | `core/lead/handin.c` | 交活、标出来的、短报告 |
 | `core/lead/check.c` | 跑检查、记结果、同意 |
 | `core/lead/land.c` | 合并、撤回、子模块（[merge.md](merge.md)） |
-| `core/mcp/leadtool.c` | `worklist`、`set_work`；以后加 `hand_in` |
+| `core/mcp/leadtool.c` | `worklist`、`set_work`、`set_steps`；以后加 `hand_in` |
 | `core/lead/workargs.c`、`said.c`、`leadtext.c`、`workjson.c` | 读参数、核对原话（和认出“先别动手”）、拼任务书和叫醒的消息、存成 JSON 的那几栏。纯函数 |
 | `core/lead/commit.c`、`uncommitted.c` | 替做它的会话提交；有不该提交的、提交不了的怎么走（WL7） |
 | `core/lead/woke.c` | 叫醒主会话的那一轮怎么样了，记成那条消息上的一个数 |
 | `ui/leads.c` | 窗口里的副本和命令 |
 | `ui/views/leadpanel.c`、`leadlist.c`、`workview.c`、`leadlog.c`、`leadset.c`、`leaddlg.c` | 面板、清单、一件的全部、记录、设置、对话框 |
-| `ui/views/workcards.c`、`leadbar.c`、`askbody.c` | 等你的卡片；它们在输入框上面；卡片里会话的请求 |
+| `ui/views/workhead.c`、`workcards.c` | 一项的会话：标题、顶上那一条、输入框上面的卡片；卡片里的按钮 |
 | `ui/views/wokerow.c`、`ownwork.c` | 对话里清单叫起来的那一行、动清单的行和卡片（说什么在 `client/ownsay.c`，和手机共用） |
 
 改到的：`core/state.c`（`yc_ev_turn_ended` 先问推进）、`core/mcp/mcp.c`（工具表；一个会话能开几个会话改了算法，见 `docs/agents-mcp.md`，清单派出去的不算）、`core/bot/asks.c`（带上主会话和哪一件）、`core/git/worktree.c`（setup、子模块）、`core/term/runconfig.c`（`check`）、`core/lanes.c`（`CHECK`）、`core/group/grouptext.c`（主会话的说明）、`proto/msg.h`、`proto/route.c`。

@@ -67,6 +67,7 @@ void yc_lead_due(yc_lead *l);
 void yc_lead_turn_began(struct ya_conv *t, bool theirs, const char *text);
 void yc_lead_turn_ended(struct ya_conv *t);
 void yc_lead_changed(const struct ya_conv *t);  /* it stops at something only the person can answer, or its account's limit; or not any more */
+void yc_lead_planned(struct ya_conv *t, const char *plan);   /* it wrote its plan, or how far it is with that */
 void yc_lead_settled(const struct ya_conv *t);  /* its worktree is there, or could not be made */
 void yc_lead_thread_gone(const struct ya_conv *t);   /* it is deleted */
 bool yc_lead_carries(const struct ya_conv *t);  /* it does an item, or keeps a list: when its connection is lost it is tried again by itself */

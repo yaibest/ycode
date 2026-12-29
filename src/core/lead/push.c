@@ -417,6 +417,7 @@ void yc_lead_order_with(yc_lead *l, yc_work *w, yc_thread *t, const char *told, 
     const yc_order o = { .wrong = told_twice ? w->report : NULL, .project = member_name(l, w), .intro = intro, .before = built_on, .git = !w->plain, .driver = t->driven > 0, .was = was ? was->id : 0, .here = here, .why = told_twice ? NULL : why,
                          .same = tell && !theirs, .theirs = theirs, .gone = theirs && was && in && !here ? branch ? branch : "" : NULL, .told = told, .left = left, .nleft = nleft };
     char *text = yc_work_order(w, &o);
+    if (!tell || theirs) yb_replace(&w->steps, NULL);   /* (another conversation than the one whose they are) */
     w->untold = 0;
     w->told = w->nsaid;
     w->again = 0;
@@ -745,6 +746,17 @@ void yc_lead_turn_began(yc_thread *t, bool theirs, const char *text) {
         yc_lead_log(l, w, YC_WL_SPOKE, YC_BY_PERSON, 0, s);
         free(s);
     }
+    yc_lead_due(l);
+}
+
+void yc_lead_planned(yc_thread *t, const char *plan) {
+    yc_lead *l = NULL;
+    yc_work *w = yc_leads_all() ? yc_lead_work_of(t, &l) : NULL;
+    char *steps = w ? yc_work_steps(plan) : NULL;
+    if (!steps || (w->steps && !strcmp(steps, w->steps))) { free(steps); return; }   /* (an emptied one: as it was) */
+    free(w->steps);
+    w->steps = steps;
+    w->changed = true;
     yc_lead_due(l);
 }
 

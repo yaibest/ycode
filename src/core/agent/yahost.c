@@ -19,7 +19,7 @@ typedef char yc_yahost_values_match[(YA_TS_PENDING == TS_PENDING && YA_TS_RUNNIN
 static bool quitting(void) { return CORE.quitting; }
 static const char *answer_reason(void) { return yc_answer_reason; }
 static bool own_tools(void) { return yc_setting_bool("agents.ycodeTools", true); }   /* (PREF_AGENT_TOOLS) */
-/* not asked about by the agent: the core asks the person itself (plan 22, ssh/srvperm.c), or it is the main conversation's own list (plan 30) */
+/* not asked about by the agent: the core asks the person itself (plan 22, ssh/srvperm.c), or it is the main conversation's own list, or how far one that does an item is (plan 30) */
 static bool own_tool(const ya_conv *t, const char *name) { return yc_srvtool_is(name) || yc_leadtool_unasked(t, name); }
 
 /* a thread's fields (the driver reads them as they are; writes only drv, session, resume_at) */

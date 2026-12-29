@@ -2167,16 +2167,19 @@ static void header(cui_ctx *ui, ui_thread *t) {
     }
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .pad_left = 18, .pad_right = 8, .gap = KIT_TAB_GAP, .align = CUI_ALIGN_CENTER) {
         const char *title = !t ? "YCode" : t->is_draft ? ui_draft_title(t) : t->title ? t->title : TR(common_thread);
+        const bool of_list = t && !t->is_draft && ui_lead_page_drawing();   /* plan 30: the project's name, the way back to its main conversation */
         if (ui_lay()->own_bars)   /* C: the page's bar is in the title bar's band: its title over a part that moves the window */
             cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
                 ui_drag_area(ui, "drag-page", CUI_FILL);
                 const ui_project *in = t && ui_lay()->list_spaces && ui_spaces_on() ? model_project(t->project) : NULL;
-                if (!in) cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER) { kit_text(ui, title, .medium = true, .fill = true, .nowrap = true); }
+                if (of_list && ui_lead_title(ui, t)) {}
+                else if (!in) cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER) { kit_text(ui, title, .medium = true, .fill = true, .nowrap = true); }
                 else cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_CENTER) {   /* batch 23: its project under it (the list may show another space): pressed, found in the list */
                     kit_text(ui, title, .medium = true, .fill = true, .nowrap = true);
                     title_project(ui, in);
                 }
             }
+        else if (of_list && ui_lead_title(ui, t)) {}
         else kit_text(ui, title, .medium = true, .fill = true, .nowrap = true);
         if (!t) continue;
         const ui_thread *from = !t->is_draft && !t->driven && t->origin ? model_thread(t->origin) : NULL;   /* plan 25 OT11: sent out, nobody drives it now (else the bar over the composer) */
@@ -2191,7 +2194,7 @@ static void header(cui_ctx *ui, ui_thread *t) {
             if ((!ui_lay()->panel_auto || M.panel_open || ui_panel_has_tab()) &&   /* (the workbench: only with something to show) */
                 ui_icon_toggle(ui, "h-panel", M.panel_open ? ICON_PANEL_OPEN : ICON_PANEL, KIT_BUTTON, TR(panel_toggle), M.panel_open)) ui_panel_toggle();
         }
-        if (ui_lead_page_drawing()) ui_lead_header(ui);   /* plan 30: the project's main conversation: its list of work beside it */
+        if (ui_lead_page_drawing()) ui_lead_header(ui);   /* plan 30: the project's list of work beside it */
     }
 }
 
@@ -2847,10 +2850,11 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
     static double switched;    /* when another one was asked for, 0 none */
     const ui_bot *page_bot = focused && !ui_bot_page_drawing() ? ui_bot_page_bot(t) : NULL;
     if (page_bot) { ui_bot_page(ui, t, page_bot); return; }   /* a bot's home: its page (docs/design/bot/page.md) */
-    if (focused && !ui_lead_page_drawing() && ui_lead_page_of(t)) { ui_lead_page(ui, t); return; }   /* the main conversation: its list of work beside it (plan 30) */
+    if (focused && !ui_lead_page_drawing() && ui_lead_page_of(t)) { ui_lead_page(ui, t); return; }   /* the main conversation, one that does an item: the project's list of work beside it (plan 30) */
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
         header(ui, t);
         kit_separator(ui);
+        if (t && ui_lead_page_drawing()) ui_lead_line(ui, t);
         if (!t) { empty_state(ui); continue; }
         /* its items: here while a view uses them (RK_ITEMS), the core sends them and their changes */
         const ui_res *items_res = t->id > 0 ? ui_res_use(ui_rkey(RK_ITEMS, t->id), focused ? YC_PRIO_VISIBLE : YC_PRIO_BACKGROUND) : NULL;
@@ -2937,11 +2941,11 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                         behind_shown = self->nbg || self->nagents || driven_kids(self, &any_kid, 1) || bg_ended_shown(self);
                         if (behind_shown) activity_bar(ui, self);
                         ui_group_strip(ui, self, fminf(area_w - 48, UI_CONTENT_WIDTH));   /* plan 26: a project group's members with changes */
-                        if (!(self->id > 0 && self->ask_seq)) ui_lead_asks(ui, self);   /* plan 30: what waits for the person on its list of work, while that is not beside it */
+                        if (!(self->id > 0 && self->ask_seq)) ui_lead_asks(ui, self);   /* plan 30: what the item it does asks of the person */
                         if (self->id > 0 && self->ask_seq && ui_ask_is_form(self)) ui_question_card(ui, self, focused);   /* questions: a form */
                         else if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */
                         else {   /* J53: driven, the person may talk to it too (its driver is told); taken over: it may be given back */
-                            if (self->driven) driven_bar(ui, self, false);
+                            if (self->driven) { if (!ui_lead_page_item()) driven_bar(ui, self, false); }   /* (an item's: who had it done is over it) */
                             else if (self->taken_from) taken_bar(ui, self);
                             ui_composer(ui, self);
                         }

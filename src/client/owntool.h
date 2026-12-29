@@ -20,6 +20,7 @@ enum {   /* the tools by what their rows are; the names are the core's (core/mcp
     YC_OWN_SSH_HOSTS, YC_OWN_SSH_EXEC, YC_OWN_SSH_WAIT, YC_OWN_SSH_INPUT, YC_OWN_SSH_STOP, YC_OWN_SSH_OUTPUT, YC_OWN_SSH_LIST,
     YC_OWN_SSH_DOWNLOAD, YC_OWN_SSH_UPLOAD,
     YC_OWN_WORKLIST, YC_OWN_SET_WORK,   /* plan 30: the project's list of work */
+    YC_OWN_STEPS,   /* how far one that does an item is (name: the step it is at, "" all are done) */
     YC_OWN_AUTOS, YC_OWN_AUTO_NEW, YC_OWN_AUTO_CHANGE, YC_OWN_AUTO_DELETE, YC_OWN_ASK, YC_OWN_PURPOSE, YC_OWN_REMEMBER, YC_OWN_FORGET, YC_OWN_INTRO, YC_OWN_REPLY,   /* a bot's */
     YC_OWN_COUNT
 };

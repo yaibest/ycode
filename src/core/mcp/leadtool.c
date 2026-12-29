@@ -60,38 +60,46 @@ static const char ADD_ONLY[] =
     "part of your task (once, when you are sure of it). It is done by another conversation, not by you. What the person did not ask for waits for their yes.\","
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{" ADD_A;
 
-typedef enum { NOTHING, ADDS, KEEPS } part;
+/* How far an item is: Claude Code reports no plan of its own (2.1.355), so whoever does an item says it here, whatever agent it is */
+static const char STEPS[] =
+    ",{\"name\":\"set_steps\",\"description\":\"Your steps, and the one you are at: the person sees how far you are. Call it with your steps before you begin, and with at alone each time you go on to the next. "
+    "When the steps turn out otherwise, give them all again.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"steps\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"All of them, in order, each a few words in the person's language: three to eight.\"},"
+    "\"at\":{\"type\":\"integer\",\"description\":\"The number of the step you are at, 1 is the first; one more than there are when all are done.\"}},\"required\":[\"at\"]}" ALWAYS "}";
+
+typedef enum { NOTHING, DOES, ADDS, KEEPS } part;
 
 /* what t may do with its project's list. (A project group's members' own conversations: not the group's) */
 static part part_of(const yc_thread *t, yc_lead **l) {
     *l = t ? yc_lead_of(t->project) : NULL;
     if (!*l) return NOTHING;
     if (yc_lead_keeps(t)) return KEEPS;
-    /* one that was sent out has its task, one of a list what it does of it: what else they see goes into their account */
-    if (t->driven > 0 || t->parent || t->errand || t->bot_low || yc_bot_of_project(t->project) || yc_lead_work_of(t, NULL)) return NOTHING;
+    if (yc_lead_work_of(t, NULL)) return DOES;
+    /* one that was sent out has its task (as one that does an item has): what else they see goes into their account */
+    if (t->driven > 0 || t->parent || t->errand || t->bot_low || yc_bot_of_project(t->project)) return NOTHING;
     return ADDS;
 }
 
-bool yc_leadtool_offered(const yc_thread *t) { yc_lead *l; return part_of(t, &l) != NOTHING; }
-
-bool yc_leadtool_is(const char *name) { return !strcmp(name, "worklist") || !strcmp(name, "set_work"); }
+static bool is_steps(const char *name) { return !strcmp(name, "set_steps"); }
+bool yc_leadtool_is(const char *name) { return !strcmp(name, "worklist") || !strcmp(name, "set_work") || is_steps(name); }
 
 char *yc_leadtool_list(const yc_thread *t) {
     yc_lead *l;
     const part p = part_of(t, &l);
     if (p == NOTHING) return yb_strdup("");
+    if (p == DOES) return yb_strdup(STEPS);
     const bool group = yc_group_is(l->project);
     return yb_printf("%s%s%s%s%s%s", LIST, p == KEEPS ? ALWAYS "}" : "}", p == KEEPS ? SET : ADD_ONLY, group ? PROJECT : "", group ? ADD_B_GROUP : ADD_B, p == KEEPS ? SET_REST : "}}}");
 }
 
 bool yc_leadtool_unasked(const yc_thread *t, const char *name) {
-    if (!yc_leadtool_is(name) || !yc_lead_keeps(t)) return false;
+    yc_lead *l;
+    const part p = yc_leadtool_is(name) ? part_of(t, &l) : NOTHING;
+    if (p != (is_steps(name) ? DOES : KEEPS)) return false;
     char words[80];
     yb_snprintf(words, sizeof words, "mcp__ycode__%s ycode: %s", name, name);
     return !yc_still_ask(words);
 }
-
-/* ---- worklist ---- */
 
 static int64_t number(yyjson_val *v) {   /* 12, "12", "#12"; 0 none, -1 something else */
     if (!v || yyjson_is_null(v)) return 0;
@@ -101,6 +109,58 @@ static int64_t number(yyjson_val *v) {   /* 12, "12", "#12"; 0 none, -1 somethin
     const long long n = s ? strtoll(s + (*s == '#'), &end, 10) : 0;
     return n > 0 && end && !*end ? n : -1;
 }
+
+/* ---- set_steps ---- */
+
+typedef struct { yyjson_mut_doc *d; yyjson_mut_val *plan; int64_t at; int n; char now[YC_WORK_STEP + 1]; } said_steps;   /* now: the words of the one at `at`, "" none is */
+
+static void step(said_steps *p, const char *text, size_t len) {
+    const size_t k = yb_utf8_cut(text, len, YC_WORK_STEP);
+    if (!k) return;
+    yyjson_mut_val *o = yyjson_mut_arr_add_obj(p->d, p->plan);
+    p->n++;
+    yyjson_mut_obj_add_strncpy(p->d, o, "content", text, k);
+    yyjson_mut_obj_add_str(p->d, o, "status", p->n < p->at ? "completed" : p->n == p->at ? "in_progress" : "pending");
+    if (p->n == p->at) yb_snprintf(p->now, sizeof p->now, "%.*s", (int)k, text);
+}
+
+/* as a driver reports a plan: it is on the conversation's own row, and from there the item's (yc_lead_planned) */
+static char *set_steps(yc_thread *t, yyjson_val *args, bool *error) {
+    yyjson_val *steps = yyjson_obj_get(args, "steps"), *x;
+    const yc_work *w = yc_lead_work_of(t, NULL);
+    const int64_t at = number(yyjson_obj_get(args, "at"));
+    *error = true;
+    if (steps && !yyjson_is_arr(steps)) return yb_strdup("steps is a list of short texts.");
+    if (yyjson_arr_size(steps) > YC_WORK_STEPS) return yb_printf("%d steps at most: fewer, larger ones.", YC_WORK_STEPS);
+    if (!steps && !w->steps) return yb_strdup("There are no steps yet: give them, with at.");
+    said_steps p = { .d = yyjson_mut_doc_new(NULL), .at = at > 0 ? at : 1 };
+    size_t i, max;
+    p.plan = yyjson_mut_arr(p.d);
+    yyjson_mut_doc_set_root(p.d, p.plan);
+    yyjson_arr_foreach(steps, i, max, x) {
+        const char *text = yyjson_get_str(x);
+        if (text) text += strspn(text, " \t\r\n");
+        if (text) step(&p, text, strcspn(text, "\r\n"));
+    }
+    for (const char *s = steps ? NULL : w->steps; s && *s;) {   /* the ones it gave before: a mark, then the words */
+        const size_t k = strcspn(s, "\n");
+        if (k) step(&p, s + 1, k - 1);
+        s += k + (s[k] != 0);
+    }
+    char *json = p.n ? yyjson_mut_write(p.d, 0, NULL) : NULL, *text;
+    yyjson_mut_doc_free(p.d);
+    if (!json) return yb_strdup("There is no step in it: a few words for each.");
+    *error = false;
+    yc_owncall_work(NULL, 0, 0, 0, p.now, NULL);
+    if (p.at > p.n) text = yb_printf("All %d steps done.", p.n);
+    else if (p.at < p.n) text = yb_printf("Step %d of %d. When you begin the next one, call it with at %d.", (int)p.at, p.n, (int)p.at + 1);
+    else text = yb_printf("Step %d of %d, the last. When it is done, call it with at %d.", p.n, p.n, p.n + 1);
+    yc_ev_plan(t, json);   /* (w->steps is another from here on) */
+    free(json);
+    return text;
+}
+
+/* ---- worklist ---- */
 
 static char *worklist(yc_thread *t, yc_lead *l, yyjson_val *args, bool *error) {
     const int64_t id = number(yyjson_obj_get(args, "id"));
@@ -234,8 +294,10 @@ char *yc_leadtool_call(yc_thread *t, const char *name, yyjson_val *args, bool *e
     yc_lead *l;
     const part p = part_of(t, &l);
     *error = false;
-    if (p != NOTHING) return !strcmp(name, "worklist") ? worklist(t, l, args, error) : set_work(t, l, p, args, error);
+    if (p == DOES && is_steps(name)) return set_steps(t, args, error);
+    if (p > DOES && !is_steps(name)) return !strcmp(name, "worklist") ? worklist(t, l, args, error) : set_work(t, l, p, args, error);
     *error = true;
+    if (is_steps(name)) return yb_strdup("set_steps is for a conversation that does an item of a project's list of work.");
     return yb_strdup(!t || !yc_lead_of(t->project) ? "This project has no list of work: the person begins one by making a conversation its main one."
                      : "This project's list of work is not for this conversation: do your own task, and put what else you see that should be done into your answer.");
 }

@@ -19,6 +19,7 @@
 | `look_into` 派出去的 | 一个都没有：不能再派，也看不到别的会话 |
 | 项目组的会话（第 26 批） | 另有 `list_projects`、`set_project_intro`；没有 `create_worktree`。`list_projects` 列成员和项目组自己的文件夹，会话类的工具和 `look_into` 能用在成员上（`mcp.c` 的 `group_main()`、`reaches()`）。启动时告诉它什么在 `core/group/grouptext.c` |
 | 管清单的主会话（第 30 批） | 另有 `worklist`、`set_work`；没有 `create_worktree`，`start_thread` 只在有 bot 时给，只能去问 bot |
+| 做清单上一项的会话（12-29） | 另有 `set_steps`：几步、做到第几步；没有 `worklist`、`set_work` |
 | 有清单的项目里别的会话 | 另有 `worklist`，和只能加的 `set_work`；派出去的没有 |
 | bot 自己的会话 | 另有 `list_projects`、`set_project_intro`、`remember`、`forget`、`ask_owner`、`set_purpose`、`create_automation`、`update_automation`、`delete_automation`、`list_automations`、`search_threads`（第 29 批）；从渠道来的那一轮还有 `reply`。见 [`bots.md`](bots.md) |
 

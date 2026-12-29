@@ -741,7 +741,7 @@ static void test_keeper(const char *dir) {
     /* the one that does an item has neither; stopped by the main conversation, it is held up, not halted */
     l->works[0]->state = YC_WORK_DOING;
     l->works[0]->thread = does->id;
-    CHECK(tools_are(does, "start_thread", "worklist set_work") && !yc_lead_stop(o) && yc_lead_stop(does) && !l->works[0]->stopping);
+    CHECK(tools_are(does, "start_thread set_steps", "worklist set_work") && !yc_lead_stop(o) && yc_lead_stop(does) && !l->works[0]->stopping);
     does->status = TH_RUNNING;
     CHECK(yc_lead_stop(does) && l->works[0]->stopping);
     does->status = TH_IDLE;
@@ -770,6 +770,21 @@ static void test_keeper(const char *dir) {
     l->works[0]->state = YC_WORK_QUEUED;
     l->works[0]->thread = 0;
     l->works[0]->stopping = false;
+
+    /* it says how far it is, on its conversation's own plan and the item's */
+    yc_work *const iw = l->works[0];
+    iw->thread = does->id;
+    CHECK(tools_are(k, "set_work", "set_steps") && tools_are(o, "set_work", "set_steps") && tool_says(o, "set_steps", "{\"at\":1,\"steps\":[\"a\"]}", true, "set_steps is for", NULL));
+    CHECK(tool_says(does, "set_steps", "{\"at\":1}", true, "There are no steps yet", NULL) && tool_says(does, "set_steps", "{\"at\":1,\"steps\":[3,\" \",\"\"]}", true, "There is no step in it", NULL) &&
+          tool_says(does, "set_steps", "{\"at\":1,\"steps\":\"look\"}", true, "steps is a list", NULL) && !iw->steps && does->plan_seq < 0);
+    CHECK(tool_says(does, "set_steps", "{\"steps\":[\"Look\",\" Write it\\nas asked\",7,\"Try it\"],\"at\":1}", false, "Step 1 of 3.", NULL) && iw->steps && !strcmp(iw->steps, ">Look\n-Write it\n-Try it"));
+    yc_item *const plan = yc_item_get(does, does->plan_seq);
+    CHECK(plan && plan->kind == IT_PLAN && strstr(plan->text.p, "{\"content\":\"Write it\",\"status\":\"pending\"}"));
+    CHECK(tool_says(does, "set_steps", "{\"at\":3}", false, "Step 3 of 3, the last.", NULL) && !strcmp(iw->steps, "+Look\n+Write it\n>Try it") && tool_says(does, "set_steps", "{\"at\":\"2\"}", false, "Step 2 of 3.", NULL));
+    CHECK(tool_says(does, "set_steps", "{\"at\":4}", false, "All 3 steps done.", NULL) && !strcmp(iw->steps, "+Look\n+Write it\n+Try it") && yc_item_get(does, does->plan_seq) == plan);
+    CHECK(tool_says(does, "set_steps", "{\"at\":-9,\"steps\":[\"Again\"]}", false, "Step 1 of 1, the last.", NULL) && !strcmp(iw->steps, ">Again"));
+    CHECK(yc_leadtool_unasked(does, "set_steps") && !yc_leadtool_unasked(does, "set_work") && !yc_leadtool_unasked(k, "set_steps") && !yc_leadtool_unasked(o, "set_steps"));
+    iw->thread = 0;
 
     /* not asked about each time, unless the person wants to be */
     CHECK(yc_leadtool_unasked(k, "set_work") && yc_leadtool_unasked(k, "worklist") && !yc_leadtool_unasked(k, "stop_thread") && !yc_leadtool_unasked(o, "set_work"));
@@ -1512,10 +1527,10 @@ static void test_waits(const char *dir) {
     CHECK(t->nqueue == 1 && !given && stopped_by(t->id, 0, YC_LEADNO_HELD, "Tell me first how you would do it.", 0) && !l->nworks);
     enum { PUT_OFF = YC_WORKF_TELL | YC_WORKF_LATER | YC_WORKF_HALT | YC_WORKF_WAITS };
     CHECK(taken_as(t->id, YC_HAND_LATER, 1) && lw->flags == PUT_OFF && lw->state == YC_WORK_DOING && lw->thread == t->id && t->driven == k->id && t->queue_held && log_has(YC_WL_LATER, YC_BY_PERSON, 1) && waits_why(l, YC_FOR_PERSON, YC_WAIT_LATER) && !yc_lead_for_person(l));
-    t->limit_until = (int64_t)yb_now() + 5000;
+    t->limit_until = (int64_t)yb_now() + 5;
     ends(t, "I looked.");   /* (that one went well) */
     t->status = TH_RUNNING;
-    t->limit_until = (int64_t)yb_now() + 5000;
+    t->limit_until = (int64_t)yb_now() + 5;
     yc_ev_turn_ended(t, "error", "You have hit your limit.");
     CHECK(t->limit_until && loop_until(no_limit) && t->items[t->nitems - 1].kind == IT_ERROR && !strcmp(t->items[t->nitems - 1].input, "{\"continue_at\":0}"));
     CHECK(quiet(l, k, 5000) && t->nqueue == 1 && lw->flags == PUT_OFF && !yc_lead_goes_on(t));
@@ -1976,7 +1991,7 @@ static void test_silent(const char *dir) {
     CHECK(now.nudged - was.nudged == 4 && now.silent - was.silent == 6 && log_has(YC_WL_NUDGED, YC_BY_APP, 4) && log_has(YC_WL_SILENT, YC_BY_APP, 6));
     /* its account is at its limit, for hours maybe: not told, and theirs meanwhile. What it reads next says so, and that it still may decide */
     CHECK(KEEP(o->id) == YC_LEADNO_OK && !lw->flags && !red->flags && quiet(l, o, 0));
-    o->limit_until = (int64_t)yb_now() + 5000;
+    o->limit_until = (int64_t)yb_now() + 5;
     CHECK(quiet(l, o, YC_LEAD_JUDGE_SECS - 5) && !lw->flags && quiet(l, o, 10) && lw->flags == YC_WORKF_SILENT && red->flags == YC_WORKF_SILENT && log_has(YC_WL_NUDGED, YC_BY_APP, 4));
     o->limit_until = 0;
     send_to(o, "How is it?", NULL);

@@ -3,29 +3,21 @@
 lead-title = 清单
 lead-open = 打开清单
 lead-close = 收起
-lead-tab-list = 清单
 lead-tab-log = 记录
 lead-back = 回到清单
 lead-settings = 清单的设置
 lead-stop = 停下
-lead-stop-tip = 在做的会做完，不开新的
 lead-go-on = 继续
-lead-mode-hand = 手动
-lead-mode-auto = 自动
-lead-today = 今天 { $n } 件
-lead-see-log = 看记录
+lead-auto-item = 自己往下做
 lead-stopped-by-you = 你停下了。在做的会做完，不开新的。
 lead-by-hand-says = 你点哪件，做哪件
 lead-first-message = 你发出第一条，它就自己往下做
 lead-waits-n = 等你 { $n }
 # where a list is only named: the main conversation's row, a notification
 lead-waits-in = 清单里有 { $n } 件等你
-lead-ask-before = 上一件
-lead-ask-after = 下一件
-lead-ask-fold = 先不看，只留件数
-lead-ask-show = 看是哪几件
 lead-row-doing = 在做 { $n }
 lead-row-stopped = 停着
+lead-row-error = 出错了
 lead-note-more = 一共 { $n } 件等你
 lead-note-rests = { $project }：清单走到头了
 lead-note-over = 都做完了。
@@ -44,13 +36,11 @@ lead-tools-off = 设置里的“允许 agent 使用其他会话”关着：主�
 ## Its parts
 
 lead-yours = 等你
-lead-look = 看一眼
-lead-look-note = 不挡后面的
-lead-pile = 攒着 { $n } 件
-lead-pile-judged = 主会话看过了，还没进主分支。
-lead-pile-done = 做完了，还没进主分支。照你平时的办法合，合完在它们的菜单里点“已经在里面了”。
+lead-pile-done = 还没进主分支。合完在菜单里点“已经在里面了”
 lead-merge = 让主会话合进去
 lead-merge-words = 把 #{ $ids } 合进主分支。
+lead-ready = 做好了
+lead-merge-in = 合进去
 lead-doing = 在做
 lead-next = 接下来
 lead-ideas = 待定
@@ -112,22 +102,17 @@ lead-stuck-lead = 主会话也没有办法。
 lead-again = 再试一次
 lead-swap = 换人做…
 lead-drop = 不做了
-lead-tell-how = 告诉它怎么做…
 lead-gone = 还做吗？
 lead-gone-says = 它等的“{ $title }”不要了。
 lead-gone-one = 它等的那件不要了。
 lead-anyway = 照样做
-lead-taken = 你接管了这一件
-lead-taken-says = 清单不碰它，别的照做。
 lead-give-back = 还给它
 lead-open-thread = 打开会话
 lead-done-look = 做完了，等你看
 lead-fine = 可以
 lead-see-changes = 看改动
-lead-wrong = 哪里不对…
-lead-loose = 它没有提交，没有东西可以合。告诉它怎么做。
+lead-loose = 它没有提交，没有东西可以合。在下面告诉它怎么做。
 lead-silent = 问了主会话两次，它都没有表态。
-lead-permit = 它有事问你
 lead-command = 开工前，要在它的工作树里运行这条命令
 lead-allow = 允许
 lead-halted = 你停下了它
@@ -156,6 +141,15 @@ lead-down = 往下一件
 lead-not-now = 先不做
 lead-put-back = 放回去
 
+## 会话里（views/workhead.c）
+
+lead-main = 主会话
+lead-to-main = 回主会话
+lead-about = 目标和进展
+lead-elsewhere = 这一项换了会话做。
+lead-say-main = 想做什么、问什么，对主会话说
+lead-say-to = 对“{ $title }”说…
+
 ## One of them
 
 lead-said = 你的原话
@@ -175,13 +169,12 @@ lead-files = 改动 · { $n } 个文件
 lead-files-more = 还有 { $n } 个
 lead-waits-for = 先等
 lead-behind = 在等它的
+lead-steps = 步骤
 lead-went = 经过
 lead-doer = 谁来做
 lead-doer-tokens = { $n } token
-lead-ask-more = 再加一点要求…
 lead-take-over = 我来接管
 lead-halt = 停
-lead-halt-tip = 停下这一轮，这一件先归你
 lead-want-again = 又想要了
 lead-gone-item = 这一件已经不在了。
 lead-whole = 看全文

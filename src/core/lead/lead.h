@@ -49,6 +49,7 @@ typedef struct yc_work {
     char *report;                      /* back: what the one who did it wrote last (and before it was told to commit: YC_WORKF_URGED); stuck: why */
     char *watch;                       /* passed: the small things to keep in mind */
     char *files;                       /* back: what it changed, "path +12 -3" a line */
+    char *steps;                       /* its conversation's own plan as it last was, a step a line: YC_STEP_*, then its words (yc_work_steps); NULL it made none */
     char *branch, *tree, *base, *tip;  /* its worktree's: branch, folder, the commit it started from, the one it was at when it was last back */
     char *begun;                       /* ... all that was in it when the item was begun there (a tree's name in git): what is otherwise is the item's. NULL not known (yet) */
     int64_t created, started, ended;
@@ -211,6 +212,14 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now);
 
 /* ---- workjson.c, pure: the columns of an item's row that are JSON ---- */
 enum { YC_WJ_SAID = 0, YC_WJ_WAITS /* after, gone */, YC_WJ_RESULT /* report, watch, files */, YC_WJ_GIT /* branch, tree, base, was */, YC_WJS };
+/* A conversation's plan (what the driver reports: [{"content", "status"}]) as yc_work.steps, NULL there is nothing in it: the first YC_WORK_STEPS, each on a line,
+ * at most YC_WORK_STEP bytes of it. How far that is: false none; now: the words of the one that goes on, else of the first that is left (NULL none is) */
+#define YC_WORK_STEPS 30
+#define YC_WORK_STEP 160
+enum { YC_STEP_DONE = '+', YC_STEP_NOW = '>', YC_STEP_NEXT = '-' };
+char *yc_work_steps(const char *plan);
+bool yc_work_step_at(const char *steps, int *done, int *of, const char **now, size_t *n);
+
 char *yc_work_json(const yc_work *w, int part);        /* malloc'd; NULL nothing there */
 void yc_work_from_json(yc_work *w, int part, const char *json);   /* what the part has in w, replaced (NULL, not JSON: nothing there) */
 char *yc_lead_json(const yc_lead *l);                  /* leads.opts: together, who, stuck. malloc'd; NULL nothing there */

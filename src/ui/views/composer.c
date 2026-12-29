@@ -667,6 +667,8 @@ static int bot_items(cui_ctx *ui, ui_thread *t) {
 /* a narrow conversation (beside a panel in a small window: chat.c's last width): its chips say less, so that all of them and the
  * send button stay in it: the agent only its mark (its name in the tip and the menu), "answered by YCode" in the tip */
 #define TIGHT_BELOW 480.0f
+#define SNUG_BELOW 640.0f      /* its worktree's branch cut to SNUG_TREE bytes; tight, one that does an item of the list has none (ycode sees to that worktree, and the status bar names it) */
+#define SNUG_TREE 12
 static bool tight(const ui_thread *t) { return t->view_w > 0 && t->view_w < TIGHT_BELOW; }
 
 static void bot_agent_picker(cui_ctx *ui, ui_thread *t, const ui_bot *b, bool started) {
@@ -1262,6 +1264,13 @@ static void worktree_chip(cui_ctx *ui, ui_thread *t) {
     yb_snprintf(chip_says, sizeof chip_says, "%s", label);
     char tip[700];
     yb_snprintf(tip, sizeof tip, "%s", at ? at->path : folder ? folder : "");
+    if (t->view_w > 0 && t->view_w < SNUG_BELOW && !at && t->worktree && strlen(label) > SNUG_TREE) {   /* its beginning, without the "ycode/" they all have; whole in the tip */
+        char whole[160];
+        yb_snprintf(whole, sizeof whole, "%s", label);
+        const char *own = strncmp(whole, "ycode/", 6) ? whole : whole + 6;
+        yb_snprintf(label, sizeof label, "%.*s\xe2\x80\xa6", (int)yb_utf8_cut(own, strlen(own), SNUG_TREE - 3), own);
+        yb_snprintf(tip, sizeof tip, "%s\n%s", whole, folder ? folder : "");
+    }
     bool ours = t->worktree && t->wt_state == YC_WT_READY, idle = !ui_thread_busy(t);
     const bool more = model_trees_there(t) > 0;
     if (test_where_open) { cui_popover_open(ui, "worktree-menu"); test_where_open = false; }
@@ -1326,7 +1335,7 @@ static void composer_tools(cui_ctx *ui, void *user) {
     config_pickers(ui, t);
     const ui_project *wp = t->is_draft ? model_project(t->project) : NULL;
     if (t->is_draft && !(wp && (wp->bot || wp->group)) && !t->draft_keeps) where_picker(ui, t);   /* a bot's, a project group's, the main one: in its folder, always */
-    else if (t->worktree || model_trees_there(t)) worktree_chip(ui, t);   /* (A9: no English literal) */
+    else if ((t->worktree || model_trees_there(t)) && !(tight(t) && ui_lead_page_item() > 0)) worktree_chip(ui, t);   /* (A9: no English literal) */
     stash_chip(ui, t);
 }
 
@@ -1831,7 +1840,7 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
      * colors runs round its border (PREF_RUNNING_GLOW) */
     bool glowing = busy && t->id > 0 && ui_pref(PREF_RUNNING_GLOW) && kit_motion_on();
     kit_composer_opts co = {
-        .cui = { ._ = 0, .placeholder = busy ? (ui_pref(PREF_FOLLOWUP) == 1 ? TR(composer_working_steer) : TR(composer_working_queue)) : TR(composer_placeholder),
+        .cui = { ._ = 0, .placeholder = busy ? (ui_pref(PREF_FOLLOWUP) == 1 ? TR(composer_working_steer) : TR(composer_working_queue)) : ui_lead_page_drawing() && ui_lead_says_to(t) ? ui_lead_says_to(t) : TR(composer_placeholder),
                  .busy = busy, .attachments = names, .attachment_count = nn, .attachment_images = thumbs, .attachment_icons = icons, .attachment_tips = tips,
                  .removed = &removed, .opened = &opened, .atoms = atoms, .atom_count = natoms, .insert = insert,
                  .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .send_while_busy = t->id > 0, .caret_end = t->caret_end },

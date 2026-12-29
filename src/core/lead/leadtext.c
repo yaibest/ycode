@@ -565,7 +565,8 @@ char *yc_work_order(const yc_work *w, const yc_order *o) {
     if (o->intro) { yb_buf_puts(&b, "\nWhat this project is (written from its repository, it may be out of date):\n"); quote(&b, o->intro, "  ", 2048); }
     yb_buf_puts(&b, "\n## How\n\n");
     yb_buf_puts(&b, "- This outcome is yours, from finding out to ready to merge, and so is what comes up about it later.\n"
-                    "- How to do it is yours to decide. Keep your steps in your plan (your todo or plan tool), where others see how far it is, and begin with what you are least sure of.\n"
+                    "- How to do it is yours to decide. Begin with what you are least sure of.\n"
+                    "- Say your steps before you begin, and each time you go on to the next (ycode's set_steps; without it, your own plan): the person sees there how far it is.\n"
                     "- Finished means that you have shown it to work: run what shows it, after your last change, and say what you did not try. Nobody runs it again for you.\n"
                     "- Stay inside the outcome. What else you see that should be changed goes into your account, not into the code.\n");
     if (o->project) {
