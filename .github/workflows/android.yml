@@ -17,6 +17,7 @@ on:
       - CMakeLists.txt
       - tools/build-client.sh
       - tools/android-test.sh
+      - tools/android-results.py
       - tools/gen-mobile-strings.py
       - tools/gen-third-party-licenses.py
       - .github/workflows/android.yml
@@ -32,6 +33,7 @@ on:
       - CMakeLists.txt
       - tools/build-client.sh
       - tools/android-test.sh
+      - tools/android-results.py
       - tools/gen-mobile-strings.py
       - tools/gen-third-party-licenses.py
       - .github/workflows/android.yml
@@ -113,3 +115,4 @@ jobs:
           path: |
             apps/android/app/build/reports/androidTests
             apps/android/app/build/outputs/androidTest-results
+            apps/android/app/build/outputs/mock-host

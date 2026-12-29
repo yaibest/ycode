@@ -133,7 +133,9 @@ fun DraftScreen(startProject: Long) {
     // the thread made from this draft: the conversation replaces the draft
     LaunchedEffect(threads.map { it["id"].i64 }) {
         val before = sent ?: return@LaunchedEffect
-        val new = threads.map { it["id"].i64 }.firstOrNull { it !in before } ?: return@LaunchedEffect
+        // (its agent may have sent out conversations of its own by the time the phone hears of it, listed before it: those are
+        // no draft's; of what is left, the first made)
+        val new = threads.filter { it["by"].i64 == 0L }.map { it["id"].i64 }.filter { it !in before }.minOrNull() ?: return@LaunchedEffect
         sent = null
         if (!Nav.split) Nav.back()
         Nav.open(Route.Thread(new))

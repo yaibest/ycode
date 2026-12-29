@@ -1037,6 +1037,27 @@ static void item_ev(int64_t thread, int seq, int kind, int status, const char *t
 
 /* plan 25 OT12: a call of ycode's own tools says what it was about and how that does now; work handed out is not in a run;
  * a message from another conversation has its cards; a request lists every argument */
+/* who started a thread: a draft's own (the person's) is told from one its agent sent out right away, listed before it */
+static void test_started_by(void) {
+    cmodel_reset();
+    cmodel_res_kinds();
+    yc_msg *m = ev(EV_PROJECT);
+    m->project = 1; m->s1 = yb_strdup("demo"); m->s2 = yb_strdup("/p/demo");
+    apply(m);
+    for (int i = 0; i < 2; i++) {
+        m = ev(EV_THREAD);
+        m->thread = 70 + i; m->project = 1; m->s1 = yb_strdup("t"); m->s2 = yb_strdup("mock");
+        m->i2 = 100 + i;
+        m->base = i ? 70 : 0;
+        apply(m);
+    }
+    yyjson_doc *d = view("threads:1");
+    yyjson_val *ts = yyjson_obj_get(yyjson_doc_get_root(d), "threads"), *a = yyjson_arr_get(ts, 0), *b = yyjson_arr_get(ts, 1);
+    CHECK(yyjson_get_int(yyjson_obj_get(a, "id")) == 71 && yyjson_get_int(yyjson_obj_get(a, "by")) == 70);
+    CHECK(yyjson_get_int(yyjson_obj_get(b, "id")) == 70 && yyjson_is_int(yyjson_obj_get(b, "by")) && yyjson_get_int(yyjson_obj_get(b, "by")) == 0);
+    yyjson_doc_free(d);
+}
+
 static void test_own(void) {
     cmodel_reset();
     cmodel_res_kinds();
@@ -1237,6 +1258,7 @@ int main(int argc, char **argv) {
     test_translate();
     test_bots();
     test_questions();
+    test_started_by();
     test_own();
     test_short_page();
     test_vcache(dir);

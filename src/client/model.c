@@ -526,6 +526,7 @@ void cmodel_apply(const yc_msg *m) {
         t->root = m->i3;
         t->parent = (int64_t)m->ver;
         t->parent_seq = m->seq;
+        t->by = (int64_t)m->base;
         if (t->parent) {   /* a sub-agent's conversation: its parent's view (its activity) and its row point to it */
             dirtyf("thread:%lld", t->parent, 0);
             dirtyf("item:%lld:%lld", t->parent, t->parent_seq);
