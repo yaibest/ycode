@@ -202,6 +202,13 @@ struct SplitRoot: View {
         else { nav.open(.thread(id)) }
     }
 }
+
+/// YCODE_STALL=<seconds>: the phone too busy to take anything in for that long right after a draft's message goes, so what
+/// the computer says meanwhile comes all at once (a UI test is another process: it cannot hold this one's main thread).
+@MainActor func debugStall() {
+    guard let s = ProcessInfo.processInfo.environment["YCODE_STALL"], let secs = Double(s) else { return }
+    Thread.sleep(forTimeInterval: min(max(secs, 0), 10))
+}
 #else
 @MainActor func debugOpen() {}
 #endif

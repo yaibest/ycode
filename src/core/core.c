@@ -736,7 +736,7 @@ static void on_queue(uv_timer_t *h) {
     (void)h;
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->queue_due) { t->queue_due = false; if (!t->queue_held) queue_start(t); }
-        else if (t->cap_wait && !turn_runs(t)) { t->cap_wait = false; yc_chain_save(t); queue_start(t); }   /* G46: room now, or waits again */
+        else if (t->cap_wait && !turn_runs(t)) { t->cap_wait = false; yc_chain_save(t); if (!t->queue_held) queue_start(t); }   /* G46: room now, or waits again (stopped meanwhile: held) */
     }
 }
 
@@ -772,7 +772,7 @@ void yc_load_failed(yc_thread *t) {
 }
 
 /* G46: agents working at once; a thread an agent started waits (its message first in its queue) while
- * agents.startedAtOnce of them work. The person's own messages never wait */
+ * agents.startedAtOnce of them work. In a conversation nobody else started the person never waits */
 #define STARTED_AT_ONCE 6
 static int agents_working(void) {
     int n = 0;
@@ -1155,6 +1155,10 @@ static void hand_back(yc_thread *t) {
     yc_emit_summary(d);
 }
 
+/* No turn runs, and what is in its queue goes by itself: it waits for a place (G46), or starts on the next loop pass or once its items are
+ * read. What comes now was sent after it. (A held queue is the person's to go on with, and reports let them go first) */
+static bool queue_goes_first(const yc_thread *t) { return t->nqueue && !t->queue_held && !t->queue[0].reports && (t->cap_wait || t->queue_due); }
+
 static void cmd_message(yc_thread *t, const char *text, const char *files_json, bool want_steer) {
     if (!text || !*text) return;
     if (turn_runs(t)) {
@@ -1162,6 +1166,7 @@ static void cmd_message(yc_thread *t, const char *text, const char *files_json, 
         queue_add(t, text, files_json, false);
         return;
     }
+    if (queue_goes_first(t)) { queue_add(t, text, files_json, false); return; }
     t->queue_held = false;   /* a message of the person's own: what waits goes on after it */
     if (t->limit_until) limit_done(t);   /* and the turn that hit its limit does not go on by itself */
     if (t->nqueue) queue_emit(t);
@@ -2123,6 +2128,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
         if (queue_add(t, text, files_json, true)) { t->cap_wait = true; chain_n.cap_waits++; yc_chain_save(t); }
         return;
     }
+    if (t->cap_wait) { t->cap_wait = false; yc_chain_save(t); }   /* (it begins: it waits no more) */
     agent_next_apply(t);   /* G20: a switch chosen happens now */
     yc_lead_restart(t);    /* plan 30: it keeps the list of work now, or not any more */
     if (t->wt_state == YC_WT_FAILED || ((t->wt_state == YC_WT_PREPARING || t->wt_state == YC_WT_MISSING || t->wt_state == YC_WT_SETUP_FAILED) && t->wt_wait)) { yc_toast(YC_T("core-worktree-not-ready"), 0); return; }
@@ -2234,6 +2240,11 @@ static void cmd_cancel(yc_thread *t) {
     yc_sendtr_cancel(t);   /* TS4: what is being translated stops (failed: retried, or sent as written); its turn had not started */
     yc_sshjob_turn_ended(t, true);   /* plan 22: its commands on servers, there too */
     yc_tree_make_cancel_of(t);       /* plan 25: a worktree its agent is waiting for */
+    if (t->cap_wait && !turn_runs(t) && !yc_lead_work_of(t, NULL)) {   /* G46: not begun: what waits is held, as after a turn that was stopped. (An item's: its list would tell it again) */
+        t->cap_wait = false;
+        yc_queue_hold(t);
+        yc_chain_save(t);
+    }
     if (!turn_runs(t)) return;
     if (t->prompt_waiting) {
         t->prompt_waiting = false;

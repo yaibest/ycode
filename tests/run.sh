@@ -3408,6 +3408,13 @@ else
     elif grep -q "^skip" <<<"$dout"; then grep "^skip" <<<"$dout"
     else echo "FAIL  desk-service: the platform's config"; grep FAIL <<<"$dout"; fail=1; fi
 fi
+# a service installed by an older version is told from one that is down, and the settings say so (tests/desk-old-service-check.sh)
+if [ -n "$WINDOWS" ]; then echo "skip  desk-old-service: POSIX only"
+else
+    dout=$(SHOTS="$WORK/shots/desk-old" "$ROOT/tests/desk-old-service-check.sh" "$(dirname "$BIN")" 2>&1)
+    if grep -q "desk-old-service-check ok" <<<"$dout"; then echo "ok    desk-old-service: a service of an older version is found and said in the settings"
+    else echo "FAIL  desk-old-service: a service of an older version"; grep FAIL <<<"$dout"; fail=1; fi
+fi
 # the remote desktop's host side (plan 19 D3): the desk agent, a grant, YRemote's lab viewer decoding with it, reused and
 # missing grants refused, a view grade's grant seeing only, no token in the logs, "allow" off (tests/desk-check.sh)
 if [ -n "$WINDOWS" ]; then echo "skip  desk: POSIX only"

@@ -44,6 +44,8 @@
 #define DESK_CLAIM_MAX_S 600.0
 #define DESK_CLAIM_OLD_S 3600.0   /* a platform that does not know claim_new (before 2026-12-23) */
 #define DESK_OFFER_MS 10000       /* the service's answer about a platform's config: none in this time, asked again later */
+#define DESK_OLD_LOOKS 3          /* looks that found no pipe for the platform's config, one after another: the service is an older version's (ol_*) */
+#define DESK_OLD_EVERY_MS 1000    /* between them */
 #define DESK_PERMS_VIEW 1u        /* libyremote's YR_PERM_VIEW (proto/caps.h; not included: the core needs only this) */
 #define DESK_PERMS_ALL 63u
 
@@ -77,6 +79,7 @@ static struct {
     bool sp_open, sp_up, sp_connecting;
     uv_timer_t sp_timer;
     bool sp_timer_on;
+    bool svc_old;                /* it is an older version's, without the platform's pipe (ol_*): to be installed again once */
     bool rekey_due;              /* a device revoked while the service was not reached: its key changed when it is */
     bool admin_busy;             /* an install or uninstall running (elevated) */
 } D;
@@ -557,7 +560,7 @@ static void of_end(pf_offer *f, int got) {   /* got: the service's byte; 0 none 
     uv_close((uv_handle_t *)&f->t, of_closed);
     if (CORE.quitting) { PF.busy = false; return; }
     if (got != YC_DESK_PF_SAME && got != YC_DESK_PF_TAKEN && got != YC_DESK_PF_REFUSED) {
-        fprintf(stderr, "ycode core: the desk service did not take the platform's config (%s)\n", got ? "it could not write it" : "no answer: one installed by an older version has to be installed again once");
+        fprintf(stderr, "ycode core: the desk service did not take the platform's config (%s)\n", got ? "it could not write it" : "no answer");
         pf_later(false);
         return;
     }
@@ -608,7 +611,7 @@ static void pf_looked(void *u, bool ran) {
     if (j->same) {
         unsigned char sha[32];
         yb_sha256_of(j->config, j->n, sha);
-        if (!D.service || !D.sp_up || (PF.told && !memcmp(sha, PF.told_sha, 32))) { pf_free(j); pf_settled(); return; }   /* (not reached: sp_connected looks again) */
+        if (!D.service || !D.sp_up || D.svc_old || (PF.told && !memcmp(sha, PF.told_sha, 32))) { pf_free(j); pf_settled(); return; }   /* (not reached: sp_connected looks again; an older version's: ol_set) */
         pf_offer_start(j->config, j->n, sha);
         free(j);
         return;
@@ -626,6 +629,60 @@ static void pf_check(void) {
     yb_sched(&o, pf_look, pf_looked, yb_calloc(1, sizeof(pf_job)));
 }
 static void pf_changed(void) { PF.tries = 0; PF.next = 0; pf_check(); }   /* (something was switched or set: now) */
+
+/* ---- a service installed by an older version ----
+ * It runs its own copy of the program (%ProgramFiles%\YCode), which the app's updates do not touch; one from before the
+ * platform's pipe never gets a platform's config. RK_DESK's "service_old": the settings say to install it again once.
+ * The pipes tell: the session process makes the platform's before the grants' and keeps both, so the grants' connected
+ * and the platform's missing, DESK_OLD_LOOKS times in a row on that one connection, is an older version. (Once is not:
+ * on Windows a pipe is missing for a moment between two callers, and while the session process ends.) A service that is
+ * down or starting has no grants' pipe: nothing is looked at, and what was found before stays until it is reached again. */
+typedef struct { uv_pipe_t p; uv_connect_t c; unsigned conn; } ol_try;
+static struct {
+    uv_timer_t t;
+    bool timer;
+    unsigned conn;               /* counts the grants' connections: a look made on one before says nothing */
+    int missing;                 /* in a row */
+} OL;
+
+static void ol_set(bool old) {
+    if (D.svc_old == old) return;
+    D.svc_old = old;
+    fprintf(stderr, "ycode core: the desk service %s\n", old ? "was installed by an older version: it has to be installed again once" : "takes a platform's config now: not an older version's any more");
+    if (!old && D.wanted) pf_changed();   /* (the platform's config: now) */
+    yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
+}
+static void ol_closed(uv_handle_t *h) { free(h->data); }
+static void ol_connected(uv_connect_t *c, int st) {
+    ol_try *o = c->data;
+    bool now = o->conn == OL.conn && D.sp_up && !CORE.quitting;
+    if (!uv_is_closing((uv_handle_t *)&o->p)) uv_close((uv_handle_t *)&o->p, ol_closed);   /* (nothing is said on it) */
+    if (!now) return;
+    if (st != UV_ENOENT && st != UV_ECONNREFUSED) {   /* (refused: a socket nobody listens on, not Windows') */
+        uv_timer_stop(&OL.t);
+        if (!st) ol_set(false);
+    } else if (++OL.missing >= DESK_OLD_LOOKS) {
+        uv_timer_stop(&OL.t);
+        ol_set(true);
+    }
+}
+static void ol_look(uv_timer_t *t) {
+    (void)t;
+    if (!D.sp_up || CORE.quitting) { uv_timer_stop(&OL.t); return; }
+    ol_try *o = yb_calloc(1, sizeof *o);
+    o->conn = OL.conn;
+    o->p.data = o->c.data = o;
+    uv_pipe_init(&CORE.loop, &o->p, 0);
+    char name[1100];
+    svc_pipe(YC_DESK_PLATFORM_PIPE, name, sizeof name);
+    uv_pipe_connect(&o->c, &o->p, name, ol_connected);
+}
+static void ol_start(void) {   /* the grants' pipe connected, or the service installed again */
+    if (!OL.timer) { uv_timer_init(&CORE.loop, &OL.t); uv_unref((uv_handle_t *)&OL.t); OL.timer = true; }
+    OL.conn++;
+    OL.missing = 0;
+    uv_timer_start(&OL.t, ol_look, DESK_OLD_EVERY_MS, DESK_OLD_EVERY_MS);
+}
 
 /* ---- Windows' service mode: the session process's pipe (connected while the desk is wanted; again every 2 s) ---- */
 
@@ -650,6 +707,7 @@ static void sp_connected(uv_connect_t *c, int status) {
     static const char rekey[] = "{\"msg\":\"rekey\"}";
     if (D.rekey_due && tell_agent(rekey, sizeof rekey - 1)) D.rekey_due = false;
     fprintf(stderr, "ycode core: the desk service's session process reached\n");
+    ol_start();
     if (!PF.next) pf_check();   /* (the platform's config, when it was not offered yet; one that failed waits its time) */
     yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
 }
@@ -680,7 +738,7 @@ static void desk_apply(void) {
 #else
     D.service = getenv("YCODE_DESK_TEST_SERVICE") != NULL;
 #endif
-    if (!D.service) PF.told = false;   /* (one installed later is told anew) */
+    if (!D.service) PF.told = D.svc_old = false;   /* (one installed later is told anew) */
     bool want = D.allowed_here && D.allow && D.have_cfg && desk_can() && D.host_on;
     if (D.service) {
         D.wanted = want;
@@ -730,6 +788,7 @@ void yc_desk_stop(void) {
     fail_asks("core-desk-off");
     if (D.tick_on) { uv_timer_stop(&D.tick); uv_close((uv_handle_t *)&D.tick, NULL); D.tick_on = false; }
     if (D.sp_timer_on) { uv_timer_stop(&D.sp_timer); uv_close((uv_handle_t *)&D.sp_timer, NULL); D.sp_timer_on = false; }
+    if (OL.timer) { uv_timer_stop(&OL.t); uv_close((uv_handle_t *)&OL.t, NULL); OL.timer = false; }
     sp_down();
     if (D.timer) { uv_timer_stop(&D.again); uv_close((uv_handle_t *)&D.again, NULL); D.timer = false; }
     agent_stop();
@@ -814,6 +873,7 @@ static void admin_after(void *u, bool ran) {
     m->i1 = ran && j->rc == 0 ? 1 : 2;
     m->to = yc_client_bit(j->client);
     yc_emit(m);
+    if (ran && j->rc == 0 && j->install) { D.svc_old = false; if (D.sp_up) ol_start(); }   /* (looked at again) */
     free(j);
     desk_apply();
 }
@@ -865,11 +925,11 @@ char *yc_res_desk_now(yc_rkey key, size_t *n, char **err) {
 #ifdef _WIN32
     bool service_can = true;
 #else
-    bool service_can = false;
+    bool service_can = getenv("YCODE_DESK_TEST_SERVICE") != NULL;   /* (tests/desk-old-service-check.sh) */
 #endif
-    char *head = yb_printf("{\"allow\":%s,\"can\":%s,\"host\":%s,\"running\":%s,\"service\":%s,\"service_can\":%s,\"admin_busy\":%s,\"why\":\"%s\",\"number\":\"%llu\",\"online\":%s,\"in_account\":%s,\"owned\":%s,\"claim_why\":\"%s\",\"viewers\":[",
+    char *head = yb_printf("{\"allow\":%s,\"can\":%s,\"host\":%s,\"running\":%s,\"service\":%s,\"service_can\":%s,\"service_old\":%s,\"admin_busy\":%s,\"why\":\"%s\",\"number\":\"%llu\",\"online\":%s,\"in_account\":%s,\"owned\":%s,\"claim_why\":\"%s\",\"viewers\":[",
                            D.allow ? "true" : "false", desk_can() ? "true" : "false", D.host_on ? "true" : "false", D.running ? "true" : "false",
-                           D.service ? "true" : "false", service_can ? "true" : "false", D.admin_busy ? "true" : "false", why,
+                           D.service ? "true" : "false", service_can ? "true" : "false", D.svc_old ? "true" : "false", D.admin_busy ? "true" : "false", why,
                            (unsigned long long)N.node.number, N.node.online ? "true" : "false", N.node.account ? "true" : "false", N.owned ? "true" : "false", claim);
     yb_buf_puts(&b, head);
     free(head);

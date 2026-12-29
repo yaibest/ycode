@@ -396,7 +396,7 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 | 文件 | 做什么 |
 |---|---|
 | `src/desk/service.c` | `ycode --service`（服务 `ycode-desk`，SYSTEM，libyremote 的 `yr_service_run`：桌面节点、给会话进程的管道）；`ycode --agent --dir --pipe`（它在控制台会话里起的会话进程：`yr_granted_run` 经服务的管道，凭据走自己的管道 `ycode-desk-grants`）；`--desk-service-install` / `-uninstall`（管理员：`%ProgramData%\ycode\desk` 锁给 SYSTEM 和管理员，从用户的 `desk/` 拷端口和平台的 yremote 配置，装服务和防火墙规则；卸载时留着目录，下次同一个身份）。服务和会话进程的 stderr 在那个目录的 `service.log`、`session.log` |
-| `src/core/remote/desk.c` | 服务装着（`yr_svc_installed`）时不起自己的 agent，连会话进程的管道（`\\.\pipe\ycode-desk-grants`，2 s 重试），连上先写一行 hello；`CMD_DESK INSTALL / UNINSTALL` 在 BULK 车道上以管理员再跑本程序（UAC），结果是给发起窗口的提示；`RK_DESK` 多了 `service`、`service_can`、`admin_busy` |
+| `src/core/remote/desk.c` | 服务装着（`yr_svc_installed`）时不起自己的 agent，连会话进程的管道（`\\.\pipe\ycode-desk-grants`，2 s 重试），连上先写一行 hello；`CMD_DESK INSTALL / UNINSTALL` 在 BULK 车道上以管理员再跑本程序（UAC），结果是给发起窗口的提示；`RK_DESK` 多了 `service`、`service_can`、`service_old`、`admin_busy` |
 | `src/desk/platpipe.c`、`platcfg.c` | 服务模式下平台配置怎么进服务的目录：会话进程的第二个管道 `ycode-desk-platform`（谁在问、多长），和收不收、写到哪、起不来怎么退回（`test_desk_platform`） |
 | 设置页 | Windows 上“系统服务”一行：安装… / 卸载… |
 | libyremote | `service/granted.h` 的 `pipe`、`grants_pipe`：凭据管道只认管理员或 SYSTEM，**在读到第一个字节之后才查**（Windows 的命名管道要先读过才能模拟客户端），查过了才开写线程；`ipc_win.c` 的管理员检查：没提权的管理员的 linked token（SYSTEM 读到的是主令牌）先 Duplicate 再查（原来永远不是管理员） |
@@ -407,6 +407,16 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
   - 收下后 core 发 `rekey`，服务原地重新起来（直连密钥也换新，正在看的断开后自己回来）。
   - **起不来就退回**：原来的那份留作 `platform.prev`，新配置起来了才删；libnpf 起不来就换回原来的，坏的那份改名 `platform.refused`，不再收第二次（重装服务会清掉）。
   - 服务的程序不跟着应用更新（下一条）：这个版本之前装的服务没有这个管道，要重装一次，以后就不用了。
-- **服务运行的程序**（libyremote `4d48a37`，2026-12-24）：服务以 SYSTEM 运行，普通用户能改的程序不能当服务。ycode 装在用户自己的目录里时，安装服务会把 `ycode.exe` 复制到 `%ProgramFiles%\YCode`（`yr_prog_install`；已经在只有管理员能改的地方就直接用），防火墙规则跟着它；卸载时删掉。**应用更新不会更新这份副本**：要服务用新版，卸载再安装（或者以管理员再跑一次 `--desk-service-install`）。只过了交叉编译，没在 Windows 上装过。
+- **旧服务要重装一次，设置里写明**（2026-12-29，`desk.c` 的 `ol_*`）：“系统服务（Windows）”一行的说明换成“旧版本的 YCode 装的，需要重新安装一次”，多一个“重新安装…”按钮（就是再跑一次 `--desk-service-install`：程序换掉、服务重启，身份和目录不变）。
+  - 怎么认：会话进程先建平台配置的管道、再建凭据的管道，两个一样长寿。所以**凭据管道连着，而平台配置的管道连着三次（每秒一次，同一条连接上）都不存在**，就是旧版本。只看一次不行：Windows 的命名管道在两个客户之间会短暂不存在，会话进程退出时也是。
+  - 服务停着、正在起、正在重启时凭据管道连不上，什么也不判断；已经认出来的保留到下次连上再看。结果在 `RK_DESK` 的 `service_old`。远程桌面没打开时 core 不连服务，也就不显示。
+  - 测试：`tests/desk-old-service-check.sh`（不要平台，约 40 s，`tests/run.sh` 会跑）；`SHOTS=<目录>` 另外截中英文的设置页。
+- **服务运行的程序**（libyremote `4d48a37`，2026-12-24）：服务以 SYSTEM 运行，普通用户能改的程序不能当服务。ycode 装在用户自己的目录里时，安装服务会把 `ycode.exe` 复制到 `%ProgramFiles%\YCode`（`yr_prog_install`；已经在只有管理员能改的地方就直接用），防火墙规则跟着它；卸载时删掉。**应用更新不会更新这份副本**：要服务用新版，卸载再安装（或者以管理员再跑一次 `--desk-service-install`）。2026-12-29 在 102windev 上装过、就地换过、卸载过；就地换过以后，旧程序叫 `ycode.exe.old`，要到重启才删（卸载也不带走它和 `%ProgramFiles%\YCode`）。
 - **实测（2026-12-22，102windev）**：ssh 里以管理员装上服务（`sc query` RUNNING，会话进程在 Console 会话），用户会话的 core 连上凭据管道；这台 Mac 的窗口直连过去看、操作；中途在那台机器上锁屏（计划任务 `/it` 跑 `LockWorkStation`）：DXGI 换到 Winlogon 桌面，ycode 里看到的是那台的锁屏画面（截图），会话一直 live。然后卸载、删掉测试的数据目录、计划任务和防火墙规则。**102windev 测完停在锁屏**（远程解不开，要人到那台机器上解锁）。
+- **实测（2026-12-29，102windev）**：平台（`ycode-platform` 的 Windows 构建，dev TLS）、取配置的网页都在那台机器的回环上，core 用没提权的用户在控制台会话里跑，单独的数据目录。
+  - 第 12 项之前的版本装成服务：core 连上后几秒内认出是旧的，设置页截图里有提示和按钮；用新版本就地重装，约 8 s 内提示消失。
+  - 平台先没有 `yremote` 配置，服务照常直连；换成有的以后，core 下一次取到就递给服务，服务自己重新起来，在平台上登记（`enroll: … model yremote`），没有重装。
+  - `LOCAL SERVICE`（不是管理员）递一份别的有效配置：被拒，`platform.json` 不变；没提权的管理员递正在用的那份：回 `S`。
+  - 连着重启服务 4 次、停 5 s 再起：每次都重新连上，没有误报成旧的。
+  - 测完卸载，服务、防火墙规则、计划任务、测试数据都删了，和测试前的快照一致。没有锁屏，也没有从别的机器连进来看。界面里的两个按钮（要在那台机器上点 UAC）没点过，重装是经 ssh 以管理员跑同一条命令。
 - 没做：会话进程在“以用户身份 / 安全桌面时换 SYSTEM”的两种之间换（YRemote 的 `agent_as_user`）；现在一直是 SYSTEM，锁屏、UAC 都能看。服务模式下配对密码换了，但 libnpf 的配对经服务的管道删不掉（`yr_node_pairings_clear` 经管道不支持）：进来仍然要凭据。
