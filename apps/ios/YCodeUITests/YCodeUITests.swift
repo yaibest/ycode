@@ -4,11 +4,12 @@
 import XCTest
 
 final class YCodeUITests: XCTestCase {
-    func launch(open: String, settings: String? = nil) -> XCUIApplication {
+    func launch(open: String, settings: String? = nil, stall: Int = 0) -> XCUIApplication {
         let app = XCUIApplication()
         guard let direct = ProcessInfo.processInfo.environment["YCODE_DIRECT"] else { XCTFail("YCODE_DIRECT (a test host) is not set"); return app }
         app.launchEnvironment = ["YCODE_DIRECT": direct, "YCODE_OPEN": open]
         if let settings { app.launchEnvironment["YCODE_SETTINGS"] = settings }
+        if stall > 0 { app.launchEnvironment["YCODE_STALL"] = String(stall) }   // (busy that many seconds once a draft is sent)
         app.launch()
         return app
     }
@@ -540,7 +541,7 @@ final class YCodeUITests: XCTestCase {
     /// write to it lists what is sent; its report is a card too, whose head goes to it; from there back to the first.
     func testOwnTools() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
-        let app = launch(open: "draft")
+        let app = launch(open: "draft", stall: 3)   // (the conversation it sends out is there with it: not the one to open)
         pickAgent(app, "mock-claude")
         let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
         composer.tap()
