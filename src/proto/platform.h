@@ -31,6 +31,8 @@ typedef struct {
 /* JSON or a "ycode://platform/..." link: false and *why (a fixed English reason) when it is not one */
 bool yc_platform_parse(const char *text, size_t n, yc_platform *out, const char **why);
 void yc_platform_free(yc_platform *p);
+/* the same, and one the remote desktop's node can enrol with: the "yremote" model's, with its credential */
+bool yc_platform_parse_desk(const char *text, size_t n, yc_platform *out, const char **why);
 /* the official platform's config the build ships (-DYCODE_OFFICIAL_PLATFORM; its JSON or its link), the default a
  * window offers when none is set; NULL when the build has none (*n its bytes) */
 const char *yc_official_platform(size_t *n);

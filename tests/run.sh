@@ -3396,6 +3396,14 @@ else
 fi
 
 #@ group 29
+# the remote desktop and the platform's config: an old platform upgraded, with the service and without (tests/desk-service-check.sh)
+if [ -n "$WINDOWS" ]; then echo "skip  desk-service: POSIX only"
+else
+    dout=$("$ROOT/tests/desk-service-check.sh" "$(dirname "$BIN")" 2>&1)
+    if grep -q "desk-service-check ok" <<<"$dout"; then echo "ok    desk-service: the platform's config reaches the service"
+    elif grep -q "^skip" <<<"$dout"; then grep "^skip" <<<"$dout"
+    else echo "FAIL  desk-service: the platform's config"; grep FAIL <<<"$dout"; fail=1; fi
+fi
 # the remote desktop's host side (plan 19 D3): the desk agent, a grant, YRemote's lab viewer decoding with it, reused and
 # missing grants refused, a view grade's grant seeing only, no token in the logs, "allow" off (tests/desk-check.sh)
 if [ -n "$WINDOWS" ]; then echo "skip  desk: POSIX only"

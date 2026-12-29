@@ -347,7 +347,7 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 - **权限上限**：`CMD_DESK_OPEN` 是 VIEW 档；VIEW 的连接只拿到“看”（1），FULL 和本机窗口拿到想要的（最多 63）。
 - **凭据不进日志**：core 和 agent 都只记“谁要了、成没成”，测试断言日志里没有 token。
 - **直连**：give 里是端口和 psk，客户端用连这个环境时的地址。
-- **平台**（2026-12-22）：`remote/platform.json`（本机远程主机所在的平台）有，core 就取它的 `yremote` 型号配置（`<网页地址>/.well-known/ycode-platform.json?model=yremote`，平台 CONTRACT 4b），存成 `desk/platform.json`，再重起 agent；agent 以 `yremote` 型号登记、拿到编号。give 里多了 `number` 和 `code`。
+- **平台**（2026-12-22）：`remote/platform.json`（本机远程主机所在的平台）有，core 就取它的 `yremote` 型号配置（`<网页地址>/.well-known/ycode-platform.json?model=yremote`，平台 CONTRACT 4b），存成 `desk/platform.json`，再重起 agent；agent 以 `yremote` 型号登记、拿到编号。give 里多了 `number` 和 `code`。没取到时自己再试（2026-12-29，`yc_desk_platform_wait`）：连不上、出错是 1 min 起逐次加倍到 1 h；平台答了但没有 `yremote` 配置（太旧）是 1 h 后；开关远程桌面、设平台、core 重启时立刻取。取到以后不再问平台。测试：`tests/desk-service-check.sh`（有没有服务两种都测，要平台的二进制，约 30 s，`tests/run.sh` 会跑，没有就跳过；Windows 的管道和权限不在里面）。
   - **桌面节点归到这台电脑所在的账号**（2026-12-23，用户定：中转要算在自己的套餐里）。desk agent 每次号码、在线、账号有变就说一行 `{"msg":"node"}`；core 发现它在线、没有账号，而远程主机已经在账号里（`hostrun.c` 每 2 s 读的 `host-status.json`，`yc_desk_host_owned`），就经 helper（`host.c` 的 `claim_desk` 请求）向平台要一个领取码（`claim_new`，平台的 `CONTRACT.md` 4b），用 `{"msg":"claim"}` 交给 agent，agent 拿它登录（`account_login`，`#claim`）。领取码绑定桌面节点的号码：平台只认那个号码的节点用自己的密钥来登录，别人看到也没用；码不进日志。没成就 60 s 后再试，逐次加倍到 10 min；平台太旧（`unsupported_type`）1 小时后再试。主机换账号或退出，平台把它的桌面节点一起移出，之后重新认领。
   - 归了账号的节点：中转记在账号的 yremote 型号下、按套餐限速；一台电脑一个，不占 `max_hosts`，不出现在设备列表和用户页面里（管理台能看到 `kind` 和 `of`）。设置页“状态”那一行写明现在算谁的（`remoteview.c` 的 `desk_way`）。
   - `code`：归了账号时是**一次性分享码**（只用一次、60 s、不留配对）。没归账号时（主机没登录、平台太旧），或者 Windows 服务模式（服务的管道开不了分享码），是**桌面节点的配对密码**：每次要凭据时换一个（60 s 内的几次共用），没人在看、最后一张凭据也过期后换成谁都不知道的密码，并删掉 libnpf 的配对（`npf_pairing_remove(0)`）。两种情况进来都仍然要凭据（`grant_only`）。
@@ -397,9 +397,16 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 |---|---|
 | `src/desk/service.c` | `ycode --service`（服务 `ycode-desk`，SYSTEM，libyremote 的 `yr_service_run`：桌面节点、给会话进程的管道）；`ycode --agent --dir --pipe`（它在控制台会话里起的会话进程：`yr_granted_run` 经服务的管道，凭据走自己的管道 `ycode-desk-grants`）；`--desk-service-install` / `-uninstall`（管理员：`%ProgramData%\ycode\desk` 锁给 SYSTEM 和管理员，从用户的 `desk/` 拷端口和平台的 yremote 配置，装服务和防火墙规则；卸载时留着目录，下次同一个身份）。服务和会话进程的 stderr 在那个目录的 `service.log`、`session.log` |
 | `src/core/remote/desk.c` | 服务装着（`yr_svc_installed`）时不起自己的 agent，连会话进程的管道（`\\.\pipe\ycode-desk-grants`，2 s 重试），连上先写一行 hello；`CMD_DESK INSTALL / UNINSTALL` 在 BULK 车道上以管理员再跑本程序（UAC），结果是给发起窗口的提示；`RK_DESK` 多了 `service`、`service_can`、`admin_busy` |
+| `src/desk/platpipe.c`、`platcfg.c` | 服务模式下平台配置怎么进服务的目录：会话进程的第二个管道 `ycode-desk-platform`（谁在问、多长），和收不收、写到哪、起不来怎么退回（`test_desk_platform`） |
 | 设置页 | Windows 上“系统服务”一行：安装… / 卸载… |
 | libyremote | `service/granted.h` 的 `pipe`、`grants_pipe`：凭据管道只认管理员或 SYSTEM，**在读到第一个字节之后才查**（Windows 的命名管道要先读过才能模拟客户端），查过了才开写线程；`ipc_win.c` 的管理员检查：没提权的管理员的 linked token（SYSTEM 读到的是主令牌）先 Duplicate 再查（原来永远不是管理员） |
 
+- **平台的配置**（2026-12-29）：服务只读自己目录里的 `platform.json`，那个目录只有 SYSTEM 和管理员能写。原来只在安装时拷一次，而且装着服务时 core 不去取，所以平台升级或换平台后要重装。现在：
+  - 装没装服务，core 都照样取 `yremote` 配置，存在自己的 `desk/platform.json`；装着服务时，连上会话进程后把它整份递过去（`YC_DESK_PLATFORM_PIPE`：4 字节长度 + 内容，回一个字节）。同一份配置得到答复后，这个 core 不再递。
+  - **对方当外部输入**：读到前 4 个字节后先查身份（管理员或 SYSTEM，和凭据管道同一条规则；别的用户一律拒绝），最多 64 KB，每个连接最多 5 s、一次一个，内容要能解析、型号是 `yremote`、带型号凭证（`yc_platform_parse_desk`，`fuzz_platform`）。解析在会话进程里，不在服务进程里。换平台不给任何人进来的路：主机只认凭据，而能连这个管道的程序本来就能要凭据。
+  - 收下后 core 发 `rekey`，服务原地重新起来（直连密钥也换新，正在看的断开后自己回来）。
+  - **起不来就退回**：原来的那份留作 `platform.prev`，新配置起来了才删；libnpf 起不来就换回原来的，坏的那份改名 `platform.refused`，不再收第二次（重装服务会清掉）。
+  - 服务的程序不跟着应用更新（下一条）：这个版本之前装的服务没有这个管道，要重装一次，以后就不用了。
 - **服务运行的程序**（libyremote `4d48a37`，2026-12-24）：服务以 SYSTEM 运行，普通用户能改的程序不能当服务。ycode 装在用户自己的目录里时，安装服务会把 `ycode.exe` 复制到 `%ProgramFiles%\YCode`（`yr_prog_install`；已经在只有管理员能改的地方就直接用），防火墙规则跟着它；卸载时删掉。**应用更新不会更新这份副本**：要服务用新版，卸载再安装（或者以管理员再跑一次 `--desk-service-install`）。只过了交叉编译，没在 Windows 上装过。
 - **实测（2026-12-22，102windev）**：ssh 里以管理员装上服务（`sc query` RUNNING，会话进程在 Console 会话），用户会话的 core 连上凭据管道；这台 Mac 的窗口直连过去看、操作；中途在那台机器上锁屏（计划任务 `/it` 跑 `LockWorkStation`）：DXGI 换到 Winlogon 桌面，ycode 里看到的是那台的锁屏画面（截图），会话一直 live。然后卸载、删掉测试的数据目录、计划任务和防火墙规则。**102windev 测完停在锁屏**（远程解不开，要人到那台机器上解锁）。
 - 没做：会话进程在“以用户身份 / 安全桌面时换 SYSTEM”的两种之间换（YRemote 的 `agent_as_user`）；现在一直是 SYSTEM，锁屏、UAC 都能看。服务模式下配对密码换了，但 libnpf 的配对经服务的管道删不掉（`yr_node_pairings_clear` 经管道不支持）：进来仍然要凭据。

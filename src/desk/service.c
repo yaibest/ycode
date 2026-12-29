@@ -13,10 +13,12 @@
  *                                      and its firewall rule
  *   ycode --desk-service-uninstall     as an administrator: both gone (the folder kept: the same identity again) */
 #include "desk/desk.h"
+#include "desk/platcfg.h"
 #include "base/util.h"
 #include "os/daemon.h"
 #include "os/fs.h"
 #include "yremote/base/ident.h"
+#include "yremote/host/source.h"
 #include "yremote/os/files.h"
 #include "yremote/os/progdir.h"
 #include "yremote/os/spawn.h"
@@ -53,7 +55,21 @@ static int svc_run(void) {
     o.system_only = true;
     o.port = (uint16_t)svc_port(svc_dir_buf);
     o.verbose = true;
-    return yr_service_run(&o);
+    /* (a platform's config it just took and cannot start with: the one before put back, once) */
+    int rc;
+    while ((rc = yr_service_run(&o)) != 0 && !yr_service_stopping() && yc_desk_platform_back(svc_dir_buf))
+        fprintf(stderr, "ycode desk service: not started with the new platform's config: the one before it again\n");
+    return rc;
+}
+
+/* a pipe of the session process's: Windows' by its name; elsewhere (tests/desk-service-check.sh) a socket in the folder */
+static char *session_pipe(const char *dir, const char *name) {
+#ifdef _WIN32
+    (void)dir;
+    return yb_strdup(name);
+#else
+    return yb_printf("%s/%s", dir, name);
+#endif
 }
 static void on_signal(int sig) { (void)sig; yr_service_stop_signal(); }
 
@@ -87,13 +103,9 @@ static void copy_user(const char *dir) {
     yb_snprintf(num, sizeof num, "%d\n", port > 0 ? port : DESK_SVC_PORT);
     yb_fs_write_atomic(pp, num, strlen(num), YB_FS_FILE_PRIVATE, NULL);
     n = 0;
-    t = yb_fs_read(pj, 64u << 10, &n);
-    if (t) {   /* (the service's platform.json: the node on the same platform, as a yremote model device) */
-        char *to = yb_printf("%s/platform.json", dir);
-        yb_fs_write_atomic(to, t, n, YB_FS_FILE_PRIVATE, NULL);
-        free(to);
-        free(t);
-    }
+    t = yb_fs_read(pj, 64u << 10, &n);   /* (the service's platform.json: the node on the same platform, as a yremote model device) */
+    if (t && !yc_desk_platform_install(dir, t, n)) fprintf(stderr, "ycode: %s not used: not the platform's yremote config\n", pj);
+    free(t);
     free(pp); free(data); free(dj); free(pj);
 }
 #endif
@@ -123,20 +135,28 @@ int yc_desk_service_main(int argc, char **argv) {
         if (!yr_conf_load(d, &c)) { fprintf(stderr, "ycode desk session: cannot use %s\n", d); return 1; }
         uint8_t psk[32];
         yr_node_psk_from(c.key, psk);
-        char *logs = yb_printf("%s/session", d);
+        char *logs = yb_printf("%s/session", d), *grants = session_pipe(d, YC_DESK_GRANTS_PIPE), *plat = session_pipe(d, YC_DESK_PLATFORM_PIPE);
         yb_fs_mkdirs(logs, YB_FS_PRIVATE, NULL);
         yr_granted_opts go;
         memset(&go, 0, sizeof go);
         go.dir = logs;
         go.pipe = p;
-        go.grants_pipe = YC_DESK_GRANTS_PIPE;
+        go.grants_pipe = grants;
         go.direct_port = (uint16_t)svc_port(d);
         go.psk = psk;
         go.rekey_dir = d;
         go.in_fd = go.out_fd = -1;
         go.app_name = "ycode";
         fprintf(stderr, "ycode desk session: the service's pipe %s, grants on %s\n", p, YC_DESK_GRANTS_PIPE);
+#ifndef _WIN32
+        if (getenv("YCODE_DESK_TEST_SOURCE")) go.source = yr_source_test();   /* (as agent.c: no screen in a test) */
+#endif
+        yc_desk_platform_kept(d);   /* (started by the service: it came up with the config there) */
+        yc_desk_platform_pipe_start(plat, d, c.platform, c.platform_len);
         int rc = yr_granted_run(&go);
+        yc_desk_platform_pipe_stop();
+        if (go.source) yr_source_free(go.source);
+        free(grants); free(plat);
         memset(psk, 0, sizeof psk);
         yr_conf_free(&c);
         free(logs);

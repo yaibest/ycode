@@ -44,7 +44,7 @@
 - **core ↔ desk-agent 的管道**：只有两种消息，“要一张凭据”和“现在谁连着”。格式固定、有长度上限、有 fuzz target。
 - **控制端的节点**：每台电脑一个，由窗口进程在第一次打开远程桌面时建，几个连接共用；身份放在本机数据目录的 `desk/viewer/`，不登录账号，中转费记在被控端所属的账号上。
 - **桌面节点归到同一个账号**：desk-agent 登记拿到编号后，由已登录的 `--remote-host` 向平台要一个只有那个编号能用的领取码（`claim_new`），desk-agent 用它登录进同一个账号；中转按账号的套餐计费（2026-12-23 用户定，已实现，见 `docs/remote.md`）。
-- **服务模式（Windows，可选）**：设置里“安装远程桌面服务”（要管理员权限）。装上后是 `ycode --desk-service`（SYSTEM，session 0）加控制台会话里的 `ycode --desk-agent`，服务名 `ycode-desk`、目录 `%ProgramData%\ycode\desk`，和装着的 YRemote 互不干扰；core 不再自己拉起 desk-agent，凭据改向服务要。
+- **服务模式（Windows，可选）**：设置里“安装远程桌面服务”（要管理员权限）。装上后是 `ycode --desk-service`（SYSTEM，session 0）加控制台会话里的 `ycode --desk-agent`，服务名 `ycode-desk`、目录 `%ProgramData%\ycode\desk`，和装着的 YRemote 互不干扰；core 不再自己拉起 desk-agent，凭据改向服务要；平台的配置也由 core 取来递给它的会话进程，在那边检查后写进服务的目录（`docs/remote.md` 的“平台的配置”）。
 
 ### 凭据
 

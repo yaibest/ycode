@@ -13,6 +13,7 @@
 #include "core/core_internal.h"
 #include "core/lanes.h"
 #include "core/res.h"
+#include "base/sha256.h"
 #include "os/daemon.h"
 #include "os/fs.h"
 #include "proto/route.h"
@@ -42,6 +43,7 @@
 #define DESK_CLAIM_S 60.0         /* a claim not taken: again after this, doubled each time to DESK_CLAIM_MAX_S */
 #define DESK_CLAIM_MAX_S 600.0
 #define DESK_CLAIM_OLD_S 3600.0   /* a platform that does not know claim_new (before 2026-12-23) */
+#define DESK_OFFER_MS 10000       /* the service's answer about a platform's config: none in this time, asked again later */
 #define DESK_PERMS_VIEW 1u        /* libyremote's YR_PERM_VIEW (proto/caps.h; not included: the core needs only this) */
 #define DESK_PERMS_ALL 63u
 
@@ -413,11 +415,54 @@ static void agent_stop(void) {   /* its standard input closed: it ends its sessi
  * machine is on) ----
  * remote/platform.json (the remote host's: the "ycode" model) names the platform; its "yremote" model's config is
  * https://<its web address>/.well-known/ycode-platform.json?model=yremote (the platform's CONTRACT.md 4b), kept as
- * desk/platform.json for the agent. Fetched when the agent is wanted and there is none, or the platform is another;
- * the agent started again when it changed. Without a platform the agent is direct only. */
-static struct { uint64_t req; bool busy; char want_id[17]; } PF;
+ * desk/platform.json for the agent. Fetched when the desk is wanted and there is none, or the platform is another;
+ * the agent started again when it changed. Without a platform the agent is direct only.
+ * Not fetched (no answer, a platform too old to have the model): asked again later, further and further apart
+ * (yc_desk_platform_wait), so a platform upgraded is found without anybody switching anything.
+ * The service mode: its node reads the service's own folder, which only the system and administrators may write. The
+ * same file is offered to its session process (YC_DESK_PLATFORM_PIPE), once each time this core has another one: who
+ * asks and what it is are checked there. Taken: the service is asked to start again ("rekey": the viewers come back). */
+typedef struct {   /* one offer on its way */
+    uv_pipe_t p;
+    uv_connect_t c;
+    uv_write_t w;
+    uv_timer_t t;
+    uint8_t head[4];
+    char *config; size_t n;
+    unsigned char sha[32];
+    bool ended;
+    int open;                    /* handles not closed yet */
+} pf_offer;
+static struct {
+    uint64_t req;
+    bool busy;                   /* one look, fetch or offer at a time */
+    bool again;                  /* asked for meanwhile: looked at once more after it */
+    int tries;                   /* fetches and offers that came to nothing, one after another */
+    double next;                 /* looked at again then (0: only when something changes) */
+    bool told;                   /* the service answered about the config with this hash */
+    unsigned char told_sha[32];
+    pf_offer *offer;
+} PF;
 
-typedef struct { char url[400]; char id[17]; bool have; bool same; char *config; size_t n; } pf_job;
+typedef struct { char url[400]; char id[17]; bool have; bool same; bool ok; char *config; size_t n; } pf_job;
+
+static void pf_check(void);
+static void pf_free(pf_job *j) { free(j->config); free(j); }
+static void pf_end(void) {   /* the look (fetch, offer) over */
+    PF.busy = false;
+    bool again = PF.again;
+    PF.again = false;
+    if (again && D.wanted && !CORE.quitting) pf_check();
+}
+static void pf_settled(void) { PF.tries = 0; PF.next = 0; pf_end(); }
+static void pf_later(bool answered) {
+    double w = yc_desk_platform_wait(PF.tries++, answered);
+    const char *t = getenv("YCODE_DESK_PLATFORM_S");   /* (tests: seconds between two tries) */
+    if (t && atof(t) > 0) w = atof(t);
+    PF.next = yb_now() + w;
+    fprintf(stderr, "ycode core: the desk node's platform config: again in %.0f s\n", w);
+    pf_end();
+}
 
 static void pf_look(void *u) {   /* IO: which platform this machine is on, and whether the desk's copy is of it */
     pf_job *j = u;
@@ -439,8 +484,9 @@ static void pf_look(void *u) {   /* IO: which platform this machine is on, and w
     free(t);
     n = 0;
     t = yb_fs_read(dp, YC_PLATFORM_MAX, &n);
-    if (t && j->have && yc_platform_parse(t, n, &p, &why)) { j->same = !strcmp(p.id, j->id) && !strcmp(p.model, "yremote") && p.model_cred[0]; yc_platform_free(&p); }
-    free(t);
+    if (t && j->have && yc_platform_parse_desk(t, n, &p, &why)) { j->same = !strcmp(p.id, j->id); yc_platform_free(&p); }
+    if (j->same) { j->config = t; j->n = n; }   /* (for the service) */
+    else free(t);
     free(rp); free(dp);
 }
 
@@ -448,17 +494,18 @@ static void pf_write(void *u) {
     pf_job *j = u;
     char *dir = yb_printf("%s/desk", CORE.data_dir), *dp = yb_printf("%s/platform.json", dir);
     yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
-    yb_fs_write_atomic(dp, j->config, j->n, YB_FS_FILE_PRIVATE, NULL);
+    j->ok = yb_fs_write_atomic(dp, j->config, j->n, YB_FS_FILE_PRIVATE, NULL);
     free(dir); free(dp);
 }
 static void pf_written(void *u, bool ran) {
     pf_job *j = u;
-    (void)ran;
-    fprintf(stderr, "ycode core: the desk node's platform config (%s) kept: the agent started again\n", j->id);
-    free(j->config);
-    free(j);
-    PF.busy = false;
-    restart_agent();
+    bool ok = ran && j->ok;
+    fprintf(stderr, "ycode core: the desk node's platform config (%s) %s\n", j->id, ok ? "kept" : "not written");
+    pf_free(j);
+    if (!ok) { pf_later(false); return; }
+    if (D.service) PF.again = true;   /* (looked at again: it is this machine's now, the service offered it) */
+    else restart_agent();
+    pf_settled();
 }
 
 static void pf_done(void *u, uint64_t id, const yb_net_result *r) {
@@ -467,8 +514,9 @@ static void pf_done(void *u, uint64_t id, const yb_net_result *r) {
     PF.req = 0;
     yc_platform p;
     const char *why = NULL;
-    if (r->err == YB_NET_OK && r->status == 200 && r->body && yc_platform_parse(r->body, r->nbody, &p, &why)) {
-        bool ok = !strcmp(p.model, "yremote") && p.model_cred[0] && !strcmp(p.id, j->id);
+    bool answered = r->err == YB_NET_OK && (r->status == 200 || r->status == 404);   /* (its own word: it has none; else it may be down) */
+    if (r->err == YB_NET_OK && r->status == 200 && r->body && yc_platform_parse_desk(r->body, r->nbody, &p, &why)) {
+        bool ok = !strcmp(p.id, j->id);
         yc_platform_free(&p);
         if (ok) {
             j->config = yb_strndup(r->body, r->nbody);
@@ -477,27 +525,107 @@ static void pf_done(void *u, uint64_t id, const yb_net_result *r) {
             yb_sched(&o, pf_write, pf_written, j);
             return;
         }
-        fprintf(stderr, "ycode core: the platform has no \"yremote\" model config: the desk is direct only\n");
-    } else fprintf(stderr, "ycode core: the desk node's platform config not fetched (status %d err %d): direct only for now\n", r->status, r->err);
-    free(j);
-    PF.busy = false;
+        why = "another platform's";
+    }
+    if (answered) fprintf(stderr, "ycode core: the platform has no \"yremote\" model config (status %d%s%s): the desk is direct only for now\n", r->status, why ? ", " : "", why ? why : "");
+    else fprintf(stderr, "ycode core: the desk node's platform config not fetched (status %d err %d): direct only for now\n", r->status, r->err);
+    pf_free(j);
+    pf_later(answered);
+}
+
+/* where the service's pipe of this name is */
+static void svc_pipe(const char *name, char *out, size_t cap) {
+#ifdef _WIN32
+    yb_snprintf(out, cap, "\\\\.\\pipe\\%s", name);
+#else
+    const char *d = getenv("YCODE_DESK_TEST_SERVICE");   /* (no service there: tests/desk-service-check.sh's folder) */
+    yb_snprintf(out, cap, "%s/%s", d ? d : "/tmp", name);
+#endif
+}
+
+static void of_closed(uv_handle_t *h) {
+    pf_offer *f = h->data;
+    if (--f->open) return;
+    free(f->config);
+    free(f);
+}
+static void of_end(pf_offer *f, int got) {   /* got: the service's byte; 0 none */
+    if (f->ended) return;
+    f->ended = true;
+    PF.offer = NULL;
+    uv_close((uv_handle_t *)&f->p, of_closed);
+    uv_close((uv_handle_t *)&f->t, of_closed);
+    if (CORE.quitting) { PF.busy = false; return; }
+    if (got != YC_DESK_PF_SAME && got != YC_DESK_PF_TAKEN && got != YC_DESK_PF_REFUSED) {
+        fprintf(stderr, "ycode core: the desk service did not take the platform's config (%s)\n", got ? "it could not write it" : "no answer: one installed by an older version has to be installed again once");
+        pf_later(false);
+        return;
+    }
+    PF.told = true;
+    memcpy(PF.told_sha, f->sha, sizeof PF.told_sha);
+    fprintf(stderr, "ycode core: the desk service %s\n", got == YC_DESK_PF_SAME ? "is on this platform" : got == YC_DESK_PF_TAKEN ? "took the platform's config: it starts again" : "refused the platform's config");
+    if (got == YC_DESK_PF_TAKEN) {
+        static const char rekey[] = "{\"msg\":\"rekey\"}";
+        D.rekey_due = !(D.sp_up && tell_agent(rekey, sizeof rekey - 1));   /* (else when it is reached) */
+    }
+    pf_settled();
+}
+static void of_late(uv_timer_t *t) { of_end(t->data, 0); }
+static void of_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) {
+    (void)h; (void)want;
+    static char buf[16];
+    b->base = buf;
+    b->len = sizeof buf;
+}
+static void of_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) { if (n) of_end(s->data, n > 0 ? (unsigned char)b->base[0] : 0); }
+static void of_wrote(uv_write_t *w, int st) { if (st) of_end(w->data, 0); }
+static void of_connected(uv_connect_t *c, int st) {
+    pf_offer *f = c->data;
+    if (f->ended) return;
+    uv_buf_t b[2] = { uv_buf_init((char *)f->head, 4), uv_buf_init(f->config, (unsigned)f->n) };
+    if (st || uv_write(&f->w, (uv_stream_t *)&f->p, b, 2, of_wrote) || uv_read_start((uv_stream_t *)&f->p, of_alloc, of_read)) of_end(f, 0);
+}
+static void pf_offer_start(char *config, size_t n, const unsigned char sha[32]) {   /* (config: its own from now on) */
+    pf_offer *f = yb_calloc(1, sizeof *f);
+    f->config = config;
+    f->n = n;
+    memcpy(f->sha, sha, 32);
+    for (int i = 0; i < 4; i++) f->head[i] = (uint8_t)(n >> (8 * i));
+    uv_pipe_init(&CORE.loop, &f->p, 0);
+    uv_timer_init(&CORE.loop, &f->t);
+    f->open = 2;
+    f->p.data = f->t.data = f->c.data = f->w.data = f;
+    PF.offer = f;
+    uv_timer_start(&f->t, of_late, DESK_OFFER_MS, 0);
+    char name[1100];
+    svc_pipe(YC_DESK_PLATFORM_PIPE, name, sizeof name);
+    uv_pipe_connect(&f->c, &f->p, name, of_connected);
 }
 
 static void pf_looked(void *u, bool ran) {
     pf_job *j = u;
-    if (!ran || !j->have || j->same || !D.wanted) { free(j); PF.busy = false; return; }
+    if (!ran || !j->have || !D.wanted) { pf_free(j); pf_settled(); return; }
+    if (j->same) {
+        unsigned char sha[32];
+        yb_sha256_of(j->config, j->n, sha);
+        if (!D.service || !D.sp_up || (PF.told && !memcmp(sha, PF.told_sha, 32))) { pf_free(j); pf_settled(); return; }   /* (not reached: sp_connected looks again) */
+        pf_offer_start(j->config, j->n, sha);
+        free(j);
+        return;
+    }
     yb_net_req q = { .url = j->url, .total_ms = 20000, .idle_ms = 15000, .max_body = YC_PLATFORM_MAX, .collect = true };
     yb_net_cb cb = { .on_done = pf_done };
     PF.req = yb_net_start(&q, &cb, j);
-    if (!PF.req) { free(j); PF.busy = false; }
+    if (!PF.req) { pf_free(j); pf_later(false); }
 }
 
 static void pf_check(void) {
-    if (PF.busy) return;
+    if (PF.busy) { PF.again = true; return; }
     PF.busy = true;
     yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .key = "desk-platform" };
     yb_sched(&o, pf_look, pf_looked, yb_calloc(1, sizeof(pf_job)));
 }
+static void pf_changed(void) { PF.tries = 0; PF.next = 0; pf_check(); }   /* (something was switched or set: now) */
 
 /* ---- Windows' service mode: the session process's pipe (connected while the desk is wanted; again every 2 s) ---- */
 
@@ -522,16 +650,14 @@ static void sp_connected(uv_connect_t *c, int status) {
     static const char rekey[] = "{\"msg\":\"rekey\"}";
     if (D.rekey_due && tell_agent(rekey, sizeof rekey - 1)) D.rekey_due = false;
     fprintf(stderr, "ycode core: the desk service's session process reached\n");
+    if (!PF.next) pf_check();   /* (the platform's config, when it was not offered yet; one that failed waits its time) */
     yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
 }
 static void sp_try(uv_timer_t *t) {
     (void)t;
     if (!D.service || !D.wanted || D.sp_up || D.sp_connecting || D.sp_open || CORE.quitting) return;
-#ifdef _WIN32
-    const char *name = "\\\\.\\pipe\\" YC_DESK_GRANTS_PIPE;
-#else
-    const char *name = "/tmp/" YC_DESK_GRANTS_PIPE;   /* (no service there: never reached) */
-#endif
+    char name[1100];
+    svc_pipe(YC_DESK_GRANTS_PIPE, name, sizeof name);
     uv_pipe_init(&CORE.loop, &D.sp, 0);
     D.sp_open = true;
     D.sp_connecting = true;
@@ -539,7 +665,7 @@ static void sp_try(uv_timer_t *t) {
 }
 
 static void restart_agent(void) {   /* (its config changed: ended, started again by exited()) */
-    if (!D.running || !D.wanted) return;
+    if (!D.running || !D.wanted || D.service) return;
     static const char rekey[] = "{\"msg\":\"rekey\"}";   /* (its viewers told it comes back, not that it is over: they ask for a new grant) */
     tell_agent(rekey, sizeof rekey - 1);
     D.nstarts = 0;
@@ -551,7 +677,10 @@ static void desk_apply(void) {
     D.host_on = yc_remote_host_enabled();   /* remote on: nobody could ask for a grant otherwise */
 #ifdef _WIN32
     D.service = yr_svc_installed(YC_DESK_SERVICE);   /* (the service mode: its session process, not an agent of ours) */
+#else
+    D.service = getenv("YCODE_DESK_TEST_SERVICE") != NULL;
 #endif
+    if (!D.service) PF.told = false;   /* (one installed later is told anew) */
     bool want = D.allowed_here && D.allow && D.have_cfg && desk_can() && D.host_on;
     if (D.service) {
         D.wanted = want;
@@ -559,6 +688,7 @@ static void desk_apply(void) {
         if (want) {
             if (!D.sp_timer_on) { uv_timer_init(&CORE.loop, &D.sp_timer); uv_unref((uv_handle_t *)&D.sp_timer); D.sp_timer_on = true; }
             uv_timer_start(&D.sp_timer, sp_try, 0, 2000);
+            pf_changed();
         } else sp_down();
         yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
         return;
@@ -566,7 +696,7 @@ static void desk_apply(void) {
     if (D.sp_up || D.sp_open) sp_down();
     D.wanted = want;
     if (want && !D.running) { D.why[0] = 0; D.nstarts = 0; start(); }
-    if (want) pf_check();
+    if (want) pf_changed();
     else if (!want && D.running) { D.stopping = true; agent_stop(); D.stopping = false; }
     yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
 }
@@ -581,6 +711,7 @@ static void on_tick(uv_timer_t *t) {   /* asks the agent left unanswered */
             D.nasks--;
         }
     claim_check();
+    if (PF.next && now >= PF.next && D.wanted && !PF.busy && !CORE.quitting) { PF.next = 0; pf_check(); }
 }
 
 void yc_desk_init(void) {
@@ -603,6 +734,7 @@ void yc_desk_stop(void) {
     if (D.timer) { uv_timer_stop(&D.again); uv_close((uv_handle_t *)&D.again, NULL); D.timer = false; }
     agent_stop();
     if (PF.req) { yb_net_cancel(PF.req); PF.req = 0; }
+    if (PF.offer) of_end(PF.offer, 0);
 }
 
 bool yc_desk_running(void) { return D.running; }

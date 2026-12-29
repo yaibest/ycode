@@ -72,7 +72,8 @@
  *     devices.c       the devices that came remotely (remote/devices.json): RK_DEVICES, CMD_DEVICE (grade, revoke)
  *     envs.c          the environments this computer knows (remote/environments.json), EV_ENVS, CMD_ENV, their window states
  *     desk.c          plan 19: the remote desktop's host side: desk/desk.json, `ycode --desk-agent` started and watched,
- *                     CMD_DESK_OPEN's one-time grants (EV_DESK), CMD_DESK, RK_DESK
+ *                     CMD_DESK_OPEN's one-time grants (EV_DESK), CMD_DESK, RK_DESK; the platform's "yremote"
+ *                     config fetched (again later when it was not), offered to the Windows service
  *     hostbuild.c     a host build fetched from this version's release when an SSH host lacks it (signed SHA256SUMS), EV_HOSTBUILD
  *   ssh/ (plan 22, docs/design/remote/servers.md; its own table: ssh/ssh.h) the servers agents and the person reach over SSH
  *   mcp/              ycode's MCP service for the agents it runs

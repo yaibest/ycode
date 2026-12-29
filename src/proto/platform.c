@@ -88,6 +88,14 @@ bool yc_platform_parse(const char *text, size_t n, yc_platform *out, const char 
     return true;
 }
 
+bool yc_platform_parse_desk(const char *text, size_t n, yc_platform *out, const char **why) {
+    if (!yc_platform_parse(text, n, out, why)) return false;
+    if (!strcmp(out->model, "yremote") && out->model_cred[0]) return true;
+    yc_platform_free(out);
+    *why = "not the \"yremote\" model's";
+    return false;
+}
+
 void yc_platform_free(yc_platform *p) {
     free(p->serverlist);
     memset(p, 0, sizeof *p);

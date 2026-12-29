@@ -110,3 +110,9 @@ void yc_link_web_base(const char *server_url, char *out, size_t cap) {
     else if (!strcmp(scheme, "http://") && n > 3 && !memcmp(rest + n - 3, ":80", 3)) n -= 3;
     yb_snprintf(out, cap, "%s%.*s", scheme, (int)n, rest);
 }
+
+double yc_desk_platform_wait(int tries, bool answered) {
+    const double most = 3600.0;
+    if (answered || tries >= 6) return most;
+    return 60.0 * (double)(1 << (tries < 0 ? 0 : tries));
+}

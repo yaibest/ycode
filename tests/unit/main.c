@@ -78,6 +78,7 @@ int main(void) {
     RUN(test_hold);
     RUN(test_chan);
     RUN(test_platform);
+    RUN(test_desk_platform);
     RUN(test_platform_address);
     RUN(test_claim_code);
     RUN(test_link_web_base);

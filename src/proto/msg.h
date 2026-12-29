@@ -702,6 +702,11 @@ enum { YC_DEVICE_SCOPE = 1, YC_DEVICE_REVOKE, YC_DEVICE_FORGET };   /* CMD_DEVIC
 enum { YC_DESK_ALLOW = 0, YC_DESK_DROP, YC_DESK_INSTALL, YC_DESK_UNINSTALL };   /* CMD_DESK's i1 (INSTALL, UNINSTALL: Windows' service, elevated) */
 #define YC_DESK_SERVICE "ycode-desk"              /* plan 19 D6: the remote desktop's Windows service */
 #define YC_DESK_GRANTS_PIPE "ycode-desk-grants"   /* its session process's pipe for the core's grants (Windows: the named pipe of it) */
+/* ... and its pipe for the platform's "yremote" config (the core fetched it; the service's folder is not the person's to
+ * write): u32 little endian its bytes (at most YC_PLATFORM_MAX), then them; answered with one byte. Checked there again
+ * as any outside input (desk/platcfg.h). TAKEN: written, in use once the service starts again (the core asks "rekey") */
+#define YC_DESK_PLATFORM_PIPE "ycode-desk-platform"
+enum { YC_DESK_PF_SAME = 'S', YC_DESK_PF_TAKEN = 'T', YC_DESK_PF_REFUSED = 'R', YC_DESK_PF_FAILED = 'E' };   /* REFUSED: not one, or not an administrator's; FAILED: not written */
 #define YC_ROOT_HOME (-1)   /* plan 19: a terminal's root that is the core's user's home folder (the remote desktop's page): no project's */
 /* plan 22 (docs/design/remote/servers.md): CMD_SRV's i1, and a server's fields */
 enum { YC_SRV_SET = 1, YC_SRV_DELETE, YC_SRV_IMPORT, YC_SRV_TEST, YC_SRV_STOP, YC_SRV_FORGET };

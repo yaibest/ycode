@@ -33,5 +33,9 @@ bool yc_host_claim_write(const char *data_dir, const char *code);
 /* the platform's web address from its server URL (wss://host:port/... -> https://host:port; ws -> http): its pages are
  * served by the same listener; a default port dropped (:443, :80). "" when the URL is not one (user info, no host, quotes or spaces). */
 void yc_link_web_base(const char *server_url, char *out, size_t cap);
+/* how many seconds until the desk node's platform config is asked for again (desk.c), after `tries` that came to nothing
+ * before this one: a minute, doubled each time, an hour at most. answered: the platform itself said it has none (too old
+ * for the "yremote" model): an hour at once, it is not asked over and over until somebody upgrades it */
+double yc_desk_platform_wait(int tries, bool answered);
 
 #endif
