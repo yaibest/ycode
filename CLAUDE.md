@@ -14,7 +14,7 @@
 - **文本任务可以直连模型 API**（2026-12-12，`docs/design/agent/api-client.md`）：翻译、写提交信息这类一问一答的活，可以不起 CLI，直接请求档案或“仅直连”端点的 OpenAI Chat Completions / Anthropic Messages（只用 key，不借用 CLI 的订阅登录）；会话仍只由 CLI 驱动，“仅直连”的端点不是 agent。
 - **角色和 bot 是两样东西**（2026-12-23，第 21 批）：**角色**是“一次活由谁干、怎么干”（人设、agent、模型、权限、技能和 MCP），没有文件夹和记忆，派活、`@`、执行者菜单里用；**bot** 是常驻的助手，有自己的文件夹、记忆、自动化、对话和渠道，主人和它说话，它替主人盯事、派活、汇报。界面上不把一个叫成另一个，也不说“家”“启用 bot”。
 - **bot 默认完全访问**：用每个 agent 自己最宽的模式，主人的话（包括他从渠道私聊来的）都这样；别人的话（群、渠道成员）和指明低权限的自动化低一档。合并或推送到主分支、发布、以主人的名义对外发消息、删工作树以外的东西，规则是先问主人：这是写给 agent 的规则，不是锁，界面上如实这样写。
-- **派活由项目的主会话排**（2026-12-25 用户定，第 30 批，做到哪一步见 `docs/plans/30-lead.md`；设计 `docs/design/lead/lead.md`）：为的是用户只和一个会话协调，不是同时跑很多个。一个项目一份清单，存在 core；开工、检查、合并、计时、上限由程序推进；排先后和验收只归主会话，bot 只看、加、转达。合到本地主分支是每份清单一个开关，默认关；推送、发布一直先问用户，全自动也一样。
+- **派活由项目的主会话排**（2026-12-25 用户定，第 30 批，做到哪一步见 `docs/plans/30-lead.md`；设计 `docs/design/lead/lead.md`；12-29 真的用过以后改的在 `outcomes.md`，不一致时以它为准）：为的是用户只和一个会话协调，不是同时跑很多个。一个项目一份清单，存在 core；清单上一项是一个成果，由一个会话负责到底；主会话不写代码、不跑测试；开工、检查、合并、计时、上限由程序推进；排先后和验收只归主会话，bot 只看、加、转达。合到本地主分支是每份清单一个开关，默认关；推送、发布一直先问用户，全自动也一样。
 - **自研 agent**（2026-12-28 用户定，第 31 批，第 0 步（三个小问题）做完并在 master 上，第 1 步起还没开工，做到哪一步见 `docs/plans/31-yagent.md`；设计 `docs/design/yagent/library.md`）：在 YAgent 里做一个自己的 agent：直接问模型（三大协议）、跑工具、审批、会话文件；扩展只走进程外（MCP、钩子命令、技能），钩子没答清楚一律当拒绝；第一版没有沙箱，默认先问。接进 ycode 当第五个 agent 是**最后一步**，那之前会话仍只由 CLI 驱动。
 - **能力如实声明**：权限模式只暴露 agent 原生支持的；按用户设置自动应答审批可以，但不把它展示成一种“原生模式”。
 - **添加项目时确认工作区信任**；来自仓库的命令（运行配置）第一次运行前和改动后都要确认。
@@ -183,7 +183,7 @@
 - **测什么、什么时候全量**：小任务只测改到的内容：`ycode_unit`（或其中相关的那几项）加上受影响的那一两个自测场景，单独跑（`env ... YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_<名字>=1 build/ycode`，数据目录照 `tests/run.sh` 的 `fresh` 带 mock agent）。**全量 `tests/run.sh` 只在一批较多的改动做完、或改动较大时跑**（core 的消息处理、协议、会话格式、`model.c` / `chrome.c` / 自测的步骤机制这类共用代码），全量约 10 分钟。汇报时写明跑了哪些、全量留到什么时候。
 - 新功能给 `src/ui/test/selftest.c` 加一个场景并在 `tests/run.sh` 里登记；不需要 UI 的部分写进 `tests/unit/`。改到界面要看自测截图（`YCODE_SHOT_DIR`），浮层和列表还要在小窗口、多数据下看。
 - **测试不碰用户的东西**：`YCODE_DATA_DIR`、`YCODE_TRASH_DIR` 指向临时目录；手动跑自测用带 mock agent 的数据目录，否则会用上真实 agent、消耗额度。
-- 改到真实 agent 驱动时，直接用真实 agent 跑一次自测验证，不用先问（`YCODE_AGENT=claude-code` / `codex-cli` / `omp`；2026-12-04 用户要求）。**一律用成本最低的模型、最低的思考层级**（Claude 用 haiku，Codex 和 omp 用目录里最便宜的模型；思考层级取它列出的最低一档），在线程选项里指定（`CMD_NEW_THREAD` 的 s4，如 `{"model":"haiku","thought_level":"low"}`；ACP 用 agent 自己的选项 id，omp 是 `"thinking":"off"`；自测里用 `selftest.c` 的 `real_options`），不用默认模型。
+- 改到真实 agent 驱动时，直接用真实 agent 跑一次自测验证，不用先问（`YCODE_AGENT=claude-code` / `codex-cli` / `omp`；2026-12-04 用户要求）。**一律用成本最低的模型、最低的思考层级**（Claude 用 haiku，Codex 和 omp 用目录里最便宜的模型；思考层级取它列出的最低一档），在线程选项里指定（`CMD_NEW_THREAD` 的 s4，如 `{"model":"haiku","thought_level":"low"}`；ACP 用 agent 自己的选项 id，omp 是 `"thinking":"off"`；自测里用 `selftest.c` 的 `real_options`），不用默认模型。例外（2026-12-29 用户定）：试主会话的规则用他真用的模型（Opus），新旧两版对着比。
 - 改到 core 或解析外部输入的代码后跑 `tools/fuzz.sh replay`（也跑 ybase 的；改了 ybase 先在 `third_party/ybase` 里跑它的 `tools/check.sh`）；改到解析外部输入的代码后再跑 `tools/fuzz.sh 60`，崩溃输入放进 `tests/fuzz/corpus/<target>/`。
 - 改到热路径或数据通路后跑 `tests/bench.sh` 的相关项，超预算就是回归。
 - 改到 Windows 或 Linux 代码后跑 `tools/check-cross.sh`（这里没有那两种机器，只做交叉语法检查）。
