@@ -118,6 +118,9 @@ struct DraftView: View {
                 sent = Set(threads.map { $0["id"].i64 })
                 Client.shared.cmd(["op": "new_thread", "project": project, "agent": chosen, "text": text, "files": files, "worktree": worktree,
                                    "options": options])
+                #if DEBUG
+                debugStall()
+                #endif
             }, onPickAgent: { if $0 != agent { agent = $0; options = [:] } }, onSetOption: { options[$0] = $1 }, autofocus: true)
         }
         .background(Theme.bg)
@@ -127,9 +130,10 @@ struct DraftView: View {
         .toolbar(.hidden, for: .tabBar)
         .sheet(isPresented: $picking) { ProjectPicker(current: project) { project = $0 } }
         .uses("pick", "agents", "agentopts:\(chosen)", "threads:\(project)", "projects", "envs")
-        .onChange(of: threads.map { $0["id"].i64 }) { _, ids in
-            // the thread made from this draft: the conversation replaces the draft
-            if let before = sent, let new = ids.first(where: { !before.contains($0) }) {
+        .onChange(of: threads.map { $0["id"].i64 }) { _, _ in
+            // the thread made from this draft: the conversation replaces the draft. (Its agent may have sent out conversations
+            // of its own by the time the phone hears of it, listed before it: those are no draft's; of what is left, the first made)
+            if let before = sent, let new = threads.filter({ $0["by"].i64 == 0 }).map({ $0["id"].i64 }).filter({ !before.contains($0) }).min() {
                 sent = nil
                 if !nav.split { nav.back() }   // (the split layout's: the thread takes the draft's place)
                 nav.open(.thread(new))
