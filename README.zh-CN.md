@@ -7,7 +7,7 @@
 **你本机所有的 coding agent，一个原生窗口。**
 
 ycode 驱动你已经装好、已经登录的 Claude Code、Codex 和 ACP agent。<br>
-会话、diff、编辑器、终端、git，加上每一轮的检查点，都在一个原生应用里，安装包只有 4 MB。
+会话、diff、编辑器、终端、git，加上每一轮的检查点，都在一个原生应用里，安装包只有 6 MB。
 
 [English](README.md) · **简体中文**
 
@@ -21,11 +21,11 @@ ycode 驱动你已经装好、已经登录的 Claude Code、Codex 和 ACP agent�
 
 ## 为什么用 ycode
 
-- **用你自己的 agent。** ycode 启动你本机已有的 agent 命令行，登录交给它们自己。没有代理，没有 ycode 账号，也不碰你的 OAuth 凭据。
+- **用你自己的 agent。** ycode 启动你本机已有的 agent 命令行，登录交给它们自己。在本机用不需要 ycode 账号，中间没有代理，也不碰你的 OAuth 凭据。
 - **每一轮都能看、能批注、能退回。** 每一轮都在隐藏的 git ref 里留一个检查点：agent 改了什么一目了然，可以在 diff 上给它写批注，也可以回到任意一条消息之前。
 - **多个 agent、多个项目同时跑。** 项目 Dock 用颜色标出每个项目在运行、等你、出错还是待验收，一眼就知道该看哪个。
-- **原生、轻量。** 纯 C99，基于 [CUI](third_party/cui)。安装包 4 MB，冷启动约 200 ms，打开一万条的会话 34 ms。测量方法和数字见 [`docs/testing.md`](docs/testing.md)。
-- **东西都在本机。** 项目、会话和密钥都在 `~/.ycode`。没有云服务，不收集数据，代码开源（Apache-2.0）。
+- **原生、轻量。** 纯 C99，基于 [CUI](third_party/cui)。安装包 6 MB，冷启动约 200 ms，打开一万条的会话 34 ms。测量方法和数字见 [`docs/testing.md`](docs/testing.md)。
+- **东西都在本机。** 项目、会话和密钥都在 `~/.ycode`，不经过云服务，也不收集数据。只有想从别的网络连回自己的电脑时，才用得上[平台](https://github.com/yaibest/ycode-platform)：用不用由你，它是开源的，可以自己部署，也可以用[我们运营的这一个](https://ycc.yai.best/)。它看得到账号、电脑的编号、IP 地址、连接的时间和字节数；看不到内容、会话密钥、配对口令和分享码，会话是端到端加密的。代码开源（Apache-2.0）。
 
 ## 功能
 
@@ -71,6 +71,8 @@ ycode 驱动你已经装好、已经登录的 Claude Code、Codex 和 ACP agent�
 - **终端。** 面板里是真正的 shell（libghostty-vt），支持 Kitty 键盘协议和图片。运行配置取自 `package.json`、`Makefile` 和 `.ycode/run.json`，每个配置第一次运行前都会先确认。
 - **不靠语言服务器的检查。** 文件内检查（括号、JSON、YAML、TOML、重复定义、指向不存在的链接和 import），加上你本机已装的解析器（ruff、node、shellcheck、gofmt）。项目内跳转到定义、查找用法，用你装好的格式化器格式化。
 - **Bot。** 有自己文件夹和 `AGENTS.md` 的 agent，按 cron 定时运行。关掉窗口后，托盘里的小程序照样跑。
+- **远程。** 在同一个窗口里打开另一台电脑上的项目和会话：经 SSH、在同一个网络里直连，或者经平台（被连的那台电脑要在平台上登录账号）。经平台时，两台电脑能打洞就直接连，打不通才走平台的中转。
+- **远程桌面。** 直连或经平台连上一台 Mac 或 Windows 电脑后（SSH 不行），可以在 YCode 里看到并控制它的屏幕。默认是关的，要在那台电脑上打开。
 - **用量。** 按天、模型、项目统计 token 和费用，数据来自 agent 自己的会话日志；agent 报告套餐额度时也一并显示。
 - **给 agent 的 MCP。** ycode 给 agent 提供一个 MCP 服务，一个会话可以读其他会话、开新会话、给它们发消息。
 - **三种布局。** IDE（文件树和编辑器为主）、会话页（对话为主）、工作台，随时切换。
@@ -100,7 +102,7 @@ ycode 只提供 agent 原生支持的权限模式。自动应答审批是你的�
 | | 要求 | 状态 |
 |---|---|---|
 | macOS | 11 及以上，Apple Silicon | 主平台 |
-| Windows | 10 及以上，x64；按用户安装，不需要管理员权限 | 预览：全量自测 258 通过、1 失败、6 跳过 |
+| Windows | 10 及以上，x64；按用户安装，不需要管理员权限 | 预览：最近一次全量自测（2026-12-11）350 通过、0 失败、13 跳过 |
 | Linux | glibc 2.28 及以上，x64 和 arm64 | 预览：安装包在 Debian 12 和 Fedora 41 上能装，自测通过 |
 
 三个平台的数据都在 `~/.ycode`，设 `YCODE_DATA_DIR` 可以换目录。
@@ -108,6 +110,7 @@ ycode 只提供 agent 原生支持的权限模式。自动应答审批是你的�
 ## 从源码构建
 
 ```sh
+git submodule update --init               # 只需一次：取 CUI 和我们自己的几个库
 ./tools/build-libghostty-vt.sh            # 只需一次：引入终端库（需要 tools/zig-*-0.17.*）
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DYCODE_ASAN=ON
 cmake --build build -j8
@@ -118,7 +121,7 @@ cmake --build build -j8
 
 | 平台 | 命令 | 产物 |
 |---|---|---|
-| macOS | `tools/package-macos.sh`，加 `--dmg` 出磁盘映像（`make dmg`） | `build-release/ycode.app`、`ycode-<版本>-macos-arm64.dmg` |
+| macOS | `tools/package-macos.sh`，加 `--dmg` 出磁盘映像（`make dmg`） | `build-release/dist/YCode.app`、`ycode-<版本>-macos-arm64.dmg` |
 | Windows | `make windows`：`tools/package-windows.sh`（在 macOS/Linux 上用 MinGW-w64 + NSIS）或 `tools/package-windows.ps1`（在 Windows 上用 Visual Studio、CMake、NSIS 3.08+） | `build-release-win/ycode-<版本>-windows-x64-setup.exe` 和 `.zip` |
 | Linux | `tools/package-linux.sh`（`make linux`），不在 Linux 上时用 Docker（glibc 2.28）构建，ARM 加 `--arch arm64` | `build-linux-x64/` 里的 `.deb`、`.rpm`、`.tar.gz` |
 
@@ -153,19 +156,21 @@ tests/bench.sh        # 性能预算：启动、内存、滚动、按键、长�
 
 core 是一个独立进程（`ycode --core`），拥有全部状态（项目、会话、检查点、agent 目录），也由它驱动 agent。窗口是客户端：数据以带版本的资源形式从 core 拿，操作以命令形式发回去，两边之间只传能序列化的消息。窗口关了，core 也能继续跑 bot。
 
-`src/` 是分层的，每一层只能 include 下面列表里在它上面的层，由 `tools/check-deps.sh` 检查：
+代码是分层的，每一层只能 include 下面列表里在它上面的层，由 `tools/check-deps.sh` 检查。前四层是单独的库 [ybase](https://github.com/yaibest/ybase)，在 `third_party/ybase/src/`；其余在 `src/`：
 
 ```
 base/     字符串、缓冲区、路径
 text/     文档文本、撤销、匹配、正则表达式                    （纯库：不碰线程，不读文件）
 syntax/   词法器、符号、作用域、跳转到定义                    （纯库）
-proto/    core 和 UI 之间的全部约定：消息、队列、连接
 os/       所有因平台而异的东西（子进程、PTY、废纸篓、唤醒 UI、字体、文件映射）
-core/     core（服务端）：状态、SQLite、agent/、git/、fs/、term/      不 include ui/
-ui/       UI（客户端）：模型、kit/、look/、views/、editor/、term/、test/   不 include core/
+proto/    core 和 UI 之间的全部约定：消息、队列、连接
+core/     core（服务端）：状态、SQLite、agent/、git/、fs/、term/      不 include client/、ui/
+client/   窗口和手机应用共用的：远程连接、资源的副本                不 include core/、ui/
+desk/     远程桌面在被控电脑上的进程                                不 include core/、client/、ui/
+ui/       UI（客户端）：模型、look/、layout/、views/、editor/、term/、test/   不 include core/
 ```
 
-第三方代码都是宽松许可证的 C 库，以源码形式 vendored：libuv、yyjson、SQLite、zstd（只用解压），以及 libghostty-vt（预编译的静态库，C ABI）。[`CLAUDE.md`](CLAUDE.md) 写了每次改动都要遵守的规则和约束，[`docs/`](docs) 讲每个部分怎么实现，`src/core/core_internal.h` 和 `src/ui/ui_internal.h` 开头的表说明每个文件负责什么。
+第三方代码都是宽松许可证的 C 库，以源码形式 vendored：libuv、yyjson、SQLite、zstd、libnpf（远程连接），以及 libghostty-vt（预编译的静态库，C ABI）。[`CLAUDE.md`](CLAUDE.md) 写了每次改动都要遵守的规则和约束，[`docs/`](docs) 讲每个部分怎么实现，`src/core/core_internal.h` 和 `src/ui/ui_internal.h` 开头的表说明每个文件负责什么。
 
 ## 致谢
 

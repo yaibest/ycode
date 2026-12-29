@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[平台](../design/remote/platform.md)“NAT 探测和打洞”（PN1–PN7）；协议：`third_party/libnpf/docs/design/nat-traversal.md`、`third_party/libnpf/docs/protocol/signaling.md`“呼叫与端到端连接”
 
-**状态**：2026-12-16 立项，排在所有批次之前（用户定：用 libnpf 就是为了打洞）。代码在平台仓库（`../ycode-platform`，Go）；ycode 这边只在需要时改 libnpf 的补丁和远程的界面。第二个公网 IP 的机器用户会给（E3 和测试用）。
+**状态**：2026-12-16 立项，排在所有批次之前（用户定：用 libnpf 就是为了打洞）；第 1–5 步 12-18 做完，随平台 `v0.1.3` 发布和部署。只剩一道闸门：正式平台上跑一天，把直连比例和时间写进 `docs/remote.md`。代码在平台仓库（`../ycode-platform`，Go）；ycode 这边只在需要时改 libnpf 的补丁和远程的界面。第二个公网 IP 的机器用户会给（E3 和测试用）。
 
 ## 目标
 

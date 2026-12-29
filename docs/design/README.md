@@ -57,7 +57,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 飞书恢复；bot 自己写的技能和记忆同一条规则（主人的轮次直接生效，其余等确认）；先补 bot 的功能再发版 | 12-25 | [`bot/reach.md`](bot/reach.md)、[第 29 批](../plans/29-bot-reach.md) |
 | bot 的记忆做成受保护的记录；“主人的话”按这一轮是谁发起的判断；外人写的规则进“等你确认” | 12-02 | [`bot/memory.md`](bot/memory.md) |
 | bot 有自己的页面：一个主对话（可换新，旧的保留）加旁支对话；侧栏头像行，旁边面板分标签；~~@ bot 仍不带家~~（12-23 改：@ bot 在它自己的文件夹里开对话，带记忆） | 12-03 | [`bot/page.md`](bot/page.md) |
-| 派活链：中断记下来，人自己的会话给“继续”、子会话交主会话决定、自动化按 bot 开关；bot 可开“自动模式”由 ycode 代为同意（默认关），没开又没人答的到时拒绝；人可以对被调度的会话说话；bot 可去登记的项目派活（以后的管家）；子会话的模型、强度、token 给人和主 agent 看（先不实现） | 12-04 | [`roles/chain.md`](roles/chain.md) |
+| 派活链：中断记下来，人自己的会话给“继续”、子会话交主会话决定、自动化按 bot 开关；bot 可开“自动模式”由 ycode 代为同意（默认关），没开又没人答的到时拒绝；人可以对被调度的会话说话；bot 可去登记的项目派活（以后的管家）；子会话的模型、强度、token 给人和主 agent 看（第 12 批，12-08 做完） | 12-04 | [`roles/chain.md`](roles/chain.md) |
 | 派活链单独成第 12 批，每一步有闸门；加 J59（启动选项不丢）、J60（agent 之间的消息按卡片显示：Markdown、来源、模型、强度、用时、token）；无人值守的一次运行有总上限 | 12-05 | [`roles/chain.md`](roles/chain.md)、[`../plans/12-chain.md`](../plans/12-chain.md) |
 | 资源层保留骨架，改策略：版本随内容、core 留结果先给旧的、车道按隔离分、每个 root 一份 git 快照（改掉异步资源设计第 7 节“core 只存 hash”和“每个键独立计算”） | 12-04 | [`performance/resource-layer.md`](performance/resource-layer.md) |
 | 自定义高亮：主题按 token 细分配色；用户的语言文件（`yb_language` 的 JSON 形式，可继承内置语言），core 读、两边各自建表；不导入 TextMate / Sublime 语法 | 12-08 | [`editor/custom-syntax.md`](editor/custom-syntax.md)（12-08 已做） |
@@ -82,7 +82,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 模型 API 客户端：文本任务（翻译、提交信息）可以直连档案的 OpenAI Chat Completions / Anthropic Messages 端点，不起 CLI；会话仍只由 CLI 驱动；不借用 CLI 的订阅登录；仅直连的端点不是 agent；用量记进统计（12-12 定并做完） | 12-11 | [`agent/api-client.md`](agent/api-client.md) |
 | os 文件系统层（12-13 做完，分支 `ycode/fs-layer`）：写类操作和“外面来的路径”只有一种写法；碰磁盘的进 `os/fs`，返回错误码并能说出原因；原子写建时即 0600、fsync；Windows 的目录联接、只读文件、被占用重试、长路径、保留名写在一处；`check-deps.sh` 禁止直接调写类函数 | 12-12 | [`os/fs.md`](os/fs.md) |
 | 手机端：只做客户端；iOS（Swift、SwiftUI）和 Android（Kotlin、Compose）两个原生应用，不用 CUI，放在本仓库的 `apps/`；连接和协议放进新的 C 层 `src/client/`，桌面也用它；最低 iOS 17、Android 8；手机默认 FULL 档；核心是会话和项目，文件、终端、编辑排后；优先用成熟的库（取消此前的“移动端不做”） | 12-17 | [`mobile/mobile.md`](mobile/mobile.md)；[第 17 批](../plans/17-mobile.md) |
-| 共享库：底层、界面部件、agent 核心拆成三个独立仓库 ybase（无界面，不链 CUI）、YKit（cui-kit 改名、扩大）、YAgent；YKit 和 YAgent 互不依赖；前缀 `yb_`、`kit_`、`ya_`（ycode 自己的继续 `yc_`）；第三方 C 库以目录 vendored；库里不嵌套依赖的 submodule；只有设计 | 12-20 | [`libs/libs.md`](libs/libs.md)；[第 18 批](../plans/18-libs.md) |
+| 共享库：底层、界面部件、agent 核心拆成三个独立仓库 ybase（无界面，不链 CUI）、YKit（cui-kit 改名、扩大）、YAgent；YKit 和 YAgent 互不依赖；前缀 `yb_`、`kit_`、`ya_`（ycode 自己的继续 `yc_`）；第三方 C 库以目录 vendored；库里不嵌套依赖的 submodule；12-21 做完 | 12-20 | [`libs/libs.md`](libs/libs.md)；[第 18 批](../plans/18-libs.md) |
 | 明确不做或推后 | 此前 | WebView、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
 ## 怎么读条目
@@ -128,7 +128,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`editor/markdown-insert.md`](editor/markdown-insert.md) | MI1–MI4 Markdown 预览里的“/”插入、选区工具条、粘贴和图片的存放（第 24 批第 4 步） |
 | bot | [`bot/bot.md`](bot/bot.md) | 身份、事件、一次运行 |
 | | [`bot/assistant.md`](bot/assistant.md) | **bot 重做**（12-23，BT1–BT14）：角色和 bot 的分工、权限、自动化工具、问主人、概况；和同组旧文档不一致时以它为准 |
-| | [`bot/reach.md`](bot/reach.md) | **bot 补全**（12-25，BR1–BR10，没实现）：搜对话、技能、`watch` 和本机 webhook、文件、飞书扫码、住在服务器上、只读巡查 |
+| | [`bot/reach.md`](bot/reach.md) | **bot 补全**（12-25，BR1–BR10，做完，飞书等用户扫一次码）：搜对话、技能、`watch` 和本机 webhook、文件、飞书扫码、住在服务器上、只读巡查 |
 | | [`bot/channel-interface.md`](bot/channel-interface.md) | 渠道的通用接口、适配器、宿主、传输（含 WebSocket 客户端的选型）、插件化 |
 | | [`bot/memory.md`](bot/memory.md) | 记忆：受保护的记录、历史和撤销、等你确认、整理 |
 | | [`bot/page.md`](bot/page.md) | bot 页：主对话、旁支对话、动态、记忆、自动化、设置；侧栏的 bot 行 |
@@ -156,11 +156,11 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`group/work.md`](group/work.md) | PW1–PW10 派活（12-25 由 [`lead/`](lead/) 取代，留着看理由）：全程、谁决定什么、计划和接口约定、任务书、交活和检查、返工、一起跑、一次合并、出错和恢复 |
 | | [`group/errand.md`](group/errand.md) | ER1–ER8 跑腿：看代码、查资料、挑错派一次性的只读子 agent，只收结论；所有会话都能用 |
 | | [`group/intro.md`](group/intro.md) | IN1–IN7 项目介绍：记什么、存哪里、怎么写、怎么查过时、给谁、小事怎么走；含试验的数字 |
-| | [`group/turn-folders.md`](group/turn-folders.md) | TF1–TF7 一轮改了几个文件夹：成员和附带的工作树也拍快照，这一轮的改动按文件夹分，只退会话自己改过的文件（没开工） |
+| | [`group/turn-folders.md`](group/turn-folders.md) | TF1–TF7 一轮改了几个文件夹：成员和附带的工作树也拍快照，这一轮的改动按文件夹分，只退会话自己改过的文件（12-24 做完） |
 | 主会话和清单 | [`lead/lead.md`](lead/lead.md) | LD1–LD10 主会话和清单：三样东西、三档、合并开关、谁能决定什么、主会话、和 bot 的分工、界面、和原来的派活设计对照、真的 agent 试过的（第 30 批，在做） |
 | | [`lead/worklist.md`](lead/worklist.md) | WL1–WL12 清单怎么走：一件事记什么、是不是你说的、在等谁、工具、推进的规则、开工和任务书、交活和检查、退回、问和答、上限、恢复、几个数 |
 | | [`lead/merge.md`](lead/merge.md) | MG1–MG7 合并和撤回：清单分支、到主分支、撤回、子模块、一件事动几个仓库、清理；命令都试过 |
-| 自研 agent（第 31 批） | [`yagent/library.md`](yagent/library.md) | AL1–AL7 总览：现在缺什么、三层、和已有代码的关系、怎么接进 ycode、怎么保证对（没开工） |
+| 自研 agent（第 31 批） | [`yagent/library.md`](yagent/library.md) | AL1–AL7 总览：现在缺什么、三层、和已有代码的关系、怎么接进 ycode、怎么保证对（第 0 步做完，其余没开工） |
 | | [`yagent/protocol.md`](yagent/protocol.md) | MP1–MP14 协议层：消息的形状、要原样带回去的、三个协议各要什么、各家的差异表、协议和地址跟着模型走、换模型、缓存、出错、用量、文本任务换过来（写过原型） |
 | | [`yagent/loop.md`](yagent/loop.md) | LP1–LP12 循环、会话文件、断了接着走、模式和审批、内置工具、提示词、压缩、接口、命令行程序 |
 | | [`yagent/extend.md`](yagent/extend.md) | EX1–EX8 外挂：钩子命令（没答清楚就是拒绝）、MCP 客户端、技能、信任、以后的长驻插件 |

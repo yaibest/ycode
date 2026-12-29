@@ -2,7 +2,7 @@
 
 [设计总览](../README.md) · 计划：[第 31 批](../../plans/31-yagent.md) · 同组：[协议层](protocol.md)（MP1–MP14）、[循环、会话文件、审批、工具](loop.md)（LP1–LP12）、[外挂](extend.md)（EX1–EX8） · 建在上面的：[共享库](../libs/libs.md) LB4 的第三期、[模型 API 客户端](../agent/api-client.md)（AP1–AP12） · 取代：[最小版的循环](../agent/agent-loop.md)（R1–R5）
 
-**状态**：2026-12-28 写成设计，没有开工。协议层写过原型，和 pi 对跑过（AL6）；循环、工具、钩子写到头文件；其余只有设计。分析、原型和对跑的脚本只在本地：`research/ycode-自研agent库设计.html`、`research/自研agent库-原型/`。
+**状态**：2026-12-28 写成设计；三个小问题（AL0，计划第 0 步）做完，其余没有开工。协议层写过原型，和 pi 对跑过（AL6）；循环、工具、钩子写到头文件；其余只有设计。分析、原型和对跑的脚本只在本地：`research/ycode-自研agent库设计.html`、`research/自研agent库-原型/`。
 
 YAgent 现在会两件事：驱动别人的 CLI，直接问模型一句话。这一组加上第三件：**自己当 agent**。给它一个模型端点和一个文件夹，它自己问模型、跑工具、等你批、记会话，不用装任何 CLI。
 

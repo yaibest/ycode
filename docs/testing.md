@@ -389,4 +389,4 @@ libnpf 的 `NPF_TEST_STATS_MS=<毫秒>`（`testhooks.h`）每隔这么久在日�
 | 中转节点的选择 | NAT 后的主机 `ycoded remote relay <中转服务器>`：`nodes.json` 的选择是它、`pref_by` 是这台电脑；网页的接口改不了（不是 200）；同一台机器上账号的第二台电脑（`c2data`，自己的硬件）`remote relay auto`：一分钟内主机跟上，`pref_by` 是那台电脑、`pref_prev` 是原来的 |
 | 经平台、经中转服务器 | 那台主机给分享链接，窗口配对、切过去；平台 `--relay-capacity 0`，通话记录的 `node` 是中转服务器的编号 |
 
-窗口一侧带 `YCODE_NPF_NO_BYPASS=1`：这台 Mac 有 VPN 占着默认路由时，libnpf 会绑到物理网卡，到不了虚拟机网桥（`docs/known-issues.md`）。虚拟机和 Mac 同架构（arm64），网络是虚拟的：真实 Wi‑Fi、跨运营商的 NAT、Windows 不在这里；打洞（平台第 4 步）还没做。
+窗口一侧带 `YCODE_NPF_NO_BYPASS=1`：这台 Mac 有 VPN 占着默认路由时，libnpf 会绑到物理网卡，到不了虚拟机网桥（`docs/known-issues.md`）。虚拟机和 Mac 同架构（arm64），网络是虚拟的：真实 Wi‑Fi、跨运营商的 NAT、Windows 不在这里。打洞也不在这里测：平台仓库有自己的 NAT 实验环境（`e2e/natlab/run.sh`，第 16 批）。
