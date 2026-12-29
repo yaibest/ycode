@@ -52,7 +52,7 @@ static void desk_section(cui_ctx *ui) {
     yyjson_val *o = yyjson_doc_get_root(d);
     bool allow = yyjson_get_bool(yyjson_obj_get(o, "allow")), can = yyjson_get_bool(yyjson_obj_get(o, "can"));
     bool running = yyjson_get_bool(yyjson_obj_get(o, "running")), host = yyjson_get_bool(yyjson_obj_get(o, "host"));
-    bool service = yyjson_get_bool(yyjson_obj_get(o, "service")), service_can = yyjson_get_bool(yyjson_obj_get(o, "service_can"));
+    bool service = yyjson_get_bool(yyjson_obj_get(o, "service")), service_can = yyjson_get_bool(yyjson_obj_get(o, "service_can")), service_old = service && yyjson_get_bool(yyjson_obj_get(o, "service_old"));
     bool admin_busy = yyjson_get_bool(yyjson_obj_get(o, "admin_busy"));
     const char *why = yyjson_get_str(yyjson_obj_get(o, "why"));
     yyjson_val *vs = yyjson_obj_get(o, "viewers");
@@ -76,7 +76,9 @@ static void desk_section(cui_ctx *ui) {
 #endif
             }
             if (service_can) {   /* Windows: the service mode (D6): the lock screen, UAC, an administrator's windows too */
-                kit_setting_begin_ex(ui, "desk-service", TR(desk_service), &(kit_setting_opts){ .description = service ? TR(desk_service_on_desc) : TR(desk_service_desc) });
+                kit_setting_begin_ex(ui, "desk-service", TR(desk_service), &(kit_setting_opts){ .description = service_old ? TR(desk_service_old_desc) : service ? TR(desk_service_on_desc) : TR(desk_service_desc) });
+                if (service_old && kit_button(ui, "desk-service-again", TR(desk_service_again), KIT_BUTTON_PRIMARY, !admin_busy))
+                    home_cmd(CMD_DESK, YC_DESK_INSTALL, 0, NULL);   /* (over the one there: its program replaced, started again) */
                 if (kit_button(ui, "desk-service-btn", service ? TR(desk_service_uninstall) : TR(desk_service_install), service ? KIT_BUTTON_NEUTRAL : KIT_BUTTON_PRIMARY, !admin_busy))
                     home_cmd(CMD_DESK, service ? YC_DESK_UNINSTALL : YC_DESK_INSTALL, 0, NULL);
                 kit_setting_end(ui);

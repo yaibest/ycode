@@ -671,7 +671,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (!at) at = yb_now();
         if (ph == 0 && yb_now() - at > 1.0) { ui_settings_open(SET_PAGE_REMOTE); ph = 1; at = yb_now(); }
         else if (ph == 1 && yb_now() - at > 1.5) { shot("deskhost-settings"); ph = 2; }
-        else if (ph == 2 && !S.shot_pending) { ui_settings_close(); ph = 3; at = yb_now(); fprintf(stderr, "selftest: deskhost waiting\n"); }
+        else if (ph == 2 && !S.shot_pending) { ui_settings_test_scroll(100000); ph = 20; at = yb_now(); }
+        else if (ph == 20 && yb_now() - at > (!strcmp(getenv("YCODE_SELFTEST_DESKHOST"), "old") ? 5.0 : 0.8)) { shot("deskhost-settings-end"); ph = 21; }   /* ("old": tests/desk-old-service-check.sh, once the core has looked) */
+        else if (ph == 21 && !S.shot_pending) { ui_settings_close(); ph = 3; at = yb_now(); fprintf(stderr, "selftest: deskhost waiting\n"); }
         else if (ph == 3 && (ui_desk_viewers() > 0 || yb_now() - at > 60)) {
             fprintf(stderr, "selftest: deskhost viewed=%d\n", ui_desk_viewers());
             if (!ui_desk_viewers()) { ph = 999; next(99); return; }
