@@ -29,7 +29,7 @@ static struct {
     int most;                /* rows built in a frame, at most so far */
     double slowest;
     int64_t item;            /* the one a step is about */
-    int came, few, opened, moved, dropped, added, logged, folded, drawn, stopped, talks, told, named, folds, put, menus, lost, forgot;
+    int came, few, opened, moved, dropped, added, logged, folded, drawn, stopped, talks, told, named, folds, put, menus, lost, forgot, lit, sought;
     char why[300];           /* what the step that is waited for sees: said when it is given up */
 } T;
 
@@ -45,6 +45,7 @@ static const ui_work *one(int state, int why) {   /* the first that is so; why -
 }
 
 /* among those next, from 1: where that one is (0 it is not), or which one is there (at 0) */
+static const ui_work *it(int64_t item) { const ui_lead_list *l = works(); return l ? ui_work_in(l, item) : NULL; }
 static int64_t next_one(int64_t item, int at) {
     const ui_lead_list *l = works();
     int n = 0;
@@ -287,10 +288,21 @@ static bool in_dock(void) { return ui_pref(PREF_LAYOUT) == LAYOUT_BENCH; }   /* 
 static bool i_menu_project(cui_ctx *ui) { return in_dock() || i_menu_at(ui, -T.project); }
 static bool i_project_picked(cui_ctx *ui) { return in_dock() || picked(ui, 2); }
 static void s_pick(cui_ctx *ui) { (void)ui; T.sub = 0; }
+/* an item's conversation come to from elsewhere (a notification, the sidebar): the list goes to its row, however far down it was */
+static void s_far(cui_ctx *ui) { s_over(ui); T.sub = 0; const ui_work *w = one(YC_WORK_DOING, YC_WAIT_WORK); T.item = w ? w->id : 0; ui_select_thread(ui_lead_of(T.project)->keeper); }
+static bool i_far(cui_ctx *ui) {
+    (void)ui;
+    const ui_work *w = it(T.item);
+    if (!w || yb_now() - T.since < 1.2) return false;   /* (its end is come to) */
+    if (!T.sub) { if (ui_lead_test_in_view(T.item)) return false; T.sub = 1; ui_select_thread(w->thread); }
+    T.sought = talks() && ui_lead_test_in_view(T.item);
+    return T.sought;
+}
 /* from an item's conversation to the main one, by the project's name; where the sidebar has none of it, as the Dock does */
 static void s_named(cui_ctx *ui) { s_done(ui); M.sidebar_shown = true; T.sub = 0; }
 static bool i_named(cui_ctx *ui) {
     if (yb_now() - T.since < 0.8) return false;
+    if (!T.sub) T.lit = ui_thread_list_test_lit(in_dock() ? ui_lead_of(T.project)->keeper : -T.project);   /* (an item's conversation is shown: its project's name is lit) */
     if (head_row().h > 0) { if (T.sub <= 6 && !pressed(ui, head_row())) return false; }
     else if (!T.sub++) ui_select_thread(ui_project_focus(T.project));
     T.named = M.selected == ui_lead_of(T.project)->keeper;
@@ -298,7 +310,7 @@ static bool i_named(cui_ctx *ui) {
 }
 
 static const step LOOKS[] = {
-    { "lead-panel", s_open, i_open }, { "lead-cards", s_cards, NULL }, { "lead-next", s_next, NULL }, { "lead-over", s_over, i_over }, { "lead-find", s_find, NULL }, { NULL, s_found, NULL },
+    { "lead-panel", s_open, i_open }, { "lead-cards", s_cards, NULL }, { "lead-next", s_next, NULL }, { "lead-over", s_over, i_over }, { "lead-sought", s_far, i_far }, { "lead-find", s_find, NULL }, { NULL, s_found, NULL },
     { "lead-item-doing", s_doing, i_doing }, { "lead-item-about", s_about, i_about }, { "lead-item-permit", s_permit, i_permit }, { "lead-item-stuck", s_stuck, i_stuck },
     { "lead-item-done", s_done, i_talks }, { "lead-item-done-about", s_about, i_about }, { "lead-item-over", s_was, i_page },
     { "lead-log", s_log, i_log }, { "lead-decided", s_decided, i_log }, { "lead-settings", s_set, NULL }, { NULL, s_list, NULL },
@@ -318,7 +330,6 @@ static const ui_work *asks(int why) {   /* the first that asks that of the perso
     for (int i = 0; l && i < l->n; i++) if (l->works[i].asked && l->works[i].why == why) return &l->works[i];
     return NULL;
 }
-static const ui_work *it(int64_t item) { const ui_lead_list *l = works(); return l ? ui_work_in(l, item) : NULL; }
 static const ui_work *behind(int64_t item) {   /* the one that comes after it */
     const ui_lead_list *l = works();
     for (int i = 0; l && i < l->n; i++) if (l->works[i].nafter && l->works[i].after[0] == item) return &l->works[i];
@@ -341,6 +352,9 @@ static void s_few_look(cui_ctx *ui) { (void)ui; at_item(F.item[F_LOOK]); }
 static void s_few_merge(cui_ctx *ui) { (void)ui; at_item(F.item[F_MERGE]); }
 static void s_few_unmerged(cui_ctx *ui) { (void)ui; at_item(F.item[F_UNMERGED]); }
 static void s_few_command(cui_ctx *ui) { (void)ui; at_item(F.item[F_COMMAND]); }
+/* the workbench: its conversations' list has the main one's row lit for an item's, which has none there */
+static void s_few_lit(cui_ctx *ui) { s_few_look(ui); M.sidebar_shown = true; }
+static bool i_few_lit(cui_ctx *ui) { (void)ui; const int64_t k = ui_lead_of(T.project)->keeper; T.lit = talks() && M.selected != k && ui_thread_list_test_lit(in_dock() ? k : -T.project); return T.lit; }
 static void s_allow(cui_ctx *ui) { s_few_command(ui); ui_lead_test_press(F.item[F_COMMAND], "allow"); }
 static bool i_allow(cui_ctx *ui) { (void)ui; const ui_work *w = it(F.item[F_COMMAND]); F.went = ui_lead_test_pressed() && w && w->state == YC_WORK_DOING && w->why == YC_WAIT_WORK; return F.went; }
 static void s_fine(cui_ctx *ui) { s_few_look(ui); ui_lead_test_press(F.item[F_LOOK], "fine"); }
@@ -508,7 +522,7 @@ static void s_bare_set(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_SET, 0); }
 
 static const step FEW[] = {
     { "few", s_open, i_few }, { "few-end", s_few_end, NULL }, { "few-idea", s_few_yes, i_page }, { "few-look", s_few_look, i_stuck }, { "few-merge", s_few_merge, i_stuck }, { "few-unmerged", s_few_unmerged, i_stuck }, { "few-command", s_few_command, i_page },
-    { "few-allowed", s_allow, i_allow }, { NULL, s_fine, i_fine }, { NULL, s_merged, i_merged }, { "few-yes", s_yes, i_yes },
+    { "few-allowed", s_allow, i_allow }, { NULL, s_fine, i_fine }, { NULL, s_merged, i_merged }, { "few-yes", s_yes, i_yes }, { "few-lit", s_few_lit, i_few_lit },
 };
 static void s_none(cui_ctx *ui) { (void)ui; }
 static const step BARE[] = {
@@ -558,11 +572,11 @@ bool selftest_leadpanel(cui_ctx *ui) {
         if (selftest_shooting()) return true;
         T.few = T.most > 10 && T.most < 100;   /* (some 60, of 600; a part drawn for the first time builds about a screen of itself: two in one frame came to 68) */
         fprintf(stderr, "selftest: leadpanel most %d rows built, the slowest list %.2f ms, drawn %c\n", T.most, T.slowest, ui_lead_test_drew() ? ui_lead_test_drew() : '-');
-        if (few) fprintf(stderr, "selftest: leadpanel few shown=%d allowed=%d freed=%d begun=%d\n", F.shown, F.went, F.freed, F.begun);
+        if (few) fprintf(stderr, "selftest: leadpanel few shown=%d lit=%d allowed=%d freed=%d begun=%d\n", F.shown, T.lit, F.went, F.freed, F.begun);
         else if (bare) fprintf(stderr, "selftest: leadpanel bare page=%d passed=%d begun=%d again=%d added=%d lost=%d forgot=%d\n", F.page, F.passed, F.begun, F.again, T.added, T.lost, T.forgot);
         else if (stood) fprintf(stderr, "selftest: leadpanel stood shown=%d small=%d went=%d now=%d active=%d\n", F.shown, F.small, F.went, F.now, F.active);
         else if (empty) fprintf(stderr, "selftest: leadpanel empty none=%d first=%d draft=%d keeper=%d member=%d group=%d\n", F.none, F.first, T.drawn, F.keeper, F.chosen, F.grouped);
-        else if (GO.nb) fprintf(stderr, "selftest: leadpanel came=%d few=%d over=%d talks=%d steps=%d log=%d draft=%d named=%d folds=%d put=%d menus=%d opened=%d moved=%d dropped=%d stopped=%d\n", T.came, T.few, T.folded, T.talks, T.told, T.logged, T.drawn, T.named, T.folds, T.put, T.menus == 3, T.opened, T.moved, T.dropped, T.stopped);
+        else if (GO.nb) fprintf(stderr, "selftest: leadpanel came=%d few=%d over=%d talks=%d steps=%d log=%d draft=%d named=%d folds=%d put=%d menus=%d lit=%d sought=%d opened=%d moved=%d dropped=%d stopped=%d\n", T.came, T.few, T.folded, T.talks, T.told, T.logged, T.drawn, T.named, T.folds, T.put, T.menus == 3, T.lit, T.sought, T.opened, T.moved, T.dropped, T.stopped);
         else fprintf(stderr, "selftest: leadpanel looked=%d\n", T.at);
         ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
         selftest_done("YCODE_SELFTEST_LEADPANEL");

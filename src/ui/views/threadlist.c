@@ -562,9 +562,13 @@ static bool row_hovered(cui_ctx *ui, int64_t thread, int group) {
 
 /* the rows built this frame and the last, where they were (self test) */
 #define TEST_ROWS 96
-typedef struct { int64_t thread; int group; cui_rect r; } test_row;   /* (a project's heading: its number below 0) */
+typedef struct { int64_t thread; int group; cui_rect r; bool lit; } test_row;   /* (a project's heading: its number below 0) */
 static test_row rows_now[TEST_ROWS], rows_was[TEST_ROWS];
 static int nrows_now, nrows_was;
+bool ui_thread_list_test_lit(int64_t thread) {   /* in whichever part of the list it is */
+    for (int i = 0; i < nrows_was; i++) if (rows_was[i].thread == thread && rows_was[i].lit) return true;
+    return false;
+}
 cui_rect ui_thread_list_test_row(int64_t thread, int group) {
     for (int i = 0; i < nrows_was; i++) if (rows_was[i].thread == thread && rows_was[i].group == group) return rows_was[i].r;
     return (cui_rect){ 0 };
@@ -602,7 +606,8 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
         stands(kept, 0, &rp.kept);
     }
     rp.now = kit_anim_time(ui);
-    rp.selected = M.selected == t->id && !ui_desk_shown();   /* (the remote desktop in front: its row has the mark; this one's click comes back) */
+    const ui_thread *shown = kept && ui_lay()->threads_flat && M.selected != t->id ? model_thread(M.selected) : NULL;   /* (one it sent out to do an item has no row, and no project's name is here to be lit for it: project_head) */
+    rp.selected = (M.selected == t->id || (shown && shown->driven && ui_lead_page_of(shown) == kept->project)) && !ui_desk_shown();   /* (the remote desktop in front: its row has the mark; this one's click comes back) */
     rp.chip = !two && (kept ? t->pending > 0 : ui_thread_waits(t));   /* (a list's: said by how it stands) */
     rp.review = !two && to_review(t);
     rp.review_problems = rp.review && t->review.problems > 0;
@@ -632,7 +637,7 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
     float h = two ? UI_WAIT_ROW : KIT_TREE_ROW;
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(h)) {
         cui_canvas_result r = kit_painted(ui, "row", CUI_FILL, CUI_PX(h), paint_row, &rp, sizeof rp);
-        if (nrows_now < TEST_ROWS) rows_now[nrows_now++] = (test_row){ t->id, group, r.rect };
+        if (nrows_now < TEST_ROWS) rows_now[nrows_now++] = (test_row){ t->id, group, r.rect, rp.selected };
         if (group == UI_ROW_LIST && M.selected == t->id) { if (anchor_now) cui_scroll_anchor(ui, cui_make_id(ui, "row")); }
         if (rp.hovered && !menu_open) { hot_next.thread = t->id; hot_next.group = group; hot_next.r = r.rect; }
         if (r.clicked || test_open == t->id) {
@@ -778,7 +783,7 @@ static float project_head(cui_ctx *ui, ui_project *pr, int count, bool running, 
         if (r.clicked && on_chevron) pr->collapsed = !pr->collapsed;
         else if (r.clicked || test_open_project == pr->id) { test_open_project = 0; ui_open_project(pr->id); }
         kit_context_menu(ui, "project-menu") { project_menu(ui, pr); }
-        if (nrows_now < TEST_ROWS) rows_now[nrows_now++] = (test_row){ -pr->id, UI_ROW_LIST, r.rect };
+        if (nrows_now < TEST_ROWS) rows_now[nrows_now++] = (test_row){ -pr->id, UI_ROW_LIST, r.rect, gp.selected };
         if (locate.project == pr->id && locate.frames > 0 && r.rect.w > 0) located(ui, r.rect);
         if (gp.hovered) {
             next_head.project = pr->id;

@@ -1136,6 +1136,7 @@ bool ui_lead_test_unfolded(void);                    /* what there is to know of
 void ui_lead_test_unfold(bool open);
 int ui_lead_test_built(double *ms);                  /* the rows built last frame, how long the list took */
 cui_rect ui_lead_test_row(int64_t item);             /* where its row was, h 0 not built */
+bool ui_lead_test_in_view(int64_t item);             /* ... and seen, all of it */
 void ui_lead_test_list(const char *find, int later_open, int over_open, float y);   /* -1: as it is */
 int ui_lead_test_log(int decided);
 int ui_lead_test_asks(void);                         /* the handing over's dialog: YC_LEADNO_* it is about, 0 not open */
@@ -1257,6 +1258,7 @@ void ui_threadlist_test_indent(float *head, float *child);   /* self test (T8): 
 void ui_thread_list(cui_ctx *ui);                       /* threadlist.c: the list, filling its box */
 void ui_thread_list_locate(int64_t project);            /* batch 23: the project scrolled to, its space chosen, its section and group open */
 cui_rect ui_thread_list_test_row(int64_t thread, int group);   /* self test: where its row (threadlist_internal.h's groups) was last frame; w 0 not built */
+bool ui_thread_list_test_lit(int64_t thread);           /* ... drawn as the one that is shown (a project's heading: its number below 0) */
 cui_rect ui_thread_list_test_section(int64_t space);
 int ui_sidebar_test_projects(int *built);               /* sidebar.c: the project button's list with spaces: its rows, those built */
 void ui_sidebar_test_project_query(const char *q);

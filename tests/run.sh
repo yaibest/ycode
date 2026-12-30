@@ -320,9 +320,9 @@ panels() {   # panels <the list> <layout> <window> <the line it must say> [an ar
     else echo "FAIL  the list of work seen: $kind"; grep "selftest: leadpanel\|gave up\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out "${BASH_LINENO[0]}"; fail=1; fi
 }
 # a hundred that are not over, five hundred that are: what is built stays what is in view; an item's conversation says how far it is; the pointer opens one and puts one in another place
-panels whole C 1100x600 "selftest: leadpanel came=1 few=1 over=1 talks=1 steps=1 log=1 draft=1 named=1 folds=1 put=1 menus=1 opened=1 moved=1 dropped=1 stopped=1"
+panels whole C 1100x600 "selftest: leadpanel came=1 few=1 over=1 talks=1 steps=1 log=1 draft=1 named=1 folds=1 put=1 menus=1 lit=1 sought=1 opened=1 moved=1 dropped=1 stopped=1"
 # what waits holds up what comes after it: the cards' buttons
-panels few B 900x700 "selftest: leadpanel few shown=1 allowed=1 freed=1 begun=1"
+panels few B 900x700 "selftest: leadpanel few shown=1 lit=1 allowed=1 freed=1 begun=1"
 # no main conversation: a page of its own, by hand; come to as the menu bar starts the window; what no word came back about is in its field again, and nothing half done is
 # kept for another computer's lists
 panels bare C 1100x700 "selftest: leadpanel bare page=1 passed=1 begun=1 again=1 added=1 lost=1 forgot=1" --open-list=1

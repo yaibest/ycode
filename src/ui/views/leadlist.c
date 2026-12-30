@@ -49,6 +49,7 @@ static struct {
     int pages;               /* of those over */
     char find[120], asked[120];   /* what is typed; what the core was asked for: once it rests */
     double typed;
+    int64_t at;              /* the item whose conversation was beside it last: another one's row is scrolled to */
 } UI_L;
 
 static void look_at(int64_t project) {
@@ -427,10 +428,27 @@ static void one_line(cui_ctx *ui, const lead_view *v, const line *l, uint64_t ve
     }
 }
 
+#define SEEK_FRAMES 120
+static struct { int64_t item; int frames; bool added, found; float y, to; } seek;   /* one gone to from elsewhere, or just added: scrolled to, once its line is there; y: how far the list was scrolled as its lines were laid last, to: how far it is to be */
+
+static void seek_in(const lines *q, cui_rect box) {   /* in view or not: every line's place is known. (Not scrolled from here: in the scrolled part its name is another) */
+    if (!seek.item || box.h <= 0 || view_r.h <= 0) return;
+    for (int i = 0; i < q->n; i++) {
+        const line *l = &q->l[i];
+        if (!l->w || l->w->id != seek.item) continue;
+        const float y = box.y + l->y - view_r.y;
+        if (y >= 0 && y + l->h <= view_r.h) { seek.item = 0; return; }
+        seek.to = seek.y + y + l->h / 2 - view_r.h / 2;
+        seek.found = true;
+        return;
+    }
+}
+
 /* the lines of a box, those in view: each a layer of the box as high as its end, the line at that layer's foot, so that it can glide over the others */
 static void draw(cui_ctx *ui, const lead_view *v, const char *id, const lines *q, uint64_t ver) {
     if (!q->n) return;
     const cui_rect r = cui_get_rect(ui, cui_make_id(ui, id));
+    seek_in(q, r);
     float top = -100, bottom = 1000;   /* (its first frame: about a screen of them) */
     if (r.h > 0 && view_r.h > 0) { top = view_r.y - r.y - 100; bottom = view_r.y + view_r.h - r.y + 100; }
     cui_box(ui, .id = id, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(q->h)) {
@@ -696,8 +714,7 @@ static void found(cui_ctx *ui, const lead_view *v, uint64_t ver) {
 
 /* ---- all of it ---- */
 
-static struct { int64_t item; int frames; } seek;   /* one just added: scrolled to, once it is there */
-void lead_list_seek(int64_t item) { seek.item = item; seek.frames = 120; UI_L.find[0] = 0; }
+void lead_list_seek(int64_t item) { seek.item = item; seek.frames = SEEK_FRAMES; seek.added = true; seek.found = false; UI_L.find[0] = 0; }
 void lead_list_forget(void) {
     look_at(0);
     memset(&WAS, 0, sizeof WAS);
@@ -705,27 +722,30 @@ void lead_list_forget(void) {
     seek.item = 0;
 }
 
+/* before the lines are laid: it is among those shown. One gone to that is in a folded part stays there; one just added may not have come yet */
 static void sought(cui_ctx *ui, const lead_view *v) {
+    if (v->at != UI_L.at) {
+        UI_L.at = v->at;
+        if (v->at) { seek.item = v->at; seek.frames = SEEK_FRAMES; seek.added = seek.found = false; }
+    }
     if (!seek.item) return;
     const ui_work *w = ui_work_in(v->list, seek.item);
-    if (w && part_of(w) == NEXT) UI_L.shown[NEXT] = UI_WORKS_MAX;
-    for (int i = 0; i < nrows_was; i++) {
-        if (rows_was[i].item != seek.item || rows_was[i].r.h <= 0) continue;
-        const cui_scroll_info s = cui_scroll_get(ui, "ld-scroll");
-        const float y = rows_was[i].r.y - view_r.y;
-        if (y < 0 || y + rows_was[i].r.h > view_r.h) cui_scroll_to(ui, "ld-scroll", s.y + y - view_r.h / 2 > 0 ? s.y + y - view_r.h / 2 : 0);
-        seek.item = 0;
-        return;
+    const int part = w ? part_of(w) : OVER;
+    if ((!seek.added && (part == LATER ? !UI_L.later : part == OVER && !UI_L.over)) || --seek.frames <= 0) { seek.item = 0; return; }
+    if (w) {
+        int before = 0;
+        for (int i = 0; i < v->list->n; i++) {
+            const ui_work *x = &v->list->works[i];
+            before += part_of(x) == part && (part == YOURS ? by_asked(&x, &w) < 0 : x < w);
+        }
+        if (part < PARTS && UI_L.shown[part] <= before) UI_L.shown[part] = before + 1;
     }
-    if (w && part_of(w) == NEXT) {   /* not in view, so not built: towards it, by its place */
-        const cui_scroll_info s = cui_scroll_get(ui, "ld-scroll");
-        const cui_rect box = cui_get_rect(ui, cui_make_id(ui, "ld-rows"));
-        int at = 0;
-        for (int i = 0; i < v->list->n && v->list->works[i].id != w->id; i++) at += part_of(&v->list->works[i]) == NEXT || part_of(&v->list->works[i]) == DOING;
-        if (box.h > 0) cui_scroll_to(ui, "ld-scroll", s.y + box.y - view_r.y + (float)at * ROW1 - view_r.h / 2 > 0 ? s.y + box.y - view_r.y + (float)at * ROW1 - view_r.h / 2 : 0);
+    seek.y = cui_scroll_get(ui, "ld-scroll").y;
+    if (seek.found) {
+        cui_scroll_to(ui, "ld-scroll", seek.to > 0 ? seek.to : 0);
+        seek.found = false;
     }
-    if (--seek.frames <= 0) seek.item = 0;
-    else cui_request_wakeup(ui, 0.05f);
+    cui_request_wakeup(ui, 0.05f);
 }
 
 static float test_y = -1;    /* self test: the scroll moved there */
@@ -788,6 +808,7 @@ cui_rect ui_lead_test_row(int64_t item) {   /* where its row was last frame; h 0
     for (int i = 0; i < nrows_was; i++) if (rows_was[i].item == item) return rows_was[i].r;
     return (cui_rect){ 0 };
 }
+bool ui_lead_test_in_view(int64_t item) { const cui_rect r = ui_lead_test_row(item); return r.h > 0 && r.y >= view_r.y - 1 && r.y + r.h <= view_r.y + view_r.h + 1; }
 void ui_lead_test_list(const char *find, int later_open, int over_open, float y) {   /* -1: as it is */
     if (find) { yb_snprintf(UI_L.find, sizeof UI_L.find, "%s", find); UI_L.typed = 0; }
     if (later_open >= 0) UI_L.later = later_open;
