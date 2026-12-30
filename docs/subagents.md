@@ -59,6 +59,7 @@ ycode 自己的“去看一看”的子 agent，怎么派、怎么收在 `docs/a
 - **调用先等一小会儿**：跑一次的等 5 秒，看的等第一次看完（最多 20 秒），`YCODE_TASK_HOLD_SECS` 改（测试用）。这段时间里结束了，答复里说，不再发消息；调用断了没人等，改发消息。
 - **要不要问**：完全访问（`yc_mode_full`）和 pi 直接跑；只读、计划拒绝；别的看这个项目同意过这条命令没有（`command_consents` 的 `YC_CONSENT_TASK`），没有就在会话里放一条审批（`ycode: start_task`，记号 `task:<编号>`），三个答案：允许一次、这条命令总是允许、拒绝。这一轮先结束了，问的作废。各家 CLI 自己对这两个工具的审批由 `yahost.c` 直接放过，免得问两次。
 - **输出**：直接写进 `<数据目录>/tasks/<编号>.log`，隔一会儿看的写 `.look`，看完改名成 `.log`。在 IO 车道上读末尾，去掉颜色和光标控制、进度条只留最后一次画的，给 agent 4 KB。
+- **告诉它**：`tasks.c` 的 `tell_it`。这一轮在跑就用 `yc_report_into` 插进去（`IT_STEER`，`resolved` 是 `YC_STEER_REPORT`，窗口靠它知道不是谁说的话）；ACP 的不插（`yc_takes_reports`），Codex 拒绝了（这一轮刚结束）由 `yc_ev_steer_failed` 退回队列，仍算报告。不行才走报告队列（`YC_CARD_ENDED` 的卡片带 `task`，`yc_queue_untask` 按它撤回）。
 - **叫醒**：走报告队列（`yc_queue_report`，卡片种类 `ended`），所以上一轮刚结束 20 秒内的会等一下，几条合成一条。消息里的输出包在代码围栏里：卡片按 Markdown 画，不然 `#`、`*` 会被当成标题和列表。
 - **窗口里**：`EV_SUMMARY` 的后台任务里，id 是 `yc:<编号>`，种类是 `shell` 或 `look`；`RK_BGCMD`、`RK_BGOUT`、`CMD_BG_STOP` 认得这种 id。那次调用的一行、审批卡片、结束的卡片，字在 `client/ownsay.c`、`ownask.c`、`ui/views/msgcard.c`，手机用同一份。
 - **清单**：会话还有任务没结束就不算交活（`lead/push.c` 的 `behind`，没有 15 分钟上限）；报告里“真的跑过什么”算上任务（`lead/ran.c`，按任务开始时和最后一次改文件比先后）。

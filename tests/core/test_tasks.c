@@ -203,6 +203,72 @@ static void where(yc_thread *t, const char *root) {
     yc_tasks_thread_gone(t->id);
 }
 
+static bool takes;                   /* its agent takes what comes in the middle of a turn */
+static char *into;
+static bool keep_steer(ya_conv *t, const char *text, const ya_files *files) { (void)t; (void)files; if (takes) yb_replace(&into, text); return takes; }
+static const yc_item *newest(const yc_thread *t, int kind) { for (int i = t->nitems - 1; i >= 0; i--) if (t->items[i].kind == kind) return &t->items[i]; return NULL; }
+static bool over_soon(int64_t id, yc_thread *t) {
+    const yc_task *k = yc_task_of(t, id);
+    for (const double end = yb_now() + 5; k && k->state != YC_TASK_OVER && yb_now() < end; turn(0.02)) {}
+    return k && k->state == YC_TASK_OVER;
+}
+
+/* it ends while a turn of its conversation runs: told in that turn, and no turn more for it; to an agent that does not take that, after the turn, unless it asks before */
+static void at_work(yc_thread *t) {
+    #define SLOW "{\"command\":\"echo made; sleep 0.8; echo it\",\"title\":\"slow\"}"
+    static int here;
+    uv_os_setenv("YCODE_TASK_HOLD_SECS", "0.2");
+    quiet.steer = keep_steer;
+    t->drv = (void *)&here;
+    takes = true;
+    t->status = TH_RUNNING;
+    call(t, "start_task", SLOW);
+    CHECK(answered(t, 3) && !error && says("also in the middle of your turn"));
+    CHECK(over_soon(held.task, t) && into && strstr(into, "(\"slow\") ended well: exit 0") && strstr(into, "made\nit\n") && !strstr(into, "your last turn"));
+    const yc_item *s = newest(t, IT_STEER);
+    CHECK(s && s->resolved == YC_STEER_REPORT && s->input && strstr(s->input, "\"kind\":\"ended\"") && yc_item_carded(s) && !t->nqueue && !yc_tasks_on(t));
+    char *ran = yc_work_ran(t->items, t->nitems);
+    CHECK(strstr(ran, "  ok: echo made; sleep 0.8; echo it\n"));   /* (what it ran, for who judges its work) */
+    free(ran);
+    yc_ev_turn_ended(t, "end_turn", NULL);
+    t->ended_at = 0;
+    turn(0.3);
+    CHECK(!given && t->status == TH_IDLE);
+    /* refused after all, its turn being over: it waits as a report does */
+    t->status = TH_RUNNING;
+    yc_ev_steer_failed(t, into);
+    CHECK(t->nqueue == 1 && t->queue[0].reports == 1 && t->queue[0].cards && strstr(t->queue[0].cards, "\"task\":") && newest(t, IT_STEER)->status == TS_SKIPPED);
+    yc_queue_untask(t, held.task);
+    CHECK(!t->nqueue);
+    yb_replace(&into, NULL);
+    /* it does not take it, or is being stopped: after the turn, said that it is of then */
+    for (int i = 0; i < 2; i++) {
+        takes = i == 1;
+        t->cancel_at = i == 1 ? yb_now() : 0;
+        t->status = TH_RUNNING;
+        call(t, "start_task", SLOW);
+        CHECK(answered(t, 3) && over_soon(held.task, t) && !into && t->nqueue == 1 && t->queue[0].reports == 1 && strstr(t->queue[0].text, "It ended while you were at work on your last turn."));
+        if (!i) {   /* it asks meanwhile: told then, and not once more */
+            char args[80];
+            snprintf(args, sizeof args, "{\"task\":%lld}", (long long)held.task);
+            CHECK(call(t, "check_task", args) && !error && says("made\nit\n") && !t->nqueue);
+        }
+        t->cancel_at = 0;
+        yc_ev_turn_ended(t, "end_turn", NULL);
+        t->ended_at = 0;
+        if (i) CHECK(told(t, "ended well: exit 0", 3));
+        else { turn(0.3); CHECK(!given); }
+    }
+    /* over ACP a message put in ends the command that runs: never for a report */
+    CHECK(YA_DRIVER_ACP.steer && yc_takes_reports(t));
+    t->driver = &YA_DRIVER_ACP;
+    CHECK(!yc_takes_reports(t));
+    t->driver = &quiet;
+    t->drv = NULL;
+    quiet.steer = NULL;
+    #undef SLOW
+}
+
 static void looks(yc_thread *t, const char *root) {
     char path[1200], args[1600];
     snprintf(path, sizeof path, "%s/over", root);
@@ -290,6 +356,8 @@ void test_tasks(const char *dir, int *checks, int *failed) {
     once(t, root);
     yc_tasks_thread_gone(t->id);   /* (those of the last check) */
     where(t, root);
+    at_work(t);
+    yc_tasks_thread_gone(t->id);
     looks(t, root);
     again(t);
     yc_queues_close();

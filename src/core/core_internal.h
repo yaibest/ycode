@@ -1123,6 +1123,7 @@ typedef struct {
     int end;            /* a report's: YC_END_*, -1 none (a task) */
     bool waiting;       /* a report's: it waits for the person (a permission) */
     int files;          /* files it edited this turn, -1 not said */
+    int64_t task;       /* a background task's end: which one, 0 none (yc_queue_untask) */
     int64_t work;       /* plan 30: the item of the list of work it is about, 0 none; name: its title, said where the thread is gone */
     const char *name;
     const char *command;   /* a background task's end (YC_CARD_ENDED): what it ran, ... */
@@ -1150,6 +1151,10 @@ typedef struct {
 void yc_queue_unreport(yc_thread *t, int64_t work);   /* plan 30: an item's account that waits in its queue is taken out: it was judged without it */
 #define YC_REPORT_THROTTLE 20               /* J58: reports that come this long (s) after the thread's turn ended wait till then */
 #define YC_FACTS_WAIT 5                     /* J58: a report waits this long (s) for its git facts: then sent without them */
+void yc_queue_untask(yc_thread *t, int64_t task);   /* a background task's end that waits in its queue is taken out: its agent asked meanwhile, and was told */
+bool yc_takes_reports(const yc_thread *t);          /* its agent takes a message while its turn runs, at its next step: what it is at goes on */
+bool yc_report_into(yc_thread *t, const char *text, const yc_card *card);   /* a report into the turn that runs, at its agent's next step, as an IT_STEER (resolved YC_STEER_REPORT); false: none runs, it is being stopped, or its agent does not take it now */
+#define YC_STEER_REPORT 1
 void yc_queue_ask(yc_thread *t, const char *text, const yc_card *card);   /* J57: as yc_queue_report, waking it at once */
 void yc_queue_report_json(yc_thread *t, const char *text, const char *card);   /* J58: a card made before (its JSON) */
 void yc_queue_now(yc_thread *t, const char *text, const yc_card *card);   /* J58: not held after its turn (the person's doing) */

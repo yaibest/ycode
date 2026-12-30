@@ -1894,7 +1894,7 @@ out=$(env YCODE_WINDOW=1100x600 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCO
 touch "$WORK/data/over"
 out2=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_REPORT_THROTTLE_SECS=0 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TASKS=2 "$BIN" 2>&1)
-if grep -q "selftest: tasks asked=1 fits=1 always=1 row=1 running=1 detail=1 woken=1 card=1 unasked=1 ran=1 stopped=1 looks=1" <<<"$out" && grep -q "selftest: tasksagain true=1 left=0" <<<"$out2" \
+if grep -q "selftest: tasks asked=1 fits=1 always=1 row=1 running=1 detail=1 woken=1 card=1 unasked=1 ran=1 stopped=1 inside=1 looks=1" <<<"$out" && grep -q "selftest: tasksagain true=1 left=0" <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    background tasks an agent starts: asked, going on, waking it, over a restart"
 else echo "FAIL  background tasks an agent starts"; grep "selftest: tasks\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out$out2" | head -8; keep_out $LINENO; fail=1; fi

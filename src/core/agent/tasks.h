@@ -47,6 +47,8 @@ typedef struct yc_task {
     double at, next;                 /* yb_now(): this run began; the next look */
     double heard;                    /* a call waits for it: asked about then last; 0: none */
     bool told;                       /* its agent knows how it ended, or need not */
+    bool at_once;                    /* its agent can be told in the middle of a turn */
+    bool during;                     /* it ended while a turn ran that could not be told: that turn may have used it already */
     int ask;                         /* the request to the person */
     struct yc_task *link;
 } yc_task;
@@ -55,7 +57,7 @@ typedef struct yc_task {
 yc_task *yc_task_start(yc_thread *t, const char *title, const char *cmd, int every, int minutes, char **no);   /* NULL: refused, *no why (malloc'd). It may be over at once: refused by its mode */
 yc_task *yc_task_of(const yc_thread *t, int64_t id);    /* NULL: none of its */
 int yc_tasks_each(const yc_thread *t, yc_task **out, int max);   /* its, the newest first, those over too */
-void yc_task_heard(yc_task *k, bool waits);             /* its call still waits (each tick), or has been answered: from now on a message tells */
+void yc_task_heard(yc_task *k, bool waits);             /* its call still waits (each tick), or has been answered: from now on a message tells; over, the one that waits is taken back */
 void yc_task_stop(yc_task *k, bool by_agent);           /* by its agent: which is not told again */
 bool yc_tasks_on(const yc_thread *t);                   /* one of its is not over */
 int yc_tasks_going(void);                               /* everyone's that are not over (the core stays for them) */

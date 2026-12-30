@@ -20,7 +20,7 @@ static int past(const ui_thread *t, int head, int *last, bool *says) {
         if (!w.woke) break;
         int next = end + 1;
         bool spoken = false;   /* somebody wrote into it: it is a talk */
-        for (; next < t->nitems && t->items[next].kind != IT_USER; next++) spoken |= t->items[next].kind == IT_STEER;
+        for (; next < t->nitems && t->items[next].kind != IT_USER; next++) spoken |= t->items[next].kind == IT_STEER && !t->items[next].resolved;   /* (else a report of ycode's own) */
         if (spoken) break;
         *last = end;
         *says = w.says;

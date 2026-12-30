@@ -698,9 +698,14 @@ def turn(text):
     if "steady" in text:   # a turn that takes a while; what is written meanwhile is read by it (as 2.1.319 does)
         def run():
             bash = "toolu_s_" + uuid.uuid4().hex[:6]
+            task = text.split("beside it: ", 1)[1] if "beside it: " in text else ""   # a background task (start_task) that ends while the turn goes on
+            if task:
+                tu = "toolu_t_" + uuid.uuid4().hex[:6]
+                assistant([{"type": "tool_use", "id": tu, "name": "mcp__ycode__start_task", "input": {"command": task, "title": "beside it"}}])
+                tool_result(tu, ycode_call("start_task", {"command": task, "title": "beside it"}, timeout=60, use=tu))
             assistant([{"type": "tool_use", "id": bash, "name": "Bash", "input": {"command": "sleep 2"}}])
             INTERRUPT.clear()
-            if INTERRUPT.wait(2.5):   # stopped in its tool: is_error, and only the CLI's diagnostic as the reason (captured 2.1.319)
+            if INTERRUPT.wait(5 if task else 2.5):   # stopped in its tool: is_error, and only the CLI's diagnostic as the reason (captured 2.1.319)
                 tool_result(bash, "[Request interrupted by user for tool use]")
                 send({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": SESSION,
                       "errors": ["[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"], "total_cost_usd": 0.0})

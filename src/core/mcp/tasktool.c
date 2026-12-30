@@ -11,7 +11,7 @@
 
 static const char TOOLS[] =
     ",{\"name\":\"start_task\",\"description\":\"Run a command in the background, kept by ycode: a test suite, a build, a wait for CI or a deploy. It goes on when your turn ends, and when it is over you are "
-    "told in a message that wakes you, with how it ended and the end of its output: so end your turn, and never sleep, poll or keep a turn open for it. Use it in place of your own background shell, which "
+    "told, by a message that wakes you if you are not at work, with how it ended and the end of its output: so end your turn, and never sleep, poll or keep a turn open for it. Use it in place of your own background shell, which "
     "ends with your process and cannot wake you later. With every_seconds it is a look that is taken again and again until the command exits with 0. The answer comes after a few seconds: with the "
     "result if there is one already, else with what a first look said. For what takes under a minute or so, and for a server that is to stay up, use your own shell.\","
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{"

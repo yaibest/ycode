@@ -273,9 +273,14 @@ static void tell_it(yc_task *k) {
     if (!t || quits) return;
     size_t at, len;
     char *log = file_of(k->id, false), *text = yc_task_ended(k, log, true, &at, &len);
+    /* a turn runs: into it, as Claude Code does with its own. A message after the turn is a turn more, for what its agent long knows from what the task made */
     const int end = k->how == YC_BG_END_DONE ? YC_END_DONE : k->how == YC_BG_END_STOPPED || k->how == YC_BG_END_LEFT ? YC_END_STOPPED : YC_END_ERROR;
-    yc_queue_report(t, text, &(yc_card){ .kind = YC_CARD_ENDED, .end = end, .late = k->how == YC_BG_END_TIMEOUT, .files = -1, .name = k->title, .command = k->cmd, .since = k->since,
-                                         .secs = k->how == YC_BG_END_LEFT ? 0 : (int)((k->ended - k->began + 500) / 1000), .body_at = at, .body_len = len });
+    const yc_card card = { .kind = YC_CARD_ENDED, .end = end, .late = k->how == YC_BG_END_TIMEOUT, .files = -1, .task = k->id, .name = k->title, .command = k->cmd, .since = k->since,
+                           .secs = k->how == YC_BG_END_LEFT ? 0 : (int)((k->ended - k->began + 500) / 1000), .body_at = at, .body_len = len };
+    if (!yc_report_into(t, text, &card)) {
+        if ((k->during = t->status == TH_RUNNING || t->status == TH_STARTING)) { free(text); text = yc_task_ended(k, log, true, &at, &len); }   /* (its last words only: the card's place stays) */
+        yc_queue_report(t, text, &card);
+    }
     free(log);
     free(text);
 }
@@ -355,6 +360,7 @@ yc_task *yc_task_start(yc_thread *t, const char *title, const char *cmd, int eve
     k->cmd = yb_strdup(cmd);
     const yc_tree *at = yc_tree_get(t->at_tree);   /* the worktree its agent is in now, else its own folder */
     k->dir = yb_strdup(at ? at->path : yc_thread_cwd(t));
+    k->at_once = yc_takes_reports(t);
     k->every = every > 0 ? (int)nearest(every, YC_TASK_EVERY_MIN, YC_TASK_EVERY_MAX) : 0;
     const int mins = minutes > 0 ? (int)nearest(minutes, 1, YC_TASK_MINUTES_MAX) : YC_TASK_MINUTES;
     k->until = mins;
@@ -384,7 +390,10 @@ int yc_tasks_each(const yc_thread *t, yc_task **out, int max) {
 
 void yc_task_heard(yc_task *k, bool waits) {
     k->heard = waits ? yb_now() : 0;
-    if (!waits && k->state == YC_TASK_OVER) k->told = true;
+    if (waits || k->state != YC_TASK_OVER) return;
+    yc_thread *t = k->told ? yc_thread_get(k->thread) : NULL;
+    if (t) yc_queue_untask(t, k->id);   /* (it ended before this call, and its message waits for the turn's end) */
+    k->told = true;
 }
 
 static void withdraw(yc_task *k) {   /* the person need not say any more */

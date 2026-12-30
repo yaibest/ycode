@@ -1566,7 +1566,8 @@ static void steer_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {
     const kit_palette *p = kit_pal();
     const bool card = ui_msgcard_is(it);
     cui_column(ui, .width = CUI_FILL, .align = card ? CUI_ALIGN_START : CUI_ALIGN_END, .gap = 3) {
-        kit_text(ui, it->status == CUI_TASK_SKIPPED ? TR(chat_steer_queued) : TR(chat_steered), .small = true, .tone = KIT_TONE_DIM);
+        const bool news = card && it->resolved;   /* (a report of ycode's own, a background task's end: nobody put it in, and its card says what it is) */
+        if (!news || it->status == CUI_TASK_SKIPPED) kit_text(ui, it->status == CUI_TASK_SKIPPED ? TR(chat_steer_queued) : TR(chat_steered), .small = true, .tone = KIT_TONE_DIM);
         if (card) ui_msgcard_item(ui, t, it);
         else cui_box(ui, .bg = kit_c(p->group_bg), .radius = 8, .pad_x = 12, .pad_y = 8, .max_width = UI_CONTENT_WIDTH * 0.8f) {
             kit_text(ui, it->text.p ? it->text.p : "", .tone = KIT_TONE_MUTED);

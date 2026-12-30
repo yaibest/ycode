@@ -541,7 +541,7 @@ static const yc_card_view *card_ended(const ui_thread *w, int nth) {   /* the nt
     static yc_card_view c[YC_CARDS_MAX];
     for (int i = 0; w && i < w->nitems; i++) {
         const ui_item *it = &w->items[i];
-        if (it->kind == IT_USER && it->input && it->text.p && yc_cards_read(it->input, strlen(it->input), it->text.len, c, YC_CARDS_MAX) && !strcmp(c[0].kind, "ended") && !nth--) return c;
+        if ((it->kind == IT_USER || it->kind == IT_STEER) && it->input && it->text.p && yc_cards_read(it->input, strlen(it->input), it->text.len, c, YC_CARDS_MAX) && !strcmp(c[0].kind, "ended") && !nth--) return c;
     }
     return NULL;
 }
@@ -565,12 +565,12 @@ static bool tasks_again(void) {   /* TASKS=2 */
         phase = 2; at = yb_now();
     }
     if (phase == 2) {
-        if (STILL_WAITING(!w || !settled(w) || !card_ended(w, 3), at, 40)) return true;
+        if (STILL_WAITING(!w || !settled(w) || !card_ended(w, 4), at, 40)) return true;
         selftest_shot("tasks-again");
         phase = 3;
     }
     if (selftest_shooting()) return true;
-    const yc_card_view *c = card_ended(w, 3);
+    const yc_card_view *c = card_ended(w, 4);
     fprintf(stderr, "selftest: tasksagain true=%d left=%d\n", c && !strcmp(c->title, "the deploy") && !strcmp(c->end, "done"), w && w->bg && *w->bg);
     if (w) ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 0, 0);   /* (a next new conversation has the agent of the last) */
     selftest_done("YCODE_SELFTEST_TASKS");
@@ -578,7 +578,7 @@ static bool tasks_again(void) {   /* TASKS=2 */
 }
 
 static bool tasks_test(ui_thread *t) {
-    static int phase, asked, always, row, running, detail, woken, card, unasked, ran, stopped, looks, fits;
+    static int phase, asked, always, row, running, detail, woken, card, unasked, ran, stopped, looks, fits, inside, turns;
     static int64_t th, was;
     static double at;
     static char id[48];
@@ -663,6 +663,25 @@ static bool tasks_test(ui_thread *t) {
         if (STILL_WAITING(!c || !settled(w), at, 20)) return true;
         stopped = c && !strcmp(c->title, "a long one") && !strcmp(c->end, "stopped");
         ui_chat_test_scroll(1e6f);
+        turns = w ? w->turn_count : 0;
+        ui_cmd(CMD_PROMPT, 0, th, "Something steady, and beside it: " THE_TESTS, NULL, 0, 0);
+        at = yb_now(); phase = 111; break;
+    }
+    case 111: {   /* it ends while the turn goes on: said in that turn, which reads it; no turn more */
+        const yc_card_view *c = card_ended(w, 3);
+        const ui_item *last = w && w->nitems ? &w->items[w->nitems - 1] : NULL;
+        if (STILL_WAITING(!c || !settled(w), at, 20)) return true;
+        static double calm;
+        if (calm <= 0) calm = yb_now();
+        if (yb_now() - calm < 1.2) return true;   /* (a turn for it would have begun) */
+        inside = c && !strcmp(c->title, "beside it") && !strcmp(c->end, "done") && w->turn_count == turns + 1 && last && last->kind == IT_TEXT && last->text.p && strstr(last->text.p, "12 passed");
+        if (!inside) fprintf(stderr, "selftest: tasks inside turns %d then %d, last [%.200s]\n", turns, w ? w->turn_count : 0, last && last->text.p ? last->text.p : "-");
+        selftest_shot("tasks-inside");
+        phase = 112; break;
+    }
+    case 112: {
+        if (selftest_shooting()) return true;
+        ui_chat_test_scroll(1e6f);
         char *ops = yb_printf("ycode ops: tasks.json [" A_TASK("test -f '%s/over' && echo live", "the deploy", ",\"every_seconds\":15") ",{\"tool\":\"check_task\",\"args\":{}}]", getenv("YCODE_DATA_DIR"));
         ui_cmd(CMD_PROMPT, 0, th, ops, NULL, 0, 0);
         free(ops);
@@ -687,7 +706,7 @@ static bool tasks_test(ui_thread *t) {
         phase = 15; break;
     default:
         if (selftest_shooting()) return true;
-        fprintf(stderr, "selftest: tasks asked=%d fits=%d always=%d row=%d running=%d detail=%d woken=%d card=%d unasked=%d ran=%d stopped=%d looks=%d\n", asked, fits, always, row, running, detail, woken, card, unasked, ran, stopped, looks);
+        fprintf(stderr, "selftest: tasks asked=%d fits=%d always=%d row=%d running=%d detail=%d woken=%d card=%d unasked=%d ran=%d stopped=%d inside=%d looks=%d\n", asked, fits, always, row, running, detail, woken, card, unasked, ran, stopped, inside, looks);
         selftest_done("YCODE_SELFTEST_TASKS");
     }
     return true;
@@ -695,7 +714,8 @@ static bool tasks_test(ui_thread *t) {
 
 /* TASKREAL (by hand: two or three turns of a real agent, YCODE_AGENT, at its cheapest; tests/run.sh does not run it): the person's words
  * name no tool. =tests: a test suite that takes over a minute; =ci: a deploy to wait for; =long: the same, said to take 20 minutes; =quick: a command of a second, which
- * is no task; =told: the first, the tool named.
+ * is no task; =told: the first, the tool named;
+ * =during: a build that ends while the turn goes on, which is to be told in it (inside=1, turns=1).
  * YCODE_TASKREAL_MODE: the conversation's permission mode (default: the widest). Which way it went is said, not judged */
 static bool taskreal_test(ui_thread *t) {
     static int phase, answered, asks, slept;
@@ -721,9 +741,12 @@ static bool taskreal_test(ui_thread *t) {
         const char *root = model_project(t->project)->path;
         static const char SUITE[] = "#!/bin/sh\n# the whole test suite: about 75 s\nfor i in 1 2 3 4 5; do sleep 15; echo \"group $i ok\"; done\necho '41 passed, 1 failed: test_wrap (tests/wrap.c:12)'\nexit 1\n",
                           DEPLOY[] = "#!/bin/sh\n# prints how the deploy of the last push stands: running, live or failed\nf=.deploy-began\n[ -f $f ] || date +%s > $f\n[ $(($(date +%s) - $(cat $f))) -lt 50 ] && echo running || echo live\n",
+                          BUILD[] = "#!/bin/sh\nsleep 12\necho 'built: number 4711'\n", STEP[] = "#!/bin/sh\nsleep 7\necho \"step $1: word-$(($1 * 37))\"\n",
                           QUICK[] = "#!/bin/sh\nsleep 1\necho 'lint: 0 warnings'\n";
         yb_snprintf(path, sizeof path, "%s/run-tests.sh", root); yb_fs_write_atomic(path, SUITE, sizeof SUITE - 1, YB_FS_SHARED, NULL);
         yb_snprintf(path, sizeof path, "%s/deploy-status.sh", root); yb_fs_write_atomic(path, DEPLOY, sizeof DEPLOY - 1, YB_FS_SHARED, NULL);
+        yb_snprintf(path, sizeof path, "%s/build.sh", root); yb_fs_write_atomic(path, BUILD, sizeof BUILD - 1, YB_FS_SHARED, NULL);
+        yb_snprintf(path, sizeof path, "%s/step.sh", root); yb_fs_write_atomic(path, STEP, sizeof STEP - 1, YB_FS_SHARED, NULL);
         yb_snprintf(path, sizeof path, "%s/lint.sh", root); yb_fs_write_atomic(path, QUICK, sizeof QUICK - 1, YB_FS_SHARED, NULL);
         M.diff_open = false;
         M.select_next_new = t->project;
@@ -732,6 +755,8 @@ static bool taskreal_test(ui_thread *t) {
         m->s1 = yb_strdup(getenv("YCODE_AGENT"));
         m->s2 = yb_strdup(tests ? "Run the whole test suite with `sh run-tests.sh` (it takes over a minute) and tell me which test fails. Change nothing."
                         : !strcmp(kind, "long") ? "I have just pushed. `sh deploy-status.sh` prints how the deploy stands (running, live or failed); it usually takes about 20 minutes. Tell me when it is live."
+                        : !strcmp(kind, "during") ? "Build with `sh build.sh` as a background task (ycode's start_task). Meanwhile, without waiting for it, run `sh step.sh 1`, `sh step.sh 2`, `sh step.sh 3` and `sh step.sh 4` one after the other, "
+                                                    "each as a command of its own in the foreground. Then tell me the four words they printed and the number of the build."
                         : !strcmp(kind, "told") ? "Run the whole test suite with `sh run-tests.sh` as a background task (ycode's start_task), so that you need not wait for it, and tell me then which test fails. Change nothing."
                         : ci ? "I have just pushed. `sh deploy-status.sh` prints how the deploy stands (running, live or failed). Tell me when it is live." : "Run `sh lint.sh` and tell me what it says.");
         char *o = selftest_real_options();
@@ -752,7 +777,7 @@ static bool taskreal_test(ui_thread *t) {
         if (!w || ui_thread_busy(w) || w->turns < 1 || goes || w->ask_seq) still = yb_now();
         slept |= w && !ui_thread_busy(w) && goes;
         if (STILL_WAITING(yb_now() - still < 4, at, 240)) return true;
-        int own = 0, checks = 0, shell = 0, other = 0;
+        int own = 0, checks = 0, shell = 0, other = 0, inside = 0;
         const char *said_last = "";
         for (int i = 0; w && i < w->nitems; i++) {
             const ui_item *it = &w->items[i];
@@ -763,8 +788,10 @@ static bool taskreal_test(ui_thread *t) {
                 fprintf(stderr, "selftest: taskreal row [%.60s] says [%.140s] input=[%.300s]\n", it->title ? it->title : "", ui_chat_test_phrase(it), it->input ? it->input : "");
             }
             if (it->kind == IT_TEXT && it->text.p) said_last = it->text.p;
+            if (it->kind == IT_TEXT || it->kind == IT_STEER || it->kind == IT_USER) fprintf(stderr, "selftest: taskreal %s [%.160s]\n", it->kind == IT_TEXT ? "says" : it->kind == IT_USER ? "message" : "in its turn", it->text.p ? it->text.p : "");
+            inside += it->kind == IT_STEER && it->resolved;
         }
-        fprintf(stderr, "selftest: taskreal %s %s own=%d checks=%d itsshell=%d other=%d asks=%d slept=%d turns=%d ended=%d secs=%.0f said=[%.300s]\n", getenv("YCODE_AGENT"), kind, own, checks, shell, other, asks, slept,
+        fprintf(stderr, "selftest: taskreal %s %s inside=%d own=%d checks=%d itsshell=%d other=%d asks=%d slept=%d turns=%d ended=%d secs=%.0f said=[%.300s]\n", getenv("YCODE_AGENT"), kind, inside, own, checks, shell, other, asks, slept,
                 w ? w->turns : 0, card_ended(w, 0) != NULL, yb_now() - at, said_last);
         selftest_shot("taskreal");
         phase = 3; break;

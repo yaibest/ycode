@@ -47,7 +47,7 @@ static void add(rans *r, const char *what, bool failed) {
 }
 
 static yyjson_doc *cards_of(const yc_item *it) {   /* NULL: no task's end is in it */
-    return it->kind == IT_USER && it->input && strstr(it->input, "\"kind\":\"" YC_CARD_ENDED "\"") ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
+    return (it->kind == IT_USER || (it->kind == IT_STEER && it->status != TS_SKIPPED)) && it->input && strstr(it->input, "\"kind\":\"" YC_CARD_ENDED "\"") ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
 }
 
 static bool only_ends(const yc_item *it) {   /* a message that tells of its tasks and of nothing else: the same work goes on */

@@ -94,7 +94,8 @@ char *yc_task_began(const yc_task *k, const char *log, int64_t now) {
         yb_buf_puts(&b, "\nIf that is not what \"not yet\" looks like, stop it (check_task) and start it again with a better command.");
     } else if (k->every) put(&b, yb_printf(" Its first look is not back yet. It is looked at every %d s until the command exits with 0, for %s at most.", k->every, left));
     else put(&b, yb_printf(" It is ended after %s at the latest. All it prints goes to %s", left, log));
-    yb_buf_puts(&b, "\nYou are told in a message when it is over. Go on with what does not depend on it; when there is nothing else, end your turn and say what you wait for. Do not wait for it, sleep or keep asking.");
+    yb_buf_puts(&b, k->at_once ? "\nYou are told as soon as it is over, also in the middle of your turn: do not look at what it prints or makes to find out." : "\nYou are told in a message when it is over.");
+    yb_buf_puts(&b, " Go on with what does not depend on it; when there is nothing else, end your turn and say what you wait for. Do not wait for it, sleep or keep asking.");
     return yb_buf_take(&b);
 }
 
@@ -128,6 +129,7 @@ char *yc_task_ended(const yc_task *k, const char *log, bool message, size_t *at,
     if (!k->every && k->size > (int64_t)YC_TASK_TAIL) put(&b, yb_printf("\nAll it printed: %s", log));
     yb_buf_puts(&b, "\n");
     output_of(&b, k, part(k), at, len);
+    if (message && k->during) yb_buf_puts(&b, "\nIt ended while you were at work on your last turn. If you used what it gave there already, nothing is left to do about it: say so in a few words at most.");
     /* the first look said that it is over: right, or a command that ends with an echo (haiku and luna, 3 of 4 looks at CI; both then said that CI had no result yet, and nobody looked any more) */
     if (!message && k->every && k->how == YC_BG_END_DONE && k->looks <= 1)
         yb_buf_puts(&b, "\nIt exited with 0 at the first look, so it is not looked at any more. If what it printed is not the result you wait for, the command is wrong: start it again with one that exits with 1 until that is there.");

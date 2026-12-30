@@ -550,7 +550,8 @@ static char *card_rebase(const char *json, size_t base, size_t len) {
     return r ? r : yb_strdup(json);
 }
 
-void yc_queue_unreport(yc_thread *t, int64_t work) {
+/* the cards of that kind whose key is id, and their words, out of what waits */
+static void take_out(yc_thread *t, const char *of_kind, const char *key, int64_t id) {
     bool any = false;
     for (int i = 0; i < t->nqueue; i++) {
         if (t->queue[i].reports <= 0 || !t->queue[i].cards) continue;
@@ -562,7 +563,7 @@ void yc_queue_unreport(yc_thread *t, int64_t work) {
             c = yyjson_mut_arr_get(arr, k);
             const char *kind = yyjson_mut_get_str(yyjson_mut_obj_get(c, "kind"));
             size_t at = (size_t)yyjson_mut_get_uint(yyjson_mut_obj_get(c, "from_at")), len = (size_t)yyjson_mut_get_uint(yyjson_mut_obj_get(c, "from_len")), all = strlen(t->queue[i].text);
-            if (!kind || strcmp(kind, YC_CARD_REPORT) || yyjson_mut_get_sint(yyjson_mut_obj_get(c, "work")) != work || !len || at > all || len > all - at) { k++; continue; }
+            if (!kind || strcmp(kind, of_kind) || yyjson_mut_get_sint(yyjson_mut_obj_get(c, key)) != id || !len || at > all || len > all - at) { k++; continue; }
             const size_t gap = at + len < all ? 2 : 0, before = !gap && at >= 2 ? 2 : 0;   /* the empty line between two goes with it: after it, or before the last one */
             memmove(t->queue[i].text + at - before, t->queue[i].text + at + len + gap, all - at - len - gap + 1);
             yyjson_mut_arr_remove(arr, k);
@@ -583,6 +584,8 @@ void yc_queue_unreport(yc_thread *t, int64_t work) {
     }
     if (any) queue_emit(t);
 }
+void yc_queue_unreport(yc_thread *t, int64_t work) { take_out(t, YC_CARD_REPORT, "work", work); }
+void yc_queue_untask(yc_thread *t, int64_t task) { take_out(t, YC_CARD_ENDED, "task", task); }
 
 void yc_chain_stats(unsigned *throttled, unsigned *asks, unsigned *answered, unsigned *cap_waits) {
     *throttled = chain_n.throttled; *asks = chain_n.asks; *answered = chain_n.answered; *cap_waits = chain_n.cap_waits;
@@ -710,6 +713,7 @@ char *yc_card_json(const yc_card *c, size_t base) {
     }
     else if (c->name) yyjson_mut_obj_add_strcpy(d, o, "title", c->name);
     if (c->work) yyjson_mut_obj_add_sint(d, o, "work", c->work);
+    if (c->task) yyjson_mut_obj_add_sint(d, o, "task", c->task);
     if (c->command) {
         const size_t n = strlen(c->command);
         yyjson_mut_obj_add_strncpy(d, o, "cmd", c->command, yb_utf8_cut(c->command, n, 240));
@@ -841,6 +845,7 @@ static yc_item *steer_row(yc_thread *t, const char *text, const char *files_json
     yb_buf_puts(&s->text, text);
     if (files_json && strcmp(files_json, "[]")) s->input = yb_strdup(files_json);
     else if (msg_cards) s->input = yb_strdup(msg_cards);
+    if (msg_report) s->resolved = YC_STEER_REPORT;   /* (nobody spoke: the window tells the two apart by it, the row unread) */
     if (msg_from != YC_FROM_OWNER || s->seq == t->steer_seq) { t->steer_seq = s->seq; t->steer_from = msg_from; }   /* (a number comes again after a rollback) */
     yc_item_emit(t, s);
     yc_item_save(t, s);
@@ -867,10 +872,31 @@ static bool steer(yc_thread *t, const char *text, const char *files_json) {
     return true;
 }
 
+/* (omp, the only one over ACP that takes one, ends the command that runs for it: right for the person's word, not for news. Seen 12-30, 19.4.8) */
+bool yc_takes_reports(const yc_thread *t) { return t->driver && t->driver->steer && t->driver != &YA_DRIVER_ACP; }
+
+bool yc_report_into(yc_thread *t, const char *text, const yc_card *card) {
+    if (!turn_runs(t) || t->cancel_at || !yc_takes_reports(t)) return false;
+    char *one = yc_card_json(card, 0), *placed = card_rebase(one, 0, strlen(text)), *arr = yb_printf("[%s]", placed);   /* (as one in the queue: refused, it goes there) */
+    const int from = msg_from;
+    const char *const cards = msg_cards;
+    msg_from = YC_FROM_AGENT;
+    msg_report = true;
+    msg_cards = arr;
+    const bool taken = steer(t, text, NULL);
+    msg_from = from;
+    msg_report = false;
+    msg_cards = cards;
+    free(arr);
+    free(placed);
+    free(one);
+    return taken;
+}
+
 void yc_ev_steer_failed(yc_thread *t, const char *text) {
     char *as_written = NULL;   /* TS2: one translated first went as its translation: queued as the person wrote it (plan 26: one that names a member's file too) */
     char *with = NULL;         /* its files; or its cards: then it is another thread's, in the queue too */
-    bool cards = false;
+    bool cards = false, report = false;
     int whose = YC_FROM_OWNER;
     text = yc_lead_unreminded(text);
     for (int i = t->nitems - 1; i >= 0; i--) {   /* its row says where it went */
@@ -884,6 +910,7 @@ void yc_ev_steer_failed(yc_thread *t, const char *text) {
         if (strcmp(s->text.p, text)) as_written = yb_strndup(s->text.p, s->text.len);
         with = yb_strdup(s->input);
         cards = yc_item_carded(s);
+        report = s->resolved == YC_STEER_REPORT;
         whose = s->seq == t->steer_seq ? t->steer_from : cards ? YC_FROM_AGENT : YC_FROM_OWNER;
         s->status = TS_SKIPPED;
         yc_item_emit(t, s);
@@ -893,7 +920,9 @@ void yc_ev_steer_failed(yc_thread *t, const char *text) {
     const char *const cards_now = msg_cards;
     msg_from = whose;
     msg_cards = cards ? with : NULL;
+    msg_report = report;
     queue_add(t, as_written ? as_written : text, cards ? NULL : with, true);
+    msg_report = false;
     msg_from = from;
     msg_cards = cards_now;
     free(as_written);
