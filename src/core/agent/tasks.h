@@ -29,7 +29,7 @@ enum { YC_TASK_WHY_NONE, YC_TASK_WHY_LOG, YC_TASK_WHY_START, YC_TASK_WHY_ABSENT,
 struct yc_shrun;
 typedef struct yc_task {
     int64_t id, thread;
-    char *title, *cmd, *dir;
+    char *title, *cmd, *dir;         /* dir: where its agent worked when it asked */
     int every;                       /* s between two looks, 0: run once */
     int since;                       /* the conversation's last item when it began (what was changed after it, it has not seen) */
     int64_t began, until, ended;     /* Unix ms */

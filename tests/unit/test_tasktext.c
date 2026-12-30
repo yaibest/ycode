@@ -26,6 +26,9 @@ void test_tasktext(void) {
 
     yc_task k = { .id = 12, .title = "full selftest", .cmd = "tests/run.sh", .state = YC_TASK_ON, .began = 1000000, .until = 1000000 + 3600000 };
     CHECK(has(yc_task_began(&k, "/d/12.log", 1005000), "Task 12 (\"full selftest\") goes on in the background. It is ended after 59 min 55 s at the latest. All it prints goes to /d/12.log\nYou are told", "look"));
+    k.dir = "/w/one";
+    CHECK(has(yc_task_began(&k, "/d/12.log", 1005000), "goes on in the background, in /w/one. It is ended", NULL));
+    k.dir = NULL;
     k.every = 60;
     CHECK(has(yc_task_began(&k, "/d/12.log", 1005000), "first look is not back yet", "/d/12.log"));
     k.looks = 1;
@@ -47,6 +50,9 @@ void test_tasktext(void) {
     CHECK(has(yc_task_ended(&k, "", false, NULL, NULL), "3 looks", "at the first look"));
     k.looks = 1;   /* over at the first look: told so to who started it, whose command may be wrong */
     CHECK(has(yc_task_ended(&k, "", false, NULL, NULL), "It exited with 0 at the first look, so it is not looked at any more.", NULL) && has(yc_task_ended(&k, "", true, NULL, NULL), "1 look.", "at the first look"));
+    k.dir = "/w/one";
+    CHECK(has(yc_task_ended(&k, "", true, NULL, NULL), "\nIts command: tests/run.sh\nIts folder: /w/one\n", NULL) && has(yc_task_ended(&k, "", false, NULL, NULL), "\nIts folder: /w/one\n", "Its command"));
+    k.dir = NULL;
     k.every = 0;
     CHECK(has(yc_task_ended(&k, "", false, NULL, NULL), "exit 0", "at the first look"));
     k.how = YC_BG_END_FAILED;

@@ -15,7 +15,7 @@ static const char TOOLS[] =
     "ends with your process and cannot wake you later. With every_seconds it is a look that is taken again and again until the command exits with 0. The answer comes after a few seconds: with the "
     "result if there is one already, else with what a first look said. For what takes under a minute or so, and for a server that is to stay up, use your own shell.\","
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{"
-    "\"command\":{\"type\":\"string\",\"description\":\"A shell command, run in this conversation's folder (cd first for another one). No input is there for it. You are told its exit status, and how it went is judged by it: do not print it yourself, nor end with an echo or a pipe that hides it. With every_seconds: it exits with 0 once what "
+    "\"command\":{\"type\":\"string\",\"description\":\"A shell command, run in the worktree you went into, else in this conversation's folder (the answer says which; cd first for another one). No input is there for it. You are told its exit status, and how it went is judged by it: do not print it yourself, nor end with an echo or a pipe that hides it. With every_seconds: it exits with 0 once what "
     "is waited for is over, whichever way it went, and prints how; with anything else while it is not. For GitHub: s=$(gh run view RUN --json status,conclusion -q '.status+\\\" \\\"+.conclusion'); echo "
     "\\\"$s\\\"; case \\\"$s\\\" in completed*) ;; *) exit 1;; esac\"},"
     "\"title\":{\"type\":\"string\",\"description\":\"What it is, in a few words of the person's language: they see it.\"},"

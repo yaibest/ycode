@@ -86,7 +86,7 @@ char *yc_task_began(const yc_task *k, const char *log, int64_t now) {
     yb_buf b = { 0 };
     char how[64], left[48];
     took(left, sizeof left, k->until - now);
-    put(&b, yb_printf("Task %lld (\"%s\") goes on in the background.", (long long)k->id, k->title));
+    put(&b, yb_printf("Task %lld (\"%s\") goes on in the background%s%s.", (long long)k->id, k->title, k->dir ? ", in " : "", k->dir ? k->dir : ""));
     if (k->every && k->looks) {
         status_of(how, sizeof how, k);
         put(&b, yb_printf(" Its first look: %s, so it is not over yet; it is looked at again every %d s until the command exits with 0, for %s at most. ", how, k->every, left));
@@ -123,6 +123,7 @@ char *yc_task_ended(const yc_task *k, const char *log, bool message, size_t *at,
     }
     if (k->how == YC_BG_END_LEFT) return yb_buf_take(&b);
     if (message) { const size_t n = strlen(k->cmd), c = yb_utf8_cut(k->cmd, n, 400); put(&b, yb_printf("\nIts command: %.*s%s", (int)c, k->cmd, c < n ? " [cut]" : "")); }
+    if (k->dir) put(&b, yb_printf("\nIts folder: %s", k->dir));   /* (an agent that goes from one worktree to another: which one was it) */
     if (k->why == YC_TASK_WHY_START) return yb_buf_take(&b);
     if (!k->every && k->size > (int64_t)YC_TASK_TAIL) put(&b, yb_printf("\nAll it printed: %s", log));
     yb_buf_puts(&b, "\n");

@@ -3,6 +3,7 @@
  * writing into that (shrun.h), the end of the file read on the pool. What ends it only says so (k->ending); it is over when its
  * process is gone and what it said is read (settle), so there is one place where that is told. */
 #include "core/agent/tasks.h"
+#include "core/git/wttrees.h"
 #include "core/lanes.h"
 #include "core/lead/leads.h"
 #include "core/shrun.h"
@@ -352,7 +353,8 @@ yc_task *yc_task_start(yc_thread *t, const char *title, const char *cmd, int eve
     k->thread = t->id;
     k->title = yb_strndup(title, yb_utf8_cut(title, strlen(title), YC_TASK_TITLE));
     k->cmd = yb_strdup(cmd);
-    k->dir = yb_strdup(yc_thread_cwd(t));
+    const yc_tree *at = yc_tree_get(t->at_tree);   /* the worktree its agent is in now, else its own folder */
+    k->dir = yb_strdup(at ? at->path : yc_thread_cwd(t));
     k->every = every > 0 ? (int)nearest(every, YC_TASK_EVERY_MIN, YC_TASK_EVERY_MAX) : 0;
     const int mins = minutes > 0 ? (int)nearest(minutes, 1, YC_TASK_MINUTES_MAX) : YC_TASK_MINUTES;
     k->until = mins;

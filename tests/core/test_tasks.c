@@ -1,6 +1,7 @@
 /* The background tasks agents start (core/agent/tasks.h, core/mcp/tasktool.h), with real commands: may they, how they end, what is told and to
  * whom, what a start of the app finds. Its own file of test_core.c's program. */
 #include "core/agent/tasks.h"
+#include "core/git/wttrees.h"
 #include "core/lead/leads.h"
 #include "core/mcp/mcp.h"
 #include "core/mcp/tasktool.h"
@@ -173,6 +174,35 @@ static void once(yc_thread *t, const char *root) {
     CHECK(call(t, "start_task", "{\"command\":\"true\",\"title\":\"x\"}") && error && says("as many as it may have") && says("one of many\truns\t"));
 }
 
+/* in the worktree its agent went into, and in its own folder again once it left; the one goes with the worktree, the other does not */
+static void where(yc_thread *t, const char *root) {
+    char tree[1200];
+    snprintf(tree, sizeof tree, "%s-tree", root);
+    CHECK(yb_fs_mkdirs(tree, YB_FS_SHARED, NULL));
+    const int64_t w = yc_store_wt_add_found(project, tree, "ycode/one", "main", "0");
+    CHECK(yc_tree_attach(t, w, YC_TREE_FOUND));
+    yc_tree_set_at(t, w);
+    CHECK(t->at_tree == w);
+    uv_os_setenv("YCODE_TASK_HOLD_SECS", "0.3");
+    call(t, "start_task", "{\"command\":\"sleep 30\",\"title\":\"there\"}");
+    CHECK(answered(t, 3) && !error && says("in the background, in ") && says(tree));
+    yc_task *there = yc_task_of(t, held.task);
+    uv_os_setenv("YCODE_TASK_HOLD_SECS", "9");
+    call(t, "start_task", "{\"command\":\"basename \\\"$PWD\\\"\",\"title\":\"where\"}");
+    CHECK(answered(t, 5) && !error && says("\ntasks-root-tree\n") && says("\nIts folder: ") && says(tree));
+    yc_tree_set_at(t, 0);
+    call(t, "start_task", "{\"command\":\"basename \\\"$PWD\\\"\",\"title\":\"where\"}");
+    CHECK(answered(t, 5) && !error && says("\ntasks-root\n"));
+    uv_os_setenv("YCODE_TASK_HOLD_SECS", "0.3");
+    call(t, "start_task", "{\"command\":\"sleep 30\",\"title\":\"here\"}");
+    CHECK(answered(t, 3) && !error);
+    yc_task *here = yc_task_of(t, held.task);
+    yc_tasks_dir_gone(tree);
+    CHECK(told(t, "its folder is being deleted", 5) && there && there->state == YC_TASK_OVER && here && here->state == YC_TASK_ON);
+    yc_tree_unmade(w);
+    yc_tasks_thread_gone(t->id);
+}
+
 static void looks(yc_thread *t, const char *root) {
     char path[1200], args[1600];
     snprintf(path, sizeof path, "%s/over", root);
@@ -259,6 +289,7 @@ void test_tasks(const char *dir, int *checks, int *failed) {
     may_it(t);
     once(t, root);
     yc_tasks_thread_gone(t->id);   /* (those of the last check) */
+    where(t, root);
     looks(t, root);
     again(t);
     yc_queues_close();

@@ -55,6 +55,7 @@ ycode 自己的“去看一看”的子 agent，怎么派、怎么收在 `docs/a
 
 - **文件**：`core/agent/tasks.c` 是状态和怎么跑，`tasktext.c` 是给 agent 看的话和把输出变成文字（纯函数，`fuzz_tasktext`），`core/mcp/tasktool.c` 是两个工具，`core/storetask.c` 是 `tasks` 表（schema 50），`core/shrun.c` 是跑一条 shell 命令（从 `bot/watch.c` 拆出来的，两边用：自己的进程组、core 没了就结束整组的看门 shell）。
 - **一个任务的三种样子**：等人答（ASKED）、在（ON）、结束（OVER）。跑一次的结束就是结束；隔一会儿看的退出码是 0 才算，126、127（没有这个命令）当场算没成，不傻等到期限。
+- **在哪跑**：`yc_task_start` 取 `at_tree` 那个工作树的路径，没有才是 `yc_thread_cwd`（和 `look_into`、`create_worktree` 一样）；记在 `tasks` 表里，重启以后接着看的还在原处。
 - **调用先等一小会儿**：跑一次的等 5 秒，看的等第一次看完（最多 20 秒），`YCODE_TASK_HOLD_SECS` 改（测试用）。这段时间里结束了，答复里说，不再发消息；调用断了没人等，改发消息。
 - **要不要问**：完全访问（`yc_mode_full`）和 pi 直接跑；只读、计划拒绝；别的看这个项目同意过这条命令没有（`command_consents` 的 `YC_CONSENT_TASK`），没有就在会话里放一条审批（`ycode: start_task`，记号 `task:<编号>`），三个答案：允许一次、这条命令总是允许、拒绝。这一轮先结束了，问的作废。各家 CLI 自己对这两个工具的审批由 `yahost.c` 直接放过，免得问两次。
 - **输出**：直接写进 `<数据目录>/tasks/<编号>.log`，隔一会儿看的写 `.look`，看完改名成 `.log`。在 IO 车道上读末尾，去掉颜色和光标控制、进度条只留最后一次画的，给 agent 4 KB。
