@@ -681,8 +681,9 @@ static void test_keeper(const char *dir) {
     CHECK(tools_are(k, "worklist set_work list_threads read_thread wait_thread send_to_thread list_roles stop_thread", "start_thread create_worktree tell_driver"));
     CHECK(tools_are(o, "worklist set_work start_thread create_worktree", "tell_driver") && tools_are(sent, "tell_driver start_thread", "worklist set_work"));
     CHECK(tells(yc_mcp_tools(k), "\"judge\":", NULL) && tells(yc_mcp_tools(k), "anthropic/alwaysLoad", "\"project\":{\"type\":\"string\"") && tells(yc_mcp_tools(o), "\"add\":", "\"judge\":") && tells(yc_mcp_tools(o), "set_work", NULL));
-    const char *all = yc_mcp_tools(o);   /* (of what another conversation has, only start_task is always listed whole) */
+    char *all = yc_mcp_tools(o);   /* (of what another conversation has, only start_task is always listed whole) */
     CHECK(strstr(all, "alwaysLoad") > strstr(all, "\"name\":\"start_task\"") && tools_are(k, "start_task check_task", "") && tools_are(sent, "start_task check_task", ""));
+    free(all);
     CHECK(tells(yc_mcp_instructions(k), "set_work's who", "create_worktree") && tells(yc_mcp_instructions(o), "start_thread's role", "set_work"));
     CHECK(tells(yc_mcp_instructions(k), "send it out with look_into", "about to change") && tells(yc_mcp_instructions(o), "Read for yourself what you are about to change.", NULL));   /* (it changes nothing itself) */
     CHECK(tool_says(sent, "set_work", "{\"add\":[{\"title\":\"a\",\"done\":\"b\"}]}", true, "This project's list of work is not for this conversation", NULL));
