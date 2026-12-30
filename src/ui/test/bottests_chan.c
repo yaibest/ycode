@@ -322,7 +322,8 @@ static bool feishu_card_test(void) {
     case 6: {
         ui_thread *h = bot ? model_thread(bot->home_thread) : NULL;
         look_at(h);
-        if (STILL_WAITING(!says(h, IT_USER, "branch**?\")]\n\nmain") || !fs_sent("u:ou_other", "Only the owner") || ui_thread_busy(h), at, 30)) return true;
+        if (STILL_WAITING(!says(h, IT_USER, "branch**?\")]\n\nmain") || !fs_sent("u:ou_other", "Only the owner") || ui_thread_busy(h)
+                          || times_in("fs-acks.jsonl", "\"toast\": \"Got it\"") < 2, at, 30)) return true;   /* (the stub writes the second press's down by itself: now and then after its answer) */
         pressed = says(h, IT_USER, "branch**?\")]\n\nmain") && bot && !bot->waiting;
         stranger = fs_sent("u:ou_other", "Only the owner") == 1;
         toast = times_in("fs-acks.jsonl", "\"toast\": \"Got it\"") == 2;
