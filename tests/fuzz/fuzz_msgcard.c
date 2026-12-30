@@ -32,7 +32,16 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (c->cut && c->cut <= c->body_len) abort();
         check_str(c->kind, sizeof c->kind); check_str(c->title, sizeof c->title); check_str(c->role, sizeof c->role);
         check_str(c->agent, sizeof c->agent); check_str(c->model, sizeof c->model); check_str(c->effort, sizeof c->effort);
+        check_str(c->cmd, sizeof c->cmd);
         check_str(c->end, sizeof c->end); check_str(c->worktree, sizeof c->worktree); check_str(c->branch, sizeof c->branch);
     }
+    /* what a task printed, and its last lines: inside, in order, none empty */
+    size_t len;
+    const char *body = (const char *)data + 2, *in = yc_card_output(body, size - 2, &len);
+    if (in < body || len > size - 2 || (size_t)(in - body) > size - 2 - len) abort();
+    yc_card_line l[4];
+    const int k = yc_card_tail(in, len, l, 4);
+    if (k < 0 || k > 4) abort();
+    for (int i = 0; i < k; i++) if (!l[i].len || l[i].at > len || l[i].len > len - l[i].at || memchr(in + l[i].at, '\n', l[i].len) || (i && l[i].at <= l[i - 1].at + l[i - 1].len)) abort();
     return 0;
 }

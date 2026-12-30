@@ -80,3 +80,27 @@ int yc_cards_read(const char *input, size_t n, size_t text_len, yc_card_view *ou
     yyjson_doc_free(d);
     return k;
 }
+
+const char *yc_card_output(const char *body, size_t n, size_t *len) {
+    size_t f = 0;
+    while (f < n && body[f] == '`') f++;
+    *len = n;
+    if (f < 3 || n < 2 * f + 2 || body[f] != '\n' || body[n - f - 1] != '\n') return body;
+    for (size_t i = n - f; i < n; i++) if (body[i] != '`') return body;
+    *len = n - 2 * f - 2;   /* (its two lines and the end of the last one inside) */
+    return body + f + 1;
+}
+
+int yc_card_tail(const char *s, size_t n, yc_card_line *out, int max) {
+    int k = 0;
+    for (size_t end = n; k < max;) {   /* from the end: the last one first */
+        size_t at = end;
+        bool any = false;
+        while (at && s[at - 1] != '\n') { at--; any |= s[at] != ' ' && s[at] != '\t' && s[at] != '\r'; }
+        if (any) out[k++] = (yc_card_line){ at, end - at };
+        if (!at) break;
+        end = at - 1;
+    }
+    for (int i = 0; i < k / 2; i++) { const yc_card_line x = out[i]; out[i] = out[k - 1 - i]; out[k - 1 - i] = x; }
+    return k;
+}

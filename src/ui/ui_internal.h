@@ -1289,6 +1289,7 @@ int ui_msgcard_queued(cui_ctx *ui, ui_thread *t, const struct yc_card_view *c, i
 const char *ui_msgcard_test_queued(void);   /* self test: the last such line's words */
 float ui_msgcard_estimate(const ui_item *it, float width);   /* its cards' height before measured; 0 none */
 int ui_msgcard_test_drawn(bool legacy);
+const char *ui_msgcard_test_task(bool toggle);   /* self test: the last row drawn of a background task that is over: "title|end|open or shut|tail=lines|out=bytes|end=at its end"; toggle: it opens or closes as a click would */
 void ui_roles_page(cui_ctx *ui);
 void ui_skills_page(cui_ctx *ui);                /* views/skillsview.c (batch 8 step 4) */
 void ui_skill_staged(const yc_msg *m);           /* EV_SKILL_STAGED: its confirmation */

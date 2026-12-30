@@ -532,10 +532,12 @@ static bool ask_test(ui_thread *t) {
 
 /* TASKS (docs/design/agent/tasks.md): a background task a mock Claude starts. Its request, with all of the command; allowed for good, it
  * goes on when the turn ends (its row over the composer, opened: the command, what it printed so far); its end wakes the conversation,
- * with a card; the same command is not asked about again; one stopped from its row. The last is left looking for a file when the window
+ * with a row for it (views/msgcard.c); the same command is not asked about again; one stopped from its row; one that fails, its last lines under its row, opened at its end. The last is left looking for a file when the window
  * goes: TASKS=2, after the app was started again, sees it go on and come true (tests/run.sh makes the file) */
 #define THE_TESTS "echo begun; sleep 3; echo; echo '12 passed'"
 #define A_TASK(command, title, more) "{\"tool\":\"start_task\",\"args\":{\"command\":\"" command "\",\"title\":\"" title "\"" more "}}"
+
+#define IT_FAILS "echo begun; sleep 2; seq 1 40; echo 'FAIL  the export'; echo; echo '1 of 13 failed'; exit 3"
 
 static const yc_card_view *card_ended(const ui_thread *w, int nth) {   /* the nth message that says a task is over */
     static yc_card_view c[YC_CARDS_MAX];
@@ -565,12 +567,12 @@ static bool tasks_again(void) {   /* TASKS=2 */
         phase = 2; at = yb_now();
     }
     if (phase == 2) {
-        if (STILL_WAITING(!w || !settled(w) || !card_ended(w, 4), at, 40)) return true;
+        if (STILL_WAITING(!w || !settled(w) || !card_ended(w, 5), at, 40)) return true;
         selftest_shot("tasks-again");
         phase = 3;
     }
     if (selftest_shooting()) return true;
-    const yc_card_view *c = card_ended(w, 4);
+    const yc_card_view *c = card_ended(w, 5);
     fprintf(stderr, "selftest: tasksagain true=%d left=%d\n", c && !strcmp(c->title, "the deploy") && !strcmp(c->end, "done"), w && w->bg && *w->bg);
     if (w) ui_cmd(CMD_DELETE_THREAD, 0, w->id, NULL, NULL, 0, 0);   /* (a next new conversation has the agent of the last) */
     selftest_done("YCODE_SELFTEST_TASKS");
@@ -578,7 +580,7 @@ static bool tasks_again(void) {   /* TASKS=2 */
 }
 
 static bool tasks_test(ui_thread *t) {
-    static int phase, asked, always, row, running, detail, woken, card, unasked, ran, stopped, looks, fits, inside, turns;
+    static int phase, asked, always, row, running, detail, woken, card, unasked, ran, stopped, looks, fits, inside, turns, shut, tail, opened;
     static int64_t th, was;
     static double at;
     static char id[48];
@@ -677,8 +679,38 @@ static bool tasks_test(ui_thread *t) {
         inside = c && !strcmp(c->title, "beside it") && !strcmp(c->end, "done") && w->turn_count == turns + 1 && last && last->kind == IT_TEXT && last->text.p && strstr(last->text.p, "12 passed");
         if (!inside) fprintf(stderr, "selftest: tasks inside turns %d then %d, last [%.200s]\n", turns, w ? w->turn_count : 0, last && last->text.p ? last->text.p : "-");
         selftest_shot("tasks-inside");
-        phase = 112; break;
+        phase = 113; break;
     }
+    case 113:   /* one that fails: a row with its last lines; opened, what it printed, at its end */
+        if (selftest_shooting()) return true;
+        shut = !strcmp(ui_msgcard_test_task(false), "beside it|Done|shut|tail=0|out=0|end=0");
+        if (!shut) fprintf(stderr, "selftest: tasks row over [%s]\n", ui_msgcard_test_task(false));
+        ui_cmd(CMD_PROMPT, 0, th, "ycode ops: tasks.json [" A_TASK(IT_FAILS, "the export", "") "]", NULL, 0, 0);
+        at = yb_now(); phase = 114; break;
+    case 114:
+        if (STILL_WAITING(!w->ask_seq, at, 20)) return true;
+        allow(w, "allow");
+        at = yb_now(); phase = 115; break;
+    case 115:
+        if (STILL_WAITING(!card_ended(w, 4) || !settled(w), at, 20)) return true;
+        ui_chat_test_scroll(1e6f);
+        at = yb_now(); phase = 116; break;
+    case 116:
+        if (yb_now() - at < 0.6) return true;
+        tail = !strcmp(ui_msgcard_test_task(false), "the export|Failed|shut|tail=3|out=0|end=0");
+        if (!tail) fprintf(stderr, "selftest: tasks row failed [%s]\n", ui_msgcard_test_task(false));
+        selftest_shot("tasks-failed");
+        phase = 117; break;
+    case 117:
+        if (selftest_shooting()) return true;
+        ui_msgcard_test_task(true);
+        at = yb_now(); phase = 118; break;
+    case 118:
+        if (yb_now() - at < 0.8) return true;
+        opened = strstr(ui_msgcard_test_task(false), "the export|Failed|open|tail=0|out=") && strstr(ui_msgcard_test_task(false), "|end=1");
+        if (!opened) fprintf(stderr, "selftest: tasks row opened [%s]\n", ui_msgcard_test_task(false));
+        selftest_shot("tasks-opened");
+        phase = 112; break;
     case 112: {
         if (selftest_shooting()) return true;
         ui_chat_test_scroll(1e6f);
@@ -706,7 +738,7 @@ static bool tasks_test(ui_thread *t) {
         phase = 15; break;
     default:
         if (selftest_shooting()) return true;
-        fprintf(stderr, "selftest: tasks asked=%d fits=%d always=%d row=%d running=%d detail=%d woken=%d card=%d unasked=%d ran=%d stopped=%d inside=%d looks=%d\n", asked, fits, always, row, running, detail, woken, card, unasked, ran, stopped, inside, looks);
+        fprintf(stderr, "selftest: tasks asked=%d fits=%d always=%d row=%d running=%d detail=%d woken=%d card=%d unasked=%d ran=%d stopped=%d inside=%d shut=%d tail=%d opened=%d looks=%d\n", asked, fits, always, row, running, detail, woken, card, unasked, ran, stopped, inside, shut, tail, opened, looks);
         selftest_done("YCODE_SELFTEST_TASKS");
     }
     return true;

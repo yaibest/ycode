@@ -131,6 +131,24 @@ static void works(void) {
     static const char cards[] = "[{\"kind\":\"report\",\"thread\":4,\"work\":31,\"title\":\"a\"},{\"kind\":\"report\",\"thread\":5},{\"kind\":\"report\",\"work\":-3},{\"kind\":\"report\",\"work\":\"7\"}]";
     yc_card_view c[YC_CARDS_MAX];
     CHECK(yc_cards_read(cards, sizeof cards - 1, 10, c, YC_CARDS_MAX) == 4 && c[0].work == 31 && c[0].thread == 4 && !c[1].work && !c[2].work && !c[3].work);
+
+    /* what a background task printed, out of its fence; its last lines */
+    size_t n;
+    yc_card_line l[3];
+#define OUT(s) yc_card_output(s, sizeof s - 1, &n)
+    CHECK(!strncmp(OUT("```\na\nb\n```"), "a\nb", n) && n == 3);
+    CHECK(!strncmp(OUT("````\n```\nx\n```\n````"), "```\nx\n```", n) && n == 9);
+    CHECK(OUT("```\n\n```") && n == 0);
+    CHECK(OUT("plain\n```") && n == 9);
+    CHECK(OUT("```\n```") && n == 7);   /* (no line between: not one) */
+    CHECK(OUT("") && n == 0);
+#undef OUT
+#define TAIL(s) yc_card_tail(s, sizeof s - 1, l, 3)
+    static const char five[] = "one\ntwo\n\n  \nthree\nfour\r\n\n";
+    CHECK(TAIL(five) == 3 && !strncmp(five + l[0].at, "two", l[0].len) && l[0].len == 3 && !strncmp(five + l[1].at, "three", 5) && !strncmp(five + l[2].at, "four", 4));
+    CHECK(TAIL("one") == 1 && l[0].at == 0 && l[0].len == 3);
+    CHECK(TAIL("\n \n\t\n") == 0 && TAIL("") == 0);
+#undef TAIL
 }
 
 /* a request to call one: a row for every argument, whatever it is */

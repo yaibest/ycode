@@ -3,11 +3,12 @@
  * it is from (the role's avatar or the agent's mark, its name), what kind, the model and thinking in effect there, how a
  * report's turn ended, how long it took, its context, then its branch and files, then its body as markdown (folded past
  * KIT_CARD_BODY_SHUT, opened up to KIT_CARD_BODY_OPEN in a scroll of its own). The cards come from the item's input
- * (client/msgcard.c), read once per item and kept (MSG_CACHE); the numbers are the core's, as of when it was sent. */
+ * (client/msgcard.c), read once per item and kept (MSG_CACHE); the numbers are the core's, as of when it was sent. A background task that is over is a row (task_row). */
 #include "client/msgcard.h"
 #include "ui/views/chat_internal.h"
 #include <ykit/kit.h>
 #include <ykit/msgcard.h>
+#include <ykit/toolrow.h>
 #include "ui/ui_internal.h"
 #include "ui/model.h"
 #include <cui/cui_app.h>
@@ -16,7 +17,6 @@
 
 #define MSG_CACHE 16           /* items whose cards are kept read; past it the least used is read again when drawn */
 #define MSG_OPEN_MAX 64        /* bodies opened (and raw texts shown), by item and card; past it the oldest closes */
-#define CARD_CMD 90            /* bytes of a background task's command on its card: one line; what the agent was sent has all of it */
 #define YC_REPORT_HEAD "[A report from ycode:"   /* the first line of a report made before J60 (mcp.c): left off */
 
 typedef struct {
@@ -104,8 +104,8 @@ static void card_from(const yc_card_view *c, const char *worker, char *name, siz
     yb_snprintf(name, cap, "%s", *title ? title : *worker ? worker : "YCode");
 }
 
-/* its branch, files, git facts (J58), a background task's command: a row of them */
-static bool card_facts_row(const yc_card_view *c) { return c->branch[0] || c->cmd[0] || c->files > 0 || c->ahead > 0 || c->dirty > 0 || c->git_late; }
+/* its branch, files, git facts (J58): a row of them */
+static bool card_facts_row(const yc_card_view *c) { return c->branch[0] || c->files > 0 || c->ahead > 0 || c->dirty > 0 || c->git_late; }
 
 static const char *kind_label(const yc_card_view *c) {
     if (!strcmp(c->kind, "task")) return TR(chat_card_task);
@@ -120,7 +120,7 @@ static const char *kind_label(const yc_card_view *c) {
     if (!strcmp(c->kind, "look")) return TR(chat_card_look);
     if (!strcmp(c->kind, "left")) return TR(chat_card_left);
     if (!strcmp(c->kind, "merged")) return TR(chat_card_merged);
-    if (!strcmp(c->kind, "ended")) return TR(chat_card_ended);
+    if (!strcmp(c->kind, "ended")) return TR(chat_card_ended);   /* (one waiting in the queue: over, it is a row (task_row)) */
     return TR(chat_card_report);
 }
 
@@ -206,14 +206,11 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
         { spent[0] ? spent : NULL, KIT_TONE_MUTED, false }, { all[0] ? all : NULL, KIT_TONE_DIM, false },
     };
     if (c->branch[0]) TRF(branch, sizeof branch, chat_card_branch, TS("name", c->branch));
-    char cmd[CARD_CMD + 8];
-    const size_t line = strcspn(c->cmd, "\n"), shown = line > CARD_CMD ? yb_utf8_cut(c->cmd, line, CARD_CMD) : line;
-    yb_snprintf(cmd, sizeof cmd, "%.*s%s", (int)shown, c->cmd, c->cmd[shown] ? "\xe2\x80\xa6" : "");
     if (c->files > 0) TRF(files, sizeof files, chat_card_files, TN("n", c->files));
     if (c->ahead > 0) TRF(ahead, sizeof ahead, chat_card_ahead, TN("n", c->ahead));   /* J58 */
     if (c->dirty > 0) TRF(dirty, sizeof dirty, chat_card_dirty, TN("n", c->dirty));
     const kit_card_fact facts[] = {
-        { cmd[0] ? cmd : NULL, KIT_TONE_DIM, true }, { branch[0] ? branch : NULL, KIT_TONE_DIM, true }, { files[0] ? files : NULL, KIT_TONE_DIM, false },
+        { branch[0] ? branch : NULL, KIT_TONE_DIM, true }, { files[0] ? files : NULL, KIT_TONE_DIM, false },
         { ahead[0] ? ahead : NULL, KIT_TONE_DIM, false }, { dirty[0] ? dirty : NULL, KIT_TONE_WARNING, false },
         { c->git_late ? TR(chat_card_git_late) : NULL, KIT_TONE_DIM, false },
     };
@@ -239,6 +236,115 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
     ui_markdown_follow(ui, t->root, r.link);
     if (r.toggle) toggle(key);
     cui_pop_id(ui);
+}
+
+/* ---- background tasks that are over ----
+ * Not a card but a row each, those of one message in one box: what they printed is a log, not a report written to be read, its end is what
+ * counts, and the agent says beneath what came of it (2026-12-30: a card's 200 points of its first lines, twice, was the whole window).
+ * One that failed or ran out of time shows its last lines under its row. Opened: the command, what it printed at its end, what the agent was sent. */
+#define TASK_TAIL 3            /* lines of the end of one that did not go well */
+#define TASK_TAIL_LINE 400     /* bytes of one: more than a line has room for */
+#define TASK_OUT_H 240.0f      /* what it printed, opened: at most this high, the rest in its own scroll */
+#define TASK_LINE_H 18.0f      /* a line of it, until measured */
+#define TASK_PAD 4.0f          /* the box around its rows */
+#define CARD_CMD_KEPT 237      /* bytes the core keeps of a longer command (240, whole characters) */
+#define TASK_IN 40.0f          /* where a tool row's words begin */
+
+static bool is_task(const yc_card_view *c) { return !strcmp(c->kind, "ended"); }
+static bool went_wrong(const yc_card_view *c) { return !strcmp(c->end, "error") || !strcmp(c->end, "late"); }
+
+static struct { char said[300]; int64_t key, click; } task_test;   /* self test: the last row drawn; it is clicked */
+const char *ui_msgcard_test_task(bool toggle_it) { if (toggle_it) task_test.click = task_test.key; return task_test.said; }
+
+static const char *frame_text(cui_ctx *ui, const char *s, size_t n) {
+    char *c = cui_frame_alloc(ui, n + 1);
+    if (!c) return "";
+    memcpy(c, s, n);
+    c[n] = 0;
+    return c;
+}
+
+/* s in a scroll area as high as it is, at most TASK_OUT_H; at_end: held at its end (as it opens) */
+static void log_text(cui_ctx *ui, const char *id, const char *s, size_t n, bool at_end) {
+    cui_scroll_info si = cui_scroll_get(ui, id);
+    size_t lines = 1;
+    for (size_t i = 0; i < n; i++) lines += s[i] == '\n';
+    const float content = si.content_h > 0 ? si.content_h : (float)lines * TASK_LINE_H;
+    cui_scroll(ui, .id = id, .width = CUI_FILL, .height = CUI_PX(content < TASK_OUT_H ? content : TASK_OUT_H), .fade_edges = true) {
+        if (at_end || si.content_h <= 0) cui_scroll_stick_end(ui);
+        cui_push_id(ui, id);
+        cui_selectable(ui, "sel") { kit_text(ui, frame_text(ui, s, n), .small = true, .mono = true, .fill = true, .tone = KIT_TONE_MUTED); }
+        cui_pop_id(ui);
+    }
+}
+
+static void task_row(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_view *c, int k) {
+    const int64_t key = open_key(t, it, k, 0), raw_key = open_key(t, it, k, 1);
+    if (task_test.click == key) { task_test.click = 0; toggle(key); }
+    const bool open = is_open(key), wrong = went_wrong(c);
+    size_t n;
+    const char *out = yc_card_output(it->text.p + c->body_at, c->body_len, &n), *end;
+    int tone;
+    char took[48] = "";
+    end_label(c, &end, &tone);
+    if (!strcmp(c->end, "error")) end = TR(chat_card_end_failed);
+    if (c->secs > 0) kit_duration_text(took, sizeof took, c->secs);
+    kit_tool_row rp;
+    memset(&rp, 0, sizeof rp);
+    yb_snprintf(rp.verb, sizeof rp.verb, "%s", c->title);
+    yb_snprintf(rp.meta, sizeof rp.meta, "%s%s%s%s%s", TR(chat_card_ended), end ? " \xc2\xb7 " : "", end ? end : "", took[0] ? " \xc2\xb7 " : "", took);
+    rp.icon = -1;
+    rp.mark = !strcmp(c->end, "done") ? 2 : !strcmp(c->end, "error") ? 3 : !strcmp(c->end, "late") ? 5 : 0;
+    rp.chevron = true;
+    const float fold = kit_fold_progress(ui, "task-fold", open);
+    rp.angle = fold * 1.5707963f;
+    rp.hovered = kit_hovering(ui, "task");
+    if (kit_painted(ui, "task", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked) toggle(key);
+    if (rp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+
+    yc_card_line l[TASK_TAIL];
+    const int nl = wrong ? yc_card_tail(out, n, l, TASK_TAIL) : 0;
+    const float tail_h = cui_get_rect(ui, cui_make_id(ui, "task-tail")).h, more_h = cui_get_rect(ui, cui_make_id(ui, "task-more")).h;
+    if (nl && kit_fold_begin(ui, 1 - fold, !open, tail_h > 0 ? tail_h : (float)nl * TASK_LINE_H + 6)) {   /* (goes as the rest comes) */
+        cui_column(ui, .id = "task-tail", .width = CUI_FILL, .pad_left = TASK_IN, .pad_right = 8, .pad_bottom = 6) {
+            for (int i = 0; i < nl; i++) kit_text(ui, frame_text(ui, out + l[i].at, l[i].len > TASK_TAIL_LINE ? yb_utf8_cut(out + l[i].at, l[i].len, TASK_TAIL_LINE) : l[i].len), .small = true, .mono = true, .nowrap = true, .fill = true, .tone = KIT_TONE_MUTED);
+        }
+        kit_fold_end(ui);
+    }
+    if (kit_fold_begin(ui, fold, open, more_h > 0 ? more_h : TASK_OUT_H)) {
+        cui_column(ui, .id = "task-more", .width = CUI_FILL, .pad_left = TASK_IN, .pad_right = 8, .pad_top = 2, .pad_bottom = 8, .gap = 8) {
+            if (c->cmd[0]) {   /* (the core keeps its first 240 bytes; what the agent was sent has more) */
+                char cmd[sizeof c->cmd + 8];
+                yb_snprintf(cmd, sizeof cmd, "$ %s%s", c->cmd, strlen(c->cmd) >= CARD_CMD_KEPT ? "\xe2\x80\xa6" : "");
+                cui_selectable(ui, "cmd-sel") { kit_text(ui, cmd, .small = true, .mono = true, .fill = true, .tone = KIT_TONE_DIM); }
+            }
+            if (n) log_text(ui, "task-out", out, n, fold < 1);
+            else kit_text(ui, TR(chat_card_no_output), .small = true, .tone = KIT_TONE_DIM);
+            card_links links = { t, c, c->title, false };
+            cui_row(ui, .width = CUI_FILL, .gap = 12, .wrap = true) {
+                if (kit_link(ui, "raw", TR(chat_card_raw))) toggle(raw_key);
+                card_actions(ui, &links);
+            }
+            if (is_open(raw_key)) log_text(ui, "raw-text", it->text.p, it->text.len, false);
+        }
+        kit_fold_end(ui);
+    }
+    const cui_scroll_info si = cui_scroll_get(ui, "task-out");
+    task_test.key = key;
+    yb_snprintf(task_test.said, sizeof task_test.said, "%.80s|%s|%s|tail=%d|out=%d|end=%d", c->title, end ? end : "", open ? "open" : "shut", open ? 0 : nl, open ? (int)n : 0,
+                open && fold >= 1 && si.content_h > si.view_h && si.y >= si.content_h - si.view_h - 1);
+}
+
+/* the tasks from the k-th card on, in one box; past the last of them */
+static int task_rows(cui_ctx *ui, ui_thread *t, const ui_item *it, const card_cache *cc, int k) {
+    cui_box(ui, .width = CUI_FILL, .bg = kit_c(kit_pal()->group_bg), .radius = 8, .pad = TASK_PAD) {
+        for (; k < cc->n && is_task(&cc->c[k]); k++) {
+            cui_push_id_int(ui, k);
+            task_row(ui, t, it, &cc->c[k], k);
+            cui_pop_id(ui);
+        }
+    }
+    return k;
 }
 
 static char queued_said[240];   /* self test */
@@ -285,10 +391,14 @@ bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {
     if (!a_message(it) || !it->text.p) return false;
     const card_cache *cc = cards_of(t, it);
     bool legacy = !cc && it->title && !strcmp(it->title, "report");
+    int cards = 0;   /* those that are not a task's row */
     if (!cc && !legacy) return false;
     cui_column(ui, .width = CUI_FILL, .gap = 8) {
         if (cc) {
-            for (int k = 0; k < cc->n; k++) card(ui, t, it, &cc->c[k], k);
+            for (int k = 0; k < cc->n;) {
+                if (is_task(&cc->c[k])) k = task_rows(ui, t, it, cc, k);
+                else { card(ui, t, it, &cc->c[k], k); cards++; k++; }
+            }
             cards_drawn = cc->n;
         } else {   /* a report from before J60: its first line (ycode's words to the agent) left off, the rest as markdown */
             const char *body = it->text.p;
@@ -305,9 +415,9 @@ bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {
                 if (card_body(ui, t->root, "body-old", body, n, open_key(t, it, 0, 0))) cui_row(ui, .width = CUI_FILL) { fold_link(ui, open_key(t, it, 0, 0)); }
             }
         }
-        int64_t raw_key = open_key(t, it, 0, 1);   /* what the agent was sent (all the cards' text as it went): once, after them */
-        if (cc) cui_row(ui, .width = CUI_FILL, .pad_x = 12) { if (kit_link(ui, "raw", TR(chat_card_raw))) toggle(raw_key); }
-        if (cc && is_open(raw_key))   /* the item's text as it is */
+        int64_t raw_key = open_key(t, it, 0, 1);   /* what the agent was sent (all the cards' text as it went): once, after them (a task's: in it, opened) */
+        if (cards) cui_row(ui, .width = CUI_FILL, .pad_x = 12) { if (kit_link(ui, "raw", TR(chat_card_raw))) toggle(raw_key); }
+        if (cards && is_open(raw_key))   /* the item's text as it is */
             cui_box(ui, .width = CUI_FILL, .pad_x = 12) {
                 cui_scroll_info si = cui_scroll_get(ui, "raw");
                 float h = si.content_h > 0 && si.content_h < KIT_CARD_BODY_OPEN ? si.content_h : KIT_CARD_BODY_OPEN;
@@ -327,13 +437,23 @@ float ui_msgcard_estimate(const ui_item *it, float width) {
     yc_card_view c[YC_CARDS_MAX];
     int n = yc_cards_read(it->input, strlen(it->input), it->text.len, c, YC_CARDS_MAX);
     if (!n) return 0;
-    float per_line = (width > 0 ? width - 24 : 600) / 7.4f, h = 28;   /* (the raw text's link, once) */
+    float per_line = (width > 0 ? width - 24 : 600) / 7.4f, h = 0;
+    int cards = 0;
     if (per_line < 20) per_line = 20;
     for (int k = 0; k < n; k++) {
+        if (is_task(&c[k])) {   /* a row, its last lines when it did not go well; the first of a box: the box, the gap to what is before */
+            size_t len;
+            yc_card_line l[TASK_TAIL];
+            const char *out = yc_card_output(it->text.p + c[k].body_at, c[k].body_len, &len);
+            const int nl = went_wrong(&c[k]) ? yc_card_tail(out, len, l, TASK_TAIL) : 0;
+            h += KIT_TREE_ROW + (nl ? (float)nl * TASK_LINE_H + 6 : 0) + (k && is_task(&c[k - 1]) ? 0 : 2 * TASK_PAD + (k ? 8 : 0));
+            continue;
+        }
+        cards++;
         float body = c[k].body_len ? kit_card_body_guess(it->text.p + c[k].body_at, c[k].body_len, per_line * 7.4f) : 0;
         h += MSG_CARD_FRAME + (body < KIT_CARD_BODY_SHUT ? body : KIT_CARD_BODY_SHUT) + (card_facts_row(&c[k]) ? 28 : 0);
     }
-    return h;
+    return h + (cards ? 28 : 0);   /* (the raw text's link, once) */
 }
 
 const char *ui_msgcard_title(const ui_thread *t, const ui_item *it) {

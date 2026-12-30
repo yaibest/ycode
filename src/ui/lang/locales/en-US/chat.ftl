@@ -320,6 +320,8 @@ chat-card-left = Still to be decided on the list
 chat-card-merged = In the main branch
 chat-card-ended = Background task
 chat-card-end-late = Ran out of time
+chat-card-end-failed = Failed
+chat-card-no-output = It printed nothing.
 chat-card-item = See it on the list
 chat-card-dirty = { $n ->
     [one] { $n } file not committed

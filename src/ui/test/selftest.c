@@ -18160,29 +18160,39 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
     }
 }
 
-/* KITSHOTS' message cards (step 4.6.2): a merged report of two cards and a task, from fixed data (no turn's timing in
+/* KITSHOTS' message cards (step 4.6.2): a merged report of two cards, a task, and three background tasks over, from fixed data (no turn's timing in
  * them), in a window of their own over the rest; drawn the way the conversation draws them (ui_msgcard_item) */
 static void kit_cards_frame(cui_ctx *ui) {
     static const char *const texts[2] = { "## Export done\n\n- wrote `export.c`\n- added a test\n\n```c\nint export(void) { return 0; }\n```\n\nThe rest of the report goes on for a while, so the card folds it: a second paragraph with *emphasis*, **strong** words and a [link](https://example.com).\n\n1. one\n2. two\n3. three\n4. four\n5. five\nIt stopped on an error: `make` failed in `src/lib.c`.", "Write the tests for `export.c`, then report." };
     static const char *const inputs[2] = { "[{\"kind\":\"report\",\"title\":\"Export\",\"agent\":\"claude-code\",\"model\":\"haiku\",\"effort\":\"low\",\"end\":\"done\",\"secs\":75,\"used\":42000,\"size\":200000,\"files\":3,\"branch\":\"ycode/export\",\"dirty\":1,\"ahead\":2,\"turn_tokens\":15300,\"turn_usd\":0.12,\"spent_tokens\":48000,\"body_at\":0,\"body_len\":286},{\"kind\":\"report\",\"title\":\"Lib\",\"agent\":\"codex-cli\",\"model\":\"gpt-5-mini\",\"end\":\"error\",\"secs\":12,\"body_at\":286,\"body_len\":53,\"cut\":120000}]", "[{\"kind\":\"task\",\"title\":\"Tests\",\"role\":\"\",\"agent\":\"codex-cli\",\"body_at\":0,\"body_len\":44}]" };
-    static ui_item items[2];
+    /* three background tasks over, told in one message: rows in one box, the last lines of the two that did not go well */
+#define WENT_WELL "```\nok 1\n12 passed\n```"
+#define WENT_BADLY "```\nbuilding\n  export.c:41: error: a very long line that does not fit into the width of the box it is in, so that it is cut at its end and nothing is pushed out\n\nmake: *** [export.o] Error 1\n1 of 13 failed\n```"
+#define TOO_LONG "```\nstill waiting\n```"
+    static char tasks[600];
+    static ui_item items[3];
     static ui_thread th;
     if (!items[0].seq) {
         th.id = 990001;
-        for (int i = 0; i < 2; i++) {
+        yb_snprintf(tasks, sizeof tasks, "[{\"kind\":\"ended\",\"title\":\"\xe5\x9c\xa8 Linux \xe5\xae\xb9\xe5\x99\xa8\xe9\x87\x8c\xe8\xb7\x91\xe6\xa0\xb8\xe5\xbf\x83\xe6\xb5\x8b\xe8\xaf\x95\",\"end\":\"done\",\"secs\":660,\"cmd\":\"make test\",\"body_at\":0,\"body_len\":%d},"
+                    "{\"kind\":\"ended\",\"title\":\"The whole suite, in the worktree, once more\",\"end\":\"error\",\"secs\":372,\"cmd\":\"make\",\"body_at\":%d,\"body_len\":%d},"
+                    "{\"kind\":\"ended\",\"title\":\"The deploy\",\"end\":\"late\",\"secs\":3600,\"cmd\":\"true\",\"body_at\":%d,\"body_len\":%d}]",
+                    (int)sizeof WENT_WELL - 1, (int)sizeof WENT_WELL - 1, (int)sizeof WENT_BADLY - 1, (int)(sizeof WENT_WELL + sizeof WENT_BADLY) - 2, (int)sizeof TOO_LONG - 1);
+        for (int i = 0; i < 3; i++) {
+            const char *text = i < 2 ? texts[i] : WENT_WELL WENT_BADLY TOO_LONG;
             items[i].seq = i + 1;
             items[i].kind = IT_USER;
             items[i].loaded = true;
-            items[i].text.p = (char *)texts[i];
-            items[i].text.len = strlen(texts[i]);
-            items[i].input = (char *)inputs[i];
+            items[i].text.p = (char *)text;
+            items[i].text.len = strlen(text);
+            items[i].input = i < 2 ? (char *)inputs[i] : tasks;
         }
     }
     bool open = true;
     kit_modal(ui, "kit-cards", &open, .width = 640, .height = 600) {
         cui_scroll(ui, .id = "kit-cards-scroll", .width = CUI_FILL, .height = CUI_FILL) {
             cui_column(ui, .width = CUI_FILL, .gap = 16, .pad = 16) {
-                for (int i = 0; i < 2; i++) { cui_push_id_int(ui, i); ui_msgcard_item(ui, &th, &items[i]); cui_pop_id(ui); }
+                for (int i = 2; i >= 0; i--) { cui_push_id_int(ui, i); ui_msgcard_item(ui, &th, &items[i]); cui_pop_id(ui); }
             }
         }
     }

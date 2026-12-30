@@ -33,4 +33,11 @@ typedef struct yc_card_view {
  * not cards: an attachment list, an object without "kind") */
 int yc_cards_read(const char *input, size_t n, size_t text_len, yc_card_view *out, int cap);
 
+/* a background task's body (n bytes) is what it printed in a code fence of its own (core/agent/tasktext.c): what is inside, *len
+ * its bytes; a body in none: itself */
+const char *yc_card_output(const char *body, size_t n, size_t *len);
+/* the last lines of s with anything in them, at most max, in their order: where each begins in s and its bytes; how many */
+typedef struct yc_card_line { size_t at, len; } yc_card_line;
+int yc_card_tail(const char *s, size_t n, yc_card_line *out, int max);
+
 #endif
