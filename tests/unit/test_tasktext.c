@@ -44,7 +44,11 @@ void test_tasktext(void) {
     CHECK(!strncmp(s, "[From ycode: a background task you started is over.", 51) && strstr(s, "is over: its command exited with 0, after 2 min 5 s and 3 looks.\nIts command: tests/run.sh\n"));
     CHECK(len == strlen("```\nin_progress \n```") && !strncmp(s + at, "```\nin_progress \n```", len));
     free(s);
+    CHECK(has(yc_task_ended(&k, "", false, NULL, NULL), "3 looks", "at the first look"));
+    k.looks = 1;   /* over at the first look: told so to who started it, whose command may be wrong */
+    CHECK(has(yc_task_ended(&k, "", false, NULL, NULL), "It exited with 0 at the first look, so it is not looked at any more.", NULL) && has(yc_task_ended(&k, "", true, NULL, NULL), "1 look.", "at the first look"));
     k.every = 0;
+    CHECK(has(yc_task_ended(&k, "", false, NULL, NULL), "exit 0", "at the first look"));
     k.how = YC_BG_END_FAILED;
     k.status = 2;
     k.size = 100000;

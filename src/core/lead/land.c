@@ -313,6 +313,7 @@ static void landed(yc_lead *l, yc_work *w, const landing *j) {
     free(left);
     yc_leads_count.merged++;
     yc_leads_count.landed++;
+    yc_lead_then(l, w);
 }
 
 static void brought(yc_lead *l, yc_work *w, landing *j) {

@@ -127,6 +127,9 @@ char *yc_task_ended(const yc_task *k, const char *log, bool message, size_t *at,
     if (!k->every && k->size > (int64_t)YC_TASK_TAIL) put(&b, yb_printf("\nAll it printed: %s", log));
     yb_buf_puts(&b, "\n");
     output_of(&b, k, part(k), at, len);
+    /* the first look said that it is over: right, or a command that ends with an echo (haiku and luna, 3 of 4 looks at CI; both then said that CI had no result yet, and nobody looked any more) */
+    if (!message && k->every && k->how == YC_BG_END_DONE && k->looks <= 1)
+        yb_buf_puts(&b, "\nIt exited with 0 at the first look, so it is not looked at any more. If what it printed is not the result you wait for, the command is wrong: start it again with one that exits with 1 until that is there.");
     return yb_buf_take(&b);
 }
 

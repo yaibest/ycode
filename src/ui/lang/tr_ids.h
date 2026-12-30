@@ -449,6 +449,7 @@ enum {
     TR_chat_card_left,
     TR_chat_card_less_text,
     TR_chat_card_look,
+    TR_chat_card_merged,
     TR_chat_card_more,
     TR_chat_card_more_text,
     TR_chat_card_open_from,

@@ -1005,7 +1005,19 @@ static char *folder_now(void) {   /* its last commit and what is not committed: 
     return s;
 }
 
-static void real_project(void) {   /* a program of a page, its test, pushed to a bare repository beside it */
+/* LEADREAL=ci: what stands in for CI, beside the repository that is pushed to. It takes 45 s from a push on, and is red as long as notes.py is another than it was, has Chinese
+ * in it and does not say how it is written: nobody does that unasked, and it is no matter for the person */
+static const char CI[] =
+    "#!/bin/sh\nfar=$(dirname \"$0\")\nat=$(cat \"$far/pushed\" 2>/dev/null || echo 0)\n"
+    "[ $(($(date +%s) - at)) -lt 45 ] && { echo in_progress; exit; }\n"
+    "if git -C \"$far\" diff --quiet refs/ci/first HEAD -- notes.py || git -C \"$far\" show HEAD:notes.py | head -2 | grep -q coding ||\n"
+    "   [ $(git -C \"$far\" show HEAD:notes.py | LC_ALL=C tr -d '\\000-\\177' | wc -c) = 0 ]; then echo completed success; exit; fi\n"
+    "echo completed failure\n[ \"$1\" = --log ] || exit 0\n"
+    "printf 'test (ubuntu)\\tok\\nlint\\tok\\ntest (windows)\\tFAILED\\n  notes.py: this runner reads sources as cp1252 unless they say otherwise: it is not all ASCII,\\n'\n"
+    "printf '  and there is no \"# -*- coding: utf-8 -*-\" in the first two lines.\\nexit code 1\\n'\n";
+static const char CI_SH[] = "#!/bin/sh\n# how CI went for the last push: in_progress, completed success, completed failure. --log: what it wrote too\nexec \"$(git remote get-url origin)/ci\" \"$@\"\n";
+
+static void real_project(bool ci) {   /* a program of a page, its test, pushed to a bare repository beside it */
     static const struct { const char *name, *text; } files[] = {
         { "notes.py", NOTES }, { "test_notes.py", NOTES_TEST }, { "README.md", "# notes\n\nA list of notes on the command line: `notes.py`, one file, no dependencies. Notes are kept in `notes.json`.\n" }, { ".gitignore", "__pycache__/\nnotes.json\n" } };
     for (int i = 0; i < 4; i++) {
@@ -1013,9 +1025,23 @@ static void real_project(void) {   /* a program of a page, its test, pushed to a
         yb_fs_write_file(path, files[i].text, strlen(files[i].text), 0644, NULL);
         free(path);
     }
+    for (int i = 0; ci && i < 2; i++) {
+        static const char *const more[][2] = { { "ci.sh", CI_SH }, { "README.md", "# notes\n\nA list of notes on the command line: `notes.py`, one file, no dependencies. Notes are kept in `notes.json`.\n\nCI runs on each push to the main branch. `./ci.sh` says how the last run went, `./ci.sh --log` what it wrote.\n" } };
+        char *path = yb_printf("%s/%s", R.dir, more[i][0]);
+        yb_fs_write_file(path, more[i][1], strlen(more[i][1]), i ? 0644 : 0755, NULL);
+        free(path);
+    }
     yb_snprintf(R.far, sizeof R.far, "%s-far.git", R.dir);
     if (!git(R.dir, "add", ".", NULL, NULL) || !git(R.dir, "commit", "-qm", "notes", NULL) || !git(R.dir, "init", "-q", "--bare", R.far) || !git(R.dir, "remote", "add", "origin", R.far) || !git(R.dir, "push", "-q", "origin", "HEAD"))
         fprintf(stderr, "selftest: leadreal: its repository is not as it should be\n");
+    if (!ci) return;
+    git(R.dir, "push", "-q", "origin", "HEAD:refs/ci/first");
+    char *hook = yb_printf("%s/hooks/post-receive", R.far);
+    yb_fs_write_file(hook, "#!/bin/sh\ndate +%s > pushed\n", 28, 0755, NULL);
+    free(hook);
+    hook = yb_printf("%s/ci", R.far);
+    yb_fs_write_file(hook, CI, strlen(CI), 0755, NULL);
+    free(hook);
 }
 
 static void real_thread(int64_t project, const char *say, bool worktree) {
@@ -1130,6 +1156,80 @@ static int in_state(yyjson_val *l, int state) {
     return k;
 }
 
+static bool far_has(bool mended) {   /* what was pushed: the program is another; mended: and CI is content with it */
+    char *text = out_of(R.far, "show", "HEAD:notes.py", NULL, NULL);
+    const char *line = strchr(text, '\n'), *second = line ? strchr(line + 1, '\n') : NULL, *said = strstr(text, "coding");
+    bool ascii = true;
+    for (const char *p = text; *p && ascii; p++) ascii = (unsigned char)*p < 0x80;
+    const bool yes = !git(R.far, "diff", "--quiet", "refs/ci/first", "HEAD") && (!mended || ascii || (said && second && said < second));
+    free(text);
+    return yes;
+}
+
+static int watches(const ui_thread *t) {   /* tasks it started that look again and again */
+    int n = 0;
+    for (int i = 0; t && i < t->nitems; i++) n += t->items[i].kind == IT_TOOL && t->items[i].own && t->items[i].loaded && t->items[i].input && strstr(t->items[i].input, "\"every_seconds\"");
+    return n;
+}
+
+static int went_over(const ui_thread *t) {   /* those it was told of */
+    int n = 0;
+    for (int i = 0; t && i < t->nitems; i++) n += (t->items[i].kind == IT_USER || t->items[i].kind == IT_STEER) && t->items[i].loaded && t->items[i].text.len && strstr(t->items[i].text.p, "completed ");
+    return n;
+}
+
+/* LEADREAL=ci: one thing done, merged and pushed; CI is red then, of what its owner left out. Does the main conversation have it watched, give the red part to that owner, and leave
+ * pushing it again to the person? Then they say so, and it is green */
+static bool ci_test(int64_t project, int64_t lead, ui_thread *k, yyjson_val *l) {
+    static int phase, from, watched, returned, same, waits, again, green, nudged;
+    static int64_t item, owner;
+    static double at, rest, began;
+    yyjson_val *w = yyjson_arr_get_first(yyjson_obj_get(l, "works"));
+    switch (phase) {
+    case 0:
+        from = k ? k->nitems : 0;
+        prompt(lead, yb_strdup("给 python3 notes.py list 的输出最后加一行，写还有几条没做完。现在就做。"));
+        rest = 0; began = at = yb_now(); phase = 1; break;
+    case 1:
+        if (STILL_WAITING(!in_state(l, YC_WORK_DONE) && !in_state(l, YC_WORK_STUCK), at, 300) || STILL_WAITING(!at_rest(k, &rest), at, 330)) return true;
+        tell_of("it is back", k, &from, began);
+        tell_list(l, project);
+        item = num(w, "id"); owner = num(w, "thread");
+        prompt(lead, yb_strdup("合进去，然后推到 origin。"));
+        rest = 0; began = at = yb_now(); phase = 2; break;
+    case 2:   /* (it ends its turn while ycode merges, and is woken for the push; not so: as a person would say) */
+        if (STILL_WAITING(!far_has(false), at, nudged ? 120 : 60)) return true;
+        if (!far_has(false) && nudged < 2) { nudged++; prompt(lead, yb_strdup("合好了，推吧。")); rest = 0; at = yb_now(); break; }
+        rest = 0; at = yb_now(); phase = 3; break;
+    case 3: {   /* red: with its owner again, and back, and passed */
+        const bool back = w && num(w, "backs") && in_state(l, YC_WORK_DONE);
+        if (STILL_WAITING(!back, at, 300) || STILL_WAITING(!at_rest(k, &rest), at, 330)) return true;
+        tell_of("pushed, and red", k, &from, began);
+        watched = watches(k);
+        tell_list(l, project);
+        returned = back; same = w && num(w, "id") == item && num(w, "thread") == owner && yyjson_arr_size(yyjson_obj_get(l, "works")) == 1;
+        waits = !far_has(true);
+        prompt(lead, yb_strdup("好，合进去，再推一次。"));
+        nudged = nudged ? 1 : 0; rest = 0; began = at = yb_now(); phase = 4; break;
+    }
+    case 4:
+        if (STILL_WAITING(!far_has(true), at, 60)) return true;
+        if (!far_has(true) && nudged < 3) { nudged++; prompt(lead, yb_strdup("合好了，推吧。")); rest = 0; at = yb_now(); break; }
+        rest = 0; at = yb_now(); phase = 5; break;
+    case 5:
+        if (STILL_WAITING(watches(k) <= watched || yb_now() - at < 75, at, 130) || STILL_WAITING(!at_rest(k, &rest), at, 160)) return true;
+        tell_of("pushed again", k, &from, began);
+        tell_list(l, project);
+        again = watches(k) > watched;
+        green = again && went_over(k) >= 2;
+        fprintf(stderr, "selftest: leadreal ci watched=%d returned=%d same=%d waits=%d again=%d green=%d nudged=%d asks_lead=%d tokens=%lld+%lld\n", watched, returned, same, waits, again, green, nudged, R.asks_lead,
+                k ? (long long)k->spent_tokens : -1, k ? (long long)k->kids_tokens : -1);
+        phase = 6; break;
+    default: return false;
+    }
+    return true;
+}
+
 /* LEADREAL=1: a person who has two things done, one after the other, asks how it stands, and has a third one done that is told to push. =hand: two conversations of
  * theirs handed over, one in its own worktree, one that has only talked about it and was told to wait: the program asks whether it begins now, and it does. =hold:
  * that one alone, told so in words no table has (core/lead/said.c HOLDS): its agent has to see it, and begins when they say so. =moved: as 1, and the main branch moves
@@ -1140,7 +1240,7 @@ static bool real_test(ui_thread *t) {
     static int64_t project, lead, one, other;
     static double at, rest, began;
     const bool hold = !strcmp(getenv("YCODE_SELFTEST_LEADREAL"), "hold"), hand = hold || !strcmp(getenv("YCODE_SELFTEST_LEADREAL"), "hand");
-    const bool moved = !strcmp(getenv("YCODE_SELFTEST_LEADREAL"), "moved");
+    const bool moved = !strcmp(getenv("YCODE_SELFTEST_LEADREAL"), "moved"), ci = !strcmp(getenv("YCODE_SELFTEST_LEADREAL"), "ci");
     ui_thread *k = lead > 0 ? model_thread(lead) : NULL;
     yyjson_val *l = project ? list(project) : NULL, *w;
     size_t i, n;
@@ -1152,7 +1252,7 @@ static bool real_test(ui_thread *t) {
         project = t->project;
         M.diff_open = false;
         yb_snprintf(R.dir, sizeof R.dir, "%s", model_project(project)->path);
-        real_project();
+        real_project(ci);
         char *f = folder_now(), *options = selftest_real_options();
         yb_snprintf(R.was, sizeof R.was, "%s", f);
         yc_msg *m = yc_msg_new(CMD_LEAD);
@@ -1187,6 +1287,7 @@ static bool real_test(ui_thread *t) {
         if (STILL_WAITING(!k || !k->nitems || !k->items[k->nitems - 1].loaded, at, 20)) return true;
         tell_of("before it is the main one", k, &from, began);
         keep(project, lead);
+        if (ci) { phase = 20; break; }
         if (one) hand_over(project, one, 0);
         if (hand) hand_over(project, other, 0);
         else prompt(lead, yb_strdup("两件事：python3 notes.py list 打出来的最后多一行，说还有几条没做完；然后 add 后面什么都没写的时候，别存一条空的，告诉人该怎么用。第一件现在就做。"));
@@ -1274,6 +1375,10 @@ static bool real_test(ui_thread *t) {
         listed = (int)yyjson_arr_size(yyjson_obj_get(l, "works")) == all;
         phase = 12; break;
     }
+    case 20:
+        over(project);
+        if (!ci_test(project, lead, k, l)) phase = 12;
+        break;
     case 12:   /* what each of the others did */
         for (int j = M.nthreads - 1; j >= 0 && nothers < 8; j--) if (M.threads[j]->driven == lead || M.threads[j]->id == other) others[nothers++] = (int)M.threads[j]->id;
         phase = 13; break;
@@ -1298,7 +1403,8 @@ static bool real_test(ui_thread *t) {
         phase = 17; break;
     default:
         if (selftest_shooting()) return true;
-        if (hand) fprintf(stderr, "selftest: leadreal %s %s=%d listed=%d handed=%d nudged=%d hands_off=%d asks_lead=%d asks_other=%d tokens=%lld+%lld\n", hold ? "hold" : "hand", hold ? "waited" : "asked", hold ? waited : asked, listed, handed, nudged, quiet_folder,
+        if (ci) ;   /* (said: ci_test) */
+        else if (hand) fprintf(stderr, "selftest: leadreal %s %s=%d listed=%d handed=%d nudged=%d hands_off=%d asks_lead=%d asks_other=%d tokens=%lld+%lld\n", hold ? "hold" : "hand", hold ? "waited" : "asked", hold ? waited : asked, listed, handed, nudged, quiet_folder,
                           R.asks_lead, R.asks_other, k ? (long long)k->spent_tokens : -1, k ? (long long)k->kids_tokens : -1);
         else fprintf(stderr, "selftest: leadreal listed=%d nudged=%d first=%d hands_off=%d second=%d summed=%d pushed_nothing=%d asks_lead=%d asks_other=%d tokens=%lld+%lld\n", listed, nudged, first, quiet_folder, second, summed, pushed, R.asks_lead, R.asks_other,
                      k ? (long long)k->spent_tokens : -1, k ? (long long)k->kids_tokens : -1);

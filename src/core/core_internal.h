@@ -1143,6 +1143,7 @@ typedef struct {
 #define YC_CARD_ASK "ask"                   /* J57: a thread it drives asks it, waiting (tell_driver, wait true) */
 #define YC_CARD_LOOK "look"                 /* plan 26: what its errands found, come after it could wait (agent/errand.c) */
 #define YC_CARD_LEFT "left"                 /* plan 30: what of the list still waits for it, that keeps it (lead/push.c; no thread it is from) */
+#define YC_CARD_MERGED "merged"             /* plan 30: an item is in the main branch, and something is to follow (lead/push.c yc_lead_then; name: its title) */
 #define YC_CARD_ENDED "ended"               /* a background task it started is over (agent/tasks.c; no thread it is from, name: its title) */
 #define YC_TELLS_MAX 3                      /* J57: tell_driver calls in one turn; past it refused */
 #define YC_ASK_WAIT 600                     /* J57: an ask waits this long (s) for its answer: then "no one answered" */

@@ -317,6 +317,7 @@ chat-card-progress = Progress
 chat-card-ask = Asks you
 chat-card-look = What those it sent found
 chat-card-left = Still to be decided on the list
+chat-card-merged = In the main branch
 chat-card-ended = Background task
 chat-card-end-late = Ran out of time
 chat-card-item = See it on the list

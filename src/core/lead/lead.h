@@ -64,7 +64,7 @@ typedef struct yc_work {
     unsigned job;                      /* what is being looked at for it, on the pool, before it goes on (push.c); 0 nothing. An answer of an older one is dropped */
     unsigned untold;                   /* YC_WH_*: changed since its conversation was told what it is to do */
     int told;                          /* of said: those it was told */
-    int again;                         /* it was finished, and the person has more to say of it (YC_WE_MORE): its conversation is not told so yet. 1; 2: it was in the main branch */
+    int again;                         /* it was finished, and the person has more to say of it (YC_WE_MORE), or it does not hold (YC_WE_RETURN): its conversation is not told so yet. 1; 2: it was in the main branch */
     int64_t counted;                   /* of tokens: those its record has */
     char *head;                        /* the main branch's commit its work was last looked for in, NULL not looked for since it is back */
     bool plain;                        /* its project is no git repository: done in the folder itself, one at a time */
@@ -73,6 +73,7 @@ typedef struct yc_work {
     double left;                       /* since when it has been left to the main conversation, or that was told so once more (yb_now; push.c); 0 it is not */
     int land;                          /* to be merged, and why it was not: YC_LAND_*, 0 nothing is known to be in the way */
     char *unmerged;                    /* ... in words (YC_T); NULL with BUSY */
+    char *then;                        /* what the person wants done once it is merged: the main conversation is woken for it then; NULL nothing */
     int moved;                         /* times the main branch was brought into it since that was asked for */
     bool force;                        /* the person: whoever works in the project's folder, whichever branch that is at */
     char *command;                     /* its repository's setup, which the person has not agreed to: not started before */
@@ -163,7 +164,7 @@ typedef struct {
 } yc_change_ask;
 
 const char *yc_work_stays(const yc_work *w);   /* only the person has it go on: why, in a line for an agent. NULL: not so */
-typedef struct { yc_change c[YC_WORK_CHANGES]; int n, run; } yc_changes;   /* run: YC_RUN_*, before the others */
+typedef struct { yc_change c[YC_WORK_CHANGES]; int n, run; const char *then; } yc_changes;   /* run: YC_RUN_*, before the others; then: of those it merges (yc_work's) */
 /* set_work's arguments: all of it can be done as the list is, or false and every mistake, a line each, in *no */
 bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out, yb_buf *no);
 void yc_changes_free(yc_changes *c);
@@ -181,7 +182,7 @@ enum {                                 /* what happens to an item */
     YC_WE_FAIL,                        /* it ended in an error, or was never begun (report: why) */
     YC_WE_HALT,                        /* the person stopped it */
     YC_WE_TAKE, YC_WE_GIVE, YC_WE_GIVE_BUSY,   /* its conversation is the person's; the program's again, with its turn ended; in the middle of one */
-    YC_WE_PASS, YC_WE_RETURN,          /* judged */
+    YC_WE_PASS, YC_WE_RETURN,          /* judged; returned also when it was finished, merged or not, and does not hold after all */
     YC_WE_AGAIN,                       /* stuck, stopped by the person, or its conversation gone: from the start, with another one in the same worktree */
     YC_WE_LOOKED,                      /* the person looked at it */
     YC_WE_MERGED,                      /* it is in the main branch */
@@ -314,6 +315,7 @@ typedef struct {
 /* to the main conversation, one that is back or stuck; where the account is in it: *at, *len (what is there of it) */
 char *yc_work_back(const yc_work *w, const yc_back *b, size_t *at, size_t *len);
 /* to the main conversation: these (n of them) are still its to decide, and it said nothing of them. *at, *len: where they are in it, a line each */
+char *yc_lead_in_main(const yc_work *w, const char *root);   /* it is merged, and something is to follow (yc_work's then): to the main conversation; root: the folder it is in, NULL not known */
 char *yc_lead_nudge(const yc_lead *l, yc_work *const *w, int n, const yc_lead_view *v, size_t *at, size_t *len);
 #define YC_WORK_FILES 200              /* files yc_work.files names, and its bytes; past them they are counted */
 #define YC_WORK_FILES_MAX (16u << 10)

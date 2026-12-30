@@ -7,7 +7,7 @@
 
 void yc_work_free(yc_work *w) {
     if (!w) return;
-    char *const text[] = { w->title, w->done, w->brief, w->touches, w->who, w->gone_title, w->report, w->watch, w->files, w->steps, w->branch, w->tree, w->base, w->tip, w->main, w->begun, w->head, w->unmerged, w->command };
+    char *const text[] = { w->title, w->done, w->brief, w->touches, w->who, w->gone_title, w->report, w->watch, w->files, w->steps, w->branch, w->tree, w->base, w->tip, w->main, w->begun, w->head, w->unmerged, w->command, w->then };
     for (size_t i = 0; i < sizeof text / sizeof text[0]; i++) free(text[i]);
     for (int i = 0; i < w->nsaid; i++) free(w->said[i].text);
     free(w);
@@ -156,10 +156,32 @@ static void unknown(yc_work *w) { w->land = 0; free(w->unmerged); w->unmerged = 
 
 static void now_is(yc_work *w, int state) { w->state = state; w->making = w->permit = false; w->until = 0; unknown(w); ask_anew(w); }
 
-static void not_to_land(yc_work *w) { w->flags &= ~(unsigned)(YC_WORKF_LAND | YC_WORKF_CATCH); w->force = false; w->moved = 0; unknown(w); }
+static void not_landing(yc_work *w) { w->flags &= ~(unsigned)(YC_WORKF_LAND | YC_WORKF_CATCH); w->force = false; w->moved = 0; unknown(w); }
+static void not_to_land(yc_work *w) { not_landing(w); yb_replace(&w->then, NULL); }   /* ... and what was to follow does not */
 
 /* the person has one begin that they had put off, or told to wait: what they said there of waiting is over (nobody else can: yc_work_stays) */
 static void said_go(yc_work *w) { if (w->source == YC_WORK_HANDED && (w->flags & (YC_WORKF_LATER | YC_WORKF_WAITS))) w->flags |= YC_WORKF_GOAHEAD; }
+
+/* it was finished, and goes on: whoever did it; that one gone, another does */
+static void reopened(yc_work *w) {
+    w->again = w->state == YC_WORK_MERGED ? 2 : 1;
+    if (w->state == YC_WORK_MERGED) {   /* what it did is there: what comes now is what is its own from here */
+        if (w->tip) { free(w->base); w->base = w->tip; w->tip = NULL; }
+        w->ended = 0;
+    }
+    not_to_land(w);
+    yb_replace(&w->head, NULL);
+    now_is(w, w->thread ? YC_WORK_DOING : YC_WORK_QUEUED);
+    w->flags = (w->thread ? w->flags : w->flags | YC_WORKF_GO) & ~(unsigned)(YC_WORKF_SEEN | YC_WORKF_EMPTY | YC_WORKF_LOOSE | YC_WORKF_URGED);
+}
+
+/* nobody is left who knows of it: what is wrong stands before what it was begun from, for the one who takes it over */
+static void brief_wrong(yc_work *w, const char *wrong) {
+    char *s = yb_printf("%s What is wrong with it, and is to be mended:\n%s%s%s", w->again == 2 ? "It was done once, and is in the main branch." : "It was done once.", wrong ? wrong : "", w->brief ? "\n\nWhat it was begun from:\n" : "", w->brief ? w->brief : "");
+    s[yb_utf8_cut(s, strlen(s), YC_WORK_BRIEF_MAX)] = 0;
+    free(w->brief);
+    w->brief = s;
+}
 
 bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     const int s = w->state;
@@ -254,23 +276,17 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         now_is(w, (w->flags & YC_WORKF_EMPTY) && !(w->flags & YC_WORKF_LOOK) ? YC_WORK_MERGED : YC_WORK_DONE);
         w->fails = 0;
         break;
-    case YC_WE_RETURN:
-        if ((s != YC_WORK_BACK && s != YC_WORK_STUCK) || !w->thread || taken) return false;
+    case YC_WE_RETURN:   /* (one that is finished: it does not hold after all, CI says so) */
+        if (taken) return false;
+        if (s == YC_WORK_DONE || s == YC_WORK_MERGED) { reopened(w); w->backs++; break; }
+        if ((s != YC_WORK_BACK && s != YC_WORK_STUCK) || !w->thread) return false;
         now_is(w, YC_WORK_DOING);
         w->backs += s == YC_WORK_BACK;   /* (one held up was not wrong: it is told how to go on, that is not counted) */
         break;
     case YC_WE_MORE:
         if ((s != YC_WORK_DONE && s != YC_WORK_MERGED) || taken) return false;
-        if (s == YC_WORK_MERGED) {   /* what it did is there: what comes now is what is its own from here */
-            if (w->tip) { free(w->base); w->base = w->tip; w->tip = NULL; }
-            w->ended = 0;
-        }
-        w->again = s == YC_WORK_MERGED ? 2 : 1;
+        reopened(w);
         w->fails = w->backs = 0;
-        not_to_land(w);
-        yb_replace(&w->head, NULL);
-        now_is(w, w->thread ? YC_WORK_DOING : YC_WORK_QUEUED);
-        w->flags = (w->thread ? w->flags : w->flags | YC_WORKF_GO) & ~(unsigned)(YC_WORKF_SEEN | YC_WORKF_EMPTY | YC_WORKF_LOOSE | YC_WORKF_URGED);
         break;
     case YC_WE_AGAIN:
         if (taken || (s != YC_WORK_STUCK && !(s == YC_WORK_DOING && halted) && !((s == YC_WORK_BACK || s == YC_WORK_DONE) && !w->thread))) return false;
@@ -323,7 +339,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     }
     case YC_WE_LAND:
         if (s != YC_WORK_DONE || taken || ((w->flags & YC_WORKF_LAND) && !w->land)) return false;
-        not_to_land(w);
+        not_landing(w);   /* (it could not be merged, and is tried again: what was to follow still is) */
         w->flags |= YC_WORKF_LAND | YC_WORKF_SEEN;
         if (w->flags & YC_WORKF_EMPTY) now_is(w, YC_WORK_MERGED);
         break;
@@ -347,7 +363,8 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
     default: return false;
     }
     if (yc_work_over(w->state)) {
-        not_to_land(w);
+        not_landing(w);
+        if (w->state == YC_WORK_DROPPED) yb_replace(&w->then, NULL);   /* (merged: whoever saw to it tells of what is to follow, yc_lead_then) */
         w->flags &= ~(unsigned)(YC_WORKF_TAKEN | YC_WORKF_HALT | YC_WORKF_WAITS | YC_WORKF_GO | YC_WORKF_LATER | YC_WORKF_TELL | YC_WORKF_LOOSE | YC_WORKF_URGED);
         let_go(l, w, w->state == YC_WORK_DROPPED);
     }
@@ -428,6 +445,7 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now) {
         case YC_WC_JUDGE:
             if (x->pass) yb_replace(&w->watch, x->why);
             if (!yc_work_on(l, w, x->pass ? YC_WE_PASS : YC_WE_RETURN)) break;
+            if (!x->pass && w->again && !w->thread) brief_wrong(w, x->why);
             if (yc_work_over(w->state)) w->ended = now;
             if (x->another) to_another(w);
             break;
@@ -436,7 +454,10 @@ void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now) {
             if (w->state == YC_WORK_QUEUED && yc_lead_mode(l) != YC_LEAD_HAND) move(l, w, ++first);   /* (all of them start there: told to, it is the next) */
             break;
         case YC_WC_DROP: if (yc_work_on(l, w, YC_WE_DROP)) w->ended = now; break;
-        case YC_WC_MERGE: if (yc_work_on(l, w, YC_WE_LAND) && yc_work_over(w->state)) w->ended = now; break;   /* (judged before it, where one call says both) */
+        case YC_WC_MERGE:   /* (judged before it, where one call says both) */
+            if (yc_work_on(l, w, YC_WE_LAND) && yc_work_over(w->state)) w->ended = now;
+            if (c->then && !yc_work_over(w->state)) { yb_replace(&w->then, c->then); w->changed = true; }
+            break;
         default: break;
         }
     }

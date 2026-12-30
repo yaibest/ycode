@@ -31,7 +31,7 @@ char *yc_work_json(const yc_work *w, int part) {
         ids(d, o, "on", w->on, w->non);
         if (w->gone) { yyjson_mut_obj_add_int(d, o, "gone", w->gone); add(d, o, "gone_title", w->gone_title); }
         break;
-    case YC_WJ_RESULT: add(d, o, "report", w->report); add(d, o, "watch", w->watch); add(d, o, "files", w->files); add(d, o, "steps", w->steps); break;
+    case YC_WJ_RESULT: add(d, o, "report", w->report); add(d, o, "watch", w->watch); add(d, o, "files", w->files); add(d, o, "steps", w->steps); add(d, o, "then", w->then); break;
     case YC_WJ_GIT:
         add(d, o, "branch", w->branch); add(d, o, "tree", w->tree); add(d, o, "base", w->base); add(d, o, "tip", w->tip); add(d, o, "main", w->main); add(d, o, "begun", w->begun);
         if (w->was) yyjson_mut_obj_add_int(d, o, "was", w->was);
@@ -73,7 +73,7 @@ void yc_work_from_json(yc_work *w, int part, const char *json) {
         w->gone = above(yyjson_obj_get(o, "gone"));
         take(&w->gone_title, o, "gone_title");
         break;
-    case YC_WJ_RESULT: take(&w->report, o, "report"); take(&w->watch, o, "watch"); take(&w->files, o, "files"); take(&w->steps, o, "steps"); break;
+    case YC_WJ_RESULT: take(&w->report, o, "report"); take(&w->watch, o, "watch"); take(&w->files, o, "files"); take(&w->steps, o, "steps"); take(&w->then, o, "then"); break;
     case YC_WJ_GIT:
         take(&w->branch, o, "branch"); take(&w->tree, o, "tree"); take(&w->base, o, "base"); take(&w->tip, o, "tip"); take(&w->main, o, "main"); take(&w->begun, o, "begun");
         w->was = above(yyjson_obj_get(o, "was"));

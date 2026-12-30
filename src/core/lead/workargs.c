@@ -76,7 +76,7 @@ static yc_work *named(reader *r, int64_t id, yyjson_val *given) {
     if (w) return w;
     int s = r->ask->over(r->ask->u, id);
     wrong(r, yb_printf(s < 0 ? "there is no #%lld in this list" : s == YC_WORK_DROPPED ? "#%lld was dropped: add a new item if it is wanted after all"
-                       : "#%lld is finished and merged: when the person says more about it, change it with their words (said) and it goes on; something else is a new item", (long long)id));
+                       : "#%lld is finished and merged: when the person says more about it, change it with their words (said) and it goes on. If it does not hold (CI failed on it), return it with judge: that needs no words of theirs. Something else is a new item", (long long)id));
     return NULL;
 }
 
@@ -199,7 +199,7 @@ static void read_change(reader *r, yyjson_val *o, int64_t id) {
     only(r, o, "id " ITEM_KEYS " place");
     read_item(r, o, c, w);
     if (w->state == YC_WORK_DONE || w->state == YC_WORK_MERGED) {   /* the person has more to say of it: whoever did it goes on with that */
-        if (!c->found) wrong(r, yb_strdup("it is finished: it goes on when the person says more about it (said, their words); something else is a new item"));
+        if (!c->found) wrong(r, yb_strdup("it is finished: it goes on when the person says more about it (said, their words). If it does not hold (CI failed on it), return it with judge: that needs no words of theirs. Something else is a new item"));
         else if (w->flags & YC_WORKF_TAKEN) wrong(r, yb_strdup("the person took its conversation over: it is theirs until they give it back"));
         if (w->nsaid == YC_WORK_SAIDS) wrong(r, yb_strdup("it has as many of the person's words as it may: what they want besides is a new item"));
         if (c->has & (YC_WH_AFTER | YC_WH_WHO | YC_WH_LATER)) wrong(r, yb_strdup("it is finished: after, who and later are for one that has not begun"));
@@ -237,8 +237,9 @@ static void read_judge(reader *r, yyjson_val *o, int64_t id) {
     if (!c->pass && (!v || strcmp(v, "return"))) { wrong(r, yb_strdup("verdict is \"pass\" or \"return\"")); return; }
     c->why = c->pass ? watch : bad;
     if (w->flags & YC_WORKF_TAKEN) { wrong(r, yb_strdup("the person took its conversation over: it is theirs until they give it back")); return; }
-    if (w->state != YC_WORK_BACK && (c->pass || w->state != YC_WORK_STUCK)) {
-        wrong(r, yb_strdup(w->state == YC_WORK_DONE ? "it was judged: it passed" : w->state == YC_WORK_STUCK ? "it is held up, not finished: return it with what to do, start it again, or drop it"
+    const bool over = w->state == YC_WORK_DONE || w->state == YC_WORK_MERGED;   /* (finished, and it does not hold after all: what CI says once it is pushed) */
+    if (w->state != YC_WORK_BACK && (c->pass || (w->state != YC_WORK_STUCK && !over))) {
+        wrong(r, yb_strdup(over ? "it was judged: it passed" : w->state == YC_WORK_STUCK ? "it is held up, not finished: return it with what to do, start it again, or drop it"
                            : "it is not back yet: ycode writes to you when it is"));
         return;
     }
@@ -249,7 +250,11 @@ static void read_judge(reader *r, yyjson_val *o, int64_t id) {
     }
     if (!bad) wrong(r, yb_strdup("say in wrong what is wrong, all of it"));
     c->another = !r->ask->person && !loose && w->state == YC_WORK_BACK && w->thread && (w->backs + 1) % (YC_WORK_BACKS + 1) == 0;   /* (the person says it to whom they like) */
-    if (!w->thread) wrong(r, yb_strdup("its conversation is gone: what is wrong goes into its brief (change), and start gives it to another"));
+    if (over) {   /* (its conversation gone: another one, yc_changes_do) */
+        if (!r->ask->person && w->backs >= YC_WORK_BACKS_MOST)
+            wrong(r, yb_printf("it was returned %d times already: ask the person. What they say of it goes in with change (said)", w->backs));
+    }
+    else if (!w->thread) wrong(r, yb_strdup("its conversation is gone: what is wrong goes into its brief (change), and start gives it to another"));
     else if (r->ask->person) return;   /* (as often as they like) */
     else if (w->state == YC_WORK_STUCK) {   /* (it was not wrong, so that is not counted; but told so often, telling it does not help) */
         if (w->fails >= YC_WORK_FAILS && !spoke(r)) wrong(r, yb_printf("it was held up %d times: ask the person", w->fails));
@@ -288,6 +293,7 @@ static void read_merge(reader *r, yyjson_val *x) {
     yc_change *c = more(r, YC_WC_MERGE, id);
     if (w->flags & YC_WORKF_TAKEN) wrong(r, yb_strdup("the person took its conversation over: it is theirs until they give it back"));
     else if (dropped) wrong(r, yb_strdup("this call drops it"));
+    else if (judged && !judged->pass) wrong(r, yb_strdup("this call returns it"));
     else if (goes_on) wrong(r, yb_strdup("this call has it go on with more of their words, so it is not finished: either merge it as it is and add what is new as another item, or have it go on now and merge it when it has passed again"));
     else if (!(judged && judged->pass) && w->state != YC_WORK_DONE) wrong(r, yb_strdup(w->state == YC_WORK_BACK ? "it is back and not judged: only what passed is merged" : "it has not passed yet: only that is merged"));
     else if (!spoke(r)) wrong(r, yb_strdup("only when the person says so: ask them. (They can have the list merge by itself, in its settings)"));
@@ -393,7 +399,7 @@ bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out
     yyjson_val *x;
     memset(out, 0, sizeof *out);
     yb_snprintf(r->at, sizeof r->at, "set_work");
-    if (yyjson_is_obj(args)) only(r, args, "add change judge start drop decided merge run");
+    if (yyjson_is_obj(args)) only(r, args, "add change judge start drop decided merge then run");
     read_run(r, yyjson_obj_get(args, "run"));
     const int run = out->run, mode = !ask->lead->thread ? YC_LEAD_HAND : run == YC_RUN_HAND ? YC_LEAD_HAND : run == YC_RUN_AUTO ? YC_LEAD_AUTO : ask->lead->mode;
     r->paused = mode != YC_LEAD_HAND && (run == YC_RUN_STOP || (!run && yc_lead_paused(ask->lead)));
@@ -435,6 +441,9 @@ bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out
             else read_drop(r, x, id);
         }
     }
+    yb_snprintf(r->at, sizeof r->at, "then");
+    text(r, args, "then", YC_WORK_DONE_MAX, "a line", &out->then);
+    if (out->then && !yyjson_arr_size(yyjson_obj_get(args, "merge"))) wrong(r, yb_strdup("it goes with merge: what is to be done once that is in"));
     for (int k = 0, a = 0; k < out->n; k++) {
         const yc_change *c = &out->c[k];
         const int64_t id = c->kind == YC_WC_ADD ? -1 - a++ : c->id;

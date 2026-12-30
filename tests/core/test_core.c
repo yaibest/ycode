@@ -1444,6 +1444,7 @@ static void test_uncommitted(const char *dir) {
 
 static bool waits_why(yc_lead *l, int whom, int why) { const yc_wait q = yc_work_waits(l, lw); if (q.whom != whom || q.why != why) printf("  (whom %d, why %d)\n", q.whom, q.why); return q.whom == whom && q.why == why; }
 /* what passed goes into the main branch (core/lead/land.c; docs/design/lead/merge.md MG0) */
+static void none_wait(yc_thread *t) { while (t->nqueue) { t->nqueue--; free(t->queue[t->nqueue].text); free(t->queue[t->nqueue].files); free(t->queue[t->nqueue].cards); } }
 static int64_t landing_item;
 static yc_thread *landing_keeper;   /* at work while something comes back to it: its reports wait in its queue */
 static bool is_in(void) { return !yc_lead_work(yc_lead_of(lp), landing_item); }
@@ -1554,6 +1555,26 @@ static void test_landing(const char *dir) {
     CHECK(LAND_IT == YC_LEADNO_OK && loop_until(is_in) && says_git(root, "log -1 --format=%s elsewhere", "branch") && says_git(root, "log -1 --format=%s main", "dirty"));
     run_git(root, "git checkout -q main && git merge -q elsewhere");
 
+    /* in the main branch, and it does not hold after all (CI, once it was pushed): the main conversation returns it, whoever did it goes on. Not one that never was; refused, it stays where it is */
+    char red[200];
+    CHECK(tool_says(k, "set_work", "{\"judge\":[{\"id\":77,\"verdict\":\"return\",\"wrong\":\"x\"}]}", true, "", "there is no #77"));
+    snprintf(red, sizeof red, "{\"judge\":[{\"id\":%lld,\"verdict\":\"return\"}]}", (long long)landing_item);
+    CHECK(tool_says(k, "set_work", red, true, "", "say in wrong what is wrong") && is_in() && yc_store_work_state(l->id, landing_item) == YC_WORK_MERGED);
+    snprintf(red, sizeof red, "{\"judge\":[{\"id\":%lld,\"verdict\":\"return\",\"wrong\":\"CI: e is not E\"}]}", (long long)landing_item);
+    CHECK(tool_says(k, "set_work", red, false, "", " returned, though it was finished: its conversation goes on with it") && !is_in());
+    lw = yc_lead_work(l, landing_item);
+    CHECK(loop_until(was_given) && given_as("[From ycode: the main conversation on item #", "and the message.") && strstr(given, "in the main branch since: it does not hold after all") && strstr(given, "CI: e is not E\n\nBefore anything else merge") &&
+          lw->thread == t->id && lw->backs == 1 && !lw->again && !lw->ended && log_has(YC_WL_RETURNED, YC_BY_LEAD, 1));
+    landing_passes(t, tree, "git merge -q main && echo E > e.txt", "Mended.");
+    /* merged with something to follow: the main conversation is told once it is in, and only then */
+    lw->then = yb_strdup("push it");
+    lw->changed = true;
+    k->queue_held = true;   /* (what is told waits in its queue) */
+    CHECK(lw->files && !strcmp(lw->files, "e.txt +1 -1") && LAND_IT == YC_LEADNO_OK && !k->nqueue && loop_until(is_in) && says_git(root, "show HEAD:e.txt", "E"));
+    CHECK(k->nqueue == 1 && strstr(k->queue[0].text, " is in the main branch now.") && strstr(k->queue[0].text, "\n> push it\n") && strstr(k->queue[0].cards, "\"kind\":\"merged\"") && !yc_lead_woke(k, k->queue[0].cards));
+    none_wait(k);
+    k->queue_held = false;
+
     /* a submodule's commit that is nowhere but in its worktree: brought along, and the branch that is checked out there goes with it. By itself, as the list is set to */
     CHECK(lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"lands\":true}") == YC_LEADNO_OK && l->lands && list_says("\"lands\":true"));
     t = landing_does(l, k, &keeps_it, "sub", root, tree, sizeof tree);
@@ -1610,7 +1631,7 @@ static void test_landing(const char *dir) {
     CHECK(LAND_IT == YC_LEADNO_OK && loop_until(w_passed_on) && lw->report && !strcmp(lw->report, YC_T("core-land-anew")) && log_has(YC_WL_AGAIN, YC_BY_APP, 1) && (lw->flags & YC_WORKF_LAND));
     CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":9}]}") == YC_LEADNO_OK);
 
-    CHECK(yc_leads_count.landed == landed + 7 && yc_leads_count.brought >= came + 3);
+    CHECK(yc_leads_count.landed == landed + 8 && yc_leads_count.brought >= came + 3);
     yb_replace(&given, NULL);
     yc_leads_close();
     yc_leads_free();
@@ -1619,7 +1640,6 @@ static void test_landing(const char *dir) {
 }
 
 static bool at_work(const yc_thread *t) { return t->status == TH_STARTING || t->status == TH_RUNNING; }
-static void none_wait(yc_thread *t) { while (t->nqueue) { t->nqueue--; free(t->queue[t->nqueue].text); free(t->queue[t->nqueue].files); free(t->queue[t->nqueue].cards); } }
 static bool quiet(yc_lead *l, yc_thread *k, double secs) {   /* so many seconds later: the list looked at; whether nobody was told anything */
     if (k->ended_at > 0) k->ended_at -= secs;
     for (int i = 0; i < l->nworks; i++) if (l->works[i]->left > 0) l->works[i]->left -= secs;

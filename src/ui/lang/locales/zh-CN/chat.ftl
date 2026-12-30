@@ -251,6 +251,7 @@ chat-card-progress = 进展
 chat-card-ask = 在问你
 chat-card-look = 派去查的带回来的
 chat-card-left = 清单里还没定的
+chat-card-merged = 已合进主分支
 chat-card-ended = 后台任务
 chat-card-end-late = 超时
 chat-card-item = 在清单里看

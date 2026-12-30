@@ -95,16 +95,19 @@ yc_work *yc_lead_bring_back(yc_lead *l, int64_t id) {
     return l->works[l->nworks++] = w;
 }
 
-/* those a change has the person's words for: there, to be read against. (What is not changed after all is put away as it was) */
+/* those a change has the person's words for, and those returned: there, to be read against. (What is not changed after all is put away as it was) */
 static void spoken_of(yc_lead *l, yyjson_val *args) {
-    yyjson_val *o;
-    size_t i, n;
-    yyjson_arr_foreach(yyjson_obj_get(args, "change"), i, n, o) {
-        if (i >= YC_WORK_CHANGES || !yyjson_get_str(yyjson_obj_get(o, "said"))) continue;
-        const int64_t id = yc_work_number(yyjson_obj_get(o, "id"));
-        yc_work *w = id > 0 ? yc_lead_work(l, id) : NULL;
-        if (w && w->state == YC_WORK_DONE) can_go_on(w);
-        else if (!w && id > 0) yc_lead_bring_back(l, id);
+    for (int k = 0; k < 2; k++) {
+        yyjson_val *o;
+        size_t i, n;
+        yyjson_arr_foreach(yyjson_obj_get(args, k ? "judge" : "change"), i, n, o) {
+            const char *s = yyjson_get_str(yyjson_obj_get(o, k ? "verdict" : "said"));
+            if (i >= YC_WORK_CHANGES || !s || (k && strcmp(s, "return"))) continue;
+            const int64_t id = yc_work_number(yyjson_obj_get(o, "id"));
+            yc_work *w = id > 0 ? yc_lead_work(l, id) : NULL;
+            if (w && w->state == YC_WORK_DONE) can_go_on(w);
+            else if (!w && id > 0) yc_lead_bring_back(l, id);
+        }
     }
 }
 
@@ -147,10 +150,11 @@ static void said_done(yb_buf *did, const yc_change *x, const yc_work *w, int was
              : tells(w) ? "changed: the one who does it is told" : "changed";
         break;
     case YC_WC_JUDGE:
-        then = x->pass ? w->state == YC_WORK_MERGED ? "passed: nothing of it is to be merged, it is finished" : w->flags & YC_WORKF_LAND ? "passed, and is being merged" : "passed" : w->state == YC_WORK_DOING ? "returned: its conversation goes on with it" : w->state == YC_WORK_QUEUED ? "returned once more: another conversation takes it over, in the same worktree" : "returned";
+        then = !x->pass && (was == YC_WORK_DONE || was == YC_WORK_MERGED) ? w->state == YC_WORK_DOING ? "returned, though it was finished: its conversation goes on with it" : "returned, though it was finished: the conversation that did it, or its worktree, is gone, so another one mends it"
+             : x->pass ? w->state == YC_WORK_MERGED ? "passed: nothing of it is to be merged, it is finished" : w->flags & YC_WORKF_LAND ? "passed, and is being merged" : "passed" : w->state == YC_WORK_DOING ? "returned: its conversation goes on with it" : w->state == YC_WORK_QUEUED ? "returned once more: another conversation takes it over, in the same worktree" : "returned";
         break;
     case YC_WC_START: then = held && w->state == YC_WORK_DOING ? "begins: its conversation is told so" : held ? "starts again, with another conversation" : "set to start"; break;
-    case YC_WC_MERGE: then = w->state == YC_WORK_MERGED ? "is finished: nothing of it was to be merged" : x->has == YC_WH_SAME ? "is being merged already" : "is being merged: the list says when it is in, or what is in the way"; break;
+    case YC_WC_MERGE: then = w->state == YC_WORK_MERGED ? "is finished: nothing of it was to be merged" : x->has == YC_WH_SAME ? w->then ? "is being merged already: you are woken to do the rest once it is in, so end your turn" : "is being merged already" : w->then ? "is being merged: you are woken to do the rest once it is in, so end your turn" : "is being merged, once your turn is over. You are NOT told when it is in. If the person asked for something after it as well (to push it), call set_work once more now, with both merge and then: then says what that is, and wakes you for it"; break;
     case YC_WC_DROP: then = stopped ? "dropped, and its conversation is stopped" : "dropped"; break;
     default: return;
     }
@@ -249,10 +253,11 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
             if (keeper) yc_queue_unreport(keeper, w->id);   /* (its account came while the main conversation was at work, and it was looked at without) */
             yc_lead_log(l, w, x->pass ? YC_WL_PASSED : YC_WL_RETURNED, whose, 0, x->why);
             if (x->pass && w->state == YC_WORK_MERGED) yc_lead_log(l, w, YC_WL_MERGED, YC_BY_APP, 0, NULL);   /* (nothing of it is to be merged) */
-            if (!x->pass && w->state == YC_WORK_QUEUED) yb_replace(&w->report, x->why);   /* (the one who takes it over is told) */
+            if (!x->pass && w->state == YC_WORK_QUEUED && !w->again) yb_replace(&w->report, x->why);   /* (the one who takes it over is told) */
             if (x->pass || w->state != YC_WORK_DOING) break;
             todo[n++] = (deed){ .thread = w->thread, .say = yc_work_word(w, x->why, ask->person), .card = ask->person ? NULL : YC_CARD_MORE };
             w->untold = 0;
+            w->again = 0;
             w->told = w->nsaid;
             break;
         case YC_WC_START:
@@ -484,7 +489,7 @@ void yc_work_cmd(const yc_msg *m) {
     else if (m->i1 == YC_WORKCMD_LAND) {
         why = yc_work_on(l, w, YC_WE_LAND) ? YC_LEADNO_OK : (w->flags & YC_WORKF_LAND) && w->state == YC_WORK_DONE ? YC_LEADNO_OK : YC_LEADNO_NOW;   /* (being merged already: that is what was asked for) */
         if (why == YC_LEADNO_OK && m->i2 == 1) w->force = true;
-        if (why == YC_LEADNO_OK && yc_work_over(w->state)) { w->ended = (int64_t)time(NULL); yc_lead_log(l, w, YC_WL_MERGED, YC_BY_APP, 0, NULL); }   /* (nothing of it was to be) */
+        if (why == YC_LEADNO_OK && yc_work_over(w->state)) { w->ended = (int64_t)time(NULL); yc_lead_log(l, w, YC_WL_MERGED, YC_BY_APP, 0, NULL); yc_lead_then(l, w); }   /* (nothing of it was to be) */
     }
     else if (m->i1 == YC_WORKCMD_AGREE) why = agree(w->project, w->command, m->s1);
     else if (m->i1 > 0 && m->i1 < (int)(sizeof plain / sizeof plain[0]) && plain[m->i1].event) {
@@ -499,6 +504,7 @@ void yc_work_cmd(const yc_msg *m) {
             if (yc_work_over(w->state)) {
                 w->ended = (int64_t)time(NULL);
                 if (plain[m->i1].log != YC_WL_MERGED) yc_lead_log(l, w, YC_WL_MERGED, YC_BY_APP, 0, NULL);   /* (looked at, and nothing of it is to be merged) */
+                if (w->state == YC_WORK_MERGED) yc_lead_then(l, w);
             }
         }
     }

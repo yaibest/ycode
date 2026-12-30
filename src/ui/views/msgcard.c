@@ -119,6 +119,7 @@ static const char *kind_label(const yc_card_view *c) {
     if (!strcmp(c->kind, "ask")) return TR(chat_card_ask);
     if (!strcmp(c->kind, "look")) return TR(chat_card_look);
     if (!strcmp(c->kind, "left")) return TR(chat_card_left);
+    if (!strcmp(c->kind, "merged")) return TR(chat_card_merged);
     if (!strcmp(c->kind, "ended")) return TR(chat_card_ended);
     return TR(chat_card_report);
 }

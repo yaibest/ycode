@@ -96,8 +96,9 @@ char *yc_lead_role_text(bool group, bool can_look) {
         "- Speak to the person of outcomes, in their language, as you write titles: what is reached, what is stuck, what they are to decide. They see the list beside this "
         "conversation.\n");
     if (group) yb_buf_puts(&b, "\nAn item is done in one member of the group (project). A result that needs two members is an item in each, the one that provides first.\n");
-    yb_buf_puts(&b, "\nWhat passed goes into the main branch when the person says so: name it in set_work's merge. ycode merges it, not you; its owner settles what comes up. "
-        "Pushing and releasing are asked for on their own.\n");
+    yb_buf_puts(&b, "\nWhat passed goes into the main branch when the person says so: name it in set_work's merge, and in then what they want done once it is in (push it). ycode merges it, not you; its owner settles what comes up. "
+        "Pushing and releasing are asked for on their own, and you do them yourself: an owner cannot push. Where something checks what was pushed (CI), start_task watches it for you, with every_seconds: start it right after the push, and end your turn. "
+        "What it finds wrong goes back to the owner of the outcome it is about, merged or not: judge it with return and the part of the log that says it. Mended and merged, tell the person; pushing it is asked for again.\n");
     /* last, where it is minded most: without it luna did the work itself 3 times of 10, with it 0 of 12 (2026-12-30; Claude does not either way) */
     yb_buf_puts(&b, "\nWhat the person wants done, also when they say to do it now, you put on the list (set_work): there it starts, with its owner. You change no file of the project yourself.\n");
     return yb_buf_take(&b);
@@ -403,9 +404,11 @@ char *yc_work_word(const yc_work *w, const char *wrong, bool person) {
     }
     if (!wrong) put(&b, yb_printf("[From ycode: what is asked of item #%lld has changed, by %s.]\n\n", (long long)w->id, person ? "the person" : "the main conversation"));
     else {
-        put(&b, yb_printf("[From ycode: the main conversation on item #%lld, which you do. This is not a message of the person.]\n\n", (long long)w->id));
+        put(&b, yb_printf("[From ycode: the main conversation on item #%lld, which you %s. This is not a message of the person.]\n\n", (long long)w->id,
+                         w->again == 2 ? "finished, and which is in the main branch since: it does not hold after all" : w->again ? "finished: it does not hold after all" : "do"));
         yb_buf_puts(&b, wrong);
         yb_buf_puts(&b, "\n\n");
+        if (w->again == 2) yb_buf_puts(&b, BRING_MAIN "\n\n");
     }
     anew(&b, w);
     yb_buf_puts(&b, wrong ? w->tree ? "See to all of it, and end your turn as before: an account, then \"Commit message:\" and the message." : "See to all of it, and end your turn with an account as before." : "Bring what you have done in line with it.");
@@ -697,6 +700,17 @@ char *yc_work_back(const yc_work *w, const yc_back *k, size_t *at, size_t *len) 
     }
     if (k->change && !stuck && !(w->flags & YC_WORKF_LOOSE)) { yb_buf_puts(&b, "\n\n"); yb_buf_puts(&b, k->change); }
     yb_buf_puts(&b, tail);
+    return yb_buf_take(&b);
+}
+
+char *yc_lead_in_main(const yc_work *w, const char *root) {
+    yb_buf b = { 0 };
+    put(&b, yb_printf("[From ycode: item #%lld is in the main branch now. This is not a message of the person.]\n\n#%lld ", (long long)w->id, (long long)w->id));
+    line(&b, w->title, YC_WORK_TITLE);
+    if (root) put(&b, yb_printf(", in %s", root));
+    yb_buf_puts(&b, "\n\nWhat the person wants done now that it is in, as you noted it when you had it merged:\n");
+    quote(&b, w->then, "> ", YC_WORK_DONE_MAX);
+    yb_buf_puts(&b, "\nDo it now. A push is not the end of it: find out whether something checks what was pushed (CI: see the README, .github), and have start_task look at how that went, again and again (every_seconds) until there is a result. Then end your turn.");
     return yb_buf_take(&b);
 }
 

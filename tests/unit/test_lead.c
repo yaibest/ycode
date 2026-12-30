@@ -602,6 +602,35 @@ static void asking(void) {
     CHECK(yc_work_on(l, c, YC_WE_OPEN));
     c->thread = 65; c->again = 0;
     CHECK(yc_work_on(l, c, YC_WE_OPENED) && yc_work_on(l, c, YC_WE_END) && yc_work_on(l, c, YC_WE_PASS) && c->state == YC_WORK_DONE);
+    /* passed, and it does not hold after all (CI): returned without a word of the person's, counted, not without end; not merged in the same call */
+#define RED "{\"judge\":[{\"id\":3,\"verdict\":\"return\",\"wrong\":\"CI: test_list failed\"}]"
+    CHECK(refused(l, "{\"judge\":[{\"id\":3,\"verdict\":\"return\"}]}", NULL, false, "what is wrong") && refused(l, "{\"judge\":[{\"id\":3,\"verdict\":\"pass\"}]}", NULL, false, "it passed") &&
+          refused(l, RED ",\"merge\":[3]}", NULL, true, "this call returns it") && c->state == YC_WORK_DONE);
+    yb_replace(&c->tip, "t2");
+    /* what is to follow a merge: with one only; kept while it is tried again, gone with the merge itself */
+    CHECK(refused(l, "{\"then\":\"push\",\"start\":[1]}", NULL, true, "it goes with merge") && refused(l, "{\"merge\":[3],\"then\":7}", NULL, true, "then is a text"));
+    CHECK(taken(l, "{\"merge\":[3],\"then\":\"推到 origin\"}", NULL, true, &last) && (c->flags & YC_WORKF_LAND) && c->then && !strcmp(c->then, "推到 origin"));
+    CHECK(taken(l, "{\"merge\":[3]}", NULL, true, &last) && c->then);
+    c->land = YC_LAND_STATE;
+    CHECK(yc_work_on(l, c, YC_WE_LAND) && c->then);
+    CHECK(taken(l, RED "}", NULL, false, &last) && !c->then && c->state == YC_WORK_DOING && c->thread == 65 && c->backs == 1 && c->again == 1 && !(c->flags & YC_WORKF_LAND) && !strcmp(c->base, "t1"));
+    c->again = 0;
+    CHECK(yc_work_on(l, c, YC_WE_END) && yc_work_on(l, c, YC_WE_PASS));
+    c->state = YC_WORK_MERGED;
+    CHECK(taken(l, RED "}", NULL, false, &last) && c->state == YC_WORK_DOING && c->thread == 65 && c->backs == 2 && c->again == 2 && !strcmp(c->base, "t2") && !c->tip);
+    c->again = 0;
+    CHECK(yc_work_on(l, c, YC_WE_END) && yc_work_on(l, c, YC_WE_PASS));
+    c->thread = 0;   /* nobody is left who knows of it: another one, told by its brief */
+    CHECK(taken(l, RED "}", NULL, false, &last) && c->state == YC_WORK_QUEUED && (c->flags & YC_WORKF_GO) && c->backs == 3 && !strncmp(c->brief, "It was done once. What is wrong", 31) && strstr(c->brief, "\nCI: test_list failed\n\nWhat it was begun from:\n看 list.go"));
+    CHECK(yc_work_on(l, c, YC_WE_OPEN));
+    c->thread = 65; c->again = 0;
+    CHECK(yc_work_on(l, c, YC_WE_OPENED) && yc_work_on(l, c, YC_WE_END) && yc_work_on(l, c, YC_WE_PASS));
+    c->backs = YC_WORK_BACKS_MOST;
+    CHECK(refused(l, RED "}", NULL, false, "returned 5 times already: ask the person") && c->state == YC_WORK_DONE);
+    c->flags |= YC_WORKF_TAKEN;
+    CHECK(refused(l, RED "}", NULL, false, "took its conversation over") && !yc_work_on(l, c, YC_WE_RETURN));
+    c->flags &= ~(unsigned)YC_WORKF_TAKEN;
+#undef RED
     /* held up: someone else, or again; after YC_WORK_FAILS only when the person says so */
     CHECK(yc_work_on(l, a, YC_WE_OPEN));
     a->thread = 61;
@@ -1143,7 +1172,7 @@ static void texts(void) {
     runs();
     for (int k = 0; k < 4; k++) {
         char *s = yc_lead_role_text(k & 1, k & 2);
-        CHECK(yb_utf8_valid(s, strlen(s)) && strlen(s) < 2300 && !strstr(s, "one member of the group") == !(k & 1) && strstr(s, "set_work's merge") && strstr(s, "run no tests") && strstr(s, "You change no file of the project yourself."));
+        CHECK(yb_utf8_valid(s, strlen(s)) && strlen(s) < 2800 && strstr(s, "start_task watches it for you, with every_seconds") && !strstr(s, "one member of the group") == !(k & 1) && strstr(s, "set_work's merge") && strstr(s, "run no tests") && strstr(s, "You change no file of the project yourself."));
         free(s);
     }
     changes();
@@ -1275,6 +1304,18 @@ static void texts(void) {
     free(s);
     s = yc_work_word(w, "太小了", true);
     CHECK(!strncmp(s, "太小了\n\n[From ycode: the item is in the main branch since. Before", strlen("太小了\n\n[From ycode: the item is in the main branch since. Before")));
+    free(s);
+    s = yc_work_word(w, "CI: test_list failed", false);   /* it does not hold after all */
+    CHECK(strstr(s, "on item #12, which you finished, and which is in the main branch since: it does not hold after all. This is not a message of the person") && strstr(s, "\n\nCI: test_list failed\n\nBefore anything else merge"));
+    free(s);
+    w->then = yb_strdup("推到 origin");
+    s = yc_lead_in_main(w, "/p");
+    CHECK(!strncmp(s, "[From ycode: item #12 is in the main branch now.", 48) && strstr(s, ", in /p\n") && strstr(s, "\n> 推到 origin\n\nDo it now."));
+    free(s);
+    yb_replace(&w->then, NULL);
+    w->again = 1;
+    s = yc_work_word(w, "CI: test_list failed", false);
+    CHECK(strstr(s, "which you finished: it does not hold") && !strstr(s, "Before anything else merge"));
     free(s);
     w->again = 0;
     s = yc_work_order(w, &(yc_order){ .git = true, .was = 44, .here = true, .wrong = "Still 50.\nAnd slow." });
@@ -1641,6 +1682,11 @@ static void agent_call(world *x) {
         yb_buf_puts(&b, "}");
     }
     yb_buf_puts(&b, "],\"change\":[");
+    if (odds(5)) {   /* one that passed does not hold after all */
+        snprintf(one, sizeof one, "],\"judge\":[{\"id\":%lld,\"verdict\":\"return\",\"wrong\":\"red\"}]}", some(x, 1u << YC_WORK_DONE));
+        yb_buf_puts(&b, one);
+        goto said;
+    }
     if (odds(8)) {   /* more is said of one that is finished */
         snprintf(one, sizeof one, "{\"id\":%lld,\"said\":\"these are my words\"}],\"judge\":[", some(x, 1u << YC_WORK_DONE));
         yb_buf_puts(&b, one);
@@ -1703,8 +1749,10 @@ said:;
             if (w->thread) speak(x, w);
             break;
         case YC_WC_JUDGE:
-            HOLDS(k->pass ? w->state == YC_WORK_DONE || w->state == YC_WORK_MERGED : was[i] != YC_WORK_DOING && (k->another ? w->state == YC_WORK_QUEUED && !w->thread : w->state == YC_WORK_DOING));
-            if (!k->pass && !k->another) speak(x, w);
+            HOLDS(k->pass ? w->state == YC_WORK_DONE || w->state == YC_WORK_MERGED : was[i] != YC_WORK_DOING && (k->another || !w->thread ? w->state == YC_WORK_QUEUED && !w->thread : w->state == YC_WORK_DOING));
+            HOLDS(k->pass || w->thread || k->another || was[i] == YC_WORK_DONE);
+            w->again = 0;
+            if (!k->pass && w->thread) speak(x, w);
             break;
         case YC_WC_START:
             HOLDS((w->state == YC_WORK_QUEUED && (w->flags & YC_WORKF_GO)) || (w->state == YC_WORK_DOING && (w->flags & YC_WORKF_GOAHEAD)));

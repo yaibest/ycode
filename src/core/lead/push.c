@@ -530,6 +530,23 @@ static void find_work(void *u) {
     free(head);
 }
 
+void yc_lead_then(yc_lead *l, yc_work *w) {
+    if (!w->then) return;
+    yc_thread *k = l->thread ? yc_thread_get(l->thread) : NULL;
+    for (int i = 0; k && i < l->nworks; i++) {   /* (several merged by one call: once the last of them is in) */
+        const yc_work *x = l->works[i];
+        if (x != w && !yc_work_over(x->state) && (x->flags & YC_WORKF_LAND) && x->then && !strcmp(x->then, w->then)) k = NULL;
+    }
+    if (k) {
+        const yc_project *p = yc_project_get(w->project);
+        char *text = yc_lead_in_main(w, p ? p->path : NULL);
+        yc_queue_report(k, text, &(yc_card){ .kind = YC_CARD_MERGED, .end = YC_END_DONE, .files = -1, .name = w->title });   /* (not its account: a turn of its own, in sight; woke.c) */
+        free(text);
+    }
+    yb_replace(&w->then, NULL);
+    w->changed = true;
+}
+
 static void find_after(void *u, bool ran) {
     finding *f = u;
     yc_lead *l = yc_lead_by_id(f->lead);
@@ -544,6 +561,7 @@ static void find_after(void *u, bool ran) {
                 w->ended = (int64_t)time(NULL);
                 yc_lead_log(l, w, YC_WL_MERGED, YC_BY_APP, 0, NULL);
                 yc_leads_count.merged++;
+                yc_lead_then(l, w);
                 any = true;
             }
         }

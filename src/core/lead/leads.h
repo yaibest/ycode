@@ -62,6 +62,7 @@ void yc_leads_start(void);                      /* conversations can be started 
 void yc_leads_tick(void);                       /* each second */
 void yc_leads_run(void);                        /* those that are due, now (tests; the loop does it by itself) */
 void yc_lead_due(yc_lead *l);
+void yc_lead_then(yc_lead *l, yc_work *w);     /* it is merged: what was to follow is told to the main conversation, which wakes it */
 /* A turn of it began, or words went into the one that runs. theirs: the person's doing. What waits for them waits on otherwise: a report that woke it, another
  * conversation's message, its agent by itself when what it had left running was done. text: what they said to it themselves, NULL nothing */
 void yc_lead_turn_began(struct ya_conv *t, bool theirs, const char *text);
