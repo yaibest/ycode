@@ -20,6 +20,11 @@ enum { YOURS = 0, LOOK, PILE, DOING, NEXT, IDEAS, LATER, PARTS, FOUND, OVER };
 #define NOTE_H 22.0f
 #define TEXT_X 38.0f       /* a row's text; its mark's middle at MARK_X */
 #define MARK_X 22.0f
+#define IN_X (KIT_ROW_INSET + KIT_LEVEL_PAD(1))   /* a line under a folded part's title: a level in from it; a row's mark there, its text */
+#define MARK_IN (IN_X + 7)
+#define TEXT_IN (IN_X + KIT_LEVEL_ICON)
+#define TOOLS_RIGHT 11.0f  /* a row's buttons, from its right end */
+#define TOOL (KIT_BUTTON_SMALL + 2)
 #define STEP 12            /* what is for the person, what is to look at: so many, "N more" shows as many again */
 #define FIND_FROM 20       /* more unfinished ones than this, or so many over: a field that finds one */
 #define FIND_OVER 50
@@ -203,13 +208,14 @@ typedef struct {
     const char *text, *act;  /* act: at a heading's right, to be pressed (what is done: merged) */
     int64_t day;
     float y, h;
+    bool in;                 /* under a folded part's title */
 } line;
-typedef struct { line *l; int n, most; float h; } lines;
+typedef struct { line *l; int n, most; float h; bool in; } lines;
 
 static line *put(lines *q, int kind, int part, float h) {
     static line none;        /* (past the most there can be: a mistake of this file's, and not a crash) */
     line *l = q->n < q->most ? &q->l[q->n++] : &none;
-    *l = (line){ .kind = kind, .part = part, .y = q->h, .h = h };
+    *l = (line){ .kind = kind, .part = part, .y = q->h, .h = h, .in = q->in };
     if (l != &none) q->h += h;
     return l;
 }
@@ -252,7 +258,7 @@ static void put_more(lines *q, int part, int left) { if (left > 0) put(q, L_MORE
 
 /* ---- a row ---- */
 enum { M_RUN = 1, M_NUMBER, M_GRIP, M_ICON };
-typedef struct { char title[204], under[400], right[24], number[8]; const char *icon; int mark, tone, at, of; float room; bool hovered, selected, dim, lifted, warn; } row_paint;   /* room: what its buttons take; at, of: its plan's steps */
+typedef struct { char title[204], under[400], right[24], number[8]; const char *icon; int mark, tone, at, of; float room, mark_x, text_x; bool hovered, selected, dim, lifted, warn; } row_paint;   /* room: what its buttons take, there or not (they come with the pointer: nothing moves for them); at, of: its plan's steps */
 
 static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     const row_paint *r = user;
@@ -261,7 +267,7 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     else kit_row_band(ui, row, r->selected, false, r->hovered);
     const kit_color below = r->lifted ? p->popup_bg : r->hovered || r->selected ? kit_item_color(r->selected, false, r->hovered) : p->editor_bg;
     const cui_rect one = r->under[0] ? (cui_rect){ row.x, row.y + 4, row.w, 20 } : row;
-    const float cx = row.x + MARK_X, cy = one.y + one.h / 2;
+    const float cx = row.x + r->mark_x, cy = one.y + one.h / 2;
     const cui_color tone = kit_c(r->tone == KIT_TONE_WARNING ? p->warning : r->tone == KIT_TONE_ADDED ? p->git[KIT_GIT_ADDED] : p->text_dim);
     if (r->mark == M_RUN) ui_state_icon(ui, TILE_RUNNING, (cui_vec2){ cx, cy }, 14, 1);
     else if (r->mark == M_NUMBER) {
@@ -272,13 +278,13 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     if (r->of) {
         const float w = lead_pips_w(ui, r->of);
         lead_pips(ui, (cui_rect){ one.x, one.y, right - one.x, one.h }, r->at, r->of);
-        ui_faded_text(ui, row.x + TEXT_X, right - w - 8, one, KIT_FONT, p->text, below, r->title);
+        ui_faded_text(ui, row.x + r->text_x, right - w - 8, one, KIT_FONT, p->text, below, r->title);
     } else if (r->right[0]) {
         const float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->right, -1).width;
         cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - w, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, one.y, one.h) }, kit_c(p->text_dim), r->right, -1);
-        ui_faded_text(ui, row.x + TEXT_X, right - w - 8, one, KIT_FONT, r->dim ? p->text_muted : p->text, below, r->title);
-    } else ui_faded_text(ui, row.x + TEXT_X, right, one, KIT_FONT, r->dim ? p->text_muted : p->text, below, r->title);
-    if (r->under[0]) ui_faded_text(ui, row.x + TEXT_X, right, (cui_rect){ row.x, row.y + 23, row.w, 17 }, KIT_FONT_SMALL, r->warn ? p->warning : p->text_dim, below, r->under);
+        ui_faded_text(ui, row.x + r->text_x, right - w - 8, one, KIT_FONT, r->dim ? p->text_muted : p->text, below, r->title);
+    } else ui_faded_text(ui, row.x + r->text_x, right, one, KIT_FONT, r->dim ? p->text_muted : p->text, below, r->title);
+    if (r->under[0]) ui_faded_text(ui, row.x + r->text_x, right, (cui_rect){ row.x, row.y + 23, row.w, 17 }, KIT_FONT_SMALL, r->warn ? p->warning : p->text_dim, below, r->under);
 }
 
 static void mark(const ui_work *w, int part, int n, bool hovered, row_paint *r) {
@@ -306,15 +312,15 @@ static void mark(const ui_work *w, int part, int n, bool hovered, row_paint *r) 
     }
 }
 
-typedef struct { const char *id, *label; int style, does; } row_button;
+typedef struct { const char *icon, *tip; int does; } row_button;
 enum { DO_START, DO_YES, DO_NO, DO_FINE, DO_MERGE };
 
 static int buttons_of(const lead_view *v, const ui_work *w, int part, row_button b[2]) {
     int n = 0;
-    if (part == NEXT && v->hand && !(w->flags & YC_WORKF_GO)) b[n++] = (row_button){ "start", TR(lead_start), KIT_BUTTON_NEUTRAL, DO_START };
-    if (part == IDEAS) { b[n++] = (row_button){ "yes", TR(lead_yes), KIT_BUTTON_NEUTRAL, DO_YES }; b[n++] = (row_button){ "no", TR(lead_no), KIT_BUTTON_GHOST, DO_NO }; }
-    if (part == LOOK) b[n++] = (row_button){ "fine", TR(lead_fine), KIT_BUTTON_NEUTRAL, DO_FINE };
-    if (part == PILE && w->why == YC_WAIT_MERGE) b[n++] = (row_button){ "merge", TR(lead_merge), KIT_BUTTON_NEUTRAL, DO_MERGE };
+    if (part == NEXT && v->hand && !(w->flags & YC_WORKF_GO)) b[n++] = (row_button){ CUI_ICON_PLAY, TR(lead_start), DO_START };
+    if (part == IDEAS) { b[n++] = (row_button){ CUI_ICON_CHECK, TR(lead_yes), DO_YES }; b[n++] = (row_button){ CUI_ICON_X, TR(lead_no), DO_NO }; }
+    if (part == LOOK) b[n++] = (row_button){ CUI_ICON_CHECK, TR(lead_fine), DO_FINE };
+    if (part == PILE && w->why == YC_WAIT_MERGE) b[n++] = (row_button){ CUI_ICON_GIT_BRANCH, TR(lead_merge), DO_MERGE };
     return n;
 }
 
@@ -339,7 +345,8 @@ static void work_row(cui_ctx *ui, const lead_view *v, const line *l, uint64_t ve
     const bool drags = DR.on, lifted = drags && DR.item == w->id && l->part == NEXT, menu = cui_popover_is_open(ui, "more-menu") || cui_popover_is_open(ui, "work-menu");
     const bool on = hot.item == w->id && hot.part == l->part && m.x >= hot.r.x && m.x < hot.r.x + hot.r.w && m.y >= hot.r.y && m.y < hot.r.y + hot.r.h;
     const bool hovered = !drags && (kit_hovering(ui, "row") || on || menu), sent = l->part != OVER && lead_sent(ui, v, w->id);
-    const bool more = hovered && (part == NEXT || part == LATER || part == PILE || part == DOING) && l->part != FOUND, now = hovered && l->part == NEXT && !v->hand;
+    const bool has_more = (part == NEXT || part == LATER || part == PILE || part == DOING) && l->part != FOUND, has_now = l->part == NEXT && !v->hand;   /* (with the pointer; their room always) */
+    const bool more = hovered && has_more, now = hovered && has_now;
     row_button b[2];
     const int nb = l->part == FOUND ? 0 : buttons_of(v, w, part, b);
     row_paint r;
@@ -352,10 +359,12 @@ static void work_row(cui_ctx *ui, const lead_view *v, const line *l, uint64_t ve
     r.lifted = lifted;
     mark(w, part, l->n, (hovered || lifted) && l->part == NEXT, &r);
     if (l->part == FOUND && r.mark == M_NUMBER) { r.mark = M_ICON; r.icon = CUI_ICON_CLOCK; }
-    for (int i = 0; i < nb; i++) r.room += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, b[i].label, -1).width + 24 + 4;
-    r.room += (more ? KIT_BUTTON_SMALL + 2 : 0) + (now ? KIT_BUTTON_SMALL + 2 : 0);
-    if (part == DOING && !more && w->steps) { r.at = w->at; r.of = w->steps; }
-    else if (part == DOING && !more && w->started && (w->state == YC_WORK_DOING || w->state == YC_WORK_CHECK)) {
+    const int tools = nb + has_more + has_now;
+    if (tools) r.room = tools * TOOL + TOOLS_RIGHT + 2 - LEAD_PAD;
+    r.mark_x = l->in ? MARK_IN : MARK_X;
+    r.text_x = l->in ? TEXT_IN : TEXT_X;
+    if (part == DOING && w->steps) { r.at = w->at; r.of = w->steps; }
+    else if (part == DOING && w->started && (w->state == YC_WORK_DOING || w->state == YC_WORK_CHECK)) {
         const int64_t s = lead_now() - w->started;
         kit_duration_text(r.right, sizeof r.right, s < 0 ? 0 : s > INT32_MAX ? INT32_MAX : (int)s);
         cui_request_wakeup(ui, 1);
@@ -365,7 +374,7 @@ static void work_row(cui_ctx *ui, const lead_view *v, const line *l, uint64_t ve
         const cui_canvas_result c = kit_painted(ui, "row", CUI_FILL, CUI_PX(l->h), paint_row, &r, sizeof r);
         if (nrows_now < LINES) { rows_now[nrows_now].item = w->id; rows_now[nrows_now].part = l->part; rows_now[nrows_now++].r = c.rect; }
         if (hovered && !menu) { hot_next.item = w->id; hot_next.part = l->part; hot_next.r = c.rect; }
-        if (c.hovered && !menu && cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, r.title, -1).width > c.rect.w - TEXT_X - LEAD_PAD - r.room) kit_tooltip(ui, w->title, UI_K_NONE);
+        if (c.hovered && !menu && cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, r.title, -1).width > c.rect.w - r.text_x - LEAD_PAD - r.room) kit_tooltip(ui, w->title, UI_K_NONE);
         if (l->part == NEXT && c.hovered && !DR.on && cui_mouse_clicked(ui, CUI_MOUSE_LEFT)) {   /* (a drag, once it has moved) */
             memset(&DR, 0, sizeof DR);
             DR.item = w->id;
@@ -378,8 +387,8 @@ static void work_row(cui_ctx *ui, const lead_view *v, const line *l, uint64_t ve
         if (c.clicked && !drags && DR.frame != cui_frame_count(ui)) lead_show_item(w->id);
         if (l->part != OVER) kit_context_menu(ui, "work-menu") { lead_menu(ui, v, w); }
         if (nb || more || now)
-            cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = more || now ? 11 : LEAD_PAD, .gap = 4) {
-                for (int i = 0; i < nb; i++) if (kit_button(ui, b[i].id, b[i].label, b[i].style, !sent)) act(v, w, b[i].does);
+            cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = TOOLS_RIGHT + (has_more && !more ? TOOL : 0), .gap = 2) {
+                for (int i = 0; i < nb; i++) if (kit_icon_button_on(ui, b[i].icon, b[i].tip, !sent)) act(v, w, b[i].does);
                 if (now && kit_icon_button_on(ui, CUI_ICON_PLAY, TR(lead_now_tip), !sent)) ui_work_start(v->project, w->id);
                 if (more) kit_dropdown(ui, "more", .icon = CUI_ICON_ELLIPSIS, .tip = TR(common_more), .placement = CUI_PLACE_BOTTOM_END, .width = 200) { lead_menu(ui, v, w); }
             }
@@ -411,14 +420,14 @@ static void one_line(cui_ctx *ui, const lead_view *v, const line *l, uint64_t ve
     case L_NOTE: cui_row(ui, .width = CUI_FILL, .height = CUI_PX(l->h), .pad_x = LEAD_PAD, .align = CUI_ALIGN_CENTER) { kit_text(ui, l->text, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); } break;
     case L_DAY:
         lead_day(l->day, s, sizeof s);
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(l->h), .pad_x = LEAD_PAD, .pad_top = 8, .align = CUI_ALIGN_CENTER) { kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(l->h), .pad_left = l->in ? IN_X : LEAD_PAD, .pad_right = LEAD_PAD, .pad_top = 8, .align = CUI_ALIGN_CENTER) { kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
         break;
     case L_MORE: {
         const bool last = l->part == OVER && UI_L.pages >= PAGES;
         if (l->part != OVER) TRF(s, sizeof s, lead_more, TN("n", l->n));
         else if (last) TRF(s, sizeof s, lead_older_find, TN("n", l->n));
         else TRF(s, sizeof s, lead_older, TN("n", l->n));
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(l->h), .pad_left = last ? TEXT_X : TEXT_X - 8, .align = CUI_ALIGN_CENTER) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(l->h), .pad_left = (l->in ? TEXT_IN : TEXT_X) - (last ? 0 : 8), .align = CUI_ALIGN_CENTER) {
             if (last) kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
             else if (kit_link(ui, "more", s)) show_more(l->part, PAGES);
         }
@@ -603,7 +612,7 @@ static void main_rows(cui_ctx *ui, const lead_view *v, uint64_t ver) {   /* bein
 static void later(cui_ctx *ui, const lead_view *v, int n, uint64_t ver) {
     if (!n) return;
     static line at[LINES];
-    lines q = { at, 0, LINES, 0 };
+    lines q = { at, 0, LINES, 0, true };
     float fold;
     char count[16];
     yb_snprintf(count, sizeof count, "%d", n);
@@ -616,9 +625,9 @@ static void later(cui_ctx *ui, const lead_view *v, int n, uint64_t ver) {
 }
 
 /* those over, by the day they were: their first page is asked for all the time (how many there are), the others as they are scrolled for */
-static lines over_lines(const lead_view *v, const char *find, int pages, int *total, bool *here) {
+static lines over_lines(const lead_view *v, bool in, const char *find, int pages, int *total, bool *here) {
     static line at[OVER_LINES];
-    lines q = { at, 0, OVER_LINES, 0 };
+    lines q = { at, 0, OVER_LINES, 0, in };
     int64_t from = INT64_MAX;    /* the day's midnight */
     int n = 0;
     *total = 0;
@@ -700,7 +709,7 @@ static void found(cui_ctx *ui, const lead_view *v, uint64_t ver) {
     for (int i = 0; i < v->list->n; i++) if (has(v->list->works[i].title, find)) put_work(&q, v, &v->list->works[i], FOUND, 0);
     draw(ui, v, "ld-found", &q, ver);
     lines o = { 0 };
-    if (*UI_L.asked) o = over_lines(v, UI_L.asked, UI_L.pages, &total, &here);
+    if (*UI_L.asked) o = over_lines(v, false, UI_L.asked, UI_L.pages, &total, &here);
     if (total) {
         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(HEAD_H), .pad_x = LEAD_PAD, .pad_top = 14, .align = CUI_ALIGN_CENTER) { lead_head(ui, TR(lead_over), total, KIT_TONE_MUTED); }
         draw(ui, v, "ld-found-over", &o, ver);
@@ -770,7 +779,7 @@ void lead_list(cui_ctx *ui, const lead_view *v) {
     int n[PARTS] = { 0 }, total = 0;
     bool here;
     for (int i = 0; i < l->n; i++) n[part_of(&l->works[i])]++;
-    const lines o = over_lines(v, NULL, UI_L.over ? UI_L.pages : 1, &total, &here);
+    const lines o = over_lines(v, true, NULL, UI_L.over ? UI_L.pages : 1, &total, &here);
     if (l->n > FIND_FROM || total > FIND_OVER || UI_L.find[0]) find_field(ui);
     cui_push_id_int(ui, (int)v->project);   /* (another project's lines do not glide from this one's) */
     if (test_y >= 0 && test_frames > 0) { test_frames--; cui_scroll_jump(ui, "ld-scroll", test_y); }

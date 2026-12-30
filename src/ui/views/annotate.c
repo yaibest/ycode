@@ -252,7 +252,7 @@ void ui_notes_bar(cui_ctx *ui, int64_t thread, int64_t root) {
             TRF(n, sizeof n, notes_count, TN("n", count));
             int fresh = unsent(thread, root);
             kit_text(ui, n, .small = true, .medium = true, .fill = true, .nowrap = true);
-            if (kit_button(ui, "notes-clear", TR(notes_clear), KIT_BUTTON_GHOST, true)) {
+            if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(notes_clear))) {
                 int keep = 0;
                 for (int i = 0; i < nnotes; i++) if (!mine(&notes[i], thread, root)) notes[keep++] = notes[i];
                 nnotes = keep;

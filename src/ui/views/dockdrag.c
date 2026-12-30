@@ -237,6 +237,7 @@ static void paint_lift(cui_ctx *ui, cui_rect r, void *user) {
         x = box.x + 6 + d + 8;
     }
     char fit[180];
+    if (box.x + box.w - 8 - x < 8) return;   /* (out of a folded row: the icon alone) */
     kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, l->name, box.x + box.w - 8 - x, false, fit, sizeof fit);
     cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, box.y, box.h) }, kit_c(p->text), fit, -1);
 }

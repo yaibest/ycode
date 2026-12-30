@@ -318,13 +318,13 @@ static void list_page(cui_ctx *ui) {
                 yb_snprintf(count, sizeof count, "%d", b - a);
                 yb_snprintf(gid, sizeof gid, "group-%.60s", name);
                 float fold = 1;
-                if (kit_group(ui, gid, open, &fold, .title = name[0] ? name : TR(srv_group_none), .count = count, .box = KIT_NO_BOX, .chevron_x = 8, .height = GROUP_H) && !q[0]) fold_flip(name);
+                if (kit_group(ui, gid, open, &fold, .title = name[0] ? name : TR(srv_group_none), .count = count, .box = KIT_NO_BOX, .flush = true, .height = GROUP_H) && !q[0]) fold_flip(name);
                 y += GROUP_H;
                 float full = (float)(b - a) * ROW_H, h = full * fold;
                 if (h > 0.5f) {
                     int va, vb;
                     window_of(y, ROW_H, b - a, from, to < y + h ? to : y + h, &va, &vb);
-                    cui_box(ui, .width = CUI_FILL, .height = CUI_PX(h), .clip = true) {
+                    cui_box(ui, .width = CUI_FILL, .height = CUI_PX(h), .clip = true, .pad_left = KIT_LEVEL_PAD(0)) {   /* (their box under the group's name) */
                         if (va) cui_gap(ui, (float)va * ROW_H);
                         for (int k = va; k < vb; k++) srv_row(ui, &s[hit[a + k]], k == 0, k == b - a - 1);
                         if (vb < b - a) cui_gap(ui, (float)(b - a - vb) * ROW_H);
@@ -434,7 +434,7 @@ static void log_detail(cui_ctx *ui, yyjson_val *row, bool last) {
     if (cwd[0]) yb_snprintf(meta + k, sizeof meta - k, " \xc2\xb7 %s", cwd);
     const kit_palette *p = kit_pal();
     cui_column(ui, .id = "log-detail", .width = CUI_FILL, .bg = kit_c(p->group_bg), .radius_bl = last ? KIT_RADIUS_CARD : 0, .radius_br = last ? KIT_RADIUS_CARD : 0,
-               .pad_left = INSET, .pad_right = INSET, .pad_bottom = 12, .gap = 6) {
+               .pad_left = INSET + KIT_CHILD_INDENT, .pad_right = INSET, .pad_bottom = 12, .gap = 6) {
         int64_t from = yyjson_get_sint(yyjson_obj_get(row, "thread"));
         cui_row(ui, .width = CUI_FILL, .gap = 10) {
             kit_text(ui, meta, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);

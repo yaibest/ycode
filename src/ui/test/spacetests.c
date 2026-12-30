@@ -211,20 +211,20 @@ static bool dock_test(cui_ctx *ui) {
         selftest_shot("spacedock-more");
         phase = 5; break;
     case 5: ui_dock_fold(big, false); at = yb_now(); phase = 6; break;
-    case 6:   /* folded by its name, the one after it moves up, the panel as high as it was */
+    case 6:   /* folded by its name: its icons side by side, the names gone; the one after it moves up, the panel as high as it was */
         if (press_at(ui, TILE(DT_HEAD, big), 0.5f)) return true;
         at = yb_now(); phase = 7; break;
     case 7:
-        if (STILL_WAITING(!ui_dock_folded(big) || TILE(DT_CELL, nth_in(big, 0)).w > 0, at, 3)) return true;
+        if (STILL_WAITING(!ui_dock_folded(big) || TILE(DT_CELL, nth_in(big, BIG - 1)).w <= 0, at, 3)) return true;
         if (yb_now() - at < 0.4) break;
-        fold = up && TILE(DT_CELL, nth_in(few, 0)).w > 0;
+        fold = up && TILE(DT_CELL, nth_in(few, 0)).w > 100 && TILE(DT_CELL, nth_in(big, 0)).w == 36 && TILE(DT_CELL, nth_in(big, 0)).h == TILE(DT_CELL, nth_in(few, 0)).h;
         selftest_shot("spacedock-folded");
         phase = 8; break;
     case 8:
-        if (press_at(ui, TILE(DT_ROW, big), 0.6f)) return true;   /* (its icons: they unfold it too) */
+        if (press_at(ui, TILE(DT_HEAD, big), 0.5f)) return true;
         at = yb_now(); phase = 9; break;
     case 9:
-        if (STILL_WAITING(ui_dock_folded(big) || TILE(DT_CELL, nth_in(big, 1)).w <= 0, at, 3)) return true;
+        if (STILL_WAITING(ui_dock_folded(big) || TILE(DT_CELL, nth_in(big, 1)).w < 100, at, 3)) return true;
         if (yb_now() - at < 0.4) break;
         phase = 10; break;
     case 10:   /* a cell: there, the Dock gone */
@@ -964,8 +964,8 @@ static void at_work(int64_t project, const char *kinds, int minutes) {
  * under them where they are with nothing going on; many: the rest behind the last chip, whose list shuts by Esc alone; a
  * chip goes to its thread, seen then, and the row goes. One strip: the group's dot in the handle, the row over the strip */
 static bool live_test(cui_ctx *ui) {
-    static int phase, quiet, counted, green, asked, order, still, many, list, went, gone, dot, over, strip_went;
-    static int64_t big, few, a, b, c, g, th;
+    static int phase, quiet, counted, green, asked, order, still, many, wrapped, list, went, gone, dot, over, strip_went, nmore;
+    static int64_t big, few, a, b, c, g, th, more_of[32];
     static double at;
     static float cell_y;
     int tiles, rings, pinged, count[5], group = -1, rest = 0, st = 0, kinds = ui_dock_test_handle(count, &group);
@@ -1038,17 +1038,32 @@ static bool live_test(cui_ctx *ui) {
         if (!still) fprintf(stderr, "selftest: docklive a cell at %.1f, was %.1f\n", CELL(c).y, cell_y);
         selftest_shot("docklive-two");
         phase = 11; break;
-    case 11: {   /* many at once */
+    case 11: {   /* many at once: more than a line of them, all there */
         static const char *const kinds_of[] = { "e", "ur", "r", "uu", "w", "r", "u", "ewurr", "u", "u" };
         for (int i = 0; i < 10; i++) at_work(nth_in(big, i + 1), kinds_of[i], 1 + i * 7);
-        at = yb_now(); phase = 12; break;
+        at = yb_now(); phase = 111; break;
     }
+    case 111:
+        if (STILL_WAITING(chips + rest != 12, at, 5)) return true;
+        SOON(0.6);
+        ui_dock_test_live(nth_in(big, 8), &r2, NULL, NULL);
+        ui_dock_test_live(nth_in(big, 3), &r, NULL, NULL);
+        wrapped = chips >= 10 && r.y > r2.y + 20 && fabsf(CELL(c).y - cell_y) < 0.6f;
+        if (!wrapped) fprintf(stderr, "selftest: docklive wrapped rest=%d %.1f %.1f cell %.1f was %.1f\n", rest, r.y, r2.y, CELL(c).y, cell_y);
+        selftest_shot("docklive-wrapped");
+        phase = 112; break;
+    case 112:
+        for (int i = 0; i < M.nprojects; i++) {   /* more than its lines hold */
+            ui_project *p = &M.projects[i];
+            if (!p->group && !p->bot && !p->sum_list) { at_work(p->id, "u", 100 + i); more_of[nmore++ % 32] = p->id; }
+        }
+        at = yb_now(); phase = 12; break;
     case 12:
         if (STILL_WAITING(rest < 1, at, 5)) return true;
         SOON(0.6);
         ui_dock_test_live(-1, &r, NULL, NULL);
         ui_dock_test_live(nth_in(big, 8), &r2, NULL, &tiles);
-        many = chips >= 1 && chips + rest == 12 && r2.w > 0 && tiles == TILE_ERROR && r.x + r.w <= panel.x + panel.w && fabsf(CELL(c).y - cell_y) < 0.6f && in_window(ui, panel);
+        many = chips >= 1 && chips + rest == 12 + nmore && r2.w > 0 && tiles == TILE_ERROR && r.x + r.w <= panel.x + panel.w && fabsf(CELL(c).y - cell_y) < 0.6f && in_window(ui, panel);
         selftest_shot("docklive-many");
         phase = 13; break;
     case 13: ui_pref_set(PREF_THEME, 0); at = yb_now(); phase = 14; break;
@@ -1070,6 +1085,7 @@ static bool live_test(cui_ctx *ui) {
         SOON(0.3);
         list = up;
         for (int i = 0; i < 10; i++) at_work(nth_in(big, i + 1), "", 0);
+        for (int i = 0; i < nmore && i < 32; i++) at_work(more_of[i], "", 0);
         ui_dock_fold(big, true);
         at_work(nth_in(big, 3), "uur", 2);
         at = yb_now(); phase = 21; break;
@@ -1127,8 +1143,8 @@ static bool live_test(cui_ctx *ui) {
         if (STILL_WAITING(up || !th || M.selected != th, at, 5)) return true;
         strip_went = 1; phase = 100; break;
     default:
-        fprintf(stderr, "selftest: docklive quiet=%d counted=%d green=%d asked=%d order=%d still=%d many=%d list=%d went=%d gone=%d dot=%d over=%d strip=%d\n",
-                quiet, counted, green, asked, order, still, many, list, went, gone, dot, over, strip_went);
+        fprintf(stderr, "selftest: docklive quiet=%d counted=%d green=%d asked=%d order=%d still=%d wrapped=%d many=%d list=%d went=%d gone=%d dot=%d over=%d strip=%d\n",
+                quiet, counted, green, asked, order, still, wrapped, many, list, went, gone, dot, over, strip_went);
         fprintf(stderr, "selftest: docklive build_ms=%.3f\n", ui_dock_test_build_ms());
         selftest_done("YCODE_SELFTEST_DOCKLIVE");
     }

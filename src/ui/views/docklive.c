@@ -1,7 +1,8 @@
 /* The Dock's live row (动态; docs/design/product/spaces.md SP9): over the panel's rows, or in a card of its own over the
  * strip, a chip for each project and project group that has something going on: its icon, its name, what its most pressing
  * thread is at (stopped on an error, waiting, done and not looked at, running: ui_state_order) and since when, "+N" for
- * its other ones. A click goes to that thread. One line: what does not fit is behind the last chip, "+N", which lists it.
+ * its other ones. A click goes to that thread. As many lines as they need, LINES at most: what does not fit then is behind
+ * the last chip, "+N", which lists it.
  * Nothing going on: no row. The projects themselves never move for it.
  * From the projects' summaries (sum_list), put together again only when one of them changed. Bots' folders are not in it:
  * they are the Bots section's. */
@@ -13,7 +14,8 @@
 #include <time.h>
 
 #define LIVE_MOST 64           /* projects listed; past them they are only in the last chip's number */
-#define CHIPS 16               /* chips in the line at most (a line 1100 wide holds some ten) */
+#define LINES 3                /* of chips at most (each a project with something going on: a dozen or so fit) */
+#define CHIPS 48               /* chips at most (a line 1100 wide holds some ten) */
 #define ROW_H DOCKLIVE_ROW
 #define CHIP_H 28.0f
 #define CHIP_GAP 6.0f
@@ -35,15 +37,16 @@ static struct {
     int64_t press;             /* the chip the button went down on: its project, REST the last one; 0 none */
     bool want, open, open_was; /* the list: asked for, built this frame, the last */
     cui_rect rest_r;           /* the last chip, in the window */
+    bool was_shown;            /* its height is from this showing (else it starts at what it is) */
     int builds;                /* self test */
 } L;
 #define REST (-1)
 
 typedef struct { int64_t project; cui_rect r; int state, others; float name_w; kit_tile t; char name[160], when[40], more[16]; bool hovered; } chip;
-static struct { int n, rest; float w; chip c[CHIPS + 1]; char title[64]; float title_x, x; bool line; cui_rect at; } S;   /* the line as laid out: painted from here (one Dock) */
+static struct { int n, rest, lines; float w; chip c[CHIPS + 1]; char title[64]; float title_x, x; bool line; cui_rect at; } S;   /* the lines as laid out: painted from here (one Dock) */
 
-/* the i-th chip's place, the line at (x, y) */
-static cui_rect place(int i, float x, float y) { return (cui_rect){ x + S.x + S.c[i].r.x, y + (ROW_H - CHIP_H) / 2, S.c[i].r.w, CHIP_H }; }
+/* the i-th chip's place, the lines at (x, y) */
+static cui_rect place(int i, float x, float y) { return (cui_rect){ x + S.x + S.c[i].r.x, y + S.c[i].r.y + (ROW_H - CHIP_H) / 2, S.c[i].r.w, CHIP_H }; }
 
 static uint64_t mix(uint64_t h, uint64_t v) { return (h ^ v) * 1099511628211ull; }
 
@@ -139,28 +142,41 @@ float docklive_layout(cui_ctx *ui, float room) {
     if (!L.n) return S.w;   /* (going: as it was) */
     time_t now = time(NULL);
     cui_color under = kit_c(kit_pal()->popup_bg);
-    float x = 0;
+    float x = 0, y = 0;
     S.n = S.rest = 0;
+    S.lines = 1;
+    S.w = 0;
     while (S.n < L.n && S.n < CHIPS) {
         chip *c = &S.c[S.n];
         chip_of(ui, &L.e[S.n], now, c, under);
-        if (x + c->r.w > room) break;
-        c->r.x = x;
+        if (x > 0 && x + c->r.w > room) {
+            if (S.lines == LINES) break;
+            S.lines++;
+            x = 0; y += ROW_H;
+        }
+        c->r.x = x; c->r.y = y;
         x += c->r.w + CHIP_GAP;
+        S.w = fmaxf(S.w, x - CHIP_GAP);
         S.n++;
     }
     if (S.n < L.n || L.over) {   /* room made for the last chip */
-        while (S.n > 1 && x + REST_ROOM > room) x = S.c[--S.n].r.x;
+        while (S.n > 1 && x + REST_ROOM > room && S.c[S.n - 1].r.y == y) x = S.c[--S.n].r.x;
         chip *c = &S.c[S.n];
         memset(c, 0, sizeof *c);
         c->project = REST;
         S.rest = L.n - S.n + L.over;
         yb_snprintf(c->more, sizeof c->more, "+%d", S.rest);
-        c->r = (cui_rect){ x, 0, ceilf(small_width(ui, c->more) + 18), CHIP_H };
-        x += c->r.w + CHIP_GAP;
+        c->r = (cui_rect){ x, y, ceilf(small_width(ui, c->more) + 18), CHIP_H };
+        S.w = fmaxf(S.w, x + c->r.w);
     }
-    S.w = x - CHIP_GAP;
     return S.w;
+}
+
+float docklive_high(cui_ctx *ui) {   /* its lines, one more or fewer gliding */
+    cui_id id = cui_make_id(ui, "dock-live-lines");
+    float to = (S.lines < 1 ? 1 : S.lines) * ROW_H;
+    if (!L.was_shown || !kit_motion_on()) { L.was_shown = true; return cui_animate_ease(ui, id, to, 0); }
+    return cui_animate_ease(ui, id, to, 0.16f);
 }
 
 static void paint_chip(cui_ctx *ui, const chip *c, cui_rect r) {
@@ -202,7 +218,7 @@ static void go(int64_t project) {   /* to its most pressing thread */
 }
 
 bool docklive_build(cui_ctx *ui, float w, float title_x, float chips_x, bool line) {
-    float h = ROW_H + (line ? DOCKLIVE_SEP : 0);
+    float h = docklive_high(ui) + (line ? DOCKLIVE_SEP : 0);
     bool went = false, runs = false;
     cui_rect at = cui_get_rect(ui, cui_make_id(ui, "dock-live"));
     cui_vec2 m = cui_mouse_pos(ui);
@@ -216,7 +232,7 @@ bool docklive_build(cui_ctx *ui, float w, float title_x, float chips_x, bool lin
         runs |= c->project != REST && c->state == TILE_RUNNING;
     }
     yb_snprintf(S.title, sizeof S.title, "%s", TR(activity_title));
-    cui_canvas_result r = kit_painted(ui, "dock-live", CUI_PX(roundf(w)), CUI_PX(h), paint_live, NULL, 0);
+    cui_canvas_result r = kit_painted(ui, "dock-live", CUI_PX(roundf(w)), CUI_PX(roundf(h)), paint_live, NULL, 0);
     chip *c = hot >= 0 ? &S.c[hot] : NULL;
     if (r.pressed && cui_mouse_clicked(ui, CUI_MOUSE_LEFT)) L.press = c ? c->project : 0;
     if (r.clicked && c && c->project == L.press) {
@@ -298,6 +314,7 @@ void docklive_closed(cui_ctx *ui) {
     if (L.open || L.open_was) cui_popover_close(ui, "dock-live-list");
     L.open = L.open_was = L.want = false;
     L.press = 0;
+    L.was_shown = false;
 }
 
 /* self test: the chips in the line, those behind the last one (0 none), a project's place (w 0: not in the line; REST -1: the last) */

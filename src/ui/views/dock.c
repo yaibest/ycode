@@ -103,7 +103,7 @@ void ui_home_path(const char *path, char *out, size_t cap) {
 }
 
 bool dock_current(const ui_project *p) {
-    const ui_project *cur = model_current_project();
+    const ui_project *cur = ui_list_project();
     return cur && (cur->id == p->id || (cur->group && ui_group_has(cur, p->id)));
 }
 
@@ -144,7 +144,7 @@ void dock_tile(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered, cui_
 /* a space as one tile, while it is folded in the rail's panel: its short name over a row of its first projects' colors (the
  * current one longer, in the last place where it is not among them), its badges the sums */
 void dock_space_tile(cui_ctx *ui, int64_t space, kit_tile *t, bool hovered, cui_color under) {
-    const ui_project *cur = model_current_project();
+    const ui_project *cur = ui_list_project();
     int at = 0;
     while (at < M.nspaces && M.spaces[at].id != space) at++;
     const ui_space_sum *s = &dock_sums()[at];
@@ -596,7 +596,7 @@ bool ui_dock_test_card(void) { return R.card_seen; }
 #define PANEL_MOST 1100.0f     /* the panel no wider */
 #define DOCK_EDGE 12.0f       /* the Dock kept this far inside the window's sides, centered over the handle */
 #define DOCK_GROW 28.0f       /* room above the Dock for a tile growing (40 x 1.6 = 64, 24 more, and its ring) */
-#define LIVE_CARD 40.0f        /* the live row's card over the strip, above the room a tile grows into: how high it is */
+#define LIVE_CARD 6.0f         /* the live row's card over the strip, above the room a tile grows into: how much higher than its lines */
 #define LIVE_CHIPS 58.0f       /* its chips, from its left */
 #define DOCK_LEAVE 0.25        /* the pointer off the handle, the Dock and its card this long: it goes */
 #define DOCK_RISE 8.0f         /* coming up: from this far below */
@@ -1003,14 +1003,14 @@ void ui_dock_layer(cui_ctx *ui) {
         float lk = up && !panel ? docklive_shown(ui) : 0;
         B.live_r = (cui_rect){ 0 };
         if (lk > 0.002f && B.dock_r.h > 0) {
-            float lw = roundf(LIVE_CHIPS + docklive_layout(ui, vw - 2 * DOCK_EDGE - LIVE_CHIPS - 10) + 10), up_by = B.bottom - DOCK_RISE * (1 - t) + B.dock_r.h + DOCK_GROW;
+            float lw = roundf(LIVE_CHIPS + docklive_layout(ui, vw - 2 * DOCK_EDGE - LIVE_CHIPS - 10) + 10), up_by = B.bottom - DOCK_RISE * (1 - t) + B.dock_r.h + DOCK_GROW, lh = roundf(docklive_high(ui)) + LIVE_CARD;
             float lx = roundf(fmaxf(DOCK_EDGE, fminf(B.mid - lw / 2, vw - DOCK_EDGE - lw)));
-            B.live_r = (cui_rect){ lx, cui_viewport_size(ui).y - roundf(up_by) - LIVE_CARD, lw, LIVE_CARD };
+            B.live_r = (cui_rect){ lx, cui_viewport_size(ui).y - roundf(up_by) - lh, lw, lh };
             cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_START, .justify = CUI_JUSTIFY_END, .pad_left = lx, .pad_bottom = roundf(up_by), .opacity = fmaxf(0.01f, t * lk)) {
                 cui_push_disabled(ui, !B.open);
-                cui_box(ui, .dir = CUI_STACK, .width = CUI_PX(lw), .height = CUI_PX(LIVE_CARD)) {
-                    cui_canvas_ex(ui, "dock-live-card", CUI_PX(lw), CUI_PX(LIVE_CARD), paint_panel, NULL, 0, &(cui_canvas_opts){ .unclipped = true });
-                    cui_box(ui, .width = CUI_PX(lw), .height = CUI_PX(LIVE_CARD), .justify = CUI_JUSTIFY_CENTER)
+                cui_box(ui, .dir = CUI_STACK, .width = CUI_PX(lw), .height = CUI_PX(lh)) {
+                    cui_canvas_ex(ui, "dock-live-card", CUI_PX(lw), CUI_PX(lh), paint_panel, NULL, 0, &(cui_canvas_opts){ .unclipped = true });
+                    cui_box(ui, .width = CUI_PX(lw), .height = CUI_PX(lh), .justify = CUI_JUSTIFY_CENTER)
                         if (docklive_build(ui, lw, 14, LIVE_CHIPS, false)) shut = true;
                 }
                 cui_pop_disabled(ui);

@@ -93,10 +93,10 @@ static void auto_body(cui_ctx *ui, const ui_bot *b, yyjson_val *a) {
     }
     auto_facts(ui, a, true, false);
     bool can = can_act(ui, id);
-    cui_row(ui, .width = CUI_FILL, .gap = 8, .wrap = true) {
-        if (!over && kit_button(ui, "auto-pause", on ? TR(bot_card_pause) : TR(bot_card_resume), KIT_BUTTON_NEUTRAL, can)) { auto_set(id, yb_strdup(on ? "{\"enabled\":false}" : "{\"enabled\":true}")); act(id, cui_time(ui)); }
-        if (kit_button(ui, "auto-edit", TR(bot_auto_edit), KIT_BUTTON_NEUTRAL, true)) ui_bot_automation_edit(b->id, id);
-        if (kit_button(ui, "auto-delete", TR(common_remove), KIT_BUTTON_GHOST, can)) {
+    cui_row(ui, .width = CUI_FILL, .gap = 2, .wrap = true) {
+        if (!over && kit_icon_button_on(ui, on ? CUI_ICON_PAUSE : CUI_ICON_PLAY, on ? TR(bot_card_pause) : TR(bot_card_resume), can)) { auto_set(id, yb_strdup(on ? "{\"enabled\":false}" : "{\"enabled\":true}")); act(id, cui_time(ui)); }
+        if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(bot_auto_edit))) ui_bot_automation_edit(b->id, id);
+        if (kit_icon_button_on(ui, CUI_ICON_TRASH_2, TR(common_remove), can)) {
             yc_msg *m = yc_msg_new(CMD_AUTOMATION_DELETE);
             m->ver = (uint64_t)id;
             yc_core_send(m);

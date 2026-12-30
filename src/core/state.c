@@ -69,7 +69,7 @@ bool yc_root_in_use(int64_t id) {
 void yc_emit(yc_msg *m) {
     switch (m->kind) {   /* batch 14 D1: a thread changed: its project's EV_PROJECT_SUMMARY counted again at the end of this turn */
     case EV_THREAD: case EV_THREAD_GONE: case EV_LEAD: yc_project_dirty(m->project); break;
-    case EV_STATUS: case EV_SUMMARY: { yc_thread *t = yc_thread_get(m->thread); if (t) yc_project_dirty(t->project); break; }
+    case EV_STATUS: case EV_SUMMARY: { yc_thread *t = yc_thread_get(m->thread); if (t) { yc_project_dirty(t->project); yc_project_dirty(t->home); } break; }
     default: break;
     }
     yc_route(m);   /* clients.c: to whom */
@@ -142,10 +142,12 @@ void yc_emit_thread(yc_thread *t) {
     m->seq = t->parent_seq;
     m->base = (uint64_t)(t->origin > 0 ? t->origin : 0);   /* G44: the thread that started it */
     const int64_t back = t->taken && t->origin > 0 ? t->origin : 0;
-    if (t->role || t->driven || back || t->work) {   /* (msg.h: what is after the last that is there is left out) */
+    const int64_t home = yc_thread_home(t);
+    if (t->role || t->driven || back || t->work || home != t->project) {   /* (msg.h: what is after the last that is there is left out) */
         const char *role = t->role ? t->role : "";
         const long long by = back ? 0 : (long long)t->driven;
-        m->blob = t->work ? yb_printf("%s\x1f%lld\x1f%lld\x1f%lld", role, by, (long long)back, (long long)t->work)
+        m->blob = home != t->project && !t->parent ? yb_printf("%s\x1f%lld\x1f%lld\x1f%lld\x1f%lld", role, by, (long long)back, (long long)t->work, (long long)home)
+                : t->work ? yb_printf("%s\x1f%lld\x1f%lld\x1f%lld", role, by, (long long)back, (long long)t->work)
                 : back ? yb_printf("%s\x1f" "0\x1f%lld", role, (long long)back)
                 : t->driven ? yb_printf("%s\x1f%lld", role, by) : yb_strdup(role);
         m->nblob = strlen(m->blob);
@@ -484,7 +486,7 @@ void yc_emit_summary(yc_thread *t) {
     {   /* J18, J19: the threads it drives: waiting for the person (bits 0-15), running (16-31), all (32-47) */
         uint64_t waiting = 0, running = 0, all = 0;
         for (yc_thread *x = CORE.threads; x; x = x->next) {
-            if (x->driven != t->id) continue;
+            if (x->driven != t->id || x->home) continue;   /* (one with a row of its own says it itself) */
             all++;
             waiting += x->pending > 0;
             running += x->status == TH_RUNNING || x->status == TH_STARTING;

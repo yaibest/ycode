@@ -57,7 +57,7 @@ enum { F_QUERY, F_REPLACE, F_INCLUDE, F_EXCLUDE };
 #define TOGGLE 20.0f                /* PANEL_FIELD - 4: the toggles and buttons in a field */
 #define PANEL_LEFT 32.0f            /* the text in the fields, the count, the files' icons: from the sidebar's left */
 #define PANEL_TEXT (PANEL_LEFT + 18.0f)
-#define PANEL_CHEVRON 20.0f
+#define HIT_TEXT (KIT_ROW_INSET + KIT_LEVEL_PAD(1) + KIT_LEVEL_ICON)   /* a hit's line, a level in from its file's name */
 
 /* the hits of key, used this frame (S) and whether more may come */
 static const ui_search *S;
@@ -184,20 +184,21 @@ static void paint_head(cui_ctx *ui, cui_rect row, void *user) {
     const kit_palette *p = kit_pal();
     kit_row_band(ui, row, false, false, h->hovered);
     float cy = row.y + row.h / 2;
-    kit_icon_chevron(ui, row.x + PANEL_CHEVRON, cy, 6, h->turn * 1.57079633f, kit_c(p->text_dim));
-    ui_icon_file(ui, row.x + PANEL_LEFT, cy, h->name, p->dark);
-    float x = row.x + PANEL_TEXT, right = row.x + row.w - 12;
+    float x = kit_level_chevron(ui, kit_band_of(row), 0, h->turn), right = row.x + row.w - 12;
+    ui_icon_file(ui, x, cy, h->name, p->dark);
+    x += KIT_LEVEL_ICON;
     if (!h->whole) {
         cui_rect slot = end_slot(row);
         float digit = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, "0", -1).width, pad = (slot.w - digit) / 2;
-        if (h->hovered) { paint_dismiss(ui, slot, h->on_end); right = slot.x - 4; }
-        else {   /* the count in a pill as high as the button, its right edge on the button's */
-            float cw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, h->count, -1).width, bw = cw + 2 * pad > slot.w ? cw + 2 * pad : slot.w;
+        /* the count in a pill as high as the button, its right edge on the button's; the name ends where it does with either */
+        float cw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, h->count, -1).width, bw = cw + 2 * pad > slot.w ? cw + 2 * pad : slot.w;
+        right = slot.x + slot.w - bw - pad;
+        if (h->hovered) paint_dismiss(ui, slot, h->on_end);
+        else {
             cui_rect badge = { slot.x + slot.w - bw, slot.y, bw, slot.h };
             cui_draw_rect(ui, badge, CUI_CORNERS(slot.h / 2), kit_c(p->hover));
             cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ badge.x + badge.w - pad - cw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, badge.y, badge.h) },
                           kit_c(p->text_muted), h->count, -1);
-            right = badge.x - pad;
         }
     }
     char name[256], dir[512];
@@ -231,7 +232,7 @@ static void paint_hit(cui_ctx *ui, cui_rect row, void *user) {
         cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ numbers_right - nw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) },
                       kit_c(p->text_muted), h->number, -1);
     }
-    float right = (h->hovered ? slot.x - 4 : numbers_right - h->numbers - pad), x0 = row.x + PANEL_TEXT, x = x0;
+    float right = fminf(slot.x - 4, numbers_right - h->numbers - pad), x0 = row.x + HIT_TEXT, x = x0;   /* (hovered or not: the line does not move) */
     float ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, row.y, row.h);
     const char *before = h->text;
     int nbefore = h->col;
@@ -466,7 +467,7 @@ void ui_search_view(cui_ctx *ui) {
                 if (hp.hovered) {   /* a name and folder that do not fit show whole */
                     head_paint whole = hp;
                     whole.whole = true;
-                    float need = PANEL_TEXT + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, hp.name, -1).width + 8 +
+                    float need = KIT_ROW_INSET + KIT_LEVEL_PAD(0) + KIT_LEVEL_ICON + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, hp.name, -1).width + 8 +
                                  cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, hp.dir, -1).width + 12;
                     float shown = slot.x - 4 - last_rect.x;
                     if (need > last_rect.w || need - 12 > shown) ui_reveal(ui, id, last_rect, 8, need > last_rect.w ? need : last_rect.w + 1, true, paint_head, &whole, sizeof whole);

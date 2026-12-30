@@ -30,8 +30,9 @@ enum {
     EV_THREAD,         /* thread, project, s1 title, s2 agent id, i1 status, s3 branch, s4 worktree path, i2 last saved (Unix seconds as a uint32: to 2106),
                           i3 its folder's root: threads on one folder share its resources; ver its parent thread, seq the parent's
                           row (a sub-agent's own conversation, research/ycode-对话页优化设计.html 8), 0 none: not a thread of the list; base the thread that started it (G44, MCP), 0 the person;
-                          blob "role \x1f driver \x1f back \x1f item" (what is after the last that is there left out): the role it runs as, the thread that
-                          drives it (J15), the one it can be given back to when the person took it over (J53), the item of a list it does or did (plan 30) */
+                          blob "role \x1f driver \x1f back \x1f item \x1f home" (what is after the last that is there left out): the role it runs as, the thread that
+                          drives it (J15), the one it can be given back to when the person took it over (J53), the item of a list it does or did (plan 30), the project whose
+                          list it is in when that is not its own (2026-12-30: where it was started; 0: no row of its own, whoever sent it out says it) */
     EV_THREAD_GONE,    /* thread */
     EV_STATUS,         /* thread, i1 status, s1 error text or NULL, i2 1: it did not stop when asked (YC_STOP_GRACE): it can be
                           stopped by force (CMD_FORCE_STOP) */

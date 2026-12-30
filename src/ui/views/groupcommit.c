@@ -9,7 +9,7 @@
 #include <string.h>
 
 #define ROW KIT_TREE_ROW
-#define BOX_X 26.0f         /* a member's check box, from the left; a file's is 16 further in */
+#define BOX_X (KIT_LEVEL_PAD(0) + 7)   /* a member's check box, from the left (its middle); a file's is a level further in */
 #define ROWS_WHOLE 8        /* a member's files shown all; past it, so many rows that scroll */
 #define PICKS_MAX 2000      /* files ticked or unticked by hand, a member; past it no more by hand (the box over them still does) */
 #define SAID_LINES 8        /* of a hook's output shown; the agent gets it whole */
@@ -264,7 +264,7 @@ static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
     const row_paint *d = user;
     const kit_palette *p = kit_pal();
     kit_item_band(ui, r, false, false, d->hovered);
-    float cy = r.y + r.h / 2, x = r.x + BOX_X + 16, right = r.x + r.w - 10;
+    float cy = r.y + r.h / 2, x = r.x + BOX_X + KIT_CHILD_INDENT, right = r.x + r.w - 10;
     kit_icon_checkbox(ui, x, cy, d->on ? 1 : -1, kit_c(p->accent_fill), kit_c(p->text_dim), kit_c(p->text_on_accent));
     x += 15;
     ui_icon_file(ui, x + 1.5f, cy, d->name, p->dark);
@@ -342,7 +342,7 @@ static void member(cui_ctx *ui, section *s, const ui_diff_file *f, const section
     char count[48] = "";
     if (f) yb_snprintf(count, sizeof count, "%d / %d", s->on, s->n);
     float fold = 0;
-    int hit = kit_group(ui, "commit-member", s->open, &fold, .title = name, .count = count, .chevron_x = 9, .box_x = BOX_X, .box = !f || !s->n ? KIT_NO_BOX : s->on == s->n ? 1 : s->on ? 0 : -1);
+    int hit = kit_group(ui, "commit-member", s->open, &fold, .title = name, .count = count, .flush = true, .box = !f || !s->n ? KIT_NO_BOX : s->on == s->n ? 1 : s->on ? 0 : -1);
     if (hit == KIT_HIT_BOX && s->state != ASKED) { pick_all(s, s->on < s->n); if (s->on < s->n) s->open = s->folded_by_hand = true; }
     else if (hit == KIT_HIT_ROW) { s->open = !s->open; s->folded_by_hand = true; }
     int shown = s->n < ROWS_WHOLE ? s->n : ROWS_WHOLE;

@@ -306,5 +306,5 @@ static void its_panel(cui_ctx *ui, void *user) { panel(ui, ((const shown *)user)
 
 void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
     if (ui_side_come(ui, &BP.side, b->id) && !BP.side.want) BP.view = BOT_VIEW_HOME;   /* (another bot's: its overview) */
-    ui_side_page(ui, &BP.side, "bot-page", its_conversation, its_panel, &(shown){ t, b });
+    ui_side_page(ui, &BP.side, "bot-page", &M.bot_width, its_conversation, its_panel, &(shown){ t, b });
 }

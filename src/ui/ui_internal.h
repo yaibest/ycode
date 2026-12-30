@@ -145,7 +145,7 @@
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
  *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests; bottests_chan.c: their channels'),
  *                 spacetests.c (the spaces' of batch 23), owntests.c (batch 25's: ycode's own tools), treetests.c (an agent's worktrees),
- *                 looktests.c (batch 26's: agents sent to find something out), leadtests.c (plan 30's: the list of work), leadpaneltests.c (its panel),
+ *                 looktests.c (batch 26's: agents sent to find something out), leadtests.c (plan 30's: the list of work), leadpaneltests.c (its panel), listtests.c (what is in which list, what stays put),
  *                 knowtests.c (what a session was told of itself, over its sleep)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
@@ -958,9 +958,6 @@ void ui_thread_list_test_mark(int64_t thread, int what, int64_t value);   /* sel
 void ui_thread_list_test_undo(void);
 void ui_thread_list_test_search(const char *q);
 int ui_thread_list_test_found(void);
-int ui_thread_list_test_sent_rows(void);
-void ui_thread_list_test_more_driver(int64_t driver);
-int ui_thread_list_test_sent(void);                   /* J55: "sent by" heads drawn so far (self test) */
 void ui_thread_list_test_more(int64_t project, const char *q);   /* self test: that project's "N more…" as clicked (-1: its popover closed), q its search (NULL none) */
 int ui_thread_list_test_more_listed(void);   /* the rows its popover lists, -1 not open */
 int ui_thread_list_test_more_built(void);    /* the rows it built last frame (only those in view) */
@@ -1157,6 +1154,7 @@ void ui_groups_sum(int *waiting, int *running, int *review);
 void ui_groups_list(cui_ctx *ui);
 void ui_group_roots(cui_ctx *ui, void (*body)(cui_ctx *ui), float least);   /* a view of folders: in a project group, under its open member's row, `least` high at least; else as it is */
 void ui_group_roots_unfold(void);                        /* the open member's view is to be seen */
+int ui_group_roots_level(void);                          /* where the view's outermost rows are, while it is drawn: 1 under its member's row, else 0 (kit_level_x) */
 float ui_group_roots_least(float spare);                 /* what the rows take where `spare` is left over the least of the rest */
 float ui_group_roots_taken(void);                        /* what they took last frame, 0 no group */
 float ui_group_idle_height(const ui_project *g, float room);
@@ -1247,8 +1245,10 @@ void ui_cpanel_content(cui_ctx *ui);                          /* a tab, the term
 void ui_cpage_picker(cui_ctx *ui);                            /* quick open over the card */
 void ui_panel_toggle(void);
 bool ui_panel_has_tab(void);                            /* threadpage.c: the panel has a file's or a diff's tab to show */
+bool ui_panel_blank(void);                             /* "+" was pressed there: it shows what can be opened, no tab is the active one */
 void ui_panel_show_view(int view);                     /* the panel open on a sidebar view (VIEW_*) */
 void ui_panel_show_changes(ui_thread *t, int turn);    /* the panel open on the thread's diff tab (turn 0: every change) */
+cui_rect ui_threadpage_test_plus(void);   /* self test: the "+" of the panel's tabs */
 const char *ui_threadpage_test_drew(bool *launcher_shown);
 int ui_threadpage_test_squeezed(void);   /* self test: frames with the panel half way to or from maximized since the last call */
 float ui_threadpage_test_squeeze_span(void);   /* self test: how far the panel's left end moved on those frames */

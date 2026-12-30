@@ -256,7 +256,7 @@ set(YC_UI
     src/ui/term/term.c src/ui/term/termpanel.c
     src/ui/tray/tray.c ${CMAKE_BINARY_DIR}/tray_template.c ${CMAKE_BINARY_DIR}/tray_color.c)   # the resident process's tray (`ycode --core`)
 if(YCODE_SELFTEST)
-    list(APPEND YC_UI src/ui/test/selftest.c src/ui/test/servers_test.c src/ui/test/mdlivetest.c src/ui/test/bottests.c src/ui/test/bottests_chan.c src/ui/test/bottests_move.c src/ui/test/bottests_look.c src/ui/test/spacetests.c src/ui/test/owntests.c src/ui/test/looktests.c src/ui/test/introtests.c src/ui/test/grouptests.c src/ui/test/treetests.c src/ui/test/leadtests.c src/ui/test/leadpaneltests.c src/ui/test/asktests.c src/ui/test/knowtests.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
+    list(APPEND YC_UI src/ui/test/selftest.c src/ui/test/servers_test.c src/ui/test/mdlivetest.c src/ui/test/bottests.c src/ui/test/bottests_chan.c src/ui/test/bottests_move.c src/ui/test/bottests_look.c src/ui/test/spacetests.c src/ui/test/owntests.c src/ui/test/looktests.c src/ui/test/introtests.c src/ui/test/grouptests.c src/ui/test/treetests.c src/ui/test/leadtests.c src/ui/test/leadpaneltests.c src/ui/test/listtests.c src/ui/test/asktests.c src/ui/test/knowtests.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
 else()
     list(APPEND YC_UI src/ui/test/none.c)
 endif()

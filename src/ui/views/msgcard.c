@@ -376,10 +376,10 @@ int ui_msgcard_queued(cui_ctx *ui, ui_thread *t, const yc_card_view *cards, int 
             cui_pop_id(ui);
             yb_snprintf(queued_said, sizeof queued_said, "%s|%s|%s", name, end ? end : kind_label(c), worker);
         }
-        cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .wrap = true) {
+        cui_row(ui, .width = CUI_FILL, .gap = 2, .align = CUI_ALIGN_CENTER, .wrap = true) {
             kit_text(ui, TR(chat_queued_report), .small = true, .tone = KIT_TONE_DIM);
-            if (kit_link(ui, "q-remove", TR(chat_queue_remove))) act = YC_QUEUE_REMOVE;
-            if (kit_link(ui, "q-now", TR(chat_queue_send_now))) act = YC_QUEUE_SEND_NOW;
+            if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(chat_queue_remove))) act = YC_QUEUE_REMOVE;
+            if (kit_icon_button(ui, CUI_ICON_ARROW_UP, TR(chat_queue_send_now))) act = YC_QUEUE_SEND_NOW;
         }
     }
     return act;

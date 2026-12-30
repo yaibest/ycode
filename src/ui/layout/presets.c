@@ -60,7 +60,7 @@ static const ui_lnode c_column = { "c-column", LN_SPLIT, .split = ui_frame_term_
 static const ui_lnode c_tree = { "c", LN_SPLIT, .split = ui_frame_sidebar_split, .kids = { &c_side, &c_column } };
 
 /* ---- the workbench (docs/design/product/layout-bench.md): A's sidebar (the current project's threads, the views),
- * C's page with an editor beside it (no drawer: the views are the sidebar's; no launcher: it closes when empty) ---- */
+ * C's page with an editor beside it (no drawer: the views are the sidebar's; the launcher only when "+" asks for it: it closes when empty) ---- */
 
 static const ui_lnode b_split = { "b-split", LN_SPLIT, .split = ui_cpage_split, .kids = { &c_page, &c_panel_head_body } };
 static const ui_lnode b_card = { "b-card", LN_BOX, .box = ui_cpage_card, .kids = { &b_split, &c_picker } };

@@ -82,4 +82,5 @@
 
 - `core/spaces.c` 处理 `CMD_SPACE`（新建、改名、挪、换成员、解散）和 `CMD_PROJECT_SPACE`；每条命令一个事务。表 `spaces` 和 `projects.space_id` 是 schema 39，顺序沿用 `projects.sort_order`。名字的规则在 `client/spaces.c`（`ycs_*`），两边用同一份。
 - `EV_SPACES` 整份发，空的也发，在 `EV_PROJECT` 之前；窗口没收到过就当这个 core 不支持。回执是 `EV_SPACE_DONE`，只给发起方。
+- **会话归哪个项目的列表**（2026-12-30，`projsum.c` 的 `yc_thread_home`，`yc_thread.home`，放在 `EV_THREAD` 的 blob 第 5 段，和自己的项目一样就不写）：规则见 [roles.md](roles.md) 的“列在哪”。0 是不单占一行。项目摘要的计数按它算，不按会话所在的项目，所以同一条会话只数一次。
 - **项目摘要**（`projsum.c`）：派出去的会话在等人时，派它的那条会话算等你（和 `EV_SUMMARY` 的 `sent_waiting` 一致）；`base` 是每种 `YC_DOCK_ASKS` 条之外还有多少条会话没列出来，旧的 core 发 0。

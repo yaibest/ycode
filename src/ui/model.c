@@ -128,6 +128,15 @@ ui_project *model_current_project(void) {
 }
 
 
+/* the project whose list the window is at: the one whose list has the conversation shown (the core's t->home), not always the one
+ * whose folder is shown: what a project group sent into a member stays among the group's while its files are the member's */
+ui_project *ui_list_project(void) {
+    const ui_thread *t = M.selected > 0 ? model_thread(M.selected) : NULL;
+    const int64_t at = !t ? 0 : t->home ? t->home : ui_lead_page_of(t);
+    ui_project *p = at ? model_project(at) : NULL;
+    return p ? p : model_current_project();
+}
+
 ui_project *model_project(int64_t id) {
     for (int i = 0; i < M.nprojects; i++) if (M.projects[i].id == id) return &M.projects[i];
     return NULL;
@@ -1851,6 +1860,7 @@ void model_apply(yc_msg *m) {
         free(t->role);   /* blob "role \x1f driver \x1f back \x1f item" (msg.h) */
         t->role = NULL;
         t->driven = t->taken_from = t->work = 0;
+        t->home = m->project;
         if (m->blob && m->nblob) {
             const char *us = memchr(m->blob, 0x1f, m->nblob);
             size_t rl = us ? (size_t)(us - m->blob) : m->nblob;
@@ -1860,6 +1870,8 @@ void model_apply(yc_msg *m) {
             if (us2) t->taken_from = strtoll(us2 + 1, NULL, 10);
             const char *us3 = us2 ? memchr(us2 + 1, 0x1f, (size_t)(m->blob + m->nblob - us2 - 1)) : NULL;
             if (us3) t->work = strtoll(us3 + 1, NULL, 10);
+            const char *us4 = us3 ? memchr(us3 + 1, 0x1f, (size_t)(m->blob + m->nblob - us3 - 1)) : NULL;
+            if (us4) t->home = strtoll(us4 + 1, NULL, 10);
         }
         t->updated = (int64_t)(uint32_t)m->i2;   /* (Unix seconds, msg.h) */
         if (!t->parent && (fresh || t->updated > was_updated)) thread_reorder(t, fresh);

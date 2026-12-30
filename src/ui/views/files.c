@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <ykit/split.h>
 
 #define TREE_INDENT 14.0f
 
@@ -314,7 +315,7 @@ static int name_field(cui_ctx *ui, const char *id, int depth, bool dir, char *bu
         e.depth = depth;
         yb_snprintf(e.name, sizeof e.name, "%s", buf);
         cui_canvas(ui, "entry-pill", CUI_FILL, CUI_FILL, paint_entry, &e, sizeof e);
-        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_left = 48 + (float)depth * KIT_TREE_INDENT, .pad_right = 12) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_left = kit_tree_label_x((cui_rect){ 0 }, depth), .pad_right = 12) {
             r = kit_input(ui, id, buf, cap, .placeholder = placeholder, .autofocus = autofocus, .height = KIT_TREE_ROW - 4);
         }
     }
@@ -954,7 +955,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         if (making && !*path) kit_skeleton(ui, "tree-wait", 8, KIT_TREE_ROW, 48, KIT_AT_ONCE(making_since));
         else if (r && (r->state == RS_LOADING || r->state == RS_IDLE)) {
             double since = r->state == RS_LOADING ? r->loading_since : cui_time(ui);
-            float indent = 48 + (float)depth * KIT_TREE_INDENT;
+            float indent = kit_tree_label_x((cui_rect){ 0 }, depth);
             if (!*path) kit_skeleton(ui, "tree-wait", 8, KIT_TREE_ROW, indent, KIT_AT_ONCE(since));
             else if (cui_time(ui) - since >= 0.15) kit_skeleton(ui, "tree-wait", 1, KIT_TREE_ROW, indent, since);
             else cui_request_wakeup(ui, (float)(0.15 - (cui_time(ui) - since)));
@@ -1001,7 +1002,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         cui_canvas_result res = kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_tree_row, &r, sizeof r);
         if (test_row_path && !strcmp(test_row_path, child)) test_row_rect = res.rect;
         if (r.hovered) {   /* a name that is cut shows whole */
-            float need = 48 + (float)depth * KIT_TREE_INDENT + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, r.name, -1).width + (r.agent ? 16 : 0) +
+            float need = kit_tree_label_x((cui_rect){ 0 }, depth) + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, r.name, -1).width + (r.agent ? 16 : 0) +
                          (r.git ? 30 : 12);
             ui_reveal(ui, "row", res.rect, 8, need, true, paint_tree_row, &r, sizeof r);
         }
@@ -1034,7 +1035,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         VT.row++;
         char line[96];
         TRF(line, sizeof line, files_more_not_listed, TN("n", d->more));
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 48 + (float)depth * KIT_TREE_INDENT) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = kit_tree_label_x((cui_rect){ 0 }, depth)) {
             kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
         }
     }    vt_flush(ui);   /* this folder's rows skipped at its end: inside its own fold box */
@@ -1424,10 +1425,9 @@ static void paint_outline_head(cui_ctx *ui, cui_rect r, void *user) {
     const kit_palette *p = kit_pal();
     cui_draw_rect(ui, (cui_rect){ r.x, r.y, r.w, 1 }, CUI_CORNERS(0), kit_c(h->lit ? p->accent : p->separator));
     cui_rect band = { r.x + 8, r.y + OUTLINE_TOP, r.w - 16, r.h - OUTLINE_TOP - OUTLINE_GAP };
-    if (h->hovered) cui_draw_rect(ui, (cui_rect){ band.x, band.y + 1, band.w, band.h - 2 }, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
-    float cy = band.y + band.h / 2;
-    kit_icon_chevron(ui, band.x + 10, cy, 6, h->turn * 1.57079633f, kit_c(p->text_dim));
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ band.x + 20, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, band.y, band.h) },
+    kit_item_band(ui, band, false, false, h->hovered);
+    float left = kit_level_chevron(ui, band, 0, h->turn);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ left, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, band.y, band.h) },
                   kit_c(p->text_muted), TR(files_outline), -1);
 }
 
@@ -1441,16 +1441,14 @@ static void paint_outline_row(cui_ctx *ui, cui_rect row, void *user) {
     const outline_row_paint *o = user;
     const kit_palette *p = kit_pal();
     kit_row_band(ui, row, o->current, false, o->hovered);
-    float indent = row.x + 14, cy = row.y + row.h / 2;
-    for (int level = 0; level < o->depth; level++)
-        cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * KIT_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), kit_c(p->indent_guide));
-    float x = indent + (float)o->depth * KIT_TREE_INDENT;
+    float cy = row.y + row.h / 2;
+    kit_tree_guides(ui, row, o->depth);
     /* Winc's symbol_look: the syntax color of names of that kind; headings and sections muted */
     kit_color c = o->kind == YB_SYM_FUNCTION || o->kind == YB_SYM_METHOD ? p->syntax[KIT_SC_FUNCTION]
                : o->kind == YB_SYM_TYPE ? p->syntax[KIT_SC_BUILTIN] : o->kind == YB_SYM_MODULE ? p->syntax[KIT_SC_KEYWORD]
                : o->kind == YB_SYM_VARIABLE ? p->syntax[KIT_SC_PROPERTY] : p->text_muted;
-    ui_icon_symbol(ui, x + 14 + 1.5f, cy - 7.5f, o->kind, kit_c(c));
-    float lx = row.x + 48 + (float)o->depth * KIT_TREE_INDENT;
+    ui_icon_symbol(ui, kit_tree_icon_x(row, o->depth) + 1.5f, cy - 7.5f, o->kind, kit_c(c));
+    float lx = kit_tree_label_x(row, o->depth);
     char shown[200];
     kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, o->label, row.x + row.w - 12 - lx, true, shown, sizeof shown);
     cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ lx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, row.y, row.h) }, kit_c(p->text), shown, -1);
@@ -1591,7 +1589,7 @@ static void files_view(cui_ctx *ui) {
         }
         cui_scroll(ui, .id = "tree", .width = CUI_FILL, .height = CUI_FILL) {
             vt_begin(&si);
-            tree(ui, root, "", 0);
+            tree(ui, root, "", ui_group_roots_level());   /* (its folders a level in under a member of a project group) */
             vt_flush(ui);
         }
         drag_paint(ui, &si);
@@ -1603,7 +1601,7 @@ static void files_view(cui_ctx *ui) {
                 const flat_row *f = &FL[st[i].index];
                 tree_row_paint *r = &sp.rows[i];
                 yb_snprintf(r->name, sizeof r->name, "%s", f->name ? f->name : "");
-                r->depth = f->depth;
+                r->depth = f->depth + ui_group_roots_level();
                 r->dir = true;
                 r->open = true;
                 r->turn = 1;
@@ -1635,6 +1633,8 @@ void ui_files_tree(cui_ctx *ui) {
     }
 }
 
+#define SPLIT_LEAST 220.0f   /* the source and the preview each keep this much, in a narrow panel this part of it */
+#define SPLIT_LEAST_SHARE 0.3f
 void ui_file_view(cui_ctx *ui) {
     ui_tab *tab = ui_tab_active();
     int64_t root = tab ? tab->root : 0;
@@ -1671,17 +1671,31 @@ void ui_file_view(cui_ctx *ui) {
     fv_drew = 'c';
     float shown = file_shown(ui);
     if (text && mode == FILE_MODE_SPLIT) {   /* the source and the preview side by side */
-        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .opacity = shown) {
-            cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { ui_editor_view(ui, root); }
-            cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = kit_c(kit_pal()->separator)) {}
-            cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
-                tab = ui_tab_active();   /* again: a link followed in the editor opens a tab, and M.tabs may move (realloc) */
-                if (tab && tab->root == root && tab->path) {
-                    if (is_csv(tab->path)) csv_preview(ui, root, tab->path);
-                    else markdown_preview(ui, root, tab->path, true);   /* scrolled with the source */
-                }
+        const cui_rect laid = cui_get_rect(ui, cui_make_id(ui, "file-room"));
+        const float total = laid.w > 0 ? laid.w : ui_main_width(ui), least = fminf(SPLIT_LEAST, total * SPLIT_LEAST_SHARE);
+        const float w = roundf(fmaxf(least, fminf(total * (M.preview_share > 0 ? M.preview_share : 0.5f) - 5, total - 5 - least)));
+        float dragged = w;   /* (kept as its share: the two keep their parts as the room changes) */
+        /* what a box that scrolls sideways has in it does not make it wider (another grows to its content: it would stay as wide as it was
+         * guessed at first, or as the panel was before it was made narrower). Nor taller: what is in it is given its height, or the
+         * source and the preview would be as tall as their text, with nothing to scroll */
+        static float tall;
+        if (laid.h != tall) { tall = laid.h; cui_request_wakeup(ui, 0); }
+        cui_box_begin(ui, &(cui_box){ .id = "file-room", .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .scroll_x = true });
+        kit_split_begin(ui, &(kit_split_opts){ .box = { .id = "file-split", .height = laid.h > 0 ? CUI_PX(laid.h) : CUI_FILL, .opacity = shown }, .total = total, .size = w, .k = 1, .div = KIT_DIV_GRIP, .div_id = "preview-edge",
+                                             .drag = &dragged, .drag_from = w, .drag_min = least, .drag_max = total - 5 - least, .drag_back = true, .drag_round = true,
+                                             .other = { .clip = true } }, NULL);
+        if (kit_split_part(ui, 0)) { ui_editor_view(ui, root); kit_split_part_end(ui); }
+        if (kit_split_part(ui, 1)) {
+            tab = ui_tab_active();   /* again: a link followed in the editor opens a tab, and M.tabs may move (realloc) */
+            if (tab && tab->root == root && tab->path) {
+                if (is_csv(tab->path)) csv_preview(ui, root, tab->path);
+                else markdown_preview(ui, root, tab->path, true);   /* scrolled with the source */
             }
+            kit_split_part_end(ui);
         }
+        kit_split_end(ui);
+        cui_box_end(ui);
+        if (dragged != w) M.preview_share = (dragged + 5) / total;
         return;
     }
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .opacity = shown) {

@@ -45,7 +45,7 @@ static void paint_group(cui_ctx *ui, cui_rect row, void *user) {
     kit_row_band(ui, row, g->selected, false, g->hovered);
     kit_color under = g->selected || g->hovered ? kit_item_color(g->selected, false, g->hovered) : p->sidebar_bg;
     ui_small_badge(ui, row.x + 22, row.y + row.h / 2 + 1, g->color, g->initials, true);
-    float right = ui_paint_counts(ui, row, row.x + row.w - 14, &g->sum), x = row.x + 46;
+    float right = ui_paint_counts(ui, row, row.x + row.w - 14, &g->sum, 1), x = row.x + 46;
     if (right > row.x + row.w - 15) {   /* nothing going on: how many are in it, when its name leaves room */
         float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, g->note, -1).width;
         if (x + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, g->name, -1).width + 10 < right - w) {
@@ -95,7 +95,7 @@ static void group_row(cui_ctx *ui, const ui_project *g, bool selected) {
 
 /* the rows, scrolled in the section's height; the header is the caller's */
 void ui_groups_list(cui_ctx *ui) {
-    const ui_project *cur = ui_desk_shown() ? NULL : model_current_project();
+    const ui_project *cur = ui_desk_shown() ? NULL : ui_list_project();
     cui_scroll(ui, .id = "groups-list", .width = CUI_FILL, .height = CUI_FILL)
         for (int i = 0; i < M.nprojects; i++) if (M.projects[i].group) group_row(ui, &M.projects[i], cur == &M.projects[i]);
 }
@@ -127,7 +127,7 @@ static void paint_root(cui_ctx *ui, cui_rect r, void *user) {
     const root_paint *d = user;
     const kit_palette *p = kit_pal();
     kit_row_band(ui, r, false, false, d->hovered);
-    if (!d->gone) kit_icon_chevron(ui, r.x + 18, r.y + r.h / 2, 6, d->turn * 1.57079633f, kit_c(p->text_dim));
+    const float x = d->gone ? kit_level_x(kit_band_of(r), 0) : kit_level_chevron(ui, kit_band_of(r), 0, d->turn);
     float right = r.x + r.w - 16;
     if (d->count[0]) {
         float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, d->count, -1).width;
@@ -144,8 +144,8 @@ static void paint_root(cui_ctx *ui, cui_rect r, void *user) {
         right -= w + 24;
     }
     int font = d->last ? CUI_FONT_BODY : CUI_FONT_MEDIUM;   /* the group's own folder: not one of its members */
-    kit_fit_text(ui, font, KIT_FONT, d->name, right - (r.x + 30), false, fit, sizeof fit);
-    cui_draw_text(ui, font, KIT_FONT, (cui_vec2){ r.x + 30, kit_text_top(ui, font, KIT_FONT, r.y, r.h) }, kit_c(d->gone ? p->text_dim : d->last ? p->text_muted : p->text), fit, -1);
+    kit_fit_text(ui, font, KIT_FONT, d->name, right - x, false, fit, sizeof fit);
+    cui_draw_text(ui, font, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, font, KIT_FONT, r.y, r.h) }, kit_c(d->gone ? p->text_dim : d->last ? p->text_muted : p->text), fit, -1);
 }
 
 static const ui_project *root_at(const ui_project *g, int i) { return i < g->nmembers ? model_project(g->members[i].id) : g; }
@@ -188,6 +188,10 @@ static float root_row(cui_ctx *ui, ui_project *g, int i, int at) {
     return fold;
 }
 
+static int under;   /* the view is being drawn under its member's row */
+int ui_group_roots_level(void) { return under; }
+static void under_row(cui_ctx *ui, void (*body)(cui_ctx *ui)) { under = 1; body(ui); under = 0; }
+
 /* The view (body) under the open member's row, the other members' rows under and over it. Where the rows would not leave it
  * its least height (many members, a low window) they are a list of their own over it, which scrolls. */
 void ui_group_roots(cui_ctx *ui, void (*body)(cui_ctx *ui), float least) {
@@ -221,9 +225,9 @@ void ui_group_roots(cui_ctx *ui, void (*body)(cui_ctx *ui), float least) {
         was = 0;
         for (int i = 0; i < n; i++) {
             float fold = root_row(ui, g, i, at);
-            if (i == at && !folded && fold > 0.998f) cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { body(ui); }
+            if (i == at && !folded && fold > 0.998f) cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { under_row(ui, body); }
             else if (i == at && kit_fold_begin(ui, fold, !folded, fmaxf(room, 0))) {   /* laid out at its full height, more of it shown */
-                cui_column(ui, .width = CUI_FILL, .height = CUI_PX(fmaxf(room, 0))) { body(ui); }
+                cui_column(ui, .width = CUI_FILL, .height = CUI_PX(fmaxf(room, 0))) { under_row(ui, body); }
                 kit_fold_end(ui);
             } else if (i != at && fold > 0.002f) cui_box(ui, .width = CUI_FILL, .height = CUI_PX(roundf(fold * fmaxf(room, 0)))) {}   /* (the one closing: its room given back) */
         }

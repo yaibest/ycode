@@ -169,4 +169,13 @@ while IFS= read -r hit; do
     status=1
 done < <(grep -rnE '\bui_layout_thread\b|\bLAYOUT_(IDE|THREAD)\b|\bPREF_LAYOUT\b|ui_lay\(\)->id\b' src/ui --include='*.c' --include='*.h' | grep -v '^src/ui/layout/\|^src/ui/test/' | grep -vE ':[0-9]+:\s*(/\*|\*)')
 
+# 2026-12-30 (docs/ui.md, levels): what folds has its chevron and its content where YKit puts them for its level (kit_group,
+# kit_level_chevron), so that what is under what is seen the same everywhere. A chevron that turns (its angle worked out)
+# drawn by hand elsewhere is such a header with a place of its own. Not one: the line over a work item's conversation, a
+# button that has its chevron after its words (workhead.c); a chevron that never turns is a menu's or a path's
+while IFS= read -r hit; do
+    echo "check-deps: $hit: a fold's chevron placed by hand (kit_group's level, or kit_level_chevron)"
+    status=1
+done < <(grep -rnE 'kit_icon_chevron\(.*[A-Za-z_)] \* 1\.57' src/ui --include='*.c' | grep -v 'KIT_LEVEL_CHEVRON' | grep -v '^src/ui/views/workhead\.c:')
+
 exit $status

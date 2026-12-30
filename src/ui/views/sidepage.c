@@ -2,6 +2,9 @@
 #include "ui/ui_internal.h"
 #include "ui/views/sidepage.h"
 #include <ykit/split.h>
+#include <math.h>
+
+#define EDGE 5.0f   /* KIT_DIV_GRIP's, between the two */
 
 static bool bench(void) { return ui_lay()->thread_page && M.panel_open; }   /* C's workbench is open (its state the root's, session.c) */
 
@@ -29,7 +32,7 @@ bool ui_side_come(cui_ctx *ui, ui_side *s, int64_t of) {
     return another;
 }
 
-void ui_side_page(cui_ctx *ui, ui_side *s, const char *id, ui_side_part conversation, ui_side_part panel, void *user) {
+void ui_side_page(cui_ctx *ui, ui_side *s, const char *id, float *width, ui_side_part conversation, ui_side_part panel, void *user) {
     /* its width from the card (a FILL row grows to what its children ask: the first frame's guess would stick); a
      * pane narrower than the card (A split): that pane's */
     float w = ui_main_width(ui);
@@ -48,9 +51,14 @@ void ui_side_page(cui_ctx *ui, ui_side *s, const char *id, ui_side_part conversa
     yb_snprintf(fold, sizeof fold, "%s-fold", id);
     const float k = kit_fold_progress(ui, fold, open);
     if (k > 0.002f && k < 0.998f) s->moving++;
-    s->conv_w = narrow ? w : w - UI_SIDE_PANEL_W * k;
-    kit_split_begin(ui, &(kit_split_opts){ .box = { .id = id }, .total = w, .size = UI_SIDE_PANEL_W, .k = k, .over = narrow,
-                                         .div = KIT_DIV_LINE, .other = { .clip = true } }, NULL);
+    const float most = fmaxf(UI_SIDE_PANEL_MIN, w - UI_SIDE_CONV_MIN - EDGE);   /* (dragged wide in a wide window: here as wide as it can be) */
+    s->panel_w = fmaxf(UI_SIDE_PANEL_MIN, fminf(*width > 0 ? *width : UI_SIDE_PANEL_W, most));
+    s->conv_w = narrow ? w : w - (s->panel_w + EDGE) * k;
+    char edge[48];
+    yb_snprintf(edge, sizeof edge, "%s-edge", id);
+    kit_split_begin(ui, &(kit_split_opts){ .box = { .id = id }, .total = w, .size = s->panel_w, .k = k, .over = narrow, .div = KIT_DIV_GRIP,
+                                         .div_id = edge, .drag = width, .drag_from = s->panel_w, .drag_min = UI_SIDE_PANEL_MIN, .drag_max = most,
+                                         .drag_back = true, .drag_round = true, .other = { .clip = true } }, NULL);
     if (kit_split_part(ui, 0)) { conversation(ui, user); kit_split_part_end(ui); }
     if (kit_split_part(ui, 1)) { panel(ui, user); kit_split_part_end(ui); }
     kit_split_end(ui);

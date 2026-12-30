@@ -480,7 +480,7 @@ void ui_lead_page(cui_ctx *ui, ui_thread *t) {
         return;
     }
     ui_side_come(ui, &LP.side, s.v.project);
-    ui_side_page(ui, &LP.side, "lead-page", its_conversation, its_panel, &s);
+    ui_side_page(ui, &LP.side, "lead-page", &M.lead_width, its_conversation, its_panel, &s);
 }
 
 void ui_lead_header(cui_ctx *ui) {   /* in the conversation's header: the panel's toggle, and what waits for the person while that is away */

@@ -37,10 +37,9 @@ static struct {
     float lift_from_x, lift_from;   /* where it was then, as an offset from the pointer */
     kit_clock lift_clock;
     cui_rect lift;           /* last frame, for the self test */
-    /* a tab moved over by the dragged one slides to its new place (and the gap left by the dragged one) */
-    float slide[MAX_TABS];
-    kit_clock slide_clock[MAX_TABS];
-    int slide_ntabs;         /* M.ntabs when they were set: a tab opened or closed renumbers them, and they are dropped */
+    /* a tab passed by the dragged one slides to its new place (and the gap left by the dragged one): by the tab, not by where it is in the
+     * list, which is what changes */
+    struct { uint64_t tab; float by; kit_clock clock; } slides[MAX_TABS];
     cui_rect rects[MAX_TABS];
     int shown_was[YC_PANES]; /* each pane's shown tab when it was last scrolled into sight (uid + 1, 0 none) */
     cui_rect strip[YC_PANES];
@@ -100,16 +99,26 @@ bool ui_tabs_drop_hint(cui_vec2 m, cui_rect *out) {
 
 /* the part of a slide still to go: added to where the tab is laid out */
 static float slide_left(cui_ctx *ui, int i) {
-    if (i < 0 || i >= MAX_TABS || T.slide[i] == 0) return 0;
-    if (T.slide_ntabs != M.ntabs || kit_clock_done(ui, T.slide_clock[i])) { T.slide[i] = 0; return 0; }
-    return T.slide[i] * (1 - kit_clock_progress(ui, T.slide_clock[i]));
+    const uint64_t tab = i >= 0 && i < M.ntabs ? (uint64_t)M.tabs[i].uid + 1 : 0;
+    for (int k = 0; k < MAX_TABS && tab; k++)
+        if (T.slides[k].tab == tab) {
+            if (!kit_clock_done(ui, T.slides[k].clock)) return T.slides[k].by * (1 - kit_clock_progress(ui, T.slides[k].clock));
+            T.slides[k].tab = 0;
+        }
+    return 0;
 }
 
+/* it is `by` from its new place, and on its way there; one that was on its way already goes on from where it is */
 static void slide_start(cui_ctx *ui, int i, float by) {
-    if (i < 0 || i >= MAX_TABS) return;
-    if (T.slide_ntabs != M.ntabs) { memset(T.slide, 0, sizeof T.slide); T.slide_ntabs = M.ntabs; }
-    T.slide[i] = slide_left(ui, i) + by;
-    T.slide_clock[i] = kit_clock_start(ui, TAB_SLIDE);
+    if (i < 0 || i >= M.ntabs) return;
+    const float now = slide_left(ui, i) + by;
+    const uint64_t tab = (uint64_t)M.tabs[i].uid + 1;
+    int at = -1;
+    for (int k = 0; k < MAX_TABS; k++) if (T.slides[k].tab == tab || (at < 0 && !T.slides[k].tab)) { at = k; if (T.slides[k].tab) break; }
+    if (at < 0) at = 0;   /* (as many as there can be tabs: only of tabs closed since) */
+    T.slides[at].tab = tab;
+    T.slides[at].by = now;
+    T.slides[at].clock = kit_clock_start(ui, TAB_SLIDE);
 }
 
 static void swap_tabs(int a, int b) {
@@ -294,7 +303,7 @@ void ui_tabs_sync(void) {
             M.ntabs--;
             if (M.active_tab >= i) M.active_tab--;
         }
-    if (M.active_tab < 0 && M.ntabs) M.active_tab = 0;
+    if (M.active_tab < 0 && M.ntabs && !ui_panel_blank()) M.active_tab = 0;
     static bool was_thread_page;
     if (was_thread_page && !ui_lay()->thread_page && M.selected) T.last_selected = 0;   /* back to A: the page's thread gets its tab */
     was_thread_page = ui_lay()->thread_page;
@@ -540,10 +549,16 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
             pos += ws[k] + KIT_TAB_GAP;
         }
     } else T.shown_was[leaf] = 0;
+    static float widths[MAX_TABS];   /* as they are laid out, at rest */
+    for (int k = 0; k < nl; k++) widths[k] = overflow && ws[k] > view ? view : ws[k];
+    char row_id[24];
+    yb_snprintf(row_id, sizeof row_id, "tabs-row-%d", leaf);
+    cui_rect row = { 0 };
     cui_row(ui, .gap = 0, .align = CUI_ALIGN_CENTER) {
     if (overflow)
         cui_scroll_begin(ui, &(cui_scroll_opts){ .id = sid, .horizontal = true, .strip = true, .width = CUI_PX(view), .height = CUI_PX(KIT_TAB_HEIGHT) });
-    cui_row(ui, .gap = 0, .align = CUI_ALIGN_CENTER) {   /* each tab's canvas holds the gap after it */
+    row = cui_get_rect(ui, cui_make_id(ui, row_id));   /* (in the scroll area, where there is one: its name there) */
+    cui_row(ui, .id = row_id, .gap = 0, .align = CUI_ALIGN_CENTER) {   /* each tab's canvas holds the gap after it */
     for (int k = lo; k <= hi && k < nl; k++) {
         int i = list[k];
         ui_tab *t = &M.tabs[i];
@@ -561,7 +576,9 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         }
         tp.trail = k < hi ? KIT_TAB_GAP : 0;
         if (k == hi) tp.divider = false;
-        tp.lifted = i == T.drag && T.dragging && !T.cancelled;
+        const bool let_go = i == T.drag && T.dragging && !T.cancelled && !T.out && !cui_mouse_down(ui, CUI_MOUSE_LEFT);   /* along its strip: from where it was held into its slot, with no frame without it */
+        if (let_go) slide_start(ui, i, mouse.x - T.grab_dx - T.rects[i].x - slide_left(ui, i));
+        tp.lifted = i == T.drag && T.dragging && !T.cancelled && !let_go;
         tp.dx = slide_left(ui, i);
         if (tp.lifted || (k + 1 <= hi && list[k + 1] == T.drag && T.dragging && !T.cancelled)) tp.divider = false;   /* none against the slot */
         cui_canvas_result r = cui_canvas_ex(ui, id, CUI_PX(w + tp.trail), CUI_PX(KIT_TAB_HEIGHT), paint_tab, &tp, sizeof tp,
@@ -578,7 +595,8 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         }
         closes[i] = (cui_rect){ r.rect.x + r.rect.w - 22, r.rect.y + (r.rect.h - 16) / 2, 16, 16 };
         if (r.clicked) {
-            if (tp.close_hovered) { close_tab = i; close_k = k; ghost_tp = tp; GHOST.w = w; }
+            if (i == T.drag && T.dragging) pick = i;   /* a drag let go: its place's close button may be under the pointer, and was not pressed */
+            else if (tp.close_hovered) { close_tab = i; close_k = k; ghost_tp = tp; GHOST.w = w; }
             else {
                 double now = cui_time(ui);
                 if (last_tab == i && now - last_click < 0.35) pin = i;
@@ -650,22 +668,21 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
             }
             if (T.dragging && at >= 0) lift_tab(ui, leaf, &tps[at], self.w, strip, mouse);
             if (T.dragging && !T.out && at >= 0) {
-                /* with a neighbour in sight only: the others' places are from an earlier frame. The one passed slides
-                 * across the dragged one's width; the empty slot across the one passed. */
-                if (at + 1 < nl && at + 1 <= hi && mouse.x - T.grab_dx + self.w > T.rects[list[at + 1]].x + T.rects[list[at + 1]].w / 2) {
-                    int n = list[at + 1];
-                    float wn = T.rects[n].w;
-                    swap_tabs(d, n);
-                    slide_start(ui, d, self.w + KIT_TAB_GAP);
-                    slide_start(ui, n, -(wn + KIT_TAB_GAP));
-                    T.drag = n;
-                } else if (at > 0 && at - 1 >= lo && mouse.x - T.grab_dx < T.rects[list[at - 1]].x + T.rects[list[at - 1]].w / 2) {
-                    int n = list[at - 1];
-                    float wn = T.rects[n].w;
-                    swap_tabs(d, n);
-                    slide_start(ui, d, -(self.w + KIT_TAB_GAP));
-                    slide_start(ui, n, wn + KIT_TAB_GAP);
-                    T.drag = n;
+                /* by where the tabs stand at rest, in the order they are in now: what was drawn (T.rects) is of the order of a frame before,
+                 * and by that the two just swapped would be swapped back, and so on each frame. Swapped once the dragged one's edge is past its
+                 * neighbour's middle: that slides over by the dragged one's width, the empty slot by its. */
+                const float left = mouse.x - T.grab_dx, w = widths[at];
+                float x = row.x;
+                for (int k = 0; k < at; k++) x += widths[k] + KIT_TAB_GAP;   /* the slot */
+                int n = -1, by = 0;
+                if (at + 1 < nl && left + w > x + w + KIT_TAB_GAP + widths[at + 1] / 2) { n = at + 1; by = 1; }
+                else if (at > 0 && left < x - KIT_TAB_GAP - widths[at - 1] / 2) { n = at - 1; by = -1; }
+                if (n >= 0 && row.w > 0) {
+                    swap_tabs(d, list[n]);   /* (d: now the one passed) */
+                    slide_start(ui, d, (float)by * (w + KIT_TAB_GAP));
+                    slide_start(ui, list[n], (float)-by * (widths[n] + KIT_TAB_GAP));
+                    T.drag = list[n];
+                    cui_request_wakeup(ui, 0);
                 }
             }
             if (T.dragging) pick = close_tab = pin = -1;

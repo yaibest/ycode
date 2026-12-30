@@ -385,7 +385,7 @@ static void send_draft_with(ui_thread *d, const char *files_json, const char *se
  * not stopped on an error, not waiting. Looking at it ends it (changes are accepted by default; a turn can be reverted).
  * The core's bit (EV_SUMMARY's YC_SUMMARY_UNSEEN); the core counts the same for the project (projsum.c) */
 bool ui_thread_to_review(const ui_thread *t) {
-    return t && t->unseen && !ui_thread_waits(t) && !ui_thread_busy(t) && t->status != TH_ERROR;
+    return t && t->unseen && !t->listed && !ui_thread_waits(t) && !ui_thread_busy(t) && t->status != TH_ERROR;   /* (one that does an item: that is what there is to look at) */
 }
 
 bool ui_thread_waits(const ui_thread *t) { return t->pending > 0 || t->sent_waiting > 0 || ui_lead_waiting(ui_lead_kept_by(t->id)) > 0; }   /* (the core's counts: EV_SUMMARY, EV_LEAD) */
@@ -397,7 +397,7 @@ bool ui_thread_error_new(const ui_thread *t) {
 
 /* the threads a switch to a project may go to: not a sub-agent's conversation, not one another drives, not archived */
 static bool focusable(const ui_thread *t, int64_t project) {
-    return t->project == project && t->id > 0 && !t->parent && !t->driven && !t->archived;
+    return t->home == project && t->id > 0 && !t->parent && !t->archived;
 }
 
 /* the workbench (ui_layout.focus_last, 12-11): an error not seen, then the one waiting longest, then one to review, then one
@@ -480,8 +480,10 @@ void ui_go_to_root(int64_t root) {
 
 void ui_open_project(int64_t project) {
     int64_t th = ui_project_focus(project);
-    if (th) { ui_select_thread(th); return; }
     const ui_project *g = model_project(project);
+    const ui_lead *l = g && g->group ? ui_lead_of(project) : NULL;
+    if (th && l && l->keeper == th) { ui_lead_open(project); return; }   /* a project group: its main conversation with its list open beside it */
+    if (th) { ui_select_thread(th); return; }
     ui_thread *d = ui_lay()->focus_last || (g && g->group) ? model_draft(project, false) : NULL;
     if (d) { ui_show_draft(project); d->want_focus = true; return; }   /* the workbench: its blank page as it was left */
     ui_new_thread(project, false);

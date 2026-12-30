@@ -413,12 +413,12 @@ void rf_lists(cui_ctx *ui, rf_form *f, int64_t root) {
 
 bool rf_more(cui_ctx *ui, const char *id, bool *open) {
     float fold;
-    if (kit_group(ui, id, *open, &fold, .title = TR(role_more), .box = KIT_NO_BOX, .chevron_x = 8) == KIT_HIT_ROW) *open = !*open;
+    if (kit_group(ui, id, *open, &fold, .title = TR(role_more), .box = KIT_NO_BOX, .flush = true) == KIT_HIT_ROW) *open = !*open;
     char body[48];
     yb_snprintf(body, sizeof body, "%s-body", id);
     float h = cui_get_rect(ui, cui_make_id(ui, body)).h;   /* (as laid out last: its own height, whatever is unfolded in it) */
     if (!kit_fold_begin(ui, fold, *open, h > 0 ? h : 200)) return false;
-    cui_column_begin(ui, &(cui_box){ .id = body, .width = CUI_FILL, .gap = 10 });
+    cui_column_begin(ui, &(cui_box){ .id = body, .width = CUI_FILL, .gap = 10, .pad_left = KIT_LEVEL_PAD(0) });
     return true;
 }
 void rf_more_end(cui_ctx *ui) { cui_box_end(ui); kit_fold_end(ui); }

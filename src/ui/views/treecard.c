@@ -70,16 +70,16 @@ void ui_tree_card_draw(cui_ctx *ui, ui_thread *t, const ui_tree *w) {
             kit_painted(ui, "mark", CUI_PX(20), CUI_PX(KIT_TREE_ROW), paint_mark, &m, sizeof m);
             cui_box(ui, .id = "name", .width = CUI_FILL, .clip = true) { kit_text(ui, name, .nowrap = true); }
             kit_tooltip_rect(ui, w->path, UI_K_NONE, cui_get_rect(ui, cui_make_id(ui, "name")));
-            if (making && w->how == YC_TREE_TOOL && (kit_link(ui, "tree-cancel", TR(chat_worktree_cancel)) || tested(w->id, 5))) ui_tree_cmd(t, w->id, YC_WT_CANCEL, false);
+            if (making && w->how == YC_TREE_TOOL && (kit_icon_button(ui, CUI_ICON_X, TR(chat_worktree_cancel)) || tested(w->id, 5))) ui_tree_cmd(t, w->id, YC_WT_CANCEL, false);
             if (*whose) kit_text(ui, whose, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
         }
         cui_row(ui, .width = CUI_FILL, .pad_left = 26, .pad_right = 6) { kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true); }
         if (w->state == YC_WT_MISSING) cui_row(ui, .width = CUI_FILL, .pad_left = 26) { kit_text(ui, TR(tree_missing), .small = true, .tone = KIT_TONE_WARNING, .fill = true); }
         if (w->merging) cui_row(ui, .width = CUI_FILL, .pad_left = 26) { kit_text(ui, TR(tree_merging), .small = true, .tone = KIT_TONE_WARNING, .fill = true); }
         if (ready) cui_row(ui, .width = CUI_FILL, .pad_left = 18, .pad_right = 2, .gap = 4, .align = CUI_ALIGN_CENTER, .wrap = true) {
-            if (kit_link(ui, "tree-changes", TR(tree_changes)) || tested(w->id, 1)) ui_tree_changes(t, w);
-            if (kit_link(ui, "tree-term", TR(tree_terminal)) || tested(w->id, 2)) ui_tree_terminal(t, w);
-            if (kit_link(ui, "tree-thread", TR(tree_thread)) || tested(w->id, 3)) ui_new_thread_in(t->project, w->path);
+            if (ui_icon_button(ui, "tree-changes", ICON_GIT, KIT_BUTTON_SMALL, TR(tree_changes)) || tested(w->id, 1)) ui_tree_changes(t, w);
+            if (ui_icon_button(ui, "tree-term", ICON_TERMINAL, KIT_BUTTON_SMALL, TR(tree_terminal)) || tested(w->id, 2)) ui_tree_terminal(t, w);
+            if (ui_icon_button(ui, "tree-thread", ICON_NEW_THREAD, KIT_BUTTON_SMALL, TR(tree_thread)) || tested(w->id, 3)) ui_new_thread_in(t->project, w->path);
             bool dirty_only = now.ahead <= 0 && now.dirty > 0;   /* (nothing committed: its files are what there is) */
             if (idle && !w->merging && (now.ahead > 0 || dirty_only) && (kit_link(ui, "tree-apply", dirty_only ? TR(composer_wt_apply_all) : TR(composer_wt_apply)) || tested(w->id, 4)))
                 ui_tree_cmd(t, w->id, YC_WT_APPLY, dirty_only);
