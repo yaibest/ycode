@@ -244,7 +244,7 @@ void ui_delete_dialog(cui_ctx *ui) {
     const ui_res *r = wt ? ui_res_use((yc_rkey){ RK_WTSUMMARY, t->id, 0, NULL }, YC_PRIO_VISIBLE) : &none;
     ui_wt_takes k;
     ui_wt_takes_read(r->blob, &k);
-    kit_dialog(ui, TR(threads_delete_title), &DEL.open, .width = 460, .description = TR(threads_delete_desc)) {
+    kit_dialog(ui, TR(threads_delete_title), &DEL.open, .description = TR(threads_delete_desc)) {
         if (!wt) {}
         else if (!r->blob && r->state != RS_ERROR) kit_skeleton(ui, "del-loading", 3, 18, 0, r->loading_since);
         else if (r->state == RS_ERROR && !r->blob) kit_text(ui, r->error ? r->error : "", .small = true, .tone = KIT_TONE_ERROR, .fill = true);
@@ -956,7 +956,7 @@ void ui_bots_list(cui_ctx *ui) {
         cui_rect cr = cui_get_rect(ui, cui_make_id(ui, "bots-card"));
         if (cr.h > 0 && cr.h != bots_card_h) { bots_card_h = cr.h; cui_request_wakeup(ui, 0); }   /* (its section takes the new height next frame) */
         cui_box(ui, .id = "bots-card", .width = CUI_FILL, .pad_x = 12, .pad_y = 4) {
-            cui_column(ui, .width = CUI_FILL, .pad = 12, .gap = 8, .radius = 10, .bg = kit_c(kit_pal()->group_bg), .border = 1, .border_color = kit_c(kit_pal()->separator)) {
+            kit_card_box(ui) {
                 kit_text(ui, TR(threads_bots_card_title), .medium = true, .fill = true);
                 kit_text(ui, TR(threads_bots_card_desc), .small = true, .tone = KIT_TONE_DIM, .fill = true);
                 if (kit_button(ui, "bot-card-new", TR(bot_new_title), KIT_BUTTON_PRIMARY, true)) ui_new_bot();

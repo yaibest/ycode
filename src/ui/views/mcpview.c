@@ -116,26 +116,25 @@ static bool header_secret(const char *name, const char *value) { return ui_pair_
 
 void ui_mcp_dialog(cui_ctx *ui) {
     if (!ED.open) return;
-    kit_dialog(ui, ED.editing ? TR(mcp_edit_title) : TR(mcp_add_title), &ED.open, .width = 560, .description = TR(mcp_add_desc)) {
-        kit_text(ui, TR(mcp_name), .small = true, .tone = KIT_TONE_MUTED);
-        int f = kit_input(ui, "mcp-name", ED.name, sizeof ED.name, .framed = true, .autofocus = ED.focus, .disabled = ED.editing, .placeholder = "github");
-        ED.focus = false;
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            if (kit_switch(ui, "mcp-http", ED.http)) ED.http = !ED.http;
-            kit_text(ui, TR(mcp_http), .fill = true);
+    kit_dialog(ui, ED.editing ? TR(mcp_edit_title) : TR(mcp_add_title), &ED.open, .size = KIT_DIALOG_LONG, .description = TR(mcp_add_desc)) {
+        int f = 0;
+        kit_dialog_main(ui) {
+            kit_form(ui, TR(mcp_name), NULL) f = kit_input(ui, "mcp-name", ED.name, sizeof ED.name, .framed = true, .autofocus = ED.focus, .disabled = ED.editing, .placeholder = "github");
+            ED.focus = false;
+            if (ED.http) {
+                kit_form(ui, TR(mcp_url), NULL) kit_input(ui, "mcp-url", ED.url, sizeof ED.url, .framed = true, .placeholder = "https://…/mcp");
+                kit_form(ui, TR(mcp_headers), NULL)
+                    kit_pairs(ui, "mcp-headers", &ED.headers, .sep = ':', .hints = "Authorization: Bearer ${GITHUB_TOKEN}", .any_case = true, .valid = yc_env_name_ok, .secret = header_secret, .most = YC_MCP_PAIRS, .wrong = &ED.wrong);
+            } else {
+                kit_form(ui, TR(mcp_command), NULL) kit_input(ui, "mcp-command", ED.command, sizeof ED.command, .framed = true, .placeholder = "npx");
+                kit_form(ui, TR(mcp_args), NULL) kit_input(ui, "mcp-args", ED.args, sizeof ED.args, .framed = true, .placeholder = "-y @modelcontextprotocol/server-filesystem .");
+                kit_form(ui, TR(mcp_env), NULL) kit_pairs(ui, "mcp-env", &ED.env, .hints = "TOKEN=${MY_TOKEN}", .valid = yc_env_name_ok, .secret = ui_pair_secret, .most = YC_MCP_PAIRS, .wrong = &ED.wrong);
+            }
         }
-        if (ED.http) {
-            kit_text(ui, TR(mcp_url), .small = true, .tone = KIT_TONE_MUTED);
-            kit_input(ui, "mcp-url", ED.url, sizeof ED.url, .framed = true, .placeholder = "https://…/mcp");
-            kit_text(ui, TR(mcp_headers), .small = true, .tone = KIT_TONE_MUTED);
-            kit_pairs(ui, "mcp-headers", &ED.headers, .sep = ':', .hints = "Authorization: Bearer ${GITHUB_TOKEN}", .any_case = true, .valid = yc_env_name_ok, .secret = header_secret, .most = YC_MCP_PAIRS, .wrong = &ED.wrong);
-        } else {
-            kit_text(ui, TR(mcp_command), .small = true, .tone = KIT_TONE_MUTED);
-            kit_input(ui, "mcp-command", ED.command, sizeof ED.command, .framed = true, .placeholder = "npx");
-            kit_text(ui, TR(mcp_args), .small = true, .tone = KIT_TONE_MUTED);
-            kit_input(ui, "mcp-args", ED.args, sizeof ED.args, .framed = true, .placeholder = "-y @modelcontextprotocol/server-filesystem .");
-            kit_text(ui, TR(mcp_env), .small = true, .tone = KIT_TONE_MUTED);
-            kit_pairs(ui, "mcp-env", &ED.env, .hints = "TOKEN=${MY_TOKEN}", .valid = yc_env_name_ok, .secret = ui_pair_secret, .most = YC_MCP_PAIRS, .wrong = &ED.wrong);
+        kit_dialog_side(ui) {
+            const char *hows[2] = { TR(mcp_how_command), TR(mcp_how_url) };
+            int how = ED.http;
+            kit_form(ui, TR(mcp_how), ED.http ? TR(mcp_how_url_desc) : TR(mcp_how_command_desc)) if (kit_segmented(ui, "mcp-http", hows, 2, &how)) ED.http = how == 1;
         }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) ED.open = false;
@@ -165,8 +164,8 @@ static void library_rows(cui_ctx *ui, yyjson_val *arr) {
                 m->s1 = yb_strdup(name);
                 yc_core_send(m);
             }
-            if (kit_link(ui, "edit", TR(role_edit))) edit_open(o);
-            if (kit_link(ui, "delete", TR(role_delete))) cui_popover_open(ui, "delete-ask");
+            if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(role_edit))) edit_open(o);
+            if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(role_delete))) cui_popover_open(ui, "delete-ask");
             if (kit_confirm(ui, "delete-ask", .title = TRS(mcp_delete_title, TS("name", name ? name : "?")), .description = TR(mcp_delete_desc), .action = TR(role_delete))) {
                 yc_msg *m = yc_msg_new(CMD_MCP);
                 m->i1 = YC_MCP_DELETE;
@@ -188,7 +187,7 @@ static void library_rows(cui_ctx *ui, yyjson_val *arr) {
 
 static void own_switch(cui_ctx *ui, const char *cli, const char *name, bool off) {   /* J43: in ycode's sessions, or not */
     if (!name) return;
-    kit_text(ui, TR(mcp_in_sessions), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);   /* (what the switch is: not the import beside it) */
+    kit_text(ui, TR(mcp_in_sessions), .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);   /* (what the switch is: not the import beside it) */
     if (!kit_switch(ui, "on", !off)) return;
     yc_msg *m = yc_msg_new(CMD_MCP);
     m->i1 = YC_MCP_OWN;
@@ -206,13 +205,13 @@ static void login_state(cui_ctx *ui, const char *name) {
     if (!name || !who || strcmp(who, name)) return;
     int st = (int)yyjson_get_int(yyjson_obj_get(lg, "state"));
     cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_x = 12, .pad_bottom = 6) {
-        if (st == YC_MCP_LOGIN_STARTING) { kit_text(ui, TR(mcp_login_starting), .small = true, .tone = KIT_TONE_DIM, .fill = true); login_rows_shown = 1; }
+        if (st == YC_MCP_LOGIN_STARTING) { kit_text(ui, TR(mcp_login_starting), .small = true, .tone = KIT_TONE_MUTED, .fill = true); login_rows_shown = 1; }
         else if (st == YC_MCP_LOGIN_WAITING && url) {   /* the person opens it (the window does not) */
             char line[600];   /* the address itself, cut to the row (the whole one copied) */
             yb_snprintf(line, sizeof line, "%s %s", TR(mcp_login_open), url);
             kit_text(ui, line, .small = true, .fill = true, .nowrap = true);
             if (kit_link(ui, "login-open", TR(mcp_login_open_page))) cui_app_open_url(url);
-            if (kit_link(ui, "login-copy", TR(mcp_login_copy))) cui_set_clipboard_text(ui, url);
+            if (kit_icon_button(ui, CUI_ICON_COPY, TR(mcp_login_copy))) cui_set_clipboard_text(ui, url);
             if (kit_link(ui, "login-cancel", TR(common_cancel))) { yc_msg *m = yc_msg_new(CMD_MCP); m->i1 = YC_MCP_LOGIN_CANCEL; yc_core_send(m); }
             login_rows_shown = 2;
         } else if (st == YC_MCP_LOGIN_DONE) { kit_text(ui, TR(mcp_login_done), .small = true, .tone = KIT_TONE_ADDED, .fill = true); login_rows_shown = 3; }
@@ -241,7 +240,7 @@ static void others_rows(cui_ctx *ui, yyjson_val *arr, bool importable, const cha
         seen_of(name, what, sizeof what);
         cui_push_id_int(ui, 2000 + (int)i);
         kit_setting_begin_ex(ui, "own", name ? name : "?", &(kit_setting_opts){ .description = what });
-        if (importable && yyjson_is_true(yyjson_obj_get(o, "in_ycode"))) kit_text(ui, TR(mcp_in_ycode), .small = true, .tone = KIT_TONE_DIM);
+        if (importable && yyjson_is_true(yyjson_obj_get(o, "in_ycode"))) kit_text(ui, TR(mcp_in_ycode), .small = true, .tone = KIT_TONE_MUTED);
         else if (importable && kit_link(ui, "import", TR(mcp_import))) {
             yc_msg *m = yc_msg_new(CMD_MCP);
             m->i1 = YC_MCP_IMPORT;
@@ -255,7 +254,7 @@ static void others_rows(cui_ctx *ui, yyjson_val *arr, bool importable, const cha
         const char *tr = yyjson_get_str(yyjson_obj_get(o, "transport"));   /* J45: one Claude says needs a login: how (its stream-json has no flow) */
         const char *st = name ? yyjson_get_str(yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(MP.doc), "seen"), name), "status")) : NULL;
         if (importable && tr && !strcmp(tr, "http") && st && strstr(st, "auth"))
-            cui_row(ui, .width = CUI_FILL, .pad_x = 12, .pad_bottom = 6) { kit_text(ui, TR(mcp_claude_login_hint), .small = true, .tone = KIT_TONE_DIM, .fill = true); }
+            cui_row(ui, .width = CUI_FILL, .pad_x = 12, .pad_bottom = 6) { kit_text(ui, TR(mcp_claude_login_hint), .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
         cui_pop_id(ui);
     }
 }
@@ -267,7 +266,7 @@ void ui_mcp_page(cui_ctx *ui) {
     if (root != MP.root) { MP.root = root; MP.ver = 0; }
     const ui_res *r = ui_res_use((yc_rkey){ RK_MCP, root, 0, NULL }, YC_PRIO_VISIBLE);
     decode(r);
-    kit_text(ui, TR(mcp_page_desc), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    kit_text(ui, TR(mcp_page_desc), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     cui_gap(ui, 8);
     if (ui_res_wait(ui, r, "mcp-wait", 4, 48, 0) || !MP.doc) return;
     yyjson_val *root_v = yyjson_doc_get_root(MP.doc);
@@ -283,7 +282,7 @@ void ui_mcp_page(cui_ctx *ui) {
         kit_section_begin(ui, TR(mcp_claude_own));
         others_rows(ui, yyjson_obj_get(root_v, "claude"), true, project);
         kit_section_end(ui);
-        kit_text(ui, TR(mcp_claude_off_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);   /* J43: what turning one off does */
+        kit_text(ui, TR(mcp_claude_off_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);   /* J43: what turning one off does */
     }
     yyjson_val *cx = yyjson_obj_get(root_v, "codex");   /* J43: Codex's own (its config.toml) */
     if (yyjson_arr_size(cx)) {
@@ -312,9 +311,9 @@ void ui_mcp_page(cui_ctx *ui) {
             MP.ncodex_shown++;
         }
         kit_section_end(ui);
-        kit_text(ui, TR(mcp_codex_off_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        kit_text(ui, TR(mcp_codex_off_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     }
-    if (MP.nclaude || yyjson_arr_size(cx)) kit_text(ui, TR(mcp_acp_off_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    if (MP.nclaude || yyjson_arr_size(cx)) kit_text(ui, TR(mcp_acp_off_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     if (MP.nrepo) {
         cui_gap(ui, 16);
         kit_section_begin(ui, TR(mcp_repo));

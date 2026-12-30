@@ -113,7 +113,7 @@ static void skill_line(cui_ctx *ui, const skill_row *x) {
                 else TRF(rep, sizeof rep, skills_reported_by, TS("who", names));
             }
             yb_snprintf(sub, sizeof sub, "%s%s%s%s%s", x->desc, x->desc[0] && (x->path[0] || rep[0]) ? " \xc2\xb7 " : "", x->path, x->path[0] && rep[0] ? " \xc2\xb7 " : "", rep);
-            kit_text(ui, sub, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
+            kit_text(ui, sub, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
         }
         char copy[160];   /* who sees it: their marks */
         yb_snprintf(copy, sizeof copy, "%s", x->agents);
@@ -123,15 +123,15 @@ static void skill_line(cui_ctx *ui, const skill_row *x) {
             kit_chip(ui, "who", .label = "", .brand = tok, .inert = true);
             cui_pop_id(ui);
         }
-        if (x->link) kit_text(ui, TR(skills_link), .small = true, .tone = KIT_TONE_DIM);
-        if (!M.core.remote && x->full[0] && kit_link(ui, "show", TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, x->full, NULL, 0, 0);
-        if (x->ours && kit_link(ui, "update", TR(skills_update))) {   /* git pull, its diff shown first (a folder copied in: refused, said) */
+        if (x->link) kit_text(ui, TR(skills_link), .small = true, .tone = KIT_TONE_MUTED);
+        if (!M.core.remote && x->full[0] && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, x->full, NULL, 0, 0);
+        if (x->ours && kit_icon_button(ui, CUI_ICON_REFRESH_CW, TR(skills_update))) {   /* git pull, its diff shown first (a folder copied in: refused, said) */
             yc_msg *m = yc_msg_new(CMD_SKILL);
             m->i1 = YC_SKILL_UPDATE;
             m->s1 = yb_strdup(x->name);
             yc_core_send(m);
         }
-        if (x->ours && kit_link(ui, "remove", TR(skills_remove))) cui_popover_open(ui, "remove-ask");   /* only ycode's own (and its links) */
+        if (x->ours && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(skills_remove))) cui_popover_open(ui, "remove-ask");   /* only ycode's own (and its links) */
         if (x->ours && kit_confirm(ui, "remove-ask", .title = TRS(skills_remove_title, TS("name", x->name)), .description = TR(skills_remove_desc), .action = TR(skills_remove))) {
             yc_msg *m = yc_msg_new(CMD_SKILL);
             m->i1 = YC_SKILL_REMOVE;
@@ -179,16 +179,13 @@ static void confirm(bool install) {
 
 void ui_skill_dialogs(cui_ctx *ui) {
     if (AD.add_open) {
-        kit_dialog(ui, TR(skills_add_title), &AD.add_open, .width = 520, .description = TR(skills_add_desc)) {
+        kit_dialog(ui, TR(skills_add_title), &AD.add_open, .size = KIT_DIALOG_FORM, .description = TR(skills_add_desc)) {
             int f = kit_input(ui, "skill-source", AD.source, sizeof AD.source, .framed = true, .autofocus = AD.focus, .placeholder = TR(skills_add_hint));
             AD.focus = false;
             const ui_role *roles;
             int nr = ui_who(&roles);   /* (a bot has skills of its own as a role has) */
             if (AD.role > nr) AD.role = 0;
-            if (!AD.role) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-                if (kit_switch(ui, "skill-project", AD.project)) AD.project = !AD.project;
-                kit_text(ui, TR(skills_add_project), .fill = true);
-            }
+            if (!AD.role && kit_form_switch(ui, "skill-project", TR(skills_add_project), NULL, AD.project)) AD.project = !AD.project;
             if (nr) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {   /* J33: only a role's, a bot's */
                 kit_text(ui, TR(skills_add_for), .fill = true);
                 const char *labels[33];
@@ -211,16 +208,20 @@ void ui_skill_dialogs(cui_ctx *ui) {
     char title[160];
     if (AD.update) TRF(title, sizeof title, skills_update_title, TS("name", AD.name));
     else TRF(title, sizeof title, skills_confirm_title, TS("name", AD.name));
-    kit_dialog(ui, title, &open, .width = 620, .description = AD.update ? TR(skills_update_desc) : TR(skills_confirm_desc)) {
+    kit_dialog(ui, title, &open, .size = KIT_DIALOG_WIDE, .fill = true, .description = AD.update ? TR(skills_update_desc) : TR(skills_confirm_desc)) {
+        cui_scroll(ui, .id = "skill-md", .width = CUI_FILL, .height = CUI_FILL, .fade_edges = true) {   /* what it says; beside it, what it puts where */
+            cui_column(ui, .width = CUI_FILL, .gap = 8, .pad_x = KIT_DIALOG_PAD, .pad_y = 16) {
+                kit_text(ui, AD.update ? TR(skills_update_diff) : "SKILL.md", .small = true, .medium = true);
+                kit_text(ui, AD.md, .small = true, .mono = true, .fill = true);
+            }
+        }
+        cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = kit_c(kit_pal()->popup_rule)) {}
+        cui_scroll(ui, .id = "skill-files", .width = CUI_PX(KIT_DIALOG_SIDE), .height = CUI_FILL, .fade_edges = true) cui_column(ui, .width = CUI_FILL, .gap = 8, .pad_x = KIT_DIALOG_PAD, .pad_y = 16) {
         char where[1200];
         if (AD.update) TRF(where, sizeof where, skills_update_where, TS("path", AD.where));
         else TRF(where, sizeof where, skills_confirm_where, TS("path", AD.where));
-        kit_text(ui, where, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
-        kit_text(ui, AD.update ? TR(skills_update_diff) : "SKILL.md", .small = true, .tone = KIT_TONE_DIM);
-        cui_scroll_info si = cui_scroll_get(ui, "skill-md");
-        float h = si.content_h > 0 && si.content_h < 220 ? si.content_h : 220;
-        cui_scroll(ui, .id = "skill-md", .width = CUI_FILL, .height = CUI_PX(h)) { kit_text(ui, AD.md, .small = true, .mono = true, .fill = true); }
-        kit_text(ui, AD.update ? TR(skills_update_files) : TR(skills_confirm_files), .small = true, .tone = KIT_TONE_DIM);
+        kit_text(ui, where, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
+        kit_text(ui, AD.update ? TR(skills_update_files) : TR(skills_confirm_files), .small = true, .medium = true);
         int scripts = 0, k = 0, links = 0;
         for (const char *p = AD.files; p && *p && k < STAGED_FILES; k++) {   /* the scripts first: they are what an agent may run */
             const char *e = strchr(p, '\n');
@@ -237,7 +238,7 @@ void ui_skill_dialogs(cui_ctx *ui) {
             p = e ? e + 1 : p + n;
         }
         int others = k - scripts;
-        if (others > 0) kit_text(ui, TRS(skills_confirm_others, TN("n", others)), .small = true, .tone = KIT_TONE_DIM);
+        if (others > 0) kit_text(ui, TRS(skills_confirm_others, TN("n", others)), .small = true, .tone = KIT_TONE_MUTED);
         for (const char *p = AD.files; links && p && *p;) {   /* a same-named link in a Claude folder pointing elsewhere: replace it? */
             const char *e = strchr(p, '\n');
             size_t n = e ? (size_t)(e - p) : strlen(p);
@@ -253,6 +254,7 @@ void ui_skill_dialogs(cui_ctx *ui) {
             p = e ? e + 1 : p + n;
         }
         if (links) kit_checkbox(ui, "replace-links", TR(skills_replace_links), &AD.replace_links);
+        }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) confirm(false);
             if (kit_button(ui, "Install", AD.update ? TR(skills_update_apply) : TR(skills_install), KIT_BUTTON_PRIMARY, true)) confirm(true);
@@ -300,7 +302,7 @@ void ui_skills_page(cui_ctx *ui) {
     const ui_res *r = ui_res_use((yc_rkey){ RK_SKILLS, root, 0, NULL }, YC_PRIO_VISIBLE);
     if (root != SK.root) { SK.root = root; SK.ver = 0; }
     decode(r);
-    kit_text(ui, TR(skills_page_desc), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    kit_text(ui, TR(skills_page_desc), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     cui_gap(ui, 8);
     cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {   /* (outside the list's scroll: always seen) */
         cui_box(ui, .width = CUI_FILL) { kit_search_field(ui, "skills-search", SK.query, sizeof SK.query, TR(skills_search), false, NULL); }
@@ -322,7 +324,7 @@ void ui_skills_page(cui_ctx *ui) {
     cui_gap(ui, 8);
     if (ui_res_wait(ui, r, "skills-wait", 6, SKILL_ROW, 0)) return;
     filter();
-    if (!SK.nshown) { kit_text(ui, SK.n ? TR(skills_none_match) : TR(skills_none), .tone = KIT_TONE_DIM, .fill = true); return; }
+    if (!SK.nshown) { kit_text(ui, SK.n ? TR(skills_none_match) : TR(skills_none), .tone = KIT_TONE_MUTED, .fill = true); return; }
     float h = (float)SK.nshown * SKILL_ROW;
     if (h > 520) h = 520;   /* (as high as its rows, at most this: the page scrolls around it) */
     int first = 0, last = 0;
@@ -333,7 +335,7 @@ void ui_skills_page(cui_ctx *ui) {
             cui_pop_id(ui);
         }
     }
-    if (SK.more) kit_text(ui, TRS(skills_more, TN("n", SK.more)), .small = true, .tone = KIT_TONE_DIM);
+    if (SK.more) kit_text(ui, TRS(skills_more, TN("n", SK.more)), .small = true, .tone = KIT_TONE_MUTED);
 }
 
 static void add_button(cui_ctx *ui) { if (kit_button(ui, "skill-add", TR(skills_add), KIT_BUTTON_NEUTRAL, true)) { AD.add_open = AD.focus = true; AD.source[0] = 0; } }

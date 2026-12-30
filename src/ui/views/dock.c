@@ -948,7 +948,6 @@ static void strip(cui_ctx *ui, const ui_project *const *list, int n, bool was_me
 
 static void paint_panel(cui_ctx *ui, cui_rect r, void *user) {
     (void)user;
-    cui_draw_shadow(ui, r, CUI_CORNERS(KIT_RADIUS_POPUP + 4), 24, 0, (cui_vec2){ 0, 8 }, (cui_color){ 0, 0, 0, kit_pal()->dark ? 130 : 50 });
     kit_card(ui, r, KIT_RADIUS_POPUP + 4, 1);
 }
 

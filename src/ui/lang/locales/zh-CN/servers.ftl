@@ -131,8 +131,8 @@ srv-form-save = 保存
 srv-form-save-only = 只保存
 srv-form-save-test = 保存并测试
 
-srv-import-title = 从 { $path } 导入
-srv-import-desc = 只记住别名，地址和密钥仍以配置文件为准。带通配符的 Host 不列出。
+srv-import-title = 从 ssh 配置导入服务器
+srv-import-desc = 读的是 { $path }。只记住别名，地址和密钥仍以配置文件为准。带通配符的 Host 不列出。
 srv-import-have = 已经有了
 srv-import-proxy = 会先运行命令：{ $cmd }
 srv-import-none = { $path } 里没有可以导入的 Host。

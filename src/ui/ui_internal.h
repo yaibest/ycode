@@ -48,6 +48,7 @@
  *     dockdrop.c  where a dragged one would go: a function of rectangles and a place (no window; a unit test)
  *     dockhint.c  "group by folder?", over the Dock once
  *     spacedlg.c  the spaces' menus and dialogs: made, projects chosen, renamed, grouped by folder
+ *     projpick.c  projects chosen, everywhere they are: several in a dialog or a page, one in a popover or a menu (projpick.h)
  *     groupview.c  project groups (plan 26): made and changed, which member the views are on, the strip over the message box
  *     grouplist.c  project groups listed (plan 27): their section of the sidebar, the members in the files and Git views, a blank page's
  *     groupcommit.c  plan 26 step 3d: several members' changes committed at once, a commit in each

@@ -6,6 +6,7 @@
 #include "os/fs.h"
 #include "proto/link.h"
 #include "ui/views/dockdrop.h"
+#include "ui/views/projpick.h"
 #include "ui/views/threadlist_internal.h"
 #include <math.h>
 #include <stdio.h>
@@ -1153,6 +1154,70 @@ static bool live_test(cui_ctx *ui) {
     return true;
 }
 
+/* PICKPROJ (docs/design/ui/surfaces.md): 49 projects in two spaces, chosen for a project group and gone to from the
+ * project menu, by the pointer and the keyboard: only the rows in view built, a name typed found, a whole section ticked by
+ * its title, one of them taken out, Escape clears the search and leaves the dialog, one space alone at the left (where it is
+ * wide enough), more than a group takes said; in the menu the project shown is ticked once. Shots pickproj-many, -found, -full, -one */
+static bool pick_test(cui_ctx *ui) {
+    static int phase, few, found, group, some, esc, side, full, once, went;
+    static double at;
+    static int64_t to;
+    const char *dir = getenv("YCODE_SELFTEST_PICKPROJ");
+    const ui_project *p = project_at("/school/six-03");
+    int built = 0, ticks = 0, rows = ui_projpick_test(&built, &ticks), n = ui_group_test_dialog(NULL);
+    switch (phase) {
+    case 0:
+        add_projects(dir, "apps/app-%02d", 40);
+        add_projects(dir, "school/six-%02d", 6);
+        add_projects(dir, "alone-%d/one", 2);
+        at = yb_now(); phase = 1; break;
+    case 1: if (STILL_WAITING(M.nprojects < 49, at, 30)) return true; ui_space_tidy_open(); at = yb_now(); phase = 2; break;
+    case 2: if (yb_now() - at < 0.5) break; ui_space_test_tidy_ok(); at = yb_now(); phase = 3; break;
+    case 3:
+        if (STILL_WAITING(M.nspaces != 2 || in_space(space_named("school")) != 6, at, 5)) return true;
+        if (yb_now() - at < 0.6) break;
+        ui_group_new_open(0); at = yb_now(); phase = 4; break;
+    case 4:
+        if (yb_now() - at < 0.8) break;
+        few = rows == 52 && built > 4 && built < 32 && n == 0;   /* (49 and three titles) */
+        selftest_shot("pickproj-many");
+        phase = 5; break;
+    case 5: if (press_at(ui, ui_projpick_test_at(UI_PROJPICK_FIELD, 0), 0.4f)) return true; at = yb_now(); phase = 22; break;   /* (from the name to the search) */
+    case 22: if (yb_now() - at < 0.3) break; cui_input_text(ui, "six"); at = yb_now(); phase = 6; break;
+    case 6: if (STILL_WAITING(rows != 7, at, 5)) return true; found = 1; ui_projpick_test_at(UI_PROJPICK_HEAD, space_named("school")); phase = 7; break;
+    case 7: if (press_at(ui, ui_projpick_test_at(UI_PROJPICK_HEAD, space_named("school")), 0.4f)) return true; at = yb_now(); phase = 8; break;
+    case 8: if (STILL_WAITING(n != 6, at, 5)) return true; group = 1; ui_projpick_test_at(UI_PROJPICK_ROW, p ? p->id : 0); at = yb_now(); phase = 9; break;
+    case 9: if (yb_now() - at < 0.1 || press_at(ui, ui_projpick_test_at(UI_PROJPICK_ROW, p ? p->id : 0), 0.4f)) return true; at = yb_now(); phase = 10; break;
+    case 10: if (STILL_WAITING(n != 5, at, 5)) return true; some = 1; selftest_shot("pickproj-found"); phase = 11; break;
+    case 11: esc_key(ui); at = yb_now(); phase = 12; break;
+    case 12: if (STILL_WAITING(rows != 52, at, 5)) return true; if (yb_now() - at < 0.4) break; esc = ui_group_test_dialog(NULL) == 5; ui_projpick_test_at(UI_PROJPICK_SIDE, space_named("apps")); at = yb_now(); phase = 13; break;
+    case 13: {
+        if (yb_now() - at < 0.2) break;
+        cui_rect r = ui_projpick_test_at(UI_PROJPICK_SIDE, space_named("apps"));
+        if (r.w > 0 && press_at(ui, r, 0.4f)) return true;
+        at = yb_now(); phase = 14; break;
+    }
+    case 14:
+        if (STILL_WAITING(rows != 41, at, 5)) return true;
+        side = 1; ui_projpick_test_at(UI_PROJPICK_HEAD, space_named("apps")); at = yb_now(); phase = 15; break;
+    case 15: if (yb_now() - at < 0.1 || press_at(ui, ui_projpick_test_at(UI_PROJPICK_HEAD, space_named("apps")), 0.4f)) return true; at = yb_now(); phase = 16; break;
+    case 16: if (STILL_WAITING(n != YC_GROUP_MEMBERS, at, 5)) return true; if (yb_now() - at < 0.3) break; full = 1; selftest_shot("pickproj-full"); phase = 17; break;
+    case 17: ui_group_test_close(); at = yb_now(); phase = 18; break;
+    case 18: if (yb_now() - at < 0.5) break; ui_sidebar_test_project_menu(); at = yb_now(); phase = 19; break;
+    case 19: if (yb_now() - at < 0.8) break; once = ticks == 1; selftest_shot("pickproj-one"); phase = 23; break;
+    case 23: cui_input_text(ui, "six-03"); at = yb_now(); phase = 20; break;   /* (the shot is taken first) */
+    case 20: if (STILL_WAITING(rows != 2, at, 5)) return true; to = p ? p->id : 0; cui_input_key(ui, CUI_KEY_ENTER, true, 0); cui_input_key(ui, CUI_KEY_ENTER, false, 0); at = yb_now(); phase = 21; break;
+    case 21: {
+        const ui_project *cur = model_current_project();
+        if (STILL_WAITING(!to || !cur || cur->id != to, at, 5)) return true;
+        went = 1;
+        fprintf(stderr, "selftest: pickproj few=%d found=%d group=%d some=%d esc=%d side=%d full=%d once=%d went=%d\n", few, found, group, some, esc, side, full, once, went);
+        selftest_done("YCODE_SELFTEST_PICKPROJ");
+    }
+    }
+    return true;
+}
+
 bool selftest_spaces(cui_ctx *ui) {
     if (selftest_shooting()) return false;
     if (getenv("YCODE_SELFTEST_PROJJUMP")) return jump_test(ui);
@@ -1163,5 +1228,6 @@ bool selftest_spaces(cui_ctx *ui) {
     if (getenv("YCODE_SELFTEST_SPACELIST")) return list_test(ui);
     if (getenv("YCODE_SELFTEST_SPACEMENU")) return menu_test(ui);
     if (getenv("YCODE_SELFTEST_PANEDRAG")) return pane_test(ui);
+    if (getenv("YCODE_SELFTEST_PICKPROJ")) return pick_test(ui);
     return false;
 }

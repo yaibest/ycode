@@ -258,7 +258,7 @@ static void sign_block(cui_ctx *ui, const chan_row *c) {
     const kind_row *k = &BC.k[BC.form_kind];
     bool going = BC.sign.state == S_STARTING || BC.sign.state == S_SHOW;
     if (going) {
-        kit_text(ui, yc_tr_core_rot(k->signup_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        kit_text(ui, yc_tr_core_rot(k->signup_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         float side = sign_side();
         if (BC.sign.state == S_SHOW && !ui_qr_size(BC.sign.url)) kit_text(ui, TR(botch_sign_open_only), .small = true, .fill = true);
         else if (BC.sign.state == S_SHOW) ui_qr(ui, "bc-sign-qr", BC.sign.url, side);
@@ -291,14 +291,14 @@ static void form(cui_ctx *ui, const chan_row *c, bool stays) {
         if (!c) kit_text(ui, yc_tr_core_rot(k->name), .medium = true, .nowrap = true);
         if (signing) sign_block(ui, c);
         else if (can_sign) {   /* (scanning first; the settings by hand for who has them) */
-            kit_text(ui, yc_tr_core_rot(k->signup_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+            kit_text(ui, yc_tr_core_rot(k->signup_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
             kit_actions(ui, false) {
                 if (!stays && kit_button(ui, "bc-form-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) form_close();
                 if (kit_button(ui, "bc-by-hand", TR(botch_by_hand), KIT_BUTTON_NEUTRAL, true)) BC.by_hand = true;
                 if (kit_button(ui, "bc-sign", yc_tr_core_rot(k->signup), KIT_BUTTON_PRIMARY, BC.form_open)) sign_cmd(2, c);
             }
         } else {
-            kit_text(ui, yc_tr_core_rot(k->note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+            kit_text(ui, yc_tr_core_rot(k->note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
             for (int i = 0; i < k->nf; i++) {
                 const field *f = &k->f[i];
                 cui_push_id_int(ui, i);
@@ -336,11 +336,11 @@ static void card(cui_ctx *ui, const chan_row *c) {
         kit_text(ui, state_text(c), .small = true, .tone = tone_of(c), .nowrap = true, .fill = true);
         if (kit_switch(ui, "bc-on", c->enabled)) send(c, &(change){ .enabled = !c->enabled });
     }
-    if (c->why[0]) kit_text(ui, c->why, .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    if (c->why[0]) kit_text(ui, c->why, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     if (c->k >= 0) {
         if (!c->complete && !BC.form_for) form_open(c, 0);
         if (BC.form_for == c->id) form(ui, c, !c->complete);
-        else if (kit_link(ui, "bc-form-open", TR(botch_change))) form_open(c, 0);
+        else if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(botch_change))) form_open(c, 0);
     }
     /* its owner: confirmed, waiting to be confirmed, or the first to write privately will be asked about here */
     if (c->owner[0]) {
@@ -351,7 +351,7 @@ static void card(cui_ctx *ui, const chan_row *c) {
             if (kit_switch(ui, "bc-owner-full", !c->owner_low)) send(c, &(change){ .flip_low = true, .enabled = -1 });
             kit_text(ui, TR(botch_owner_full), .fill = true);
         }
-        kit_text(ui, TR(botch_owner_full_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        kit_text(ui, TR(botch_owner_full_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     } else if (c->pending.id[0]) {
         char s[320];
         TRF(s, sizeof s, botch_owner_wants, TS("name", c->pending.name), TS("id", c->pending.id));
@@ -360,7 +360,7 @@ static void card(cui_ctx *ui, const chan_row *c) {
             if (kit_button(ui, "bc-not-owner", TR(botch_not_owner), KIT_BUTTON_GHOST, true)) send(c, &(change){ .drop_pending = true, .enabled = -1 });
             if (kit_button(ui, "bc-confirm-owner", TR(botch_confirm_owner), KIT_BUTTON_PRIMARY, true)) send(c, &(change){ .owner = c->pending.id, .enabled = -1 });
         }
-    } else kit_text(ui, TR(botch_owner_none), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    } else kit_text(ui, TR(botch_owner_none), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     /* who asked for access */
     for (int i = 0; i < c->nreq; i++) {
         cui_push_id_int(ui, i);
@@ -375,7 +375,7 @@ static void card(cui_ctx *ui, const chan_row *c) {
     }
     /* its members (ids: the requests above give them), one removed with its ×, one added by its id */
     kit_text(ui, TR(botch_members), .small = true, .tone = KIT_TONE_MUTED);
-    if (!c->nmembers) kit_text(ui, TR(botch_members_none), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    if (!c->nmembers) kit_text(ui, TR(botch_members_none), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     cui_row(ui, .width = CUI_FILL, .gap = 6, .wrap = true) {
         for (int i = 0; i < c->nmembers; i++) {
             cui_push_id_int(ui, i);
@@ -389,7 +389,7 @@ static void card(cui_ctx *ui, const chan_row *c) {
         cui_box(ui, .width = CUI_FILL) { kit_input(ui, "bc-member-id", BC.member, sizeof BC.member, .framed = true, .placeholder = c->k >= 0 ? yc_tr_core_rot(BC.k[c->k].person) : ""); }
         if (kit_button(ui, "bc-member-add", TR(botch_member_add), KIT_BUTTON_NEUTRAL, BC.member[0] != 0)) { send(c, &(change){ .add = BC.member, .enabled = -1 }); BC.member[0] = 0; }
     }
-    if (kit_link(ui, "bc-delete", TR(botch_delete))) cui_popover_open(ui, "bc-ask");
+    if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(botch_delete))) cui_popover_open(ui, "bc-ask");
     if (kit_confirm(ui, "bc-ask", .title = TR(botch_delete_title), .description = TR(botch_delete_desc), .action = TR(role_delete))) { yc_msg *m = yc_msg_new(CMD_BOT_CHANNEL); m->ver = (uint64_t)BC.bot; m->i1 = 1; m->s1 = yb_printf("{\"id\":%lld}", (long long)c->id); yc_core_send(m); }
     cui_pop_id(ui);
 }
@@ -399,7 +399,7 @@ void ui_bot_channels_section(cui_ctx *ui, int64_t bot) {
     const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_CHANNELS, bot, 0, NULL }, YC_PRIO_VISIBLE);
     decode(bot, r);
     kit_text(ui, TR(botch_title), .small = true, .tone = KIT_TONE_MUTED);
-    kit_text(ui, TR(botch_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    kit_text(ui, TR(botch_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     if (!BC.n && ui_res_wait(ui, r, "bc-wait", 2, 24, 0)) return;
     if (BC.sign.state != S_NONE && !BC.form_for) {   /* (going on since these settings were last open) */
         const chan_row *c = NULL;
@@ -424,7 +424,7 @@ void ui_bot_channels_section(cui_ctx *ui, int64_t bot) {
             TRF(s, sizeof s, botch_add, TS("name", yc_tr_core_rot(BC.k[i].name)));
             cui_push_id_int(ui, i);
             if (kit_button(ui, "bc-add", s, KIT_BUTTON_NEUTRAL, BC.k[i].available)) form_open(NULL, i);
-            if (!BC.k[i].available) kit_text(ui, TR(botch_not_here), .small = true, .tone = KIT_TONE_DIM);
+            if (!BC.k[i].available) kit_text(ui, TR(botch_not_here), .small = true, .tone = KIT_TONE_MUTED);
             cui_pop_id(ui);
         }
     }

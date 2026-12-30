@@ -64,7 +64,7 @@ void ui_tree_card_draw(cui_ctx *ui, ui_thread *t, const ui_tree *w) {
     if (making) yb_snprintf(line, sizeof line, "%s", TR(tree_making));
     else about(w, &now, line, sizeof line);
     const char *whose = making ? "" : w->at ? TR(tree_at) : w->how == YC_TREE_ENTERED ? "" : w->managed ? TR(tree_by_agent) : TR(tree_found);
-    cui_column(ui, .width = CUI_FILL, .radius = 8, .pad_x = 6, .pad_y = 6, .gap = 2, .border = 1, .border_color = kit_c(kit_pal()->border)) {
+    kit_card_box(ui, .rows = true) {
         cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER, .pad_right = 6) {
             mark_paint m = { false, w->at };
             kit_painted(ui, "mark", CUI_PX(20), CUI_PX(KIT_TREE_ROW), paint_mark, &m, sizeof m);

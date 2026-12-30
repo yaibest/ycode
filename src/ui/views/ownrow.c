@@ -309,7 +309,7 @@ static void sent_card(cui_ctx *ui, ui_thread *t, ui_item *it, const yc_own *o, u
     rp.angle = host->sub_view == x->id ? 1.5707963f : 0;
     rp.hovered = goes && kit_hovering(ui, "row");
     if (busy) { kit_wake_anim(ui, 0); cui_request_wakeup(ui, 1); }   /* (its sweep; its time counts) */
-    cui_box(ui, .width = CUI_FILL, .radius = 8, .pad_x = 6, .pad_y = 6, .gap = 2, .border = 1, .border_color = kit_c(kit_pal()->border)) {
+    kit_card_box(ui, .rows = true) {
         if ((kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked || tested(t, it, false)) && goes) ui_chat_beside(t, x->id);
         if (rp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, host->sub_view == x->id ? TR(chat_own_close) : TR(chat_agent_open), 0); }
         if (o->line[0] && strcmp(o->line, rp.verb)) cui_row(ui, .width = CUI_FILL, .pad_left = 40, .pad_right = 8) { kit_text(ui, o->line, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true); }
@@ -385,7 +385,7 @@ static void look_card(cui_ctx *ui, ui_thread *t, ui_item *it, const slot *s) {
     rp.angle = ui_chat_chevron(ui, key, open);
     rp.hovered = rp.chevron && kit_hovering(ui, "row");
     if (rp.mark == 1) { kit_wake_anim(ui, 0); cui_request_wakeup(ui, 1); }
-    cui_box(ui, .width = CUI_FILL, .radius = 8, .pad_x = 6, .pad_y = 6, .gap = 2, .border = 1, .border_color = kit_c(kit_pal()->border)) {
+    kit_card_box(ui, .rows = true) {
         if ((kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked || tested(t, it, true)) && rp.chevron) ui_chat_item_toggle(key, open, cui_time(ui));
         cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT) {
             for (int k = 0; k < o->nthreads && k < YC_OWN_ASKS; k++) { cui_push_id_int(ui, k); look_row(ui, t, o, k); cui_pop_id(ui); }
@@ -410,7 +410,7 @@ static void work_card(cui_ctx *ui, ui_thread *t, ui_item *it, const slot *s) {
     rp.chevron = (it->input && *it->input) || (it->output && *it->output);
     rp.angle = ui_chat_chevron(ui, key, open);
     rp.hovered = kit_hovering(ui, "row");
-    cui_box(ui, .width = CUI_FILL, .radius = 8, .pad_x = 6, .pad_y = 6, .gap = 2, .border = 1, .border_color = kit_c(kit_pal()->border)) {
+    kit_card_box(ui, .rows = true) {
         const cui_canvas_result r = kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
         const bool on_chevron = r.mouse.x < r.rect.x + 20, a = tested(t, it, false), b = tested(t, it, true);
         if (goes && ((r.clicked && !on_chevron) || a)) ui_ownwork_go(t, o);
@@ -437,7 +437,7 @@ void ui_own_sent_many(cui_ctx *ui, ui_thread *t, int head, int n) {
     rp.icon = KIT_TK_AGENT;
     rp.mark = running ? 1 : 2;
     if (running) cui_request_wakeup(ui, 1);
-    cui_box(ui, .width = CUI_FILL, .radius = 8, .pad_x = 6, .pad_y = 6, .gap = 2, .border = 1, .border_color = kit_c(kit_pal()->border)) {
+    kit_card_box(ui, .rows = true) {
         kit_painted(ui, "many", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
         cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT) {
             rows(ui, "sent-list", t, NULL, &t->items[head], n, SENT_SHOWN, sent_row);

@@ -3,6 +3,7 @@
  * conversation has the list alone, on the page its draft would have: nothing of it goes on by itself, and the way to one is at
  * its top. The lists are the core's (EV_LEAD, RK_LEAD). */
 #include "ui/views/lead_internal.h"
+#include "ui/views/projpick.h"
 #include "ui/views/sidepage.h"
 #include "ui/trees.h"
 #include "proto/link.h"
@@ -411,7 +412,7 @@ static void adder(cui_ctx *ui, const lead_view *v) {
             kit_dropdown(ui, "ld-in", .label = in, .tip = TR(lead_add_in), .placement = CUI_PLACE_TOP_START, .width = 220) {
                 for (int i = 0; i < v->p->nmembers; i++) {
                     cui_push_id_int(ui, i);
-                    cui_box(ui, .id = "in", .width = CUI_FILL) { if (kit_menu_item(ui, v->p->members[i].name ? v->p->members[i].name : "", .checked = v->p->members[i].id == ADD.in)) ADD.in = v->p->members[i].id; }
+                    cui_box(ui, .id = "in", .width = CUI_FILL) { if (ui_project_item(ui, model_project(v->p->members[i].id), v->p->members[i].name, v->p->members[i].id == ADD.in, false, NULL)) ADD.in = v->p->members[i].id; }
                     if (i < 2) test_members[i + 1] = cui_get_rect(ui, cui_make_id(ui, "in"));
                     cui_pop_id(ui);
                 }

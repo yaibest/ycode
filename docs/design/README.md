@@ -84,6 +84,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | os 文件系统层（12-13 做完，分支 `ycode/fs-layer`）：写类操作和“外面来的路径”只有一种写法；碰磁盘的进 `os/fs`，返回错误码并能说出原因；原子写建时即 0600、fsync；Windows 的目录联接、只读文件、被占用重试、长路径、保留名写在一处；`check-deps.sh` 禁止直接调写类函数 | 12-12 | [`os/fs.md`](os/fs.md) |
 | 手机端：只做客户端；iOS（Swift、SwiftUI）和 Android（Kotlin、Compose）两个原生应用，不用 CUI，放在本仓库的 `apps/`；连接和协议放进新的 C 层 `src/client/`，桌面也用它；最低 iOS 17、Android 8；手机默认 FULL 档；核心是会话和项目，文件、终端、编辑排后；优先用成熟的库（取消此前的“移动端不做”） | 12-17 | [`mobile/mobile.md`](mobile/mobile.md)；[第 17 批](../plans/17-mobile.md) |
 | 共享库：底层、界面部件、agent 核心拆成三个独立仓库 ybase（无界面，不链 CUI）、YKit（cui-kit 改名、扩大）、YAgent；YKit 和 YAgent 互不依赖；前缀 `yb_`、`kit_`、`ya_`（ycode 自己的继续 `yc_`）；第三方 C 库以目录 vendored；库里不嵌套依赖的 submodule；12-21 做完 | 12-20 | [`libs/libs.md`](libs/libs.md)；[第 18 批](../plans/18-libs.md) |
+| 菜单、弹窗、提示、卡片同一套表面；勾在行尾；弹窗五种尺寸；选项目一个部件；小操作用图标按钮 | 12-30 | [`ui/surfaces.md`](ui/surfaces.md) |
 | 明确不做或推后 | 此前 | WebView、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
 ## 怎么读条目
@@ -142,6 +143,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`product/platform.md`](product/platform.md) | L1–L7 平台 |
 | | [`product/spaces.md`](product/spaces.md) | SP1–SP8 空间：数据和协议、Dock 的模式、图标网格、拖拽、创建和管理、会话布局、跳转（第 23 批） |
 | | [`product/usage.md`](product/usage.md) | Q1–Q14 用量统计（日志索引、口径、查询）和套餐额度（CLI 报的、API 和中转、刷新和出错、界面）（第 13 批） |
+| 界面 | [`ui/surfaces.md`](ui/surfaces.md) | 浮着的东西同一套表面、勾的位置、弹窗的五种尺寸、长表单、选项目、图标按钮、卡片 |
 | | [`product/docs-structure.md`](product/docs-structure.md) | D1–D5 文档，S2、S5、S6 结构 |
 | 远程 | [`remote/remote.md`](remote/remote.md) | 场景、结构、身份和认证、主机的辅助进程、SSH、客户端、远程时行为不同的、威胁模型（第 9 批） |
 | | [`remote/transport.md`](remote/transport.md) | libnpf 之上：通道、跨通道的顺序、远程终端、紧凑编码、压缩、慢客户端、会话层、上限、指标 |

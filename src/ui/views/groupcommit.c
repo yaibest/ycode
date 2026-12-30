@@ -335,7 +335,7 @@ static void member(cui_ctx *ui, section *s, const ui_diff_file *f, const section
         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(ROW + 4), .gap = 8, .align = CUI_ALIGN_CENTER, .pad_left = BOX_X - 7) {
             cui_icon(ui, CUI_ICON_CHECK, 14, kit_c(kit_pal()->git[KIT_GIT_ADDED]));
             kit_text(ui, name, .nowrap = true);
-            kit_text(ui, yc_tr_core_rot(s->said ? s->said : ""), .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
+            kit_text(ui, yc_tr_core_rot(s->said ? s->said : ""), .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
         }
         return;
     }
@@ -374,7 +374,7 @@ static void member(cui_ctx *ui, section *s, const ui_diff_file *f, const section
 
 void ui_group_commit_dialog(cui_ctx *ui) {
     if (C.open && !model_project(C.group)) C.open = false;   /* (deleted meanwhile) */
-    kit_dialog(ui, TR(group_commit_title), &C.open, .width = 620, .description = C.thread ? TR(group_commit_desc) : TR(group_commit_desc_new)) {
+    kit_dialog(ui, TR(group_commit_title), &C.open, .size = KIT_DIALOG_PICK, .description = C.thread ? TR(group_commit_desc) : TR(group_commit_desc_new)) {
         const ui_thread *t = C.thread ? model_thread(C.thread) : NULL;
         if (t && ui_thread_busy(t)) kit_text(ui, TR(group_commit_busy), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
         int repos = 0, files = 0, unwritten = 0, writing = 0, shown = 0;
@@ -394,7 +394,7 @@ void ui_group_commit_dialog(cui_ctx *ui) {
             member(ui, s, f[i], from);
             cui_pop_id(ui);
         }
-        if (!shown) kit_text(ui, TR(group_commit_nothing), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        if (!shown) kit_text(ui, TR(group_commit_nothing), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         int made, failed, going;
         tally(&made, &failed, &going);
         bool can = known && repos && from && !going && !writing;
@@ -403,7 +403,7 @@ void ui_group_commit_dialog(cui_ctx *ui) {
             if (repos && !from && !writing) yb_snprintf(say, sizeof say, "%s", TR(group_commit_need));
             else if (repos) TRF(say, sizeof say, group_commit_count, TN("repos", repos), TN("files", files));
             else if (shown && known && !made) yb_snprintf(say, sizeof say, "%s", TR(group_commit_none));
-            kit_text(ui, say, .small = true, .tone = KIT_TONE_DIM, .fill = true);
+            kit_text(ui, say, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
             if (repos > 1 && kit_button(ui, "commit-write-all", TR(group_commit_write_all), KIT_BUTTON_GHOST, unwritten > 0 && !going && !writing))
                 for (int i = 0; i < C.n; i++) if (blank(C.s[i].msg)) write_message(&C.s[i]);
             if (kit_button(ui, "commit-close", made ? TR(git_dismiss) : TR(common_cancel), KIT_BUTTON_GHOST, true)) C.open = false;

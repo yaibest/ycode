@@ -339,7 +339,7 @@ void ui_send_draft(ui_thread *d, const char *files_json) {
 }
 
 void ui_setup_dialog(cui_ctx *ui) {
-    kit_dialog(ui, TR(dialog_setup_title), &SETUP.open, .width = 520, .description = TR(dialog_setup_desc)) {
+    kit_dialog(ui, TR(dialog_setup_title), &SETUP.open, .description = TR(dialog_setup_desc)) {
         kit_text(ui, SETUP.cmd, .small = true, .mono = true, .fill = true);
         kit_dialog_footer(ui) {
             ui_thread *d = model_draft(SETUP.project, false);
@@ -795,7 +795,7 @@ void ui_dialogs(cui_ctx *ui) {
     /* Agents run hooks, MCP servers and commands from the project's own config
      * (for example .claude/settings.json) without asking, so a folder is
      * trusted once, when it is added. */
-    kit_dialog(ui, TR(dialog_trust_title), &D.trust_open, .width = 480, .description = TR(dialog_trust_desc)) {
+    kit_dialog(ui, TR(dialog_trust_title), &D.trust_open, .description = TR(dialog_trust_desc)) {
         kit_text(ui, D.trust_path, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         if (ui_spaces_on()) ui_space_field(ui, "trust-space", &D.trust_space);   /* batch 23: into which space; the one most beside it are in */
         kit_dialog_footer(ui) {
@@ -817,7 +817,7 @@ void ui_dialogs(cui_ctx *ui) {
             }
         }
     }
-    kit_dialog(ui, D.discard_untracked ? TR(dialog_trash_title) : TR(dialog_discard_title), &D.discard_open, .width = 440,
+    kit_dialog(ui, D.discard_untracked ? TR(dialog_trash_title) : TR(dialog_discard_title), &D.discard_open,
                .description = D.discard_untracked ? TR(dialog_trash_desc) : TR(dialog_discard_desc)) {
         kit_text(ui, D.discard_path, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         kit_dialog_footer(ui) {
@@ -839,7 +839,7 @@ void ui_dialogs(cui_ctx *ui) {
             }
         }
     }
-    kit_dialog(ui, TR(dock_label_title), &D.label_open, .width = 360, .description = TR(dock_label_desc)) {
+    kit_dialog(ui, TR(dock_label_title), &D.label_open, .description = TR(dock_label_desc)) {
         int f = kit_input(ui, "tile-label", D.label_buf, sizeof D.label_buf, .framed = true, .autofocus = true);
         int chars = utf8_chars(D.label_buf);
         bool ok = chars > 0 && chars <= YC_TILE_LABEL;
@@ -866,7 +866,7 @@ void ui_dialogs(cui_ctx *ui) {
             if (kit_button(ui, "Quit", TR(dialog_quit_all_ok), KIT_BUTTON_DANGER, true)) { D.quit_open = false; M.quit_all = true; }
         }
     }
-    kit_dialog(ui, TR(dialog_stop_title), &D.stop_open, .width = 440, .description = TR(dialog_stop_desc)) {
+    kit_dialog(ui, TR(dialog_stop_title), &D.stop_open, .description = TR(dialog_stop_desc)) {
         ui_thread *st = model_thread(D.stop_thread);
         if (!st || !ui_started_running(st, NULL, 0)) {   /* they ended meanwhile: the stop as asked */
             if (st) ui_cmd(CMD_CANCEL, 0, st->id, NULL, NULL, 0, 0);

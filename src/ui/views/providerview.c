@@ -286,7 +286,6 @@ static void save(void) {
     memset(P.key, 0, sizeof P.key);   /* not kept in the window once sent */
 }
 
-static void label(cui_ctx *ui, const char *text) { kit_text(ui, text, .small = true, .tone = KIT_TONE_DIM); }
 
 static bool test_presets;   /* self test: the preset menu opens */
 void ui_provider_test_presets(void) { test_presets = true; }
@@ -306,7 +305,7 @@ static void quota_test(void) {
     static int64_t seq;
     P.qseq = ++seq;
     yb_snprintf(P.qresult, sizeof P.qresult, "%s", TR(provider_quota_testing));
-    P.qtone = KIT_TONE_DIM;
+    P.qtone = KIT_TONE_MUTED;
     ui_cmd(CMD_QUOTA_TEST, 0, 0, json, NULL, 0, (int)P.qseq);
     if (json) { memset(json, 0, strlen(json)); free(json); }
 }
@@ -333,15 +332,11 @@ void ui_provider_quota_answer(int64_t seq, bool ok, const char *s1, const char *
 }
 
 static void quota_input(cui_ctx *ui, const char *id, const char *title, char *buf, size_t cap, bool secret, const char *placeholder) {
-    cui_column(ui, .width = CUI_FILL, .gap = 4) {
-        label(ui, title);
-        kit_input(ui, id, buf, cap, .framed = true, .password = secret, .placeholder = placeholder);
-    }
+    kit_form(ui, title, NULL) kit_input(ui, id, buf, cap, .framed = true, .password = secret, .placeholder = placeholder);
 }
 
 static void quota_fields(cui_ctx *ui) {
-    cui_column(ui, .width = CUI_FILL, .gap = 6) {
-        label(ui, TR(provider_quota));
+    kit_form(ui, TR(provider_quota), NULL) {
         kit_select_field(ui, "provider-quota", qsrc_name(P.qsrc)) {
             for (int k = 0; k < NQSRC; k++) {
                 cui_push_id_int(ui, k);
@@ -388,20 +383,17 @@ int ui_provider_test_quota_run(char *out, size_t cap) {
 
 /* the connection, a form: which CLI, the preset, name, URL, key, Codex's wire API */
 static void connection_fields(cui_ctx *ui) {
-    cui_column(ui, .width = CUI_FILL, .gap = 6) {
-        label(ui, TR(provider_cli));
+    kit_form(ui, TR(provider_cli), NULL) {
         const char *clis[3] = { model_agent(CLIS[0]) ? model_agent(CLIS[0])->name : "Claude Code",
                                 model_agent(CLIS[1]) ? model_agent(CLIS[1])->name : "Codex", TR(provider_direct_only) };
         if (kit_segmented(ui, "provider-cli", clis, 3, &P.cli) && P.preset) apply_preset(P.preset, false);
-        if (P.cli == 2) kit_text(ui, TR(provider_direct_only_desc), .small = true, .tone = KIT_TONE_DIM);
+        if (P.cli == 2) kit_text(ui, TR(provider_direct_only_desc), .small = true, .tone = KIT_TONE_MUTED);
     }
-    if (P.cli == 2) cui_column(ui, .width = CUI_FILL, .gap = 6) {   /* which protocol it speaks */
-        label(ui, TR(provider_api));
+    if (P.cli == 2) kit_form(ui, TR(provider_api), NULL) {   /* which protocol it speaks */
         const char *apis[2] = { "Chat Completions", "Anthropic Messages" };
         if (kit_segmented(ui, "provider-api", apis, 2, &P.api) && P.preset) apply_preset(P.preset, false);
     }
-    cui_column(ui, .width = CUI_FILL, .gap = 6) {
-        label(ui, TR(provider_preset));
+    kit_form(ui, TR(provider_preset), NULL) {
         if (test_presets) { cui_popover_open(ui, "provider-preset-menu"); test_presets = false; }
         kit_select_field(ui, "provider-preset", P.preset ? PRESETS[P.preset].name : TR(provider_preset_custom)) {
             for (int k = 0; k < NPRESETS; k++) {
@@ -417,55 +409,45 @@ static void connection_fields(cui_ctx *ui) {
             }
         }
     }
-    cui_column(ui, .width = CUI_FILL, .gap = 6) {
-        label(ui, TR(provider_name));
+    kit_form(ui, TR(provider_name), NULL) {
         kit_input(ui, "provider-name", P.name, sizeof P.name, .framed = true, .autofocus = !P.id[0]);
     }
-    cui_column(ui, .width = CUI_FILL, .gap = 6) {
-        label(ui, P.cli == 2 ? TR(provider_url_direct) : P.cli ? TR(provider_url_codex) : TR(provider_url_claude));
+    kit_form(ui, P.cli == 2 ? TR(provider_url_direct) : P.cli ? TR(provider_url_codex) : TR(provider_url_claude), NULL) {
         kit_input(ui, "provider-url", P.url, sizeof P.url, .framed = true, .placeholder = "https://");
     }
-    cui_column(ui, .width = CUI_FILL, .gap = 6) {
-        label(ui, TR(provider_key));
+    kit_form(ui, TR(provider_key), NULL) {
         static char keep[200];   /* the placeholder is read when the frame is drawn: not a local's */
         keep[0] = 0;
         if (P.key_hint[0]) TRF(keep, sizeof keep, provider_key_keep, TS("hint", P.key_hint));
         kit_input(ui, "provider-key", P.key, sizeof P.key, .framed = true, .password = true, .placeholder = keep[0] ? keep : "sk-…");
     }
-    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {   /* http to a private network (a NAS's Ollama) */
-        kit_text(ui, TR(provider_lan), .small = true, .tone = KIT_TONE_DIM);
-        cui_spacer(ui);
-        if (kit_switch(ui, "provider-lan", P.lan)) P.lan = !P.lan;
-    }
-    if (P.cli == 1) cui_column(ui, .width = CUI_FILL, .gap = 6) {
-        label(ui, TR(provider_wire));
+    if (kit_form_switch(ui, "provider-lan", TR(provider_lan), NULL, P.lan)) P.lan = !P.lan;   /* http to a private network (a NAS's Ollama) */
+    if (P.cli == 1) kit_form(ui, TR(provider_wire), NULL) {
         const char *wires[2] = { TR(provider_wire_responses), TR(provider_wire_chat) };
         kit_segmented(ui, "provider-wire", wires, 2, &P.wire);
     }
     quota_fields(ui);
 }
 
-/* The models, a panel `height` high (0: the room it is given): its header (fetch, all, none), a search and the switch
+/* The models, in the room they are given: their header (fetch, all, none), a search and the switch
  * between all and the picked ones, the list filling the rest with only the rows in view built (cui_virtual_list: an
  * API may list thousands), a model added by its id at its foot. Its size does not follow its rows: searching or
  * switching to the picked ones changes the list, not the dialog. */
-static void models_panel(cui_ctx *ui, float height) {
-    const kit_palette *pal = kit_pal();
+static void models_panel(cui_ctx *ui) {
     static int shown[LIST_MAX];
     int ns = 0, picked_n = picked();
     for (int i = 0; i < P.nrows; i++) if (matches(&P.rows[i], P.query) && (!P.filter || P.rows[i].on)) shown[ns++] = i;
-    cui_column(ui, .width = CUI_FILL, .height = height > 0 ? CUI_PX(height) : CUI_FILL, .gap = 10, .pad = 12, .radius = KIT_RADIUS_CARD,
-               .bg = kit_c(pal->group_bg)) {
+    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 10, .pad = 16) {
         cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
             kit_text(ui, TR(provider_models), .medium = true, .nowrap = true);
             bool failed = P.status[0] && !P.seq && !M.provider_models.ok;
-            if (P.status[0] && !failed) kit_text(ui, P.status, .small = true, .nowrap = true, .tone = P.seq ? KIT_TONE_DIM : KIT_TONE_ADDED);
+            if (P.status[0] && !failed) kit_text(ui, P.status, .small = true, .nowrap = true, .tone = P.seq ? KIT_TONE_MUTED : KIT_TONE_ADDED);
             cui_box(ui, .width = CUI_FILL) {}
             bool all = false, none = false;
             if (P.nrows && kit_button(ui, "provider-all", TR(provider_all), KIT_BUTTON_GHOST, true)) all = true;
             if (P.nrows && kit_button(ui, "provider-none", TR(provider_none), KIT_BUTTON_GHOST, picked_n > 0)) none = true;
             for (int k = 0; (all || none) && k < ns; k++) P.rows[shown[k]].on = all;   /* the ones the search shows */
-            if (kit_button(ui, "provider-fetch", TR(provider_fetch), KIT_BUTTON_NEUTRAL, P.url[0] && !P.seq)) fetch();
+            if (kit_icon_button_on(ui, CUI_ICON_REFRESH_CW, TR(provider_fetch), P.url[0] && !P.seq)) fetch();
             if (kit_icon_button(ui, CUI_ICON_PLUS, TR(provider_add_title))) { P.add_open = true; P.add[0] = P.add_name[0] = 0; }   /* one by its id */
         }
         if (P.status[0] && !P.seq && !M.provider_models.ok) kit_text(ui, P.status, .small = true, .tone = KIT_TONE_ERROR);   /* why: its own lines */
@@ -478,7 +460,7 @@ static void models_panel(cui_ctx *ui, float height) {
             kit_segmented(ui, "provider-filter", filters, 2, &P.filter);
         }
         if (!ns) cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
-            kit_text(ui, P.nrows ? TR(provider_no_match) : TR(provider_models_none), .small = true, .tone = KIT_TONE_DIM, .center = true);
+            kit_text(ui, P.nrows ? TR(provider_no_match) : TR(provider_models_none), .small = true, .tone = KIT_TONE_MUTED, .center = true);
         } else {
             int first = 0, last = 0;
             cui_virtual_list(ui, "provider-models", ns, ROW_H, CUI_FILL, &first, &last) {
@@ -499,14 +481,12 @@ static void models_panel(cui_ctx *ui, float height) {
 /* a model the API does not list (or before it was fetched): its id, a name to show (optional); it comes ticked */
 static void add_model_dialog(cui_ctx *ui) {
     if (!P.add_open) return;
-    kit_dialog(ui, TR(provider_add_title), &P.add_open, .width = 420, .description = TR(provider_add_desc)) {
+    kit_dialog(ui, TR(provider_add_title), &P.add_open, .description = TR(provider_add_desc)) {
         int f = 0, g = 0;
-        cui_column(ui, .width = CUI_FILL, .gap = 6) {
-            label(ui, TR(provider_model_id));
+        kit_form(ui, TR(provider_model_id), NULL) {
             f = kit_input(ui, "provider-add-id", P.add, sizeof P.add, .framed = true, .autofocus = true, .placeholder = "deepseek-v4-pro");
         }
-        cui_column(ui, .width = CUI_FILL, .gap = 6) {
-            label(ui, TR(provider_model_name));
+        kit_form(ui, TR(provider_model_name), NULL) {
             g = kit_input(ui, "provider-add-name", P.add_name, sizeof P.add_name, .framed = true, .placeholder = TR(provider_model_name_hint));
         }
         kit_dialog_footer(ui) {
@@ -520,33 +500,31 @@ static void add_model_dialog(cui_ctx *ui) {
     }
 }
 
-#define WIDE_AT 980.0f        /* the window this wide or more: the form at the left, the models beside it */
-#define DIALOG_CHROME 250.0f  /* the dialog's title, description, footer and margins around its body */
-#define BODY_MIN 380.0f       /* the body's height: the room the window leaves, within these */
-#define BODY_MAX 560.0f
+#define WIDE_AT 780.0f        /* the window this wide or more: the connection at the left, the models beside it */
+#define CONNECTION_W 360.0f
+
+static void connection(cui_ctx *ui, cui_size width) {   /* in a scroll of its own: its quota's fields may be many */
+    cui_scroll(ui, .id = "provider-connection", .width = width, .height = CUI_FILL, .fade_edges = true)
+        cui_column(ui, .width = CUI_FILL, .gap = 16, .pad_x = KIT_DIALOG_PAD, .pad_y = 18) connection_fields(ui);
+}
 
 void ui_provider_dialog(cui_ctx *ui) {
     if (!P.open) return;
     take_answer();
-    cui_vec2 vp = cui_viewport_size(ui);
-    bool wide = vp.x >= WIDE_AT;
-    float body = vp.y - DIALOG_CHROME;
-    body = body < BODY_MIN ? BODY_MIN : body > BODY_MAX ? BODY_MAX : body;
-    float width = vp.x - 96 < 940 ? vp.x - 96 : 940;
-    kit_dialog(ui, P.id[0] ? TR(provider_title_edit) : TR(provider_title_add), &P.open, .width = wide ? width : 600,
+    const kit_palette *pal = kit_pal();
+    kit_dialog(ui, P.id[0] ? TR(provider_title_edit) : TR(provider_title_add), &P.open, .size = KIT_DIALOG_LONG, .fill = true,
                .description = P.cli == 2 ? TR(provider_desc_direct) : TR(provider_desc)) {
-        if (wide) cui_row(ui, .width = CUI_FILL, .height = CUI_PX(body), .gap = 24, .align = CUI_ALIGN_START) {   /* one size, whatever it lists */
-            cui_column(ui, .width = CUI_PX(300), .gap = 14) { connection_fields(ui); }
-            models_panel(ui, 0);
-        } else {   /* narrow: the form and the models each a tab of the same height, neither scrolled under the other */
+        if (cui_viewport_size(ui).x >= WIDE_AT) {   /* one size, whatever it lists */
+            connection(ui, CUI_PX(CONNECTION_W));
+            cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = kit_c(pal->popup_rule)) {}
+            cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .bg = kit_c(pal->inset)) models_panel(ui);
+        } else cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {   /* narrow: the form and the models each a tab, neither scrolled under the other */
             static char models_l[48];
             TRF(models_l, sizeof models_l, provider_tab_models, TN("n", picked()));
             const char *tabs[2] = { TR(provider_tab_connection), models_l };
-            kit_segmented(ui, "provider-tab", tabs, 2, &P.tab);
-            cui_column(ui, .width = CUI_FILL, .height = CUI_PX(body - 40), .gap = 14) {
-                if (P.tab == 0) connection_fields(ui);
-                else models_panel(ui, 0);
-            }
+            cui_box(ui, .width = CUI_FILL, .pad_x = KIT_DIALOG_PAD, .pad_top = 14) kit_segmented(ui, "provider-tab", tabs, 2, &P.tab);
+            if (P.tab == 0) connection(ui, CUI_FILL);
+            else models_panel(ui);
         }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "provider-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) P.open = false;
@@ -682,12 +660,12 @@ static void login_panel(cui_ctx *ui, const ui_agent *a, ui_auth *s) {
     bool text = by_text(a);
     cui_column(ui, .width = CUI_FILL, .gap = 8, .pad_left = 14, .pad_right = 14, .pad_bottom = 12) {
         if (s->user_code) {
-            kit_text(ui, TR(accounts_device), .small = true, .tone = KIT_TONE_DIM);
+            kit_text(ui, TR(accounts_device), .small = true, .tone = KIT_TONE_MUTED);
             kit_text(ui, s->user_code, .medium = true, .mono = true);
-        } else kit_text(ui, !s->codex && !text ? TR(accounts_browser_claude) : s->url ? TR(accounts_browser_codex) : TR(accounts_browser_soon), .small = true, .tone = KIT_TONE_DIM);
+        } else kit_text(ui, !s->codex && !text ? TR(accounts_browser_claude) : s->url ? TR(accounts_browser_codex) : TR(accounts_browser_soon), .small = true, .tone = KIT_TONE_MUTED);
         if (s->url) cui_row(ui, .gap = 8) {
             if (kit_button(ui, "open-page", TR(accounts_open_page), KIT_BUTTON_NEUTRAL, true)) cui_app_open_url(s->url);
-            if (kit_button(ui, "copy-link", TR(accounts_copy_link), KIT_BUTTON_GHOST, true)) cui_set_clipboard_text(ui, s->url);
+            if (kit_icon_button(ui, CUI_ICON_COPY, TR(accounts_copy_link))) cui_set_clipboard_text(ui, s->url);
         }
         /* what the sign-in page gives back, for when its own way back to this computer does not work: Claude's code (it
          * asks for one on its stdin; the field is there the whole login, whether or not its prompt was seen), or the
@@ -700,7 +678,7 @@ static void login_panel(cui_ctx *ui, const ui_agent *a, ui_auth *s) {
             kit_text(ui, note, .small = true, .tone = KIT_TONE_WARNING);
         }
         if (!by_device) {
-            kit_text(ui, s->codex ? TR(accounts_callback_hint) : text ? TR(accounts_code_paste) : TR(accounts_code_hint), .small = true, .tone = KIT_TONE_DIM);
+            kit_text(ui, s->codex ? TR(accounts_callback_hint) : text ? TR(accounts_code_paste) : TR(accounts_code_hint), .small = true, .tone = KIT_TONE_MUTED);
             if (s->error) kit_text(ui, yc_tr_core_rot(s->error), .small = true, .tone = KIT_TONE_ERROR);   /* the core's words, in this language */
         }
         if (!by_device) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
@@ -783,7 +761,7 @@ static bool card_head(cui_ctx *ui, const char *title, const char *sub, const cha
     bool add = false;
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(44), .align = CUI_ALIGN_CENTER, .pad_left = 14, .pad_right = 8, .gap = 8) {
         kit_text(ui, title, .medium = true, .nowrap = true);
-        if (sub && *sub) kit_text(ui, sub, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+        if (sub && *sub) kit_text(ui, sub, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
         cui_box(ui, .width = CUI_FILL) {}
         add = kit_icon_button(ui, CUI_ICON_PLUS, tip);
     }
@@ -793,7 +771,7 @@ static bool card_head(cui_ctx *ui, const char *title, const char *sub, const cha
 #define CARDS 32   /* API cards on the page; more providers are left out */
 
 void ui_accounts_page(cui_ctx *ui) {
-    kit_text(ui, TR(accounts_intro), .small = true, .tone = KIT_TONE_DIM);
+    kit_text(ui, TR(accounts_intro), .small = true, .tone = KIT_TONE_MUTED);
     cui_gap(ui, 10);
     cui_row(ui, .width = CUI_FILL, .gap = 8) {
         if (kit_button(ui, "accounts-add-provider", TR(settings_providers_add), KIT_BUTTON_NEUTRAL, true)) ui_provider_open(NULL);
@@ -886,7 +864,7 @@ void ui_accounts_page(cui_ctx *ui) {
                 if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(settings_provider_remove))) cui_popover_open(ui, "provider-ask");
                 if (kit_confirm(ui, "provider-ask", .title = TRS(settings_provider_remove_title, TS("name", label)), .description = TR(settings_provider_remove_desc), .action = TR(settings_provider_remove)))
                     ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 0, 0);
-                kit_text(ui, state_of(a), .small = true, .tone = a->available ? KIT_TONE_ADDED : KIT_TONE_DIM, .nowrap = true);
+                kit_text(ui, state_of(a), .small = true, .tone = a->available ? KIT_TONE_ADDED : KIT_TONE_MUTED, .nowrap = true);
                 kit_setting_end(ui);
                 cui_pop_id(ui);
             }
@@ -898,7 +876,7 @@ void ui_accounts_page(cui_ctx *ui) {
     char *path = yb_printf("%s/agents.json", dir ? dir : "");
     short_path(path, shown, sizeof shown);
     TRF(note, sizeof note, settings_agents_providers, TS("path", shown));
-    kit_text(ui, note, .small = true, .tone = KIT_TONE_DIM);
+    kit_text(ui, note, .small = true, .tone = KIT_TONE_MUTED);
     free(path);
     free(dir);
 }

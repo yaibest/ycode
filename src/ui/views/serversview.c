@@ -460,10 +460,10 @@ static void log_detail(cui_ctx *ui, yyjson_val *row, bool last) {
                             if (tail[0]) {
                                 char bytes[40];
                                 yb_snprintf(bytes, sizeof bytes, "%.1f KB", (double)yyjson_get_sint(yyjson_obj_get(o, "bytes")) / 1024.0);
-                                kit_text(ui, TRS(srvlog_cut, TS("bytes", bytes)), .small = true, .tone = KIT_TONE_DIM);
+                                kit_text(ui, TRS(srvlog_cut, TS("bytes", bytes)), .small = true, .tone = KIT_TONE_MUTED);
                                 kit_text(ui, tail, .small = true, .mono = true, .fill = true, .anywhere = true, .tone = KIT_TONE_MUTED);
                             }
-                            if (!head[0] && !tail[0] && num(row, "status") != YC_SRVLOG_RUNNING) kit_text(ui, TR(srvlog_no_output), .small = true, .tone = KIT_TONE_DIM);
+                            if (!head[0] && !tail[0] && num(row, "status") != YC_SRVLOG_RUNNING) kit_text(ui, TR(srvlog_no_output), .small = true, .tone = KIT_TONE_MUTED);
                         }
                     }
                 }
@@ -598,7 +598,7 @@ void ui_srvlog_page(cui_ctx *ui) {
             if (more && L.pages < LOG_PAGES) cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER) {
                 if (kit_button(ui, "srvlog-more", TR(srvlog_more), KIT_BUTTON_GHOST, true)) L.pages++;
             }
-            kit_text(ui, TR(srvlog_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+            kit_text(ui, TR(srvlog_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         }
     }
 }
@@ -674,13 +674,13 @@ static void connection_part(cui_ctx *ui, yyjson_val *o, const char *id) {
             TRF(desc, sizeof desc, srv_from_config_desc, TS("name", alias));
             kit_setting_begin_ex(ui, "from", TR(srv_from_config), &(kit_setting_opts){ .description = desc });
             const char *path = str(ui_srv_conf(), "path");
-            if (!M.env[0] && path[0] && kit_link(ui, "open", TR(srv_open_config))) yb_reveal(path);
+            if (!M.env[0] && path[0] && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(srv_open_config))) yb_reveal(path);
             kit_setting_end(ui);
         }
         size_t k = (size_t)yb_snprintf(desc, sizeof desc, "%s", str(o, "login"));
         if (jump[0] || (alias[0] && jnow[0])) yb_snprintf(desc + k, sizeof desc - k, " \xc2\xb7 %s", TRS(srv_via, TS("jump", jump[0] ? jump : jnow)));
         kit_setting_begin_ex(ui, "address", TR(srv_address), &(kit_setting_opts){ .description = desc });
-        if (kit_link(ui, "edit", TR(srv_edit))) ui_server_edit_open(id);
+        if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(srv_edit))) ui_server_edit_open(id);
         kit_setting_end(ui);
         if (alias[0] && str(o, "proxy_now")[0]) {
             TRF(desc, sizeof desc, srv_proxy, TS("cmd", str(o, "proxy_now")));
@@ -746,7 +746,7 @@ static void agent_part(cui_ctx *ui, yyjson_val *o, const char *id) {
                 else { yb_snprintf(rules + k, sizeof rules - k, "\n+%d", (int)(n - i)); break; }
             }
             kit_setting_begin_ex(ui, "rules", TR(srv_rules), &(kit_setting_opts){ .description = production ? TR(srv_rules_production) : rules[0] ? rules : TR(srv_rules_none) });
-            if (rules[0] && kit_link(ui, "clear", TR(srv_rules_clear))) ui_server_rules_open(id);
+            if (rules[0] && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(srv_rules_clear))) ui_server_rules_open(id);
             kit_setting_end(ui);
             int off = (int)yyjson_arr_size(yyjson_obj_get(o, "off"));   /* "not in this conversation", said in a request's card */
             if (off) {
@@ -756,7 +756,7 @@ static void agent_part(cui_ctx *ui, yyjson_val *o, const char *id) {
             }
             const char *note = str(o, "note");
             kit_setting_begin_ex(ui, "note", TR(srv_note), &(kit_setting_opts){ .description = note[0] ? note : TR(srv_note_none) });
-            if (kit_link(ui, "edit", note[0] ? TR(srv_edit) : TR(srv_note_add))) ui_server_note_open(id);
+            if (kit_icon_button(ui, CUI_ICON_PENCIL, note[0] ? TR(srv_edit) : TR(srv_note_add))) ui_server_note_open(id);
             kit_setting_end(ui);
         }
         const char *owns[2] = { TR(srv_own_tell), TR(srv_own_refuse) };

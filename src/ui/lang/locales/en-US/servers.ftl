@@ -131,8 +131,8 @@ srv-form-save = Save
 srv-form-save-only = Save Only
 srv-form-save-test = Save and Test
 
-srv-import-title = Import from { $path }
-srv-import-desc = Only the names are kept: addresses and keys stay the configuration's. Host lines with wildcards are not listed.
+srv-import-title = Import Servers from the SSH Configuration
+srv-import-desc = From { $path }. Only the names are kept: addresses and keys stay the configuration's. Host lines with wildcards are not listed.
 srv-import-have = already here
 srv-import-proxy = runs a command first: { $cmd }
 srv-import-none = No Host names in { $path }.

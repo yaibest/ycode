@@ -227,7 +227,7 @@ static void replace_dialog(cui_ctx *ui) {
     TRF(title, sizeof title, pick_replace_title, TS("name", base ? base + 1 : P.replace));
     bool go = test_replace;
     test_replace = false;
-    kit_dialog(ui, title, &P.replace_open, .width = 420, .description = TR(pick_replace_desc)) {
+    kit_dialog(ui, title, &P.replace_open, .description = TR(pick_replace_desc)) {
         kit_dialog_footer(ui) {
             if (kit_button(ui, "keep", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) P.replace_open = false;
             if (kit_button(ui, "replace", TR(pick_replace), KIT_BUTTON_DANGER, true)) go = true;
@@ -249,15 +249,10 @@ void ui_pick_frame(cui_ctx *ui) {
     }
     const char *action = P.action[0] ? P.action : P.kind == UI_PICK_SAVE ? TR(pick_save) : P.kind == UI_PICK_FOLDER ? TR(pick_choose) : TR(pick_open);
     bool was_open = P.open;
-    kit_modal(ui, "file-pick", &P.open, .width = 760, .height = 560) {
-        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 16, .gap = 12) {
-            cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-                kit_text(ui, P.title, .medium = true, .nowrap = true, .fill = true);
-                kit_text(ui, TR(pick_hidden), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-                if (kit_switch(ui, "hidden", P.hidden)) P.hidden = !P.hidden;
-            }
-            const char *chosen = NULL;   /* what the button takes: a file selected (OPEN), a folder (FOLDER) */
-            bool sel_dir = false;
+    kit_dialog(ui, P.title, &P.open, .size = KIT_DIALOG_WIDE, .fill = true) {
+        const char *chosen = NULL;   /* what the button takes: a file selected (OPEN), a folder (FOLDER) */
+        bool sel_dir = false;
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad_x = 14, .pad_y = 12) {
             if (!P.path[0]) {   /* (no browser before a folder to show) */
                 const ui_res *r = ui_res_use(PICK_KEY(""), YC_PRIO_VISIBLE);
                 cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
@@ -300,12 +295,13 @@ void ui_pick_frame(cui_ctx *ui) {
                     else if (P.kind == UI_PICK_OPEN && fr.selected) chosen = fr.selected;
                 }
             }
-            if (!P.open) continue;   /* (finished above) */
-            cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+        }
+        if (P.open) {   /* (not finished above) */
+            kit_dialog_footer(ui) {
                 bool go = test_confirm;
                 test_confirm = false;
                 if (P.kind == UI_PICK_SAVE) {
-                    kit_text(ui, TR(pick_name), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+                    kit_text(ui, TR(pick_name), .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
                     cui_box(ui, .width = CUI_FILL) {
                         if (kit_input(ui, "name", P.name, sizeof P.name, .framed = true, .autofocus = P.focus_name) & CUI_SUBMITTED) go = true;
                     }
@@ -314,8 +310,11 @@ void ui_pick_frame(cui_ctx *ui) {
                     char m[160] = "";
                     if (P.more) TRF(m, sizeof m, pick_more, TN("n", P.more));
                     else if (P.filter_name[0]) yb_snprintf(m, sizeof m, "%s", P.filter_name);
-                    kit_text(ui, m, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
+                    kit_text(ui, m, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .nowrap = true);
                 }
+                kit_text(ui, TR(pick_hidden), .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
+                if (kit_switch(ui, "hidden", P.hidden)) P.hidden = !P.hidden;
+                cui_box(ui, .width = CUI_PX(4)) {}
                 if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) P.open = false;
                 bool can = P.kind == UI_PICK_SAVE ? P.name[0] && !strpbrk(P.name, "/\\") && P.path[0] : chosen != NULL;
                 if (kit_button(ui, "ok", action, KIT_BUTTON_PRIMARY, can)) go = true;

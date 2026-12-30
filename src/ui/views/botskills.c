@@ -133,12 +133,12 @@ static void row(cui_ctx *ui, const ui_bot *b, yyjson_val *s) {
         cui_column(ui, .width = CUI_FILL, .gap = 1) {
             char when[16], line[96];
             cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-                kit_text(ui, name, .nowrap = true, .fill = true, .tone = off ? KIT_TONE_DIM : 0);
+                kit_text(ui, name, .nowrap = true, .fill = true, .tone = off ? KIT_TONE_MUTED : 0);
                 day(num(s, "at"), when, sizeof when);
                 yb_snprintf(line, sizeof line, "%s \xc2\xb7 %s", own ? TR(botskill_own) : TR(botskill_installed), when);
-                kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+                kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
             }
-            kit_text(ui, str(s, "desc"), .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
+            kit_text(ui, str(s, "desc"), .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
             if (*str(s, "desc")) kit_tooltip(ui, str(s, "desc"), 0);
         }
         kit_dropdown(ui, "more", .icon = CUI_ICON_SETTINGS, .tip = TR(botskill_more), .placement = CUI_PLACE_BOTTOM_END, .width = 180) {
@@ -160,19 +160,18 @@ void ui_bot_skills_section(cui_ctx *ui, const ui_bot *b) {
     const ui_res *r;
     yyjson_val *l = list_of(b->id, &r), *o;
     kit_text(ui, TR(botskill_title), .small = true, .tone = KIT_TONE_MUTED);
-    kit_text(ui, TR(botskill_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    kit_text(ui, TR(botskill_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     if (!l) { ui_res_wait(ui, r, "bsk-wait", 2, 40, 0); return; }
     yyjson_val *live = yyjson_obj_get(l, "skills"), *waits = yyjson_obj_get(l, "waiting"), *no = yyjson_obj_get(l, "refused");
     size_t i, n;
-    const kit_palette *p = kit_pal();
     cui_push_id(ui, "bsk-waits");
     if (yyjson_is_arr(waits)) yyjson_arr_foreach(waits, i, n, o) {
         cui_push_id(ui, str(o, "name"));
-        cui_column(ui, .width = CUI_FILL, .pad = 12, .gap = 8, .bg = kit_c(p->group_bg), .border = 1, .border_color = kit_over(p->group_bg, p->popup_border), .radius = 8) { ui_bot_skill_card(ui, b, o); }
+        kit_card_box(ui) { ui_bot_skill_card(ui, b, o); }
         cui_pop_id(ui);
     }
     cui_pop_id(ui);
-    if (!yyjson_arr_size(live)) kit_text(ui, TR(botskill_none), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    if (!yyjson_arr_size(live)) kit_text(ui, TR(botskill_none), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     cui_push_id(ui, "bsk-live");
     if (yyjson_is_arr(live)) yyjson_arr_foreach(live, i, n, o) { cui_push_id(ui, str(o, "name")); row(ui, b, o); cui_pop_id(ui); }
     cui_pop_id(ui);
@@ -194,7 +193,7 @@ bool ui_bot_skill_note(cui_ctx *ui, const ui_thread *t, const ui_item *it, const
     yyjson_val *l = list_of(b->id, NULL), *o;
     notes_drawn++;
     cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .wrap = true) {
-        kit_text(ui, yc_tr_core_rot(text), .small = true, .tone = KIT_TONE_DIM);
+        kit_text(ui, yc_tr_core_rot(text), .small = true, .tone = KIT_TONE_MUTED);
         if (!at) {
             if ((o = named(l, "waiting", name)) && kit_link(ui, "skill-look", TR(botskill_look))) show(b->id, name);
         } else {   /* while nothing changed it since */
@@ -219,9 +218,9 @@ static void files_line(cui_ctx *ui, yyjson_val *files) {
             int state = (int)num(f, "state");
             char s[300];
             yb_snprintf(s, sizeof s, "%s%s%s%s", str(f, "path"), script ? " \xc2\xb7 " : "", script ? TR(skills_script) : "", state == 3 ? " \xe2\x88\x92" : state == 1 ? " +" : "");
-            kit_text(ui, s, .small = true, .mono = true, .tone = script && state && state != 3 ? KIT_TONE_WARNING : KIT_TONE_DIM, .nowrap = true);
+            kit_text(ui, s, .small = true, .mono = true, .tone = script && state && state != 3 ? KIT_TONE_WARNING : KIT_TONE_MUTED, .nowrap = true);
         }
-        if (more) { char s[48]; TRF(s, sizeof s, bothome_more, TN("n", more)); kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM); }
+        if (more) { char s[48]; TRF(s, sizeof s, bothome_more, TN("n", more)); kit_text(ui, s, .small = true, .tone = KIT_TONE_MUTED); }
     }
 }
 
@@ -238,18 +237,18 @@ static void whole(cui_ctx *ui) {
     else if (waits) TRF(title, sizeof title, botskill_would_learn, TS("name", D.name));
     else yb_snprintf(title, sizeof title, "%s", D.name);
     if (waits && *str(o, "from")) TRF(from, sizeof from, botskill_from, TS("from", yc_tr_core_rot(str(o, "from"))));
-    kit_dialog(ui, title, &open, .width = 660, .description = waits ? TR(botskill_dialog_desc) : NULL) {
+    kit_dialog(ui, title, &open, .size = KIT_DIALOG_WIDE, .fill = true, .description = waits ? TR(botskill_dialog_desc) : NULL) {
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 10, .pad_x = KIT_DIALOG_PAD, .pad_y = 14) {
         if (*from) kit_text(ui, from, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         if (!o) ui_res_wait(ui, r, "skill-wait", 8, 20, 0);
         else {
             files_line(ui, yyjson_obj_get(o, "files"));
             yyjson_val *text = yyjson_obj_get(o, "text");
-            cui_scroll_info si = cui_scroll_get(ui, "skill-text");
-            float h = si.content_h > 0 && si.content_h < TEXT_HIGH ? si.content_h : TEXT_HIGH;
-            cui_scroll(ui, .id = "skill-text", .width = CUI_FILL, .height = CUI_PX(h)) {
+            cui_scroll(ui, .id = "skill-text", .width = CUI_FILL, .height = CUI_FILL) {
                 ui_code_view(ui, "skill-code", yes(o, "change") ? "diff" : "text", yyjson_get_str(text), (int)yyjson_get_len(text), 0);
             }
             if (yes(o, "cut")) kit_text(ui, TR(botskill_cut), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+        }
         }
         kit_dialog_footer(ui) {
             if (waits) {
@@ -271,7 +270,7 @@ void ui_bot_skill_dialogs(cui_ctx *ui) {
     bool own = !s || yes(s, "own"), open = true;
     char title[200];
     TRF(title, sizeof title, botskill_delete_title, TS("name", del.name));
-    kit_dialog(ui, title, &open, .width = 460, .description = own ? TR(botskill_delete_own) : TR(botskill_delete_installed)) {
+    kit_dialog(ui, title, &open, .description = own ? TR(botskill_delete_own) : TR(botskill_delete_installed)) {
         kit_dialog_footer(ui) {
             if (kit_button(ui, "del-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) open = false;
             if (kit_button(ui, "del-go", TR(role_delete), KIT_BUTTON_DANGER, true)) { send(ui, b->id, YC_BSKCMD_DELETE, del.name, 0); open = false; }

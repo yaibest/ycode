@@ -3,38 +3,28 @@
  * members with uncommitted changes. */
 #include "ui/ui_internal.h"
 #include "client/res.h"
+#include "ui/views/projpick.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define ROW_H 42.0f            /* its name and folder, what it is under them */
-#define LIST_MOST 380.0f       /* the projects' list, then it scrolls */
-#define DLG_REST 360.0f        /* the dialog without it, the window's edges among them */
 #define STRIP_ROOM 64.0f       /* what the strip keeps for "+N" */
 
 static struct {
     bool open;
     int64_t group;             /* 0: a new one */
-    char name[4 * YC_SPACE_NAME + 32], filter[80];
+    char name[4 * YC_SPACE_NAME + 32];
     int64_t ids[YC_GROUP_MEMBERS];   /* its members, in the order ticked */
-    int n;
-    bool full;                 /* one more was ticked than may be */
+    ui_projpick_state pick;    /* over them */
     int wait;                  /* asked: its answer's number, 0 none */
     char why[400];
 } G;
 
-static int ticked(int64_t id) { for (int i = 0; i < G.n; i++) if (G.ids[i] == id) return i; return -1; }
-static void tick(int64_t id, bool on) {
-    int at = ticked(id);
-    G.full = on && at < 0 && G.n == YC_GROUP_MEMBERS;
-    if (on && at < 0 && !G.full) G.ids[G.n++] = id;
-    if (!on && at >= 0) { memmove(&G.ids[at], &G.ids[at + 1], (size_t)(G.n - at - 1) * sizeof *G.ids); G.n--; }
-}
-
 void ui_group_new_open(int64_t project) {
     memset(&G, 0, sizeof G);
+    ui_projpick_init(&G.pick, G.ids, YC_GROUP_MEMBERS);
     const ui_project *p = model_project(project);
-    if (p && !p->bot && !p->group) tick(project, true);
+    if (p && !p->bot && !p->group) ui_projpick_tick(&G.pick, project, true);
     G.open = true;
 }
 
@@ -42,9 +32,11 @@ void ui_group_edit_open(int64_t group) {
     const ui_project *g = model_project(group);
     if (!g || !g->group) return;
     memset(&G, 0, sizeof G);
+    ui_projpick_init(&G.pick, G.ids, YC_GROUP_MEMBERS);
+    G.pick.focus = true;
     G.group = group;
     yb_snprintf(G.name, sizeof G.name, "%s", g->name ? g->name : "");
-    for (int i = 0; i < g->nmembers; i++) tick(g->members[i].id, true);
+    for (int i = 0; i < g->nmembers; i++) ui_projpick_tick(&G.pick, g->members[i].id, true);
     G.open = true;
 }
 
@@ -62,28 +54,6 @@ static void what_is(int64_t id, char *out, size_t cap) {
         if (len > (size_t)n && !memcmp(s, want, (size_t)n)) { yb_snprintf(out, cap, "%.*s", (int)yb_utf8_cut(s + n, len - (size_t)n, cap - 1), s + n); return; }
         s = nl ? nl + 1 : NULL;
     }
-}
-
-typedef struct { char name[160], right[220], what[340]; bool on, hovered, gone; } pick_row;
-static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
-    const pick_row *d = user;
-    const kit_palette *p = kit_pal();
-    kit_item_band(ui, r, false, false, d->hovered);
-    float half = r.h / 2, bs = 14, line = d->what[0] ? 20 : r.h, top = d->what[0] ? r.y + 3 : r.y;
-    cui_rect box = { r.x + 8, roundf(r.y + half - bs / 2), bs, bs };
-    if (d->on) { cui_draw_rect(ui, box, CUI_CORNERS(4), kit_c(p->accent)); cui_draw_icon(ui, CUI_ICON_CHECK, box, 11, kit_c(p->popup_bg)); }
-    else cui_draw_rect_border(ui, box, CUI_CORNERS(4), (cui_color){ 0 }, kit_c(p->text_dim), 1);
-    float x = box.x + bs + 10, w = r.x + r.w - 10 - x;
-    char fit[360];
-    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, d->name, w * 0.55f, false, fit, sizeof fit);
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, top, line) }, kit_c(d->gone ? p->text_dim : p->text), fit, -1);
-    float nw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, fit, -1).width + 14;
-    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, d->right, w - nw, !d->gone, fit, sizeof fit);
-    float rw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, fit, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + r.w - 10 - rw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, top, line) }, kit_c(p->text_dim), fit, -1);
-    if (!d->what[0]) return;
-    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, d->what, w, false, fit, sizeof fit);
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, top + line, 17) }, kit_c(p->text_muted), fit, -1);
 }
 
 /* a member whose folder git does not know: what is changed in it cannot be taken back (TF1) */
@@ -120,58 +90,36 @@ static void answered(void) {
 static void send(const char *named) {
     if (G.wait) return;
     G.why[0] = 0;
-    G.wait = ui_group_send(G.group ? YC_GROUP_SET : YC_GROUP_NEW, G.group, named, G.ids, G.n, 0);
+    G.wait = ui_group_send(G.group ? YC_GROUP_SET : YC_GROUP_NEW, G.group, named, G.ids, G.pick.n, 0);
+}
+
+static void member_line(int64_t id, bool on, char *out, size_t cap) {
+    const ui_project *p = model_project(id);
+    if (p && on && no_git(p)) yb_snprintf(out, cap, "%s", TR(group_no_git));
+    else what_is(id, out, cap);
 }
 
 void ui_group_dialog(cui_ctx *ui) {
     answered();
     const ui_project *g = G.group ? model_project(G.group) : NULL;
     if (G.open && G.group && !g) G.open = false;   /* (deleted meanwhile) */
-    char named[YCS_NAME_CAP] = "", count[80];
-    kit_dialog(ui, G.group ? TR(group_edit_title) : TR(group_new_title), &G.open, .width = 540, .description = TR(group_desc)) {
-        int f = kit_input(ui, "group-name", G.name, sizeof G.name, .framed = true, .autofocus = !G.group, .placeholder = TR(group_name_hint));
-        if (f & CUI_CHANGED) G.why[0] = 0;
-        const char *bad = ui_name_problem(G.name, named);
-        kit_search_field(ui, "group-filter", G.filter, sizeof G.filter, TR(space_filter), G.group != 0, NULL);
-        typedef struct { const ui_project *p; const ui_member *gone; } row;
-        row *rows = cui_frame_alloc(ui, sizeof *rows * (size_t)(M.nprojects + YC_GROUP_MEMBERS + 1));
-        int n = 0, first = 0, last = 0;
-        for (int i = 0; g && i < g->nmembers; i++)   /* those off the project list: first, to be taken out */
-            if (!model_project(g->members[i].id) && ui_holds(g->members[i].name, G.filter)) rows[n++] = (row){ NULL, &g->members[i] };
-        for (int i = 0; i < M.nprojects; i++) {
-            const ui_project *p = &M.projects[i];
-            if (!p->bot && !p->group && (ui_holds(p->name, G.filter) || ui_holds(p->path, G.filter))) rows[n++] = (row){ p, NULL };
-        }
-        float room = fmaxf(2 * ROW_H, fminf(LIST_MOST, cui_viewport_size(ui).y - DLG_REST));
-        if (!n) cui_box(ui, .width = CUI_FILL, .pad_y = 12) { kit_text(ui, M.nprojects ? TR(space_no_match) : TR(space_empty), .small = true, .tone = KIT_TONE_DIM); }
-        else cui_virtual_list(ui, "group-projects", n, ROW_H, CUI_PX(fminf(room, n * ROW_H)), &first, &last) {
-            for (int i = first; i < last; i++) {
-                const ui_project *p = rows[i].p;
-                int64_t id = p ? p->id : rows[i].gone->id;
-                pick_row d;
-                memset(&d, 0, sizeof d);
-                d.gone = !p;
-                yb_snprintf(d.name, sizeof d.name, "%s", p ? (p->name ? p->name : "") : rows[i].gone->name);
-                if (p) { ui_home_path(p->path, d.right, sizeof d.right); what_is(id, d.what, sizeof d.what); }
-                else yb_snprintf(d.right, sizeof d.right, "%s", TR(group_member_gone));
-                d.on = ticked(id) >= 0;
-                if (p && d.on && no_git(p)) yb_snprintf(d.what, sizeof d.what, "%s", TR(group_no_git));
-                cui_push_id_int(ui, (int)id);
-                d.hovered = kit_hovering(ui, "group-project");
-                if (kit_painted(ui, "group-project", CUI_FILL, CUI_PX(ROW_H), paint_row, &d, sizeof d).clicked) { tick(id, !d.on); G.why[0] = 0; }
-                if (d.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
-                cui_pop_id(ui);
+    char named[YCS_NAME_CAP] = "";
+    if (G.open) ui_projpick_escape(ui, &G.pick);
+    kit_dialog(ui, G.group ? TR(group_edit_title) : TR(group_new_title), &G.open, .size = KIT_DIALOG_PICK, .fill = true, .description = TR(group_desc)) {
+        const char *bad = NULL, *say = NULL;
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
+            cui_column(ui, .width = CUI_FILL, .pad_x = KIT_DIALOG_PAD, .pad_top = 14, .gap = 6) {
+                if (kit_input(ui, "group-name", G.name, sizeof G.name, .framed = true, .autofocus = !G.group, .placeholder = TR(group_name_hint)) & CUI_CHANGED) G.why[0] = 0;
+                bad = ui_name_problem(G.name, named);
+                say = G.why[0] ? G.why : bad && G.name[0] ? bad : NULL;
+                if (say) kit_form_hint(ui, say, KIT_TONE_ERROR);
             }
+            if (ui_projpick(ui, "group-projects", &G.pick, .gone_of = g, .line = member_line)) G.why[0] = 0;
         }
-        char many[120];
-        const char *say = G.why[0] ? G.why : bad && G.name[0] ? bad : NULL;
-        if (!say && G.full) { TRF(many, sizeof many, group_many, TN("n", YC_GROUP_MEMBERS)); say = many; }
-        if (say) kit_text(ui, say, .small = true, .tone = KIT_TONE_ERROR, .fill = true);
-        TRF(count, sizeof count, space_chosen, TN("n", G.n));
         kit_dialog_footer(ui) {
-            kit_text(ui, count, .small = true, .tone = KIT_TONE_DIM, .fill = true);
+            ui_projpick_count(ui, &G.pick);
             if (kit_button(ui, "group-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) G.open = false;
-            if (kit_button(ui, "group-ok", G.group ? TR(space_save) : TR(space_make), KIT_BUTTON_PRIMARY, !bad && G.n && !G.wait)) send(named);
+            if (kit_button(ui, "group-ok", G.group ? TR(space_save) : TR(space_make), KIT_BUTTON_PRIMARY, !bad && G.pick.n && !G.wait)) send(named);
         }
     }
 }
@@ -208,11 +156,11 @@ void ui_group_where(cui_ctx *ui) {
             int k = changed_in(p, YC_PRIO_VISIBLE);
             if (k) yb_snprintf(n, sizeof n, "%d", k);
             cui_push_id_int(ui, (int)g->members[i].id);
-            if (kit_menu_item(ui, p ? p->name : g->members[i].name, .checked = p && p == at, .disabled = !p, .shortcut = n)) g->view_member = p->id;
+            if (ui_project_item(ui, p, g->members[i].name, p && p == at, false, n)) g->view_member = p->id;
             cui_pop_id(ui);
         }
         kit_menu_separator(ui);
-        if (kit_menu_item(ui, TR(group_own_folder), .checked = !at)) g->view_member = UI_GROUP_OWN;
+        if (kit_menu_item(ui, TR(group_own_folder), .icon = CUI_ICON_FOLDER, .checked = !at)) g->view_member = UI_GROUP_OWN;
     }
 }
 
@@ -277,9 +225,9 @@ void ui_group_strip(cui_ctx *ui, const ui_thread *t, float width) {
 
 /* self test */
 void ui_group_test_name(const char *s) { yb_snprintf(G.name, sizeof G.name, "%s", s); }
-void ui_group_test_filter(const char *s) { yb_snprintf(G.filter, sizeof G.filter, "%s", s); }
-void ui_group_test_tick(int64_t id, bool on) { tick(id, on); }
-void ui_group_test_ok(void) { char named[YCS_NAME_CAP]; if (!ui_name_problem(G.name, named) && G.n) send(named); }
+void ui_group_test_filter(const char *s) { yb_snprintf(G.pick.query, sizeof G.pick.query, "%s", s); }
+void ui_group_test_tick(int64_t id, bool on) { ui_projpick_tick(&G.pick, id, on); }
+void ui_group_test_ok(void) { char named[YCS_NAME_CAP]; if (!ui_name_problem(G.name, named) && G.pick.n) send(named); }
 void ui_group_test_close(void) { G.open = false; }
-int ui_group_test_dialog(const char **why) { if (why) *why = G.why; return G.open ? G.n : -1; }
+int ui_group_test_dialog(const char **why) { if (why) *why = G.why; return G.open ? G.pick.n : -1; }
 void ui_group_test_show(cui_ctx *ui, int64_t group, int64_t member) { ui_project *g = model_project(group); const ui_project *p = model_project(member); if (g && p) ui_group_show_changes(ui, g, p); }

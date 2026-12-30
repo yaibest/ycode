@@ -18,7 +18,7 @@
 #define REACH 22.0f           /* the pointer this near a table still means it: over to its buttons */
 #define CHIP_H 20.0f
 #define LANG_W 240.0f
-#define LANG_ROW 26.0f
+#define LANG_ROW KIT_MENU_ROW
 #define LANG_ROWS 9           /* rows it is high; the rest scrolls */
 #define LANG_MAX (YB_SYN_LANG_MAX + 8)
 #define RECENT 4
@@ -233,10 +233,10 @@ static void paint_lang(cui_ctx *ui, cui_rect r, void *user) {
     const lang_paint *w = user;
     const kit_palette *p = kit_pal();
     if (w->hl || w->hovered) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(w->hl ? p->selected_inactive : p->hover));
-    if (w->current) cui_draw_icon(ui, CUI_ICON_CHECK, (cui_rect){ r.x + 4, r.y, 18, r.h }, 13, kit_c(p->accent));
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ r.x + 26, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, kit_c(p->text), w->name, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ r.x + 8, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, kit_c(p->text), w->name, -1);
     float ww = w->word[0] ? cui_measure_text(ui, CUI_FONT_MONO, KIT_FONT_SMALL, w->word, -1).width : 0;
-    if (ww > 0) cui_draw_text(ui, CUI_FONT_MONO, KIT_FONT_SMALL, (cui_vec2){ r.x + r.w - 10 - ww, kit_text_top(ui, CUI_FONT_MONO, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), w->word, -1);
+    if (ww > 0) cui_draw_text(ui, CUI_FONT_MONO, KIT_FONT_SMALL, (cui_vec2){ r.x + r.w - 8 - ww - (w->current ? 20 : 0), kit_text_top(ui, CUI_FONT_MONO, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), w->word, -1);
+    if (w->current) cui_draw_icon(ui, CUI_ICON_CHECK, (cui_rect){ r.x + r.w - 21, r.y, 14, r.h }, 14, kit_c(p->accent));
 }
 
 static void lang_open(cui_ctx *ui, size_t at, const char *now, cui_rect where) {

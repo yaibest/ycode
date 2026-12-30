@@ -17,6 +17,7 @@
 #include "os/menubar.h"
 #include "os/wake.h"
 #include "ui/ui_internal.h"
+#include "ui/views/dock_internal.h"
 #include "ui/servers.h"
 #include "ui/desk/desk.h"
 #include "proto/link.h"
@@ -435,18 +436,14 @@ static void rank_projects(const char *query, int cap) {
     for (int i = 0; i < k; i++) P.proj[i] = order[at[i]];
 }
 
-typedef struct { char name[160], path[512], right[YCS_NAME_CAP]; int color; char letter[8]; bool selected, hovered; } project_paint;
+typedef struct { char name[160], path[512], right[YCS_NAME_CAP]; kit_tile tile; bool selected, hovered; } project_paint;
 
 static void paint_project_row(cui_ctx *ui, cui_rect r, void *user) {
     const project_paint *w = user;
     const kit_palette *p = kit_pal();
     kit_item_band(ui, r, w->selected, true, w->hovered);
     float cy = r.y + r.h / 2, x = r.x - 6 + PICKER_ICON_X, tys = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h);
-    const kit_badge_colors *c = &p->badges[w->color % KIT_BADGE_COLORS];
-    cui_rect b = { x, roundf(cy - 7), 14, 14 };
-    cui_draw_rect(ui, b, CUI_CORNERS(4), kit_c(c->bg));
-    float lw = cui_measure_text(ui, CUI_FONT_BODY, 8, w->letter, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, 8, (cui_vec2){ b.x + (b.w - lw) / 2, kit_text_top(ui, CUI_FONT_BODY, 8, b.y, b.h) }, kit_c(c->fg), w->letter, -1);
+    kit_tile_paint(ui, &w->tile, (cui_rect){ x, roundf(cy - 8), 16, 16 });   /* its tile, as every list of projects has it (views/projpick.c) */
     x = r.x - 6 + PICKER_TEXT_X;
     float right = r.x + r.w - 8;
     if (w->right[0]) {   /* its space */
@@ -475,8 +472,7 @@ static bool project_row(cui_ctx *ui, int i, int row) {   /* P.proj[i], at that p
     ui_home_path(pr->path, w.path, sizeof w.path);
     const ui_space *s = ui_space_get(ui_space_of(pr));
     if (s) yb_snprintf(w.right, sizeof w.right, "%s", s->name);
-    w.color = ui_badge_color(pr);
-    ui_project_initials(pr, w.letter);
+    dock_plain_tile(ui, pr, &w.tile, kit_c(kit_pal()->popup_bg));
     w.selected = row == P.sel;
     char id[24];
     yb_snprintf(id, sizeof id, "pproj-%d", i);
@@ -714,7 +710,7 @@ static void nav_card(cui_ctx *ui, float width) {
     const kit_palette *p = kit_pal();
     float w = width - 48 < PICKER_W ? width - 48 : PICKER_W;
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_top = 8) {
-        cui_column(ui, .id = "nav-card", .width = CUI_PX(w), .bg = kit_c(p->popup_bg), .border = 1, .border_color = kit_over(p->popup_bg, p->popup_border),
+        cui_column(ui, .id = "nav-card", .width = CUI_PX(w), .bg = kit_c(p->popup_bg), .border = 1, .border_color = kit_c(p->popup_border),
                    .radius = KIT_RADIUS_POPUP, .elevation = CUI_ELEVATION_FLOATING, .pad = PICKER_PAD) {
             char head[260];
             yb_snprintf(head, sizeof head, "%s%s", ui_nav_title(), ui_nav_running() ? "  …" : "");
@@ -852,8 +848,8 @@ void ui_picker(cui_ctx *ui, float width) {
     float count_w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, bp.count, -1).width;
     int chosen = -1;   /* Enter or a click: acted on once the card is built (not while it fades out) */
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_top = 8) {
-        cui_column(ui, .id = "picker-card", .width = CUI_PX(w), .bg = kit_c(p->popup_bg), .border = 1, .border_color = kit_over(p->popup_bg, p->popup_border),
-                   .radius = KIT_RADIUS_BAR, .elevation = CUI_ELEVATION_FLOATING, .opacity = opacity < 0.02f ? 0.02f : opacity, .scale = scale, .clip = true) {
+        cui_column(ui, .id = "picker-card", .width = CUI_PX(w), .bg = kit_c(p->popup_bg), .border = 1, .border_color = kit_c(p->popup_border),
+                   .radius = KIT_RADIUS_POPUP, .elevation = CUI_ELEVATION_FLOATING, .opacity = opacity < 0.02f ? 0.02f : opacity, .scale = scale, .clip = true) {
             int r = 0;
             cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(KIT_BAR_HEIGHT)) {
                 cui_canvas(ui, "picker-bar", CUI_FILL, CUI_FILL, paint_bar, &bp, sizeof bp);

@@ -54,7 +54,7 @@ void ui_conflicts_dialog(cui_ctx *ui) {
     char title[1200];
     TRF(title, sizeof title, conflict_title, TS("file", C.path));
     C.built = 0;
-    kit_dialog(ui, title, &C.open, .width = 620, .description = TR(conflict_desc)) {
+    kit_dialog(ui, title, &C.open, .size = KIT_DIALOG_WIDE, .description = TR(conflict_desc)) {
         size_t i, n;
         yyjson_val *b;
         if (ui_res_wait(ui, r, "conflicts-wait", 2, 60, 0)) {}
@@ -239,18 +239,20 @@ static void stash_section(cui_ctx *ui) {
         cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_y = 2) {
             cui_column(ui, .width = CUI_FILL, .gap = 1) {
                 kit_text(ui, msg, .nowrap = true, .fill = true);
-                kit_text(ui, meta, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
+                kit_text(ui, meta, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
             }
-            if (kit_link(ui, "show", TR(history_show))) yb_snprintf(H.shown, sizeof H.shown, "%s", ref);
-            if (kit_link(ui, "apply", TR(history_stash_apply))) stash_cmd(YC_STASH_APPLY, ref);
-            if (kit_link(ui, "pop", TR(history_stash_pop))) stash_cmd(YC_STASH_POP, ref);
-            if (kit_link(ui, "drop", TR(history_stash_drop))) cui_popover_open(ui, "drop-ask");
+            if (kit_icon_button(ui, CUI_ICON_EYE, TR(history_show))) yb_snprintf(H.shown, sizeof H.shown, "%s", ref);
+            if (kit_icon_button(ui, CUI_ICON_DOWNLOAD, TR(history_stash_apply))) stash_cmd(YC_STASH_APPLY, ref);
+            if (kit_icon_button(ui, CUI_ICON_UNDO_2, TR(history_stash_pop))) stash_cmd(YC_STASH_POP, ref);
+            if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(history_stash_drop))) cui_popover_open(ui, "drop-ask");
             if (kit_confirm(ui, "drop-ask", .title = TRS(history_stash_drop_title, TS("name", msg)), .description = TR(history_stash_drop_desc), .action = TR(history_stash_drop))) stash_cmd(YC_STASH_DROP, ref);
         }
         cui_pop_id(ui);
         H.stashes++;
     }
 }
+
+#define STASHES_HIGH 200.0f   /* the stashes' part, at most: past it they scroll */
 
 void ui_history_dialog(cui_ctx *ui) {
     if (!H.open) return;
@@ -260,23 +262,28 @@ void ui_history_dialog(cui_ctx *ui) {
     char ctitle[120];
     if (H.shown[0] && !strncmp(H.shown, "stash@", 6)) { TRF(ctitle, sizeof ctitle, history_stash_title, TS("id", H.shown)); title = ctitle; }
     else if (H.shown[0]) { char s10[11]; yb_snprintf(s10, sizeof s10, "%s", H.shown); TRF(ctitle, sizeof ctitle, history_commit_title, TS("id", s10)); title = ctitle; }
-    kit_dialog(ui, title, &H.open, .width = 760) {
+    kit_dialog(ui, title, &H.open, .size = KIT_DIALOG_WIDE, .fill = true) {
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad_x = 14, .pad_y = 12) {
         if (H.shown[0]) {
             const ui_res *p = ui_res_use((yc_rkey){ RK_COMMIT, H.root, 0, H.shown }, YC_PRIO_VISIBLE);
             index_patch(p);
             ui_res_wait(ui, p, "patch-wait", 6, PATCH_ROW, 0);
             int first = 0, last = 0;
             if (!p->blob) H.nlines = 0;
-            float h = (float)H.nlines * PATCH_ROW < 460 ? (float)H.nlines * PATCH_ROW : 460;
-            cui_virtual_list(ui, "patch", H.nlines, PATCH_ROW, CUI_PX(h), &first, &last) {
+            cui_virtual_list(ui, "patch", H.nlines, PATCH_ROW, CUI_FILL, &first, &last) {
                 for (int k = first; k < last; k++) patch_line(ui, k);
             }
         } else {
             if (ui_res_wait(ui, log, "log-wait", 6, 34, 0)) {}
             else if (!H.n) kit_text(ui, TR(history_none), .tone = KIT_TONE_DIM, .fill = true);
-            const int open = kit_commit_graph(ui, "log", H.graph, H.n, &H.picked, LOG_HEIGHT);
-            if (open >= 0) yb_snprintf(H.shown, sizeof H.shown, "%s", H.rows[open].oid);
-            stash_section(ui);
+            const float high = cui_get_rect(ui, cui_make_id(ui, "log-room")).h;   /* (what the stashes leave, as laid out last) */
+            cui_box(ui, .id = "log-room", .width = CUI_FILL, .height = CUI_FILL, .clip = true) {
+                const int open = kit_commit_graph(ui, "log", H.graph, H.n, &H.picked, high > 0 ? high : LOG_HEIGHT);
+                if (open >= 0) yb_snprintf(H.shown, sizeof H.shown, "%s", H.rows[open].oid);
+            }
+            const float stash = cui_scroll_get(ui, "stashes").content_h;
+            cui_scroll(ui, .id = "stashes", .width = CUI_FILL, .height = CUI_PX(stash > 0 && stash < STASHES_HIGH ? stash : STASHES_HIGH)) stash_section(ui);
+        }
         }
         kit_dialog_footer(ui) {
             if (H.shown[0] && kit_button(ui, "back", TR(history_back), KIT_BUTTON_GHOST, true)) H.shown[0] = 0;

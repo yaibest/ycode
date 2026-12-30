@@ -864,7 +864,7 @@ static bool contains(const char *s, const char *q) {
 #define MODEL_ROWS 10       /* the model list's height in rows; more scroll */
 #define MODEL_ENTRIES 8192  /* rows of the model list (its own, other agents' labels and models); more are left out */
 #define MODEL_SEARCH_AT 7   /* models before the list has a search field */
-#define MENU_ROW 24.0f      /* the menu look's row (look.c) */
+#define MENU_ROW KIT_MENU_ROW
 
 /* the models: a search field when there are many, then the list, MODEL_ROWS high, scrolling */
 static char model_query[64];
@@ -984,7 +984,6 @@ static void model_menu(cui_ctx *ui, ui_thread *t, ui_config *cf, bool opened) {
     int rows = nr < MODEL_ROWS ? nr : MODEL_ROWS, first = 0, last = 0;
     if (opened && at >= rows) cui_scroll_jump(ui, "model-list", (float)(at - rows / 2) * MENU_ROW);   /* the current one in view */
     cui_push_id(ui, cf->id);
-    kit_menu_keep_check_column(ui);   /* the checked one may be out of view: the labels stay where they are */
     cui_virtual_list(ui, "model-list", nr, MENU_ROW, CUI_PX((float)rows * MENU_ROW), &first, &last) {
         for (int r = first; r < last; r++) {
             int g = rows_of[r].g, k = rows_of[r].k;
@@ -1035,7 +1034,7 @@ static void auto_items(cui_ctx *ui, ui_thread *t) {
 
 /* the confirmation (view.c draws it with the other dialogs) */
 void ui_auto_dialog(cui_ctx *ui) {
-    kit_dialog(ui, TR(dialog_auto_title), &AUTO.open, .width = 460, .description = TR(dialog_auto_desc)) {
+    kit_dialog(ui, TR(dialog_auto_title), &AUTO.open, .description = TR(dialog_auto_desc)) {
         kit_checkbox(ui, "auto-dont-ask", TR(dialog_auto_dont_ask), &AUTO.dont_ask);
         kit_dialog_footer(ui) {
             if (kit_button(ui, "auto-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) AUTO.open = false;

@@ -4,6 +4,7 @@
  * is in one buffer here until it is sent, then zeroed. */
 #include "ui/ui_internal.h"
 #include "ui/servers.h"
+#include "ui/views/projpick.h"
 #include "client/res.h"
 #include "proto/link.h"
 #include <stdio.h>
@@ -12,7 +13,7 @@
 #include <yyjson.h>
 
 #define ASKS 16   /* as many as the core lets open (ssh.h YC_SRV_ASKS); one more would push out the oldest */
-#define PICK_ROW 24.0f
+#define PICK_ROW KIT_MENU_ROW
 #define PICK_ROWS 10
 
 static const char *str(yyjson_val *o, const char *k) { const char *s = yyjson_get_str(yyjson_obj_get(o, k)); return s ? s : ""; }
@@ -53,7 +54,6 @@ static bool pick_field(cui_ctx *ui, const char *fid, char *id, size_t cap, const
         }
         if (!nr) kit_menu_item(ui, TRS(srv_no_match, TS("q", PK.query)), .disabled = true);
         else {
-            kit_menu_keep_check_column(ui);
             cui_virtual_list(ui, "pick-list", nr, PICK_ROW, CUI_PX((float)(nr < PICK_ROWS ? nr : PICK_ROWS) * PICK_ROW), &first, &last) {
                 for (int k = first; k < last; k++) {
                     cui_push_id_int(ui, k);
@@ -86,11 +86,11 @@ static void paint_connect(cui_ctx *ui, cui_rect r, void *user) {
     const kit_palette *p = kit_pal();
     kit_row_band(ui, r, c->on, c->on, c->hovered);
     char fit[400];
-    float max = r.w - 36;
+    float max = r.w - 20;
     kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, c->name, max, false, fit, sizeof fit);
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ r.x + 18, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y + 4, 19) }, kit_c(p->text), fit, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ r.x + 10, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y + 4, 19) }, kit_c(p->text), fit, -1);
     kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, c->login, max, false, fit, sizeof fit);
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + 18, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y + 23, 17) }, kit_c(p->text_muted), fit, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + 10, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y + 23, 17) }, kit_c(p->text_muted), fit, -1);
 }
 
 static void connect_server_dialog(cui_ctx *ui) {
@@ -98,10 +98,10 @@ static void connect_server_dialog(cui_ctx *ui) {
     const ui_srv *s;
     int state, n = ui_srv_list(&s, &state), nr = 0, first, last;
     char go[24] = "";
-    kit_dialog(ui, C.files ? TR(srv_files_title) : TR(srv_connect_title), &C.open, .width = 460) {
+    kit_dialog(ui, C.files ? TR(srv_files_title) : TR(srv_connect_title), &C.open, .size = KIT_DIALOG_PICK, .fill = true) {
         int *rows = cui_frame_alloc(ui, sizeof *rows * (size_t)(n + 1));
         for (int i = 0; i < n; i++) if (in(s[i].name, C.query) || in(s[i].login, C.query) || in(s[i].group, C.query)) rows[nr++] = i;
-        cui_column(ui, .width = CUI_FILL, .gap = 8) {
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 10, .pad_x = 14, .pad_top = 14) {
             int ev = kit_search_field(ui, "connect-search", C.query, sizeof C.query, TR(srv_search), C.focus, NULL);
             C.focus = false;
             if (ev & CUI_CHANGED) C.at = 0;
@@ -112,7 +112,7 @@ static void connect_server_dialog(cui_ctx *ui) {
             if ((ev & CUI_SUBMITTED) && nr) yb_snprintf(go, sizeof go, "%s", s[rows[C.at]].id);
             if (state == UI_SRV_READY && !n) kit_text(ui, TR(srv_none), .tone = KIT_TONE_MUTED);
             else if (!nr && state != UI_SRV_LOADING) kit_text(ui, TRS(srv_no_match, TS("q", C.query)), .tone = KIT_TONE_MUTED);
-            else cui_virtual_list(ui, "connect-list", nr, CONNECT_ROW, CUI_PX((float)(nr < 8 ? nr : 8) * CONNECT_ROW), &first, &last) {
+            else cui_virtual_list(ui, "connect-list", nr, CONNECT_ROW, CUI_FILL, &first, &last) {
                 for (int k = first; k < last; k++) {
                     const ui_srv *x = &s[rows[k]];
                     connect_paint c = { .on = k == C.at };
@@ -229,21 +229,20 @@ static void form_dialog(cui_ctx *ui) {
     if (ok && !F.alias[0]) form_read(&a);
     char title[300];
     if (F.is_new) yb_snprintf(title, sizeof title, "%s", TR(srv_add_title)); else TRF(title, sizeof title, srv_edit_title, TS("name", F.name));
-    kit_dialog(ui, title, &F.open, .width = 520) {
+    kit_dialog(ui, title, &F.open, .size = KIT_DIALOG_LONG) {
         int ev = 0;
-        cui_column(ui, .width = CUI_FILL, .gap = 6) {
+        kit_dialog_main(ui) {   /* what is written */
             if (F.alias[0]) { char s[500]; TRF(s, sizeof s, srv_form_address_config, TS("name", F.alias)); hint(ui, s, KIT_TONE_MUTED); }
-            else {
-                label(ui, TR(srv_form_address));
+            else kit_form(ui, TR(srv_form_address), NULL) {
                 ev |= kit_input(ui, "srv-addr", F.addr, sizeof F.addr, .framed = true, .autofocus = F.focus, .placeholder = TR(srv_form_address_hint));
                 char s[600];
-                if (!F.addr[strspn(F.addr, " ")]) hint(ui, TR(srv_form_address_example), KIT_TONE_DIM);
+                if (!F.addr[strspn(F.addr, " ")]) hint(ui, TR(srv_form_address_example), KIT_TONE_MUTED);
                 else if (!ok) hint(ui, TR(srv_form_address_bad), KIT_TONE_WARNING);
                 else {
                     char port[8];
                     yb_snprintf(port, sizeof port, "%d", a.port ? a.port : 22);
                     TRF(s, sizeof s, srv_form_address_read, TS("user", a.user[0] ? a.user : TR(srv_form_address_user)), TS("host", a.host), TS("port", port));
-                    hint(ui, s, KIT_TONE_DIM);
+                    hint(ui, s, KIT_TONE_MUTED);
                 }
                 bool lost = ok && a.jump[0] && !F.jump[0];   /* (its -J is no server here) */
                 if (ok && (a.unknown[0] || lost)) {
@@ -253,33 +252,26 @@ static void form_dialog(cui_ctx *ui) {
                     hint(ui, s, KIT_TONE_WARNING);
                 }
             }
-            cui_gap(ui, 4);
-            label(ui, TR(srv_form_name));
-            ev |= kit_input(ui, "srv-name", F.name, sizeof F.name, .framed = true, .autofocus = F.focus && F.alias[0], .placeholder = ok && !F.alias[0] && a.host[0] ? a.host : TR(srv_form_name_hint));
+            static char host[sizeof a.host];   /* (a placeholder is read when the frame is drawn: not the address read here) */
+            yb_snprintf(host, sizeof host, "%s", ok && !F.alias[0] ? a.host : "");
+            kit_form(ui, TR(srv_form_name), F.alias[0] ? NULL : TR(srv_form_name_hint))
+                ev |= kit_input(ui, "srv-name", F.name, sizeof F.name, .framed = true, .autofocus = F.focus && F.alias[0], .placeholder = host[0] ? host : NULL);
             F.focus = false;
+            kit_form(ui, TR(srv_form_group), NULL) ev |= kit_input(ui, "srv-group", F.group, sizeof F.group, .framed = true, .placeholder = TR(srv_group_none));
+        }
+        kit_dialog_side(ui) {   /* what is chosen */
             if (!F.alias[0]) {
-                cui_gap(ui, 4);
-                label(ui, TR(srv_form_auth));
                 const char *auths[3] = { TR(srv_form_auth_auto), TR(srv_form_auth_password), TR(srv_form_auth_key) };
                 const char *descs[3] = { TR(srv_form_auth_auto_desc), TR(srv_form_auth_password_desc), TR(srv_form_auth_key_desc) };
-                kit_segmented(ui, "srv-auth", auths, 3, &F.auth);
-                hint(ui, descs[F.auth], KIT_TONE_DIM);
-                if (F.auth == YC_SRV_AUTH_KEY) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+                kit_form(ui, TR(srv_form_auth), descs[F.auth]) kit_segmented(ui, "srv-auth", auths, 3, &F.auth);
+                if (F.auth == YC_SRV_AUTH_KEY) kit_form(ui, TR(srv_form_key), NULL) cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
                     cui_box(ui, .width = CUI_FILL) { kit_input(ui, "srv-key", F.key, sizeof F.key, .framed = true, .placeholder = "~/.ssh/id_ed25519"); }
-                    if (!M.env[0] && kit_button(ui, "srv-key-pick", TR(srv_form_key_choose), KIT_BUTTON_NEUTRAL, true)) ui_pick(&(ui_pick_opts){ .kind = UI_PICK_OPEN, .title = TR(srv_form_key), .here = true }, key_picked);
+                    if (!M.env[0] && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(srv_form_key_choose))) ui_pick(&(ui_pick_opts){ .kind = UI_PICK_OPEN, .title = TR(srv_form_key), .here = true }, key_picked);
                 }
-                cui_gap(ui, 4);
-                label(ui, TR(srv_form_jump));
-                ui_server_field(ui, "srv-jump", F.jump, sizeof F.jump, TR(srv_form_jump_none), F.id, true);
+                kit_form(ui, TR(srv_form_jump), NULL) ui_server_field(ui, "srv-jump", F.jump, sizeof F.jump, TR(srv_form_jump_none), F.id, true);
             }
-            cui_gap(ui, 4);
-            label(ui, TR(srv_form_group));
-            ev |= kit_input(ui, "srv-group", F.group, sizeof F.group, .framed = true, .placeholder = TR(srv_group_none));
-            cui_gap(ui, 4);
-            label(ui, TR(srv_form_tag));
             const char *tags[3] = { TR(srv_tag_none), TR(srv_tag_test), TR(srv_tag_production) };
-            kit_segmented(ui, "srv-tag", tags, 3, &F.tag);
-            hint(ui, TR(srv_form_tag_desc), KIT_TONE_DIM);
+            kit_form(ui, TR(srv_form_tag), TR(srv_form_tag_desc)) kit_segmented(ui, "srv-tag", tags, 3, &F.tag);
         }
         bool can = ok && (F.alias[0] || F.auth != YC_SRV_AUTH_KEY || F.key[0]);
         kit_dialog_footer(ui) {
@@ -353,11 +345,11 @@ static void conf_row(cui_ctx *ui, yyjson_val *x, int i, bool look) {
     cui_push_id_int(ui, i);
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(CONF_ROW), .align = CUI_ALIGN_CENTER, .gap = 8, .pad_left = 12, .pad_right = 12) {
         cui_column(ui, .width = CUI_FILL, .gap = 0) {
-            if (have) kit_text(ui, name, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
+            if (have) kit_text(ui, name, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
             else if (kit_checkbox(ui, "on", name, &on)) I.off[i] = !on;
             if (words[0]) cui_row(ui, .width = CUI_FILL, .pad_left = have ? 0 : 20) { kit_text(ui, words, .small = true, .tone = tone, .nowrap = true, .fill = true); }
         }
-        if (have) kit_text(ui, TR(srv_import_have), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+        if (have) kit_text(ui, TR(srv_import_have), .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
     }
     cui_pop_id(ui);
 }
@@ -370,29 +362,23 @@ static void import_dialog(cui_ctx *ui) {
     if (n > CONF_MAX) n = CONF_MAX;
     I.listed = n;
     bool exec = yyjson_get_bool(yyjson_obj_get(c, "match_exec"));
-    char title[700], path[600];
+    char path[600];
     ui_home_short(str(c, "path"), path, sizeof path);
-    TRF(title, sizeof title, srv_import_title, TS("path", path[0] ? path : "~/.ssh/config"));
-    kit_dialog(ui, title, &I.open, .width = 560, .description = TR(srv_import_desc)) {
-        cui_column(ui, .width = CUI_FILL, .gap = 8) {
+    kit_dialog(ui, TR(srv_import_title), &I.open, .size = KIT_DIALOG_PICK, .fill = true, .description = TRS(srv_import_desc, TS("path", path[0] ? path : "~/.ssh/config"))) {
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 6, .pad_x = 8, .pad_y = 8) {
             if (!c) { const ui_res *r = ui_res_use(ui_rkey(RK_SSHCONF, 0), YC_PRIO_VISIBLE); ui_res_wait(ui, r, "conf-loading", 5, CONF_ROW, 12); }
-            else if (!n) kit_text(ui, TRS(srv_import_none, TS("path", path)), .tone = KIT_TONE_MUTED, .fill = true);
+            else if (!n) cui_box(ui, .width = CUI_FILL, .pad = 12) kit_text(ui, TRS(srv_import_none, TS("path", path)), .tone = KIT_TONE_MUTED, .fill = true);
             else {
-                /* its own scroll: as tall as its rows, at most what the window leaves */
-                float most = cui_viewport_size(ui).y - 330, h = (float)n * CONF_ROW;
-                if (most < 3 * CONF_ROW) most = 3 * CONF_ROW;
-                if (most > 420) most = 420;
-                if (h > most) h = most;
                 int first = 0, last = 0;
-                cui_column(ui, .width = CUI_FILL, .bg = kit_c(kit_pal()->group_bg), .radius = KIT_RADIUS_CARD, .clip = true) {
-                    cui_virtual_list(ui, "conf-list", n, CONF_ROW, CUI_PX(h), &first, &last) {
-                        for (int k = first; k < last; k++) conf_row(ui, yyjson_arr_get(names, (size_t)k), k, !exec);
-                    }
+                cui_virtual_list(ui, "conf-list", n, CONF_ROW, CUI_FILL, &first, &last) {
+                    for (int k = first; k < last; k++) conf_row(ui, yyjson_arr_get(names, (size_t)k), k, !exec);
                 }
             }
-            if (exec) hint(ui, TR(srv_import_exec), KIT_TONE_WARNING);   /* (then no address is looked up: `ssh -G` would run them) */
-            if (more) hint(ui, TRS(srv_import_more, TN("n", more)), KIT_TONE_WARNING);
-            if (n) hint(ui, TR(srv_import_off), KIT_TONE_DIM);
+            if (exec || more || n) cui_column(ui, .width = CUI_FILL, .gap = 4, .pad_x = 12, .pad_y = 4) {
+                if (exec) hint(ui, TR(srv_import_exec), KIT_TONE_WARNING);   /* (then no address is looked up: `ssh -G` would run them) */
+                if (more) hint(ui, TRS(srv_import_more, TN("n", more)), KIT_TONE_WARNING);
+                if (n) hint(ui, TR(srv_import_off), KIT_TONE_MUTED);
+            }
         }
         int chosen = import_chosen(names, false);
         kit_dialog_footer(ui) {
@@ -419,7 +405,8 @@ static void about(const char *id) {
     yb_snprintf(D.name, sizeof D.name, "%s", s ? s->name : "");
 }
 void ui_server_delete_open(const char *id) { about(id); D.del = true; }
-void ui_server_projects_open(const char *id) { about(id); D.projects = true; }
+static void may_open(void);
+void ui_server_projects_open(const char *id) { about(id); D.projects = true; may_open(); }
 void ui_server_rules_open(const char *id) { about(id); D.rules = true; }
 void ui_server_note_open(const char *id) {
     about(id);
@@ -431,7 +418,7 @@ static void delete_dialog(cui_ctx *ui) {
     if (!D.del) return;
     char title[320];
     TRF(title, sizeof title, srv_delete_title, TS("name", D.name));
-    kit_dialog(ui, title, &D.del, .width = 420, .description = TR(srv_delete_desc)) {
+    kit_dialog(ui, title, &D.del, .description = TR(srv_delete_desc)) {
         kit_dialog_footer(ui) {
             if (kit_button(ui, "no", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) D.del = false;
             if (kit_button(ui, "yes", TR(srv_delete_yes), KIT_BUTTON_DANGER, true)) {
@@ -445,7 +432,7 @@ static void delete_dialog(cui_ctx *ui) {
 
 static void rules_dialog(cui_ctx *ui) {
     if (!D.rules) return;
-    kit_dialog(ui, TR(srv_rules_title), &D.rules, .width = 420, .description = TRS(srv_rules_desc, TS("name", D.name))) {
+    kit_dialog(ui, TR(srv_rules_title), &D.rules, .description = TRS(srv_rules_desc, TS("name", D.name))) {
         kit_dialog_footer(ui) {
             if (kit_button(ui, "no", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) D.rules = false;
             if (kit_button(ui, "yes", TR(srv_rules_clear), KIT_BUTTON_DANGER, true)) {
@@ -458,16 +445,20 @@ static void rules_dialog(cui_ctx *ui) {
     }
 }
 
-static void projects_send(yyjson_val *had, int64_t flip, bool on) {
+#define SRV_PROJECTS 1024       /* as many as a server may have ticked here; the picker says so past them */
+static int64_t may_ids[SRV_PROJECTS];
+static ui_projpick_state MAY;
+static bool may_read;          /* the server's own have been ticked (its detail may come after the dialog) */
+
+static void may_open(void) { ui_projpick_init(&MAY, may_ids, SRV_PROJECTS); MAY.focus = true; may_read = false; }
+
+static void projects_send(void) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d), *a;
     yyjson_mut_doc_set_root(d, o);
     yyjson_mut_obj_add_str(d, o, "id", D.id);
     a = yyjson_mut_obj_add_arr(d, o, "projects");
-    size_t i, n;
-    yyjson_val *x;
-    yyjson_arr_foreach(had, i, n, x) if (yyjson_get_sint(x) != flip) yyjson_mut_arr_add_sint(d, a, yyjson_get_sint(x));
-    if (on) yyjson_mut_arr_add_sint(d, a, flip);
+    for (int i = 0; i < MAY.n; i++) yyjson_mut_arr_add_sint(d, a, may_ids[i]);
     char *j = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     if (j) ui_srv_send(YC_SRV_SET, j, NULL);
@@ -477,27 +468,23 @@ static void projects_send(yyjson_val *had, int64_t flip, bool on) {
 static void projects_dialog(cui_ctx *ui) {
     if (!D.projects) return;
     bool gone = false;
-    yyjson_val *had = yyjson_obj_get(ui_srv_detail(D.id, &gone), "projects"), *x;
+    yyjson_val *o = ui_srv_detail(D.id, &gone), *x;
     if (gone) { D.projects = false; return; }
+    if (o && !may_read) {
+        size_t i, n;
+        yyjson_arr_foreach(yyjson_obj_get(o, "projects"), i, n, x) if (model_project(yyjson_get_sint(x))) ui_projpick_tick(&MAY, yyjson_get_sint(x), true);
+        may_read = true;
+    }
     char title[320];
     TRF(title, sizeof title, srv_projects_title, TS("name", D.name));
-    kit_dialog(ui, title, &D.projects, .width = 440, .description = TR(srv_projects_desc)) {
-        cui_column(ui, .width = CUI_FILL, .gap = 4) {
-            int shown = 0;
-            for (int i = 0; i < M.nprojects; i++) {   /* (a person's projects: tens) */
-                const ui_project *p = &M.projects[i];
-                if (p->bot) continue;
-                bool on = false;
-                size_t k, n;
-                yyjson_arr_foreach(had, k, n, x) on |= yyjson_get_sint(x) == p->id;
-                cui_push_id_int(ui, (int)p->id);
-                if (kit_checkbox(ui, "on", p->name, &on)) projects_send(had, p->id, on);
-                cui_pop_id(ui);
-                shown++;
-            }
-            if (!shown) kit_text(ui, TR(srv_projects_empty), .tone = KIT_TONE_MUTED);
+    ui_projpick_escape(ui, &MAY);
+    kit_dialog(ui, title, &D.projects, .size = KIT_DIALOG_PICK, .fill = true, .description = TR(srv_projects_desc)) {
+        ui_projpick(ui, "srv-projects", &MAY, .groups = true);
+        kit_dialog_footer(ui) {
+            ui_projpick_count(ui, &MAY);
+            if (kit_button(ui, "no", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) D.projects = false;
+            if (kit_button(ui, "done", TR(projpick_done), KIT_BUTTON_PRIMARY, may_read)) { projects_send(); D.projects = false; }
         }
-        kit_dialog_footer(ui) { if (kit_button(ui, "done", TR(env_done), KIT_BUTTON_PRIMARY, true)) D.projects = false; }
     }
 }
 
@@ -505,10 +492,10 @@ static void note_dialog(cui_ctx *ui) {
     if (!D.note) return;
     char title[320];
     TRF(title, sizeof title, srv_note_title, TS("name", D.name));
-    kit_dialog(ui, title, &D.note, .width = 480) {
+    kit_dialog(ui, title, &D.note, .size = KIT_DIALOG_FORM) {
         kit_textarea(ui, "srv-note", D.text, sizeof D.text, .framed = true, .autofocus = D.focus, .height = 132, .placeholder = TR(srv_note_none));
         D.focus = false;
-        hint(ui, TR(srv_note_desc), strlen(D.text) > 2000 ? KIT_TONE_WARNING : KIT_TONE_DIM);
+        hint(ui, TR(srv_note_desc), strlen(D.text) > 2000 ? KIT_TONE_WARNING : KIT_TONE_MUTED);
         kit_dialog_footer(ui) {
             if (kit_button(ui, "no", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) D.note = false;
             if (kit_button(ui, "yes", TR(srv_form_save), KIT_BUTTON_PRIMARY, strlen(D.text) <= 2000)) { ui_srv_set_str(D.id, "note", D.text); D.note = false; }
@@ -564,7 +551,7 @@ static void quoted(cui_ctx *ui, const char *text) {   /* the server's or an agen
     cui_scroll_info si = cui_scroll_get(ui, "ask-quote");
     float h = si.content_h > 0 ? si.content_h : 40;
     if (h > 120) h = 120;
-    cui_box(ui, .width = CUI_FILL, .height = CUI_PX(h), .bg = kit_c(kit_pal()->group_bg), .radius = KIT_RADIUS_ROW) {
+    cui_box(ui, .width = CUI_FILL, .height = CUI_PX(h), .bg = kit_c(kit_pal()->inset), .radius = KIT_RADIUS_FIELD, .border = 1, .border_color = kit_c(kit_pal()->popup_rule), .clip = true) {
         cui_scroll(ui, .id = "ask-quote", .width = CUI_FILL, .height = CUI_FILL) { cui_box(ui, .width = CUI_FILL, .pad = 10) kit_text(ui, text, .small = true, .mono = true, .fill = true, .anywhere = true); }
     }
 }
@@ -585,14 +572,14 @@ static void ask_dialog(cui_ctx *ui) {
     if (password && str(o, "user")[0]) yb_snprintf(who, sizeof who, "%s@%s", str(o, "user"), str(o, "host"));   /* (whose it is: a jump server's too) */
     else yb_snprintf(who, sizeof who, "%s", hostkey && str(o, "host")[0] ? str(o, "host") : str(o, "login"));
     bool open = true, yes = false, no = false;
-    kit_dialog(ui, title, &open, .width = 480) {
+    kit_dialog(ui, title, &open) {
         cui_column(ui, .width = CUI_FILL, .gap = 10) {
             if (conv[0] && cmd[0]) { kit_text(ui, sudo ? TRS(srv_ask_sudo_agent, TS("title", conv)) : TRS(srv_ask_for_agent, TS("title", conv)), .small = true, .tone = KIT_TONE_MUTED, .fill = true); quoted(ui, cmd); }
             if (hostkey) {
                 kit_text(ui, TR(srv_ask_hostkey_desc), .tone = KIT_TONE_MUTED, .fill = true);
                 char box[700];
                 yb_snprintf(box, sizeof box, "%s\n%s\n%s", who, str(o, "type"), str(o, "print")[0] ? str(o, "print") : a->text);
-                cui_box(ui, .width = CUI_FILL, .pad = 12, .bg = kit_c(kit_pal()->group_bg), .radius = KIT_RADIUS_ROW) {
+                kit_well(ui) {
                     cui_selectable(ui, "print") { kit_text(ui, box, .mono = true, .small = true, .fill = true, .anywhere = true); }
                 }
             } else {
@@ -604,7 +591,7 @@ static void ask_dialog(cui_ctx *ui) {
                 if (kit_input(ui, "srv-answer", A.answer, sizeof A.answer, .framed = true, .autofocus = true, .password = true) & CUI_SUBMITTED) yes = true;
                 cui_pop_id(ui);
                 if (password || phrase || sudo) kit_checkbox(ui, "keep", sudo ? TR(srv_ask_sudo_keep) : TR(srv_ask_keep), &A.keep);
-                if (sudo) kit_text(ui, TR(srv_ask_sudo_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+                if (sudo) kit_text(ui, TR(srv_ask_sudo_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
             }
         }
         kit_dialog_footer(ui) {

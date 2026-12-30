@@ -69,15 +69,15 @@ void ui_storage_page(cui_ctx *ui) {
     char where[1200], line[1600];
     const char *wt_root = yyjson_get_str(yyjson_obj_get(root, "root"));
     ui_home_short(wt_root ? wt_root : "", where, sizeof where);
-    if (wt_root && *wt_root) kit_text(ui, TRS(storage_root, TS("path", where)), .small = true, .tone = KIT_TONE_DIM, .fill = true);
-    else kit_text(ui, TR(storage_root_projects), .small = true, .tone = KIT_TONE_DIM, .fill = true);   /* (the default) */
+    if (wt_root && *wt_root) kit_text(ui, TRS(storage_root, TS("path", where)), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+    else kit_text(ui, TR(storage_root_projects), .small = true, .tone = KIT_TONE_MUTED, .fill = true);   /* (the default) */
     cui_gap(ui, 8);
     const char *section = NULL;
     bool open = false;
     size_t i, n;
     yyjson_val *w;
     int shown = 0, total = (int)yyjson_arr_size(wts);
-    if (!total) kit_text(ui, TR(storage_none), .tone = KIT_TONE_DIM, .fill = true);
+    if (!total) kit_text(ui, TR(storage_none), .tone = KIT_TONE_MUTED, .fill = true);
     yyjson_arr_foreach(wts, i, n, w) {
         if (shown == STORAGE_ROWS) break;
         const char *proj = yyjson_get_str(yyjson_obj_get(w, "project"));
@@ -113,13 +113,13 @@ void ui_storage_page(cui_ctx *ui) {
         const char *dot = " \xc2\xb7 ", *not_ours = managed ? "" : TR(tree_not_ours);
         yb_snprintf(line, sizeof line, "%s%s%s%s%s%s%s%s%s%s%s", where, dot, st, dot, when, size[0] ? dot : "", size, whose[0] ? dot : "", whose, *not_ours ? dot : "", not_ours);
         kit_setting_begin_ex(ui, "wt", branch && *branch ? branch : TR(storage_no_branch), &(kit_setting_opts){ .description = line });
-        cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
+        cui_row(ui, .gap = 4, .align = CUI_ALIGN_CENTER) {
             if (!deleted) {
                 bool k = keep;
                 if (managed && kit_checkbox(ui, "keep", TR(storage_keep), &k)) storage_cmd(YC_STORE_KEEP, id, NULL, k);
-                if (!M.core.remote && path && kit_link(ui, "show", TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, path, NULL, 0, 0);
-                if (managed && state == YC_WT_READY && kit_link(ui, "delete", TR(storage_delete))) storage_cmd(YC_STORE_DELETE, id, NULL, 0);
-            } else if (kit_link(ui, "restore", TR(storage_restore))) storage_cmd(YC_STORE_RESTORE, id, NULL, 0);
+                if (!M.core.remote && path && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, path, NULL, 0, 0);
+                if (managed && state == YC_WT_READY && kit_icon_button(ui, CUI_ICON_TRASH_2, TR(storage_delete))) storage_cmd(YC_STORE_DELETE, id, NULL, 0);
+            } else if (kit_icon_button(ui, CUI_ICON_ROTATE_CCW, TR(storage_restore))) storage_cmd(YC_STORE_RESTORE, id, NULL, 0);
         }
         kit_setting_end(ui);
         cui_pop_id(ui);
@@ -127,7 +127,7 @@ void ui_storage_page(cui_ctx *ui) {
         built_rows++;
     }
     if (open) kit_section_end(ui);
-    if (total > STORAGE_ROWS) kit_text(ui, TRS(storage_more, TN("n", total - STORAGE_ROWS)), .small = true, .tone = KIT_TONE_DIM);
+    if (total > STORAGE_ROWS) kit_text(ui, TRS(storage_more, TN("n", total - STORAGE_ROWS)), .small = true, .tone = KIT_TONE_MUTED);
     if (yyjson_arr_size(loose)) {
         cui_gap(ui, 16);
         kit_section_begin(ui, TR(storage_loose));
@@ -139,9 +139,9 @@ void ui_storage_page(cui_ctx *ui) {
             size_text(path, size, sizeof size);
             ui_home_short(path, where, sizeof where);
             kit_setting_begin_ex(ui, "loose", where, &(kit_setting_opts){ .description = size });
-            cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
-                if (!M.core.remote && kit_link(ui, "show", TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, path, NULL, 0, 0);
-                if (kit_link(ui, "trash", TR(storage_trash))) storage_cmd(YC_STORE_TRASH, 0, path, 0);
+            cui_row(ui, .gap = 4, .align = CUI_ALIGN_CENTER) {
+                if (!M.core.remote && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, path, NULL, 0, 0);
+                if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(storage_trash))) storage_cmd(YC_STORE_TRASH, 0, path, 0);
             }
             kit_setting_end(ui);
             cui_pop_id(ui);

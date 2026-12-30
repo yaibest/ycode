@@ -148,7 +148,7 @@ static struct { int64_t bot; int shown; } W;
 #define ACTED_SECONDS 2.0   /* one answered: its buttons wait for the core's word */
 
 /* a thing that waits, in a box of its own (as its card in the conversation) */
-#define CARD(ui) cui_column((ui), .width = CUI_FILL, .pad = 12, .gap = 8, .bg = kit_c(kit_pal()->group_bg), .border = 1, .border_color = kit_over(kit_pal()->group_bg, kit_pal()->popup_border), .radius = 8)
+#define CARD(ui) kit_card_box(ui)
 
 static void request_card(cui_ctx *ui, const ui_bot *b, ui_thread *t) {   /* a thread stopped on a request */
     ui_ask_option one;

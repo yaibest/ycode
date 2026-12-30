@@ -1,5 +1,6 @@
 /* The conversation: the header, the items of the selected thread (built only
  * near the view, so long threads stay fast), the composer, and the terminal. */
+#include "ui/views/projpick.h"
 #include "ui/term/term.h"
 #include "client/res.h"
 #include "client/owntool.h"
@@ -681,9 +682,8 @@ double ui_chat_first_shown(int64_t key, double now) {
 
 #define first_shown ui_chat_first_shown
 
-/* a floating card (popup_bg, popup_border, the shadow, radius 8) while it waits; a row once answered */
+/* a floating card while it waits; a row once answered */
 static void permission_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
-    const kit_palette *p = kit_pal();
     if (it->resolved) {
         kit_tool_row rp;
         memset(&rp, 0, sizeof rp);
@@ -715,8 +715,7 @@ static void permission_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
     double now = cui_time(ui), since = now - first_shown(item_key(t, it), now);
     float in = since >= 0.22 ? 1 : (float)(since / 0.22);
     if (in < 1) cui_request_wakeup(ui, 1.0f / 60);
-    cui_column(ui, .width = CUI_FILL, .pad = 14, .gap = 10, .bg = kit_c(p->popup_bg), .border = 1, .border_color = kit_over(p->popup_bg, p->popup_border),
-               .radius = KIT_RADIUS_POPUP, .elevation = CUI_ELEVATION_FLOATING, .opacity = in < 0.02f ? 0.02f : in) {
+    kit_card_box(ui, .floating = true, .gap = 10, .opacity = in < 0.02f ? 0.02f : in) {
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
             kit_text(ui, TR(chat_allow_to), .nowrap = true);
             kit_text(ui, it->title ? yc_tr_core_rot(it->title) : "", .small = true, .tone = KIT_TONE_MUTED, .mono = true, .fill = true, .nowrap = true);
@@ -1181,7 +1180,6 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
 }
 
 static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
-    const kit_palette *p = kit_pal();
     card_frames++;
     ui_ask_option o[UI_ASK_OPTIONS];
     int n = ui_ask_options(t, o, UI_ASK_OPTIONS);
@@ -1221,7 +1219,7 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
             if (srv || own) {}
             else if (summed && ui_tool_ask_body(ui, t, v.tool)) {}   /* the command whole, or the diffs to allow */
             else if (v.object[0])
-                cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .radius = 6, .bg = kit_over(p->popup_bg, p->hover)) {
+                kit_well(ui) {
                     kit_text(ui, v.object, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
                     if (v.args) kit_text(ui, v.args, .small = true, .mono = true, .fill = true, .anywhere = true);
                 }
@@ -2208,11 +2206,16 @@ static void empty_state(cui_ctx *ui) {
             continue;
         }
         kit_empty(ui, TR(chat_start), CUI_ICON_MESSAGE_SQUARE, TR(chat_start_desc), NULL);
-        cui_row(ui, .gap = 8, .wrap = true, .justify = CUI_JUSTIFY_CENTER) {
-            for (int i = 0; i < M.nprojects; i++) {
-                cui_push_id_int(ui, (int)M.projects[i].id);
-                if (kit_button(ui, M.projects[i].name, M.projects[i].name, KIT_BUTTON_NEUTRAL, true)) ui_new_thread(M.projects[i].id, false);
-                cui_pop_id(ui);
+        cui_box(ui, .width = CUI_PX(320)) {
+            static ui_projpick_state pick = { .section = UI_PROJPICK_ALL, .at = -1 };
+            static bool was;
+            bool open = cui_popover_is_open(ui, "start-in-menu");
+            if (open && !was) { ui_projpick_init(&pick, NULL, 0); pick.focus = true; }
+            was = open;
+            if (open) ui_projpick_escape(ui, &pick);
+            kit_select_field(ui, "start-in", TR(projpick_one)) {
+                int64_t in = ui_projpick_one(ui, "start-projects", &pick, .bots = ui_bots_on(), .groups = true);
+                if (in) { cui_popover_close(ui, "start-in-menu"); ui_new_thread(in, false); }
             }
         }
     }
@@ -2894,6 +2897,9 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
         float area_w = area.w > 0 ? area.w : ui_main_width(ui);
         if (focused) card_area = area;   /* (self test) */
         self->pane_h = area.h;   /* the composer's and the tray's room are parts of it, not of the conversation they squeeze */
+        static cui_vec2 seen;   /* the window has another size: what is measured by the pane (the request card's most) is the last frame's yet, so one more */
+        const cui_vec2 vp = cui_viewport_size(ui);
+        if (vp.x != seen.x || vp.y != seen.y) { seen = vp; cui_request_redraw(ui); }
         /* its sub-agent's conversation (or a thread it drives) beside it, over it when narrow (ui/layout/split.c): opens and
          * closes in 160 ms, laid out at its full width and revealed as it grows; closing, the one it showed stays drawn
          * (sub_was). Per thread: coming to a thread whose panel is open shows it at once (a spring starts where it is asked). */

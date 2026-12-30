@@ -118,11 +118,11 @@ static bool remove_asked(cui_ctx *ui, const char *id, const struct ui_env *e) {
 }
 
 static void list_dialog(cui_ctx *ui) {
-    kit_dialog(ui, TR(env_list_title), &V.list, .width = 460, .description = TR(env_list_desc)) {
+    kit_dialog(ui, TR(env_list_title), &V.list, .size = KIT_DIALOG_PICK, .description = TR(env_list_desc)) {
         cui_column(ui, .width = CUI_FILL, .gap = 4) {
             cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
                 kit_text(ui, TR(env_this_computer), .fill = true, .nowrap = true);
-                if (!M.env[0]) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_DIM);
+                if (!M.env[0]) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_MUTED);
                 else if (kit_link(ui, "go-home", TR(env_switch))) { ui_env_switch_soon(NULL); V.list = false; }
             }
             for (int i = 0; i < M.nenvs; i++) {
@@ -137,11 +137,11 @@ static void list_dialog(cui_ctx *ui) {
                 cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .pad_y = 2) {
                     cui_column(ui, .width = CUI_FILL, .gap = 1) {
                         kit_text(ui, e->name, .nowrap = true, .fill = true);
-                        kit_text(ui, meta, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
+                        kit_text(ui, meta, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
                     }
-                    if (!strcmp(M.env, e->id)) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_DIM);
+                    if (!strcmp(M.env, e->id)) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_MUTED);
                     else if (kit_link(ui, "go", TR(env_switch))) { ui_env_switch_soon(e->id); V.list = false; }
-                    if (kit_link(ui, "remove", TR(env_remove))) cui_popover_open(ui, "remove-ask");
+                    if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(env_remove))) cui_popover_open(ui, "remove-ask");
                     if (remove_asked(ui, "remove-ask", e)) ui_env_remove(e->id);
                 }
                 cui_pop_id(ui);
@@ -190,7 +190,7 @@ static void repick_dialog(cui_ctx *ui) {   /* an environment whose server was de
     char title[256];
     if (!e) { V.repick[0] = 0; return; }
     TRF(title, sizeof title, env_repick_title, TS("name", e->name));
-    kit_dialog(ui, title, &open, .width = 420, .description = TR(env_repick_desc)) {
+    kit_dialog(ui, title, &open, .description = TR(env_repick_desc)) {
         ui_server_field_home(ui, "env-repick", V.server, sizeof V.server, NULL);
         kit_dialog_footer(ui) {
             if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) open = false;
@@ -201,7 +201,7 @@ static void repick_dialog(cui_ctx *ui) {   /* an environment whose server was de
 }
 
 static void connect_dialog(cui_ctx *ui) {
-    kit_dialog(ui, TR(env_connect_title), &V.connect, .width = 460, .description = V.how ? TR(env_direct_desc) : TR(env_connect_desc)) {
+    kit_dialog(ui, TR(env_connect_title), &V.connect, .size = KIT_DIALOG_FORM, .description = V.how ? TR(env_direct_desc) : TR(env_connect_desc)) {
 #ifdef YCODE_NPF
         const char *hows[3] = { TR(env_how_ssh), TR(env_how_direct), TR(env_how_platform) };
         kit_segmented(ui, "env-how", hows, 3, &V.how);
@@ -213,22 +213,14 @@ static void connect_dialog(cui_ctx *ui) {
             if (!link) number = strtoull(V.pair, NULL, 10);
             bool known = false;
             for (int i = 0; i < M.nplatforms; i++) if (link ? !strcmp(M.platforms[i].id, pid) : true) known = true;
-            cui_column(ui, .width = CUI_FILL, .gap = 8) {
-                kit_text(ui, TR(env_platform_pair), .small = true, .tone = KIT_TONE_DIM);
-                kit_input(ui, "env-pair", V.pair, sizeof V.pair, .framed = true, .autofocus = V.focus, .placeholder = "ycode://pair/\xe2\x80\xa6");
-                if (!link) {
-                    kit_text(ui, TR(env_platform_password), .small = true, .tone = KIT_TONE_DIM);
-                    kit_input(ui, "env-ppass", V.ppass, sizeof V.ppass, .framed = true, .password = true);
-                }
-                if (!known || !M.nplatforms) {
-                    kit_text(ui, TR(env_platform_link), .small = true, .tone = KIT_TONE_DIM);
-                    const char *use = ui_platform_field(ui, "env-plat", V.plat, sizeof V.plat, true);   /* (views/platfield.c) */
-                    if (use) { ui_env_add_platform(use); V.plat[0] = 0; }   /* kept now: EV_ENVS brings it back, "known" then */
-                }
-                kit_text(ui, TR(env_connect_name), .small = true, .tone = KIT_TONE_DIM);
-                kit_input(ui, "env-pname", V.name, sizeof V.name, .framed = true, .placeholder = TR(env_connect_name_hint));
-                V.focus = false;
+            kit_form(ui, TR(env_platform_pair), NULL) kit_input(ui, "env-pair", V.pair, sizeof V.pair, .framed = true, .autofocus = V.focus, .placeholder = "ycode://pair/\xe2\x80\xa6");
+            if (!link) kit_form(ui, TR(env_platform_password), NULL) kit_input(ui, "env-ppass", V.ppass, sizeof V.ppass, .framed = true, .password = true);
+            if (!known || !M.nplatforms) kit_form(ui, TR(env_platform_link), NULL) {
+                const char *use = ui_platform_field(ui, "env-plat", V.plat, sizeof V.plat, true);   /* (views/platfield.c) */
+                if (use) { ui_env_add_platform(use); V.plat[0] = 0; }   /* kept now: EV_ENVS brings it back, "known" then */
             }
+            kit_form(ui, TR(env_connect_name), NULL) kit_input(ui, "env-pname", V.name, sizeof V.name, .framed = true, .placeholder = TR(env_connect_name_hint));
+            V.focus = false;
             bool platok = !strncmp(V.plat, "ycode://platform/", 17) || V.plat[0] == '{';   /* (an address: looked up first, by the field) */
             bool can = number && (known || platok) && (link || V.ppass[0]);
             kit_dialog_footer(ui) {
@@ -246,17 +238,11 @@ static void connect_dialog(cui_ctx *ui) {
         if (V.how == 1) {   /* direct (libnpf, no platform): the host's address, its port and key (`ycode remote key` there) */
             char route[512] = "";
             bool ok = direct_route(route, sizeof route);
-            cui_column(ui, .width = CUI_FILL, .gap = 8) {
-                kit_text(ui, TR(env_direct_host), .small = true, .tone = KIT_TONE_DIM);
-                kit_input(ui, "env-dhost", V.dhost, sizeof V.dhost, .framed = true, .autofocus = V.focus, .placeholder = "192.168.1.20");
-                kit_text(ui, TR(env_direct_port), .small = true, .tone = KIT_TONE_DIM);
-                kit_input(ui, "env-dport", V.dport, sizeof V.dport, .framed = true, .placeholder = "47391");
-                kit_text(ui, TR(env_direct_key), .small = true, .tone = KIT_TONE_DIM);
-                kit_input(ui, "env-dkey", V.dkey, sizeof V.dkey, .framed = true, .password = true);
-                kit_text(ui, TR(env_connect_name), .small = true, .tone = KIT_TONE_DIM);
-                kit_input(ui, "env-dname", V.name, sizeof V.name, .framed = true, .placeholder = V.dhost[0] ? V.dhost : TR(env_connect_name_hint));
-                V.focus = false;
-            }
+            kit_form(ui, TR(env_direct_host), NULL) kit_input(ui, "env-dhost", V.dhost, sizeof V.dhost, .framed = true, .autofocus = V.focus, .placeholder = "192.168.1.20");
+            kit_form(ui, TR(env_direct_port), NULL) kit_input(ui, "env-dport", V.dport, sizeof V.dport, .framed = true, .placeholder = "47391");
+            kit_form(ui, TR(env_direct_key), NULL) kit_input(ui, "env-dkey", V.dkey, sizeof V.dkey, .framed = true, .password = true);
+            kit_form(ui, TR(env_connect_name), NULL) kit_input(ui, "env-dname", V.name, sizeof V.name, .framed = true, .placeholder = V.dhost[0] ? V.dhost : TR(env_connect_name_hint));
+            V.focus = false;
             kit_dialog_footer(ui) {
                 if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) V.connect = false;
                 if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, ok)) {
@@ -271,27 +257,24 @@ static void connect_dialog(cui_ctx *ui) {
         const ui_srv *srvs, *srv = NULL;
         int nsrvs = ui_srv_home_list(&srvs), ev = 0;
         for (int i = 0; i < nsrvs && !srv; i++) if (!strcmp(srvs[i].id, V.server)) srv = &srvs[i];
-        cui_column(ui, .width = CUI_FILL, .gap = 8) {
-            if (nsrvs) {   /* one of the servers this computer knows (its settings' page): its address, key and password are the list's */
-                kit_text(ui, TR(env_connect_server), .small = true, .tone = KIT_TONE_DIM);
-                if (ui_server_field_home(ui, "env-server", V.server, sizeof V.server, TR(env_connect_by_hand))) {
-                    srv = NULL;
-                    for (int i = 0; i < nsrvs && !srv; i++) if (!strcmp(srvs[i].id, V.server)) srv = &srvs[i];
-                    if (!V.name[0] || !strcmp(V.name, V.auto_name)) yb_snprintf(V.name, sizeof V.name, "%s", srv ? srv->name : "");   /* (one typed stays) */
-                    yb_snprintf(V.auto_name, sizeof V.auto_name, "%s", srv ? srv->name : "");
-                }
+        if (nsrvs) kit_form(ui, TR(env_connect_server), NULL) {   /* one of the servers this computer knows (its settings' page): its address, key and password are the list's */
+            if (ui_server_field_home(ui, "env-server", V.server, sizeof V.server, TR(env_connect_by_hand))) {
+                srv = NULL;
+                for (int i = 0; i < nsrvs && !srv; i++) if (!strcmp(srvs[i].id, V.server)) srv = &srvs[i];
+                if (!V.name[0] || !strcmp(V.name, V.auto_name)) yb_snprintf(V.name, sizeof V.name, "%s", srv ? srv->name : "");   /* (one typed stays) */
+                yb_snprintf(V.auto_name, sizeof V.auto_name, "%s", srv ? srv->name : "");
             }
-            kit_text(ui, TR(env_connect_target), .small = true, .tone = KIT_TONE_DIM);
+        }
+        kit_form(ui, TR(env_connect_target), NULL) {
             if (srv) {
-                char login[400];
+                static char login[400];   /* (read when the frame is drawn) */
                 yb_snprintf(login, sizeof login, "%s", srv->login);
                 kit_input(ui, "env-target-of", login, sizeof login, .framed = true, .disabled = true);
             } else ev = kit_input(ui, "env-target", V.target, sizeof V.target, .framed = true, .autofocus = V.focus, .placeholder = "user@host");
-            kit_text(ui, TR(env_connect_name), .small = true, .tone = KIT_TONE_DIM);
-            kit_input(ui, "env-name", V.name, sizeof V.name, .framed = true, .placeholder = V.target[0] ? V.target : TR(env_connect_name_hint));
-            V.focus = false;
-            if ((ev & CUI_SUBMITTED) && V.target[0]) connect_ssh(NULL);
         }
+        kit_form(ui, TR(env_connect_name), NULL) kit_input(ui, "env-name", V.name, sizeof V.name, .framed = true, .placeholder = V.target[0] ? V.target : TR(env_connect_name_hint));
+        V.focus = false;
+        if ((ev & CUI_SUBMITTED) && V.target[0]) connect_ssh(NULL);
         kit_dialog_footer(ui) {
             if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) V.connect = false;
             if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, srv || (!V.server[0] && V.target[0]))) connect_ssh(srv ? srv->id : NULL);
@@ -310,7 +293,7 @@ static void failed_dialog(cui_ctx *ui) {
     char title[256];
     TRF(title, sizeof title, env_failed_title, TS("name", e->name));
     bool open = true;
-    kit_dialog(ui, title, &open, .width = 480) {
+    kit_dialog(ui, title, &open) {
         kit_text(ui, step_text(st), .fill = true);
         kit_dialog_footer(ui) {
             if (kit_button(ui, "stay", TR(env_failed_stay), KIT_BUTTON_NEUTRAL, true)) { V.failed_dismissed = true; V.dismissed_switch = ui_env_switches(); }
@@ -332,7 +315,7 @@ static void askpass_dialog(cui_ctx *ui) {
     const struct ui_env *e = ui_env_now();
     char title[256];
     TRF(title, sizeof title, env_ask_title, TS("name", e ? e->name : "ssh"));
-    kit_dialog(ui, title, &open, .width = 480) {
+    kit_dialog(ui, title, &open) {
         kit_text(ui, q, .fill = true);
         int ev = kit_input(ui, "ask", answer, sizeof answer, .framed = true, .autofocus = true, .password = secret);
         if (ev & CUI_SUBMITTED) done = true;
@@ -442,15 +425,15 @@ static void env_row(cui_ctx *ui, const struct ui_env *e) {
         return;
     }
     kit_setting_begin_ex(ui, "env", e->name, &(kit_setting_opts){ .description = desc });
-    if (current) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_DIM);
+    if (current) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_MUTED);
     else if (kit_link(ui, "env-go", TR(env_switch))) ui_env_switch_soon(e->id);
     if (!strncmp(e->route, "srv:", 4) && !e->server[0] && kit_link(ui, "env-repick", TR(env_repick))) { V.server[0] = 0; yb_snprintf(V.repick, sizeof V.repick, "%s", e->id); }
-    if (kit_link(ui, "env-rename", TR(env_manage_rename))) {
+    if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(env_manage_rename))) {
         yb_snprintf(MG.editing, sizeof MG.editing, "%s", e->id);
         yb_snprintf(MG.name, sizeof MG.name, "%s", e->name);
         MG.focus = true;
     }
-    if (kit_link(ui, "env-remove", TR(env_remove)) || !strcmp(MG.removing, e->id)) { cui_popover_open(ui, "env-remove-ask"); MG.removing[0] = 0; }
+    if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(env_remove)) || !strcmp(MG.removing, e->id)) { cui_popover_open(ui, "env-remove-ask"); MG.removing[0] = 0; }
     if (remove_asked(ui, "env-remove-ask", e)) ui_env_remove(e->id);
     kit_setting_end(ui);
 }
@@ -459,7 +442,7 @@ void ui_envs_page(cui_ctx *ui) {
     kit_section(ui, TR(env_manage_title)) {
         kit_section_note(ui, TR(env_manage_note));
         kit_setting_begin_ex(ui, "env-here", TR(env_this_computer), &(kit_setting_opts){ .description = TR(env_manage_here_desc) });
-        if (!M.env[0]) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_DIM);
+        if (!M.env[0]) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_MUTED);
         else if (kit_link(ui, "env-here-go", TR(env_switch))) ui_env_switch_soon(NULL);
         kit_setting_end(ui);
         if (!M.nenvs) kit_setting_empty(ui, TR(env_manage_none));
@@ -484,7 +467,7 @@ void ui_envs_page(cui_ctx *ui) {
             TRF(desc, sizeof desc, env_platform_desc, TS("fp", fp), TN("n", users));
             cui_push_id_int(ui, i);
             kit_setting_begin_ex(ui, "plat", p->name[0] ? p->name : fp, &(kit_setting_opts){ .description = desc });
-            if (users) kit_text(ui, TR(env_platform_in_use), .small = true, .tone = KIT_TONE_DIM);
+            if (users) kit_text(ui, TR(env_platform_in_use), .small = true, .tone = KIT_TONE_MUTED);
             else if (kit_link(ui, "plat-forget", TR(env_platform_forget))) ui_env_platform_forget(p->id);
             kit_setting_end(ui);
             cui_pop_id(ui);

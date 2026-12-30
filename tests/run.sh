@@ -204,12 +204,14 @@ spaces PROJJUMP 1100x600 "selftest: projjump found=1 went=1 back=1 again=1 after
 # DOCKLIVE (SP9): what goes on, said by the handle and the live row: a project group's threads counted, a done one's ring
 # SPACELIST (SP7): the thread list with spaces and the activity at its foot
 # SPACEMENU (SP7): the IDE's project button: by space, a search
+# PICKPROJ: the one part projects are chosen with (projpick.h), several for a group and one to go to
 # SPACEDRAG (SP5): each row of the table by the pointer; SPACETIDY (SP6): the hint, by folder, a new one's space
 for size in 1100x600 900x700; do
     spaces SPACEDOCK $size "selftest: spacedock bottom=1 more=1 fold=1 cell=1 key=1 found=1 esc=1 off=1 rail=1 wide=1 narrow=1 dialogs=1 undone=1"
     spaces DOCKLIVE $size "selftest: docklive quiet=1 counted=1 green=1 asked=1 order=1 still=1 wrapped=1 many=1 list=1 went=1 gone=1 dot=1 over=1 strip=1"
     spaces SPACELIST $size "selftest: spacelist acts=1 once=1 see=1 least=1 in=1 lower=1 stays=1 named=1 held=1 still=1 fold=1 alone=1 more=1 found=1 chosen=1 answered=1"
     spaces SPACEMENU $size "selftest: spacemenu listed=1 some=1 found=1 went=1"
+    spaces PICKPROJ $size "selftest: pickproj few=1 found=1 group=1 some=1 esc=1 side=1 full=1 once=1 went=1"
     spaces SPACEDRAG $size "selftest: spacedrag into=1 placed=1 out=1 made=1 named=1 unmade=1 spaces=1 esc=1 box=1 rail=1 strip=1"
 done
 spaces SPACETIDY 1100x600 "selftest: spacetidy hint=1 groups=1 made=1 gone=1 beside=1 in=1"

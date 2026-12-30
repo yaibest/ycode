@@ -184,11 +184,10 @@ const char *ui_own_ask_kind(const ui_thread *t, int *icon) {   /* NULL: not one 
 }
 
 void ui_own_ask_body(cui_ctx *ui, ui_thread *t) {
-    const kit_palette *p = kit_pal();
     asked a = asked_of(t);
     if (a.cut) {   /* longer than what is here: its start, and that it is only that */
         kit_text(ui, TR(chat_own_ask_cut), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
-        cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .radius = 6, .bg = kit_over(p->popup_bg, p->hover)) {
+        kit_well(ui) {
             kit_text(ui, t->ask_detail, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
         }
         return;
@@ -221,7 +220,7 @@ void ui_own_ask_body(cui_ctx *ui, ui_thread *t) {
         cui_push_id_int(ui, i);
         cui_column(ui, .width = CUI_FILL, .gap = 4) {
             kit_text(ui, r->label, .small = true, .tone = KIT_TONE_MUTED, .mono = r->named, .nowrap = true);
-            cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .radius = 6, .bg = kit_over(p->popup_bg, p->hover)) {
+            kit_well(ui) {
                 if (r->named || r->code) { cui_selectable(ui, "value") { kit_text(ui, value, .small = true, .mono = true, .fill = true, .anywhere = true); } }
                 else ui_markdown_text(ui, "text", value, t->root, false);
             }

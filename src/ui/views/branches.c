@@ -101,19 +101,19 @@ static bool action(cui_ctx *ui, const char *id, int act, const char *label) {
     return kit_painted(ui, id, CUI_FILL, CUI_PX(ROW), paint_action, &a, sizeof a).clicked;
 }
 
-/* a branch: a tick on the one checked out, its name */
+/* a branch: its name; the one checked out has the tick at the row's end */
 typedef struct { char name[200]; bool current, hovered; } branch_paint;
 
 static void paint_branch(cui_ctx *ui, cui_rect r, void *user) {
     const branch_paint *b = user;
     const kit_palette *p = kit_pal();
-    /* a row of its group: its band where the group header's is, its tick and name a level in */
+    /* a row of its group: its band where the group header's is, its name a level in */
     kit_row_band(ui, r, b->current, false, b->hovered);
-    float cy = r.y + r.h / 2, in = kit_level_x(kit_band_of(r), 1);
-    if (b->current) kit_icon_check(ui, in + 5, cy, 10, kit_c(p->text));
+    float cy = r.y + r.h / 2;
     char shown[200];
-    float nx = in + KIT_LEVEL_ICON;
-    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, b->name, r.x + r.w - 16 - nx, true, shown, sizeof shown);
+    float nx = kit_level_x(kit_band_of(r), 1), end = r.x + r.w - 16;
+    if (b->current) { cui_draw_icon(ui, CUI_ICON_CHECK, (cui_rect){ end - 14, cy - 7, 14, 14 }, 14, kit_c(p->accent)); end -= 22; }
+    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, b->name, end - nx, true, shown, sizeof shown);
     cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ nx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, kit_c(p->text), shown, -1);
 }
 

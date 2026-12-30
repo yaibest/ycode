@@ -175,7 +175,7 @@ static void ask_dialog(cui_ctx *ui) {
     char title[256];
     TRF(title, sizeof title, bot_move_title, TS("name", MV.name));
     bool none = !MV.from[0] && !M.nenvs, busy = MV.step == MV_PACK, can = !none && !busy && (MV.from[0] || ui_env_find(MV.to));
-    kit_dialog(ui, title, &MV.open, .width = 480, .description = none ? TR(bot_move_nowhere) : NULL) {
+    kit_dialog(ui, title, &MV.open, .description = none ? TR(bot_move_nowhere) : NULL) {
         if (!none) {
             cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
                 kit_text(ui, TR(bot_move_to), .nowrap = true);
@@ -198,7 +198,7 @@ static void ask_dialog(cui_ctx *ui) {
 static void done_dialog(cui_ctx *ui) {
     char s[400];
     TRF(s, sizeof s, bot_move_done, TS("name", MV.made_name), TS("where", MV.to_name));
-    kit_dialog(ui, s, &MV.open, .width = 480) {
+    kit_dialog(ui, s, &MV.open) {
         TRF(s, sizeof s, bot_move_paused, TS("name", MV.name), TS("where", where(MV.from)));
         if (!MV.paused) TRF(s, sizeof s, bot_move_not_paused, TS("name", MV.name), TS("where", where(MV.from)));
         line(ui, s);
@@ -238,7 +238,7 @@ bool ui_bot_lives_row(cui_ctx *ui) {   /* true: the dialog goes for now */
     yb_snprintf(id, sizeof id, "%s", M.env);
     bool other = false;
     cui_row(ui, .width = CUI_FILL, .gap = 2, .align = CUI_ALIGN_CENTER) {
-        kit_text(ui, TR(bot_lives), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+        kit_text(ui, TR(bot_lives), .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
         other = pick(ui, "bot-lives", id, sizeof id, true);
     }
     if (other) ui_bot_lives_go(id);
