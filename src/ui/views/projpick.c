@@ -172,7 +172,8 @@ static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
     const kit_palette *p = kit_pal();
     if (d->hovered || d->at) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->popup_hover));
     float line = d->line[0] ? 21 : r.h, top = d->line[0] ? r.y + 3 : r.y, x = r.x + PAD_X, right = r.x + r.w - PAD_X;
-    if (d->box != 2) {
+    if (d->box != 2) {   /* one of those its section's box ticks: a level in under that box (the band stays where the title's is, as every list has it) */
+        x += KIT_CHILD_INDENT;
         kit_icon_checkbox(ui, x + 7, r.y + r.h / 2, d->box, kit_c(p->accent_fill), kit_c(d->hovered ? p->text_dim : p->check_border), kit_c(p->text_on_accent));
         x += 23;
     }

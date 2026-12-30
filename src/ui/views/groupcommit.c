@@ -351,7 +351,7 @@ static void member(cui_ctx *ui, section *s, const ui_diff_file *f, const section
     if (!f) {
         static double since;
         if (!since || cui_time(ui) - since > 5) since = cui_time(ui);
-        kit_skeleton(ui, "commit-wait", 3, ROW, BOX_X + 16, KIT_AT_ONCE(since));
+        kit_skeleton(ui, "commit-wait", 3, ROW, BOX_X - 7 + KIT_CHILD_INDENT, KIT_AT_ONCE(since));
     } else {
         rows_of(ui, s, f, list);
         cui_column(ui, .width = CUI_FILL, .gap = 6, .pad_left = BOX_X + 9, .pad_top = 6, .pad_bottom = 8) if (s->on) {

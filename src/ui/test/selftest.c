@@ -10507,7 +10507,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 9) {
                 if (STILL_WAITING(!(said && strstr(said, "cross3:")), at, 30)) break;
                 if (said && strstr(said, "cross3:")) sscanf(strstr(said, "cross3:"), "cross3: again=%d", &again);
-                if (bot) ui_bot_settings_open(bot->id);   /* its settings: the projects it works in (shot cross-dialog) */
+                if (bot) { ui_bot_settings_open(bot->id); ui_bot_settings_test(false, false, false); ui_bot_settings_test_bottom(); }   /* its settings: the projects it works in (shot cross-dialog) */
                 at = yb_now(); phase = 10; break;
             }
             if (phase == 10) { if (yb_now() - at < 0.5) break; at = yb_now(); phase = 11; break; }
