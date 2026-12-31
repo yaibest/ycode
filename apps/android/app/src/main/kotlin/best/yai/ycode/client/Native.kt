@@ -22,6 +22,9 @@ object Native {
     @JvmStatic external fun termClose(root: Long, idx: Int): Boolean
     @JvmStatic external fun termRead(root: Long, idx: Int, info: IntArray): ByteArray?
 
+    /** the remote desktop's grant, once (ycc_desk_take); a secret: not logged, not kept */
+    @JvmStatic external fun deskTake(seq: Int): ByteArray?
+
     // ---- called from C, on the library's thread ----
 
     /** the views changed: fetched on the main thread (Client.drain) */

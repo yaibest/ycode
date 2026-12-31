@@ -33,6 +33,10 @@ int main(int argc, char **argv) {
 #ifdef YCODE_NPF
     if (!strcmp(mode, "--remote-host")) return yc_remote_host_main();
 #endif
+#ifdef YC_HAVE_DESK   /* (YCODE_HEADLESS_DESK: a build for the phone's tests in CI) */
+    if (!strcmp(mode, "--desk-agent")) return yc_desk_agent_main();
+    if (!strcmp(mode, "--user-host")) return yc_desk_user_host_main(argc, argv);
+#endif
     if (!strcmp(mode, "--core")) return yc_core_serve();
     fprintf(stderr, "usage: ycoded [--core | --bridge | remote … | service … | --version]\n");
     return 2;

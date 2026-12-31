@@ -100,7 +100,10 @@ def build():
 # The iOS app (plan 17, apps/ios): the C library's parts (ycode_client) and the Swift packages Package.resolved names,
 # their license texts kept in apps/ios/licenses (copied from the packages at the pinned versions)
 IOS_OUT = ROOT / "apps/ios/YCode/Resources/THIRD-PARTY-LICENSES.txt"
-IOS_C = ("ybase", "YAgent", "libuv", "yyjson", "Monocypher", "Zstandard (zstd)", "libnpf", "AnLiu", "Mbed TLS", "Winc")
+# (phones only: what third_party/yremote-kit puts beside libyremote; the kit has no text of its own to add, it is Apache-2.0)
+KIT = ("yremote-kit", "a remote computer's screen and files on the phone (third_party/yremote-kit, YRemote's, Apache-2.0: the same "
+       "text as ycode's LICENSE)", ["LICENSE"])
+IOS_C = ("libyremote", "Opus", "ybase", "YAgent", "libuv", "yyjson", "Monocypher", "Zstandard (zstd)", "libnpf", "AnLiu", "Mbed TLS", "Winc")
 IOS_SWIFT = [
     ("MarkdownView", "Markdown in the conversation (LiYanan2004/MarkdownView 3.0.0)", ["apps/ios/licenses/MarkdownView.txt"]),
     ("swift-markdown", "Markdown parsing, used by MarkdownView", ["apps/ios/licenses/swift-markdown.txt"]),
@@ -116,7 +119,7 @@ IOS_SWIFT = [
 
 
 def build_ios():
-    parts = [p for p in PARTS if p[0] in IOS_C] + IOS_SWIFT
+    parts = [p for p in PARTS if p[0] in IOS_C] + [KIT] + IOS_SWIFT
     out = ["Third-party software in YCode for iOS",
            "",
            "YCode is licensed under the Apache License 2.0. It includes the works below; their licenses apply to those",
@@ -153,7 +156,7 @@ ANDROID_LIBS = [
 
 
 def build_android():
-    parts = [p for p in PARTS if p[0] in IOS_C] + ANDROID_LIBS
+    parts = [p for p in PARTS if p[0] in IOS_C] + [KIT] + ANDROID_LIBS
     out = ["Third-party software in YCode for Android",
            "",
            "YCode is licensed under the Apache License 2.0. It includes the works below; their licenses apply to those",

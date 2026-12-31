@@ -3,6 +3,7 @@
  * and every view written out (client/views.c). Nothing may read past what it was given; every document must be JSON;
  * the model's bounds hold. The input: a first byte picks the command half or the events half. */
 #include "client/cmds.h"
+#include "client/desk.h"
 #include "client/model.h"
 #include "client/res.h"
 #include "client/term.h"
@@ -32,12 +33,12 @@ static char *str(void) {
 
 static const int KINDS[] = { EV_PROJECT, EV_PROJECT_GONE, EV_PROJECT_SUMMARY, EV_THREAD, EV_THREAD_GONE, EV_STATUS, EV_SUMMARY,
                              EV_MARKS, EV_CONFIG, EV_USAGE, EV_QUEUE, EV_ITEM, EV_APPEND, EV_TRUNCATE, EV_TOAST, EV_HELLO,
-                             EV_LINK, EV_NOTIFIER, EV_ATTACHED, EV_RES, EV_TERM_DATA, EV_TERM_EXIT, EV_BOT, EV_BOT_GONE, EV_SPACES, EV_GROUP };
+                             EV_LINK, EV_NOTIFIER, EV_ATTACHED, EV_RES, EV_TERM_DATA, EV_TERM_EXIT, EV_BOT, EV_BOT_GONE, EV_SPACES, EV_GROUP, EV_DESK };
 /* the resources a view is made of (views.c res_key), each with the path its view key names */
 static const struct { int kind, n; const char *path; } RES[] = { { RK_ITEMS, 0, NULL }, { RK_PAGE, 0, NULL }, { RK_PAGE, 1, NULL },
     { RK_DIR, 0, "" }, { RK_FILE, 0, "a.c" }, { RK_CHANGES, 1, NULL }, { RK_CHANGES, 0, NULL }, { RK_DIFFFILE, 1, "a.c" },
     { RK_DIFFFILE, 0, "a.c" }, { RK_FILEINDEX, 0, NULL }, { RK_BROWSE, 0, "" }, { RK_AGENTOPTS, 0, "mock" }, { RK_AGENTOPTS, 0, "pick:" }, { RK_AGENTOPTS, 1, "mock" }, { RK_BOT_HOME, 0, NULL },
-    { RK_TURNFOLDERS, 0, NULL }, { RK_CHANGES, YC_TURN_FOLDER, NULL }, { RK_DIFFFILE, YC_TURN_FOLDER, "a.c" } };
+    { RK_TURNFOLDERS, 0, NULL }, { RK_CHANGES, YC_TURN_FOLDER, NULL }, { RK_DIFFFILE, YC_TURN_FOLDER, "a.c" }, { RK_DESK, 0, NULL } };
 
 static void sent(yc_msg *m) { yc_msg_free(m); }
 
@@ -93,13 +94,30 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
             if (b && m->nblob && byte() % 3 == 0) { size_t cut = byte() % (m->nblob + 1); for (size_t q = 0; q < cut; q++) if (b[q] == '|') b[q] = 0; }   /* (NULs inside: a diff's three texts) */
             free(m->s1); m->s1 = yb_strdup(RES[r].path);
             if (m->i1 == RK_AGENTOPTS && RES[r].n) m->i2 = 0;   /* (a thread's options: the thread's id, no n) */
-            else if (m->i1 == RK_AGENTOPTS || m->i1 == RK_BROWSE) m->thread = 0;
+            else if (m->i1 == RK_AGENTOPTS || m->i1 == RK_BROWSE || m->i1 == RK_DESK) m->thread = 0;
             ui_res_frame_begin();
             cmodel_use_thread(m->thread, YC_PRIO_VISIBLE);
             cmodel_use_page(m->thread, m->i2, YC_PRIO_VISIBLE);
             ui_res_use((yc_rkey){ m->i1, m->thread, m->i2, m->s1 }, YC_PRIO_VISIBLE);
             ui_res_frame_end(round);
             ui_res_apply(m);
+        } else if (m->kind == EV_DESK) {   /* a grant's answer: any text as the give, any route */
+            static int asked;
+            ycc_desk_ask(++asked, m->i2 & 1);
+            double due;
+            yc_msg *q = ycc_desk_step(true, "x", yb_now(), &due);
+            if (q) m->seq = q->seq;
+            yc_msg_free(q);
+            m->i1 = 1;
+            ycc_desk_event(m, m->i2 & 2 ? "direct:h:80:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff" : m->s2, m->s3);
+            size_t gn = 0;
+            char *g = ycc_desk_take_give(asked, &gn);
+            if (g) {
+                yyjson_doc *gd = yyjson_read(g, gn, 0);
+                if (!gd || !yyjson_is_str(yyjson_obj_get(yyjson_doc_get_root(gd), "give"))) abort();
+                yyjson_doc_free(gd);
+                free(g);
+            }
         } else if (m->kind == EV_TERM_DATA || m->kind == EV_TERM_EXIT) {   /* a terminal's bytes: any offsets */
             uint64_t holds;
             int gen = ycc_term_open_slot(m->thread, m->i3 & 7, 0, &holds);
@@ -134,7 +152,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
         if (byte() % 4 == 0) cmodel_trim();
     }
     if (cmodel_project_count() > YCC_PROJECTS || cmodel_thread_count() > YCC_THREADS || cmodel_bot_count() > YCC_BOTS || cmodel_app()->ntoasts > YCC_TOASTS) abort();
-    check("settings"); check("app"); check("projects"); check("agents"); check("agentopts:mock"); check("pick"); check("browse:"); check("inbox"); (void)ycc_view_use("bots"); check("bots"); check("marked:archived"); check("marked:later"); check("slash:1:cmds:mock"); check("slash:0:cmds:"); check("edit:1:a.c"); check("find:a b"); check("find:"); check("image:1:512:a.png"); check("image:1:0:a.png"); check("head:1:262144:big.log"); check("wtsum:1"); check("usage:range=day;group=model"); check("quota:claude-code");
+    check("desk"); check("settings"); check("app"); check("projects"); check("agents"); check("agentopts:mock"); check("pick"); check("browse:"); check("inbox"); (void)ycc_view_use("bots"); check("bots"); check("marked:archived"); check("marked:later"); check("slash:1:cmds:mock"); check("slash:0:cmds:"); check("edit:1:a.c"); check("find:a b"); check("find:"); check("image:1:512:a.png"); check("image:1:0:a.png"); check("head:1:262144:big.log"); check("wtsum:1"); check("usage:range=day;group=model"); check("quota:claude-code");
     char key[64];
     for (int i = 0; i < 8; i++) {
         snprintf(key, sizeof key, "threads:%d", i); check(key);

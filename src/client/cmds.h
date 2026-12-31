@@ -10,7 +10,8 @@
  *                   queue {thread, action: remove|edit|send_now|resume, id?, text?}
  *   to the client   pair {link, name?}   platform_add {config}   platform_forget {id}
  *                   env_add_direct {name?, host, port, key (64 hex)}   env_connect {id}   env_disconnect {}
- *                   env_remove {id}   env_rename {id, name}   toast_done {id} */
+ *                   env_remove {id}   env_rename {id, name}   toast_done {id}
+ *                   desk_open {seq, want: screen|files}   desk_cancel {}   (the answer: the "desk" view) */
 #ifndef YC_CLIENT_CMDS_H
 #define YC_CLIENT_CMDS_H
 #include "proto/msg.h"
@@ -31,6 +32,8 @@ typedef enum {
     YCC_OP_TOAST_DONE,        /* n: its id */
     YCC_OP_RECONNECT,         /* the link tries now (docs/remote.md "重连") */
     YCC_OP_FOREGROUND,        /* n: 1 the app active, 0 not */
+    YCC_OP_DESK,              /* n: the app's count, a: not NULL: for the files only (client/desk.h) */
+    YCC_OP_DESK_CANCEL,
     YCC_OP_NETWORK,           /* the device's network changed (the app's path monitor) */
 } ycc_op_kind;
 

@@ -12,8 +12,11 @@
  *             come over ycode's own connection, started by the core (core/remote/tools.c); ycode's name for libyremote */
 #ifndef YC_DESK_H
 #define YC_DESK_H
+#include "yremote/proto/input.h"
 
 int yc_desk_agent_main(void);   /* `ycode --desk-agent` */
+/* agent.c: with the test source, what a viewer does goes to standard error (its log), never into this computer */
+void yc_desk_test_input(void *u, const yr_input *e);
 int yc_desk_user_host_main(int argc, char **argv);   /* `ycode --user-host ...` */
 /* service.c (Windows' service mode, plan 19 D6): --service, --agent, --desk-service-install, --desk-service-uninstall;
  * -1: not one of them */

@@ -354,21 +354,26 @@ struct SettingsView: View {
             Section {
                 ForEach(envs["envs"].arr, id: \.["id"].s) { e in
                     let current = e["id"].s == envs["current"].s
-                    Button { Client.shared.cmd(["op": current ? "env_disconnect" : "env_connect", "id": e["id"].s]) } label: {
-                        HStack {
-                            Image(systemName: e["kind"].s == "direct" ? "desktopcomputer" : "network")
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(e["name"].s).foregroundStyle(Theme.ink)
-                                Text(e["addr"].s).font(Theme.mono).foregroundStyle(Theme.dim)
-                            }
-                            Spacer()
-                            if current {
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text(link["state"].s == "up" ? L("mobile-connected") : L("mobile-connecting")).font(.footnote).foregroundStyle(link["state"].s == "up" ? Theme.rev : Theme.dim)
-                                    if link["state"].s == "up", let q = linkQuality() { Text(q).font(.caption2).foregroundStyle(Theme.dim) }
+                    HStack(spacing: 4) {
+                        Button { Client.shared.cmd(["op": current ? "env_disconnect" : "env_connect", "id": e["id"].s]) } label: {
+                            HStack {
+                                Image(systemName: e["kind"].s == "direct" ? "desktopcomputer" : "network")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(e["name"].s).foregroundStyle(Theme.ink)
+                                    Text(e["addr"].s).font(Theme.mono).foregroundStyle(Theme.dim)
+                                }
+                                Spacer()
+                                if current {
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text(link["state"].s == "up" ? L("mobile-connected") : L("mobile-connecting")).font(.footnote).foregroundStyle(link["state"].s == "up" ? Theme.rev : Theme.dim)
+                                        if link["state"].s == "up", let q = linkQuality() { Text(q).font(.caption2).foregroundStyle(Theme.dim) }
+                                    }
                                 }
                             }
                         }
+                        .buttonStyle(.borderless)
+                        Button { nav.open(.computer(e["id"].s)) } label: { Image(systemName: "info.circle").font(.title3).frame(width: 40, height: 40).contentShape(Rectangle()) }
+                            .buttonStyle(.borderless).accessibilityLabel(L("mobile-computer")).accessibilityIdentifier("computer-info")
                     }
                     .swipeActions { Button(L("mobile-remove"), role: .destructive) { Client.shared.cmd(["op": "env_remove", "id": e["id"].s]) } }
                 }

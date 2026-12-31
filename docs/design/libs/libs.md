@@ -56,7 +56,7 @@ libyremote（远程桌面，12-22 起）在应用和上面这几个库之间：
 ```
 
 - YKit 依赖 CUI 和 ybase；YAgent 只依赖 ybase；两者互不依赖。
-- libyremote 不依赖 YAgent，也没有别的库依赖它。ycode 只有 macOS 和 Windows 上的 `ycode` 链接它，`ycoded` 和 Linux 的构建不带。
+- libyremote 不依赖 YAgent，也没有别的库依赖它。ycode 只有 macOS 和 Windows 上的 `ycode` 链接它，`ycoded` 和 Linux 的构建不带；手机应用经 `yremote-kit`（2026-12-31，Swift、Kotlin 的画面和文件组件，只在手机上编）用它的引擎，和 `ycode_client` 合成一份库。
 - 无界面进程（`ycode --core`、`ycoded`、YRemote 的 service 和 host）只链 ybase，需要时再加 YAgent，从不链 CUI。
 
 ## ybase（LB2）

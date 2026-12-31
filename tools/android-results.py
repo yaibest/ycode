@@ -3,9 +3,11 @@
 says BUILD SUCCESSFUL when its test process never reached the device and ran none, so what it wrote is read: every @Test of the
 sources must be in the XML and passed. Exit 1, and why, if not.
 
-  tools/android-results.py <androidTest-results folder> <sources folder> [--only name] [--may-skip name[,name]]
+  tools/android-results.py <androidTest-results folder> <sources folder> [--only name | --class Name | --not-class Name]
+                           [--may-skip name[,name]]
 
---only: the run was of that test alone; nothing else is asked for, and it may not be skipped. --may-skip: these may be
+--only: the run was of that test alone; nothing else is asked for, and it may not be skipped. --class, --not-class: of that file
+alone, of all but that one. --may-skip: these may be
 skipped (they want a host of another kind), no others."""
 import argparse, pathlib, re, sys
 import xml.etree.ElementTree as ET
@@ -14,12 +16,16 @@ a = argparse.ArgumentParser()
 a.add_argument("results", type=pathlib.Path)
 a.add_argument("sources", type=pathlib.Path)
 a.add_argument("--only")
+a.add_argument("--class", dest="cls")
+a.add_argument("--not-class")
 a.add_argument("--may-skip", default="")
 a = a.parse_args()
 may_skip = set(filter(None, a.may_skip.split(",")))
 
 want = set()
 for f in a.sources.rglob("*.kt"):
+    if (a.cls and f.stem != a.cls) or (a.not_class and f.stem == a.not_class):
+        continue
     want |= set(re.findall(r"@Test\b[^\n]*?\bfun\s+(\w+)", f.read_text(encoding="utf-8")))
     if len(re.findall(r"^\s*@Test\b", f.read_text(encoding="utf-8"), re.M)) != len(re.findall(r"@Test\b[^\n]*?\bfun\s+\w+", f.read_text(encoding="utf-8"))):
         sys.exit("android-results: a @Test in %s without its fun on the same line: this script would not ask for it" % f)

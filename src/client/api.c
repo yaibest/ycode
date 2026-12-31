@@ -8,9 +8,10 @@
  * (and the counters as the last frame left them, for ycc_stats).
  * The loop builds documents outside the lock and puts them in under it; the app copies them out under it. Nothing
  * else is shared: what the core says is applied on the loop only. The terminals' bytes are client/term.c's, under its own
- * lock (term.h). */
+ * lock (term.h), and the remote desktop's grant client/desk.c's, under its own (desk.h). */
 #include "ycode_client.h"
 #include "client/cmds.h"
+#include "client/desk.h"
 #include "client/link_npf.h"
 #include "client/model.h"
 #include "client/res.h"
@@ -57,7 +58,8 @@ typedef struct {
     size_t n;
     void *bytes;              /* beside it (image:'s pixels), NULL none; nbytes long */
     size_t nbytes;
-    uint64_t ver;
+    uint64_t ver;             /* vers as it was written: a key let go of and used again never has an older one's (the apps keep the
+                               * last document past its page, and read it again only at another version) */
     bool changed;             /* since ycc_changes last took it */
     bool built;               /* the loop wrote it at least once (a new key is written whatever is dirty) */
     uint64_t sig;             /* the signature of the resource behind it when it was last written (views.h ycc_view_use) */
@@ -93,6 +95,7 @@ struct ycc {
 
 static ycc L;
 static bool opened;
+static uint64_t vers;         /* the documents written so far, all keys' (under the lock; past a close too: the app holds its last ones) */
 
 /* ---- on the loop ---- */
 
@@ -119,6 +122,7 @@ static void link_stop(void) {
     L.linked = false;
     cmodel_reset();
     ycc_term_reset();
+    ycc_desk_reset();
     yc_msg m;
     memset(&m, 0, sizeof m);
     m.kind = EV_LINK;
@@ -139,7 +143,8 @@ static void hello(void) {
 static const char *connect_env(const char *id) {
     const ycc_env *e = ycc_store_find(id);
     if (!e) return "ycc-env-unknown";
-    link_stop();
+    if (L.linked) link_stop();
+    else ui_res_switch();     /* (what the views asked for while there was no link went nowhere: asked again on this one) */
     char dir[1024], host[256], pid[17];
     int port;
     uint8_t psk[32];
@@ -221,6 +226,8 @@ static const char *run_op(ycc_op *op) {
         L.foreground = op->n != 0;
         if (L.linked) yc_link_npf_foreground(L.foreground);
         return NULL;
+    case YCC_OP_DESK: ycc_desk_ask((int)op->n, op->a != NULL); return NULL;   /* (refused in the "desk" view, not by a toast) */
+    case YCC_OP_DESK_CANCEL: ycc_desk_cancel(); return NULL;
     case YCC_OP_TOAST_DONE: {
         cm_app *a = cmodel_app();
         for (int i = 0; i < a->ntoasts; i++)
@@ -254,6 +261,15 @@ static void check_identity(const yc_msg *m) {
 static void frame(void);
 static void terms_again(void);
 
+static void desk_event(const yc_msg *m) {   /* the grant, with the way there this environment has */
+    const ycc_env *e = ycc_store_find(L.env);
+    const ycc_platform_entry *p = NULL;
+    char pid[17];
+    unsigned long long number;
+    if (e && yc_route_npf(e->route, pid, &number)) p = ycc_store_platform(pid);
+    ycc_desk_event(m, e ? e->route : NULL, p ? p->config : NULL);
+}
+
 static void on_link(uv_async_t *a) {
     (void)a;
     if (!L.linked) return;
@@ -267,6 +283,7 @@ static void on_link(uv_async_t *a) {
         }
         if (m->kind == EV_TERM_EXIT) { ycc_term_exit(m->thread, m->i3, m->seq, m->i1, m->s1, m->i2 == 1); cmodel_dirty_term(m->thread, m->i3); }
         if (m->kind == EV_LINK && m->i2) terms_again();
+        if (m->kind == EV_DESK) desk_event(m);
         if (L.linked && m->kind != EV_RES) cmodel_apply(m);
         yc_msg_free(m);
         if (!L.linked) {   /* (stopped by an identity check: what is left is the old host's) */
@@ -435,7 +452,11 @@ static void frame(void) {
     int n = used_keys(names);
     ui_res_frame_begin();
     for (int i = 0; i < n; i++) sigs[i] = ycc_view_use(names[i]);
-    double due = ui_res_frame_end((double)uv_hrtime() / 1e9);
+    ycc_desk_use();
+    double due = ui_res_frame_end((double)uv_hrtime() / 1e9), desk_due = -1;
+    yc_msg *ask = ycc_desk_step(L.linked, L.name, yb_now(), &desk_due);
+    if (ask) send_core(ask);
+    if (desk_due >= 0 && (due < 0 || due > desk_due)) due = desk_due;
     cmodel_trim();
     bool wake = false;
     for (int i = 0; i < n; i++) {
@@ -473,7 +494,7 @@ static void frame(void) {
             free(u->json);
             u->json = json;
             u->n = len;
-            u->ver++;
+            u->ver = ++vers;
             u->built = true;
             json = NULL;
             L.published++;
@@ -584,6 +605,7 @@ ycc *ycc_open(const ycc_options *o) {
     cmodel_reset();
     cmodel_res_kinds();
     ycc_term_reset();
+    ycc_desk_reset();         /* (its lock made, before there are two threads) */
     ycc_views_link("", false, "");
     opened = true;
     uv_thread_create(&L.thread, loop_main, NULL);
@@ -600,6 +622,7 @@ void ycc_close(ycc *c) {
     ycc_store_close();
     ycc_vcache_close();
     ycc_term_reset();
+    ycc_desk_reset();
     for (inbox *in = L.in_head, *nx; in; in = nx) { nx = in->next; free(in->data); free(in->name); free(in); }
     for (int i = 0; i < L.nkeys; i++) { free(L.keys[i].json); free(L.keys[i].bytes); }
     uv_mutex_destroy(&L.lock);
@@ -795,6 +818,8 @@ void *ycc_bytes(ycc *c, const char *key, size_t *len) {
     uv_mutex_unlock(&L.lock);
     return out;
 }
+
+char *ycc_desk_take(ycc *c, int seq, size_t *len) { return c ? ycc_desk_take_give(seq, len) : NULL; }
 
 void ycc_free(void *p) { free(p); }
 

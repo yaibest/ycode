@@ -2,7 +2,8 @@
 # A remote desktop's service installed by an older version (docs/remote.md "服务模式"): it has no pipe for the platform's
 # config, the core says so in RK_DESK ("service_old") and the settings ask to install it again. A stand-in plays the
 # service's two pipes (sockets here: YCODE_DESK_TEST_SERVICE): none (the service is down), both, the platform's missing
-# for a moment only, the grants' alone (an older version), gone again, and last the real one (`ycode --service`, not
+# for a moment only, the grants' alone (an older version: one that lets only the looking when it is asked for the files,
+# libyremote before 0.2.0), gone again, and last the real one (`ycode --service`, not
 # installed). POSIX only: Windows by hand (docs/remote.md). Temporary folders only, about 40 s.
 # SHOTS=dir: the settings' page in a window too, in both languages and a small window (desk-old-<lang>.png).
 # Usage: tests/desk-old-service-check.sh [ycode build dir]
@@ -24,7 +25,7 @@ CORE=; SVC=; FAKE=; WIN=
 cleanup() { for p in $WIN $CORE $SVC $FAKE; do kill $p 2>/dev/null; done; sleep 0.5; [ -f "$D/run/core.pid" ] && kill "$(cat "$D/run/core.pid")" 2>/dev/null; }
 trap cleanup EXIT
 cat > "$W/fake.py" <<'PY'
-import os, select, socket, sys, time
+import json, os, select, socket, sys, time
 d, late = sys.argv[1], float(sys.argv[2])   # late: seconds after the first caller until the platform's pipe is there; -1 never
 def listen(n):
     p = d + "/" + n
@@ -35,8 +36,16 @@ ls = [listen("ycode-desk-platform")] if late == 0 else []
 ls.append(listen("ycode-desk-grants"))
 at, held = None, []
 while True:
-    r, _, _ = select.select(ls, [], [], 0.05)
-    for s in r: held.append(s.accept()[0]); at = at or time.time()
+    r, _, _ = select.select(ls + held, [], [], 0.05)
+    for s in r:
+        if s in ls: held.append(s.accept()[0]); at = at or time.time(); continue
+        got = s.recv(65536)
+        if not got: held.remove(s); continue
+        for l in got.splitlines():
+            m = json.loads(l)
+            if m.get("msg") == "ask":
+                p = m["perms"]
+                s.sendall((json.dumps({"msg": "give", "id": m["id"], "ok": True, "token": "ab" * 32, "perms": 1 if p > 63 else p, "ttl": 60, "port": 9, "psk": "cd" * 32}) + "\n").encode())
     if late > 0 and at and time.time() - at >= late: ls.append(listen("ycode-desk-platform")); late = 0
 PY
 fake() { python3 -I "$W/fake.py" "$S" "$1" & FAKE=$!; }
@@ -55,6 +64,13 @@ unfake; fake 1.6; wait_for 6 reached 2; sleep 4
 not_old; check "the platform's pipe missing for a moment: not old" $?
 unfake; fake -1; wait_for 6 reached 3
 wait_for 6 is_old; check "the grants' pipe alone: an older version's" $?
+grant() { printf 'hello t\nsendf CMD_DESK_OPEN seq=7 i2=%s s2=t\nexpect EV_DESK 5000\n' "$1" | "$B/ycode_wireclient" --endpoint "$D/run/core.sock" --token "$(cat "$D/run/core.token")" --bridge full 2>&1 | grep "got EV_DESK"; }
+perms_are() { printf 'hello t\nsub desk\nexpectres desk 1500 "perms":%s\n' "$1" | "$B/ycode_wireclient" --endpoint "$D/run/core.sock" --token "$(cat "$D/run/core.token")" --bridge full > /dev/null 2>&1; }
+perms_are 383; check "... what it can let not known yet" $?
+grep -q '"perms": *63' <<<"$(grant 127)"; check "... asked for the picture and the files: the picture whole, not only looking" $?
+perms_are 63; check "... known from then on" $?
+grep -q "core-desk-files-old" <<<"$(grant 65)"; check "... asked for the files: says to install it again" $?
+grep -q "core-desk-ports-old" <<<"$(grant 257)"; check "... asked for the ports: the same, of them" $?
 unfake; sleep 1
 is_old; check "... that one down: still so" $?
 if [ -n "${SHOTS:-}" ]; then

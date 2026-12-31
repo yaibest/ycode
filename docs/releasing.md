@@ -12,7 +12,7 @@
 
 1. `changelog/X.Y.Z.en.md` 和 `.zh.md` 写好（给用户看的，见 `changelog/README.md`），提交，推送，master 和 origin 一致、工作区干净。
 2. `tools/release.sh X.Y.Z`（预览版 `X.Y.Z-beta.N`，可以加 `--quick`）：
-   - 共享库（最先查，预览版也一样，和 YRemote 同一条规矩）：`tools/check-lib-tags.sh` 查 ybase、ykit、yagent、libyremote 钉的提交带 annotated tag `vX.Y.Z`，`X.Y.Z` 等于那个提交里头文件的版本，库的 origin 上也有；`tools/sub.sh check` 查所有 submodule 的提交已经在远端（CUI 和 libnpf 是 fork，只查这一条）。不满足的一次列全，带上打 tag 的命令，什么都没构建就停下。两个脚本都可以单独跑，不改东西；
+   - 共享库（最先查，预览版也一样，和 YRemote 同一条规矩）：`tools/check-lib-tags.sh` 查 ybase、ykit、yagent、libyremote、yremote-kit 钉的提交带 annotated tag `vX.Y.Z`，`X.Y.Z` 等于那个提交里头文件的版本，库的 origin 上也有；`tools/sub.sh check` 查所有 submodule 的提交已经在远端（CUI 和 libnpf 是 fork，只查这一条）。不满足的一次列全，带上打 tag 的命令，什么都没构建就停下。两个脚本都可以单独跑，不改东西；
    - 检查：在 master 或 `release/X.Y`、干净、和 origin 一致、tag 不存在、版本比上一个 tag 大、两份日志都在；
    - 闸门：Debug+ASan 构建和单测、`check-deps.sh`、第三方许可证、fuzz 种子回放、全量 `tests/run.sh`（`--quick` 不跑这一项）；
    - 改版本号，正式版把日志的 `released` 改成 true、日期改成今天；提交 “Release X.Y.Z”，打带注释的 tag；**问一句**再推送。

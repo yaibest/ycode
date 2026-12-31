@@ -2,6 +2,7 @@
  * (client/cmds.c), the catalog (client/store.c), the read model and its views (client/model.c, views.c) fed events as
  * a core sends them. tests/run.sh runs it beside ycode_unit. */
 #include "client/cmds.h"
+#include "client/desk.h"
 #include "client/model.h"
 #include "client/res.h"
 #include "client/store.h"
@@ -14,6 +15,8 @@
 #include "proto/cronsay.h"
 #include "proto/envroute.h"
 #include "proto/items.h"
+#include "proto/link.h"
+#include "proto/route.h"
 #include "proto/msg.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -514,13 +517,14 @@ static void test_term(void) {
 }
 
 /* a resource as the core would send it, to a key the views use */
+static uint64_t feed_ver = 7;
 static void feed(int kind, int64_t id, int n, const char *path, const char *blob, size_t len) {
     yc_rkey k = { kind, id, n, path };
     ui_res_frame_begin();
     ui_res_use(k, YC_PRIO_VISIBLE);
     ui_res_frame_end(0);
     yc_msg *r = yc_msg_new(EV_RES);
-    r->i1 = kind; r->thread = id; r->i2 = n; r->s1 = yb_strdup(path); r->i3 = RES_SNAP; r->ver = 7;
+    r->i1 = kind; r->thread = id; r->i2 = n; r->s1 = yb_strdup(path); r->i3 = RES_SNAP; r->ver = feed_ver;
     r->blob = malloc(len + 1);
     memcpy(r->blob, blob, len);
     r->blob[len] = 0;
@@ -1239,6 +1243,226 @@ static void test_short_page(void) {
     CHECK(pages_again == 1 && cmodel_item(cmodel_thread(70), 2)->loaded);
 }
 
+/* the host's core started again (another epoch), its versions from 1: an approval it closed must not stay asked, neither by
+ * the entry held (its version the greater) nor by the old core's page, which wins while the new one is on its way */
+static void approval(int kind, uint64_t ver, int resolved) {
+    yb_buf b = { 0 };
+    for (int i = 1; i <= 2; i++) {
+        yc_index_entry e = { .seq = i, .kind = i == 1 ? IT_USER : IT_PERMISSION, .resolved = i == 2 && resolved, .ver = ver - 2 + (uint64_t)i };
+        if (kind == RK_ITEMS) yc_index_put(&b, &e);
+        else yc_page_put(&b, &e, i == 1 ? "go" : "", i == 1 ? 2 : 0, i == 1 ? NULL : "Run ls", NULL, NULL, NULL);
+    }
+    yc_msg *r = ev(EV_RES);
+    r->i1 = kind; r->thread = 71; r->i3 = RES_SNAP; r->ver = ver; r->blob = b.p; r->nblob = b.len;
+    ui_res_apply(r);
+    yc_msg_free(r);
+}
+static void core_hello(uint64_t epoch) {
+    yc_msg *m = ev(EV_HELLO);
+    m->i1 = YC_PROTO_VERSION; m->ver = epoch; m->s1 = yb_strdup("{}");
+    ui_res_apply(m);   /* (api.c's order) */
+    apply(m);
+}
+static void test_new_core(void) {
+    for (int late = 0; late < 2; late++) {   /* the new page right after the index, or some frames later */
+        ui_res_test_reset();
+        ui_res_hooks(sent_pages);
+        cmodel_reset();
+        cmodel_res_kinds();
+        core_hello(5);
+        yc_msg *m = ev(EV_THREAD);
+        m->thread = 71; m->project = 1; m->s1 = yb_strdup("asks"); m->s2 = yb_strdup("mock"); m->i2 = 2;
+        apply(m);
+        frame_with("thread:71", NULL);
+        approval(RK_ITEMS, 900, 0);
+        frame_with("thread:71", "item:71:2");
+        approval(RK_PAGE, 900, 0);
+        frame_with("thread:71", "item:71:2");
+        const cm_item *it = cmodel_item(cmodel_thread(71), 2);
+        CHECK(it && it->loaded && !it->resolved && it->ver == 900);
+        core_hello(5);   /* (the link again, the same core: nothing to drop) */
+        CHECK(cmodel_item(cmodel_thread(71), 2)->ver == 900);
+        core_hello(6);
+        it = cmodel_item(cmodel_thread(71), 2);
+        CHECK(it && it->loaded && it->title && !strcmp(it->title, "Run ls"));   /* (shown on meanwhile) */
+        frame_with("thread:71", "item:71:2");
+        approval(RK_ITEMS, 3, 1);
+        CHECK(cmodel_item(cmodel_thread(71), 2)->resolved);
+        for (int i = 0; i < 3 * late; i++) frame_with("thread:71", "item:71:2");
+        CHECK(cmodel_item(cmodel_thread(71), 2)->resolved);
+        approval(RK_PAGE, 3, 1);
+        frame_with("thread:71", "item:71:2");
+        it = cmodel_item(cmodel_thread(71), 2);
+        CHECK(it && it->loaded && it->resolved && it->ver == 3);
+        yyjson_doc *d = view("item:71:2");
+        CHECK(yyjson_get_int(yyjson_obj_get(yyjson_doc_get_root(d), "resolved")) == 1);
+        yyjson_doc_free(d);
+    }
+}
+
+/* ---- the remote desktop and the files (client/desk.c) ---- */
+
+static void desk_res(const char *json) { feed_ver++; feed(RK_DESK, 0, 0, NULL, json, strlen(json)); }
+static void desk_hello(const char *os, int scope) {
+    yc_msg *m = yc_msg_new(EV_HELLO);
+    m->i1 = 1;
+    m->s1 = yb_printf("{\"machine\":\"m\",\"name\":\"Mac\",\"os\":\"%s\",\"scope\":%d}", os, scope);
+    apply(m);
+    m = yc_msg_new(EV_LINK);
+    m->i1 = YC_LINK_UP;
+    apply(m);
+}
+static yc_msg *desk_step(double now) { double due; return ycc_desk_step(true, "iPhone", now, &due); }
+/* the "desk" view's part ("screen", "files", "ask") holds field: value */
+static bool desk_says(const char *part, const char *field, const char *value) {
+    yyjson_doc *d = view("desk");
+    yyjson_val *v = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), part), field);
+    bool ok = value ? yyjson_is_str(v) && !strcmp(yyjson_get_str(v), value) : yyjson_is_null(v);
+    yyjson_doc_free(d);
+    return ok;
+}
+static void desk_answer(int seq, const char *give, const char *why, const char *route, const char *platform) {
+    yc_msg *m = yc_msg_new(EV_DESK);
+    m->seq = seq; m->i1 = give ? 1 : 0; m->s1 = yb_strdup(give); m->s2 = yb_strdup(why);
+    ycc_desk_event(m, route, platform);
+    yc_msg_free(m);
+}
+
+static void test_desk(void) {
+    ui_res_test_reset();
+    ui_res_hooks(sent);
+    cmodel_reset();
+    ycc_desk_reset();
+    ycc_op op;
+    CHECK(!parse("{\"op\":\"desk_open\",\"seq\":4,\"want\":\"files\"}", &op) && op.kind == YCC_OP_DESK && op.n == 4 && op.a);
+    ycc_op_free(&op);
+    CHECK(!parse("{\"op\":\"desk_open\",\"seq\":4,\"want\":\"screen\"}", &op) && op.kind == YCC_OP_DESK && !op.a);
+    ycc_op_free(&op);
+    CHECK(parse("{\"op\":\"desk_open\",\"seq\":0,\"want\":\"screen\"}", &op) && parse("{\"op\":\"desk_open\",\"seq\":4,\"want\":\"x\"}", &op) && parse("{\"op\":\"desk_open\",\"seq\":4}", &op));
+    const char *key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    char route[200], give[600], num[600];
+    yb_snprintf(route, sizeof route, "direct:192.168.1.5:47391:%s", key);
+    yb_snprintf(give, sizeof give, "{\"msg\":\"give\",\"id\":1,\"ok\":true,\"token\":\"%s\",\"perms\":127,\"ttl\":60,\"port\":47392,\"psk\":\"%s\"}", key, key);
+    yb_snprintf(num, sizeof num, "{\"msg\":\"give\",\"id\":1,\"ok\":true,\"token\":\"%s\",\"perms\":65,\"ttl\":60,\"number\":123456789,\"code\":\"ABCD\"}", key);
+    double now = yb_now();
+    /* asked before the link and the resource are here: it waits, then goes */
+    ycc_desk_ask(1, false);
+    CHECK(!desk_step(now) && desk_says("ask", "state", "waiting"));
+    desk_hello("macos", YC_SCOPE_FULL);
+    CHECK(!desk_step(now));
+    desk_res("{\"allow\":true,\"can\":true,\"running\":false,\"why\":\"\",\"perms\":127}");   /* its agent starting: waited for */
+    CHECK(!desk_step(now) && desk_says("screen", "why", NULL));
+    desk_res("{\"allow\":true,\"can\":true,\"running\":true,\"why\":\"\",\"perms\":127}");
+    yc_msg *m = desk_step(now);
+    CHECK(m && m->kind == CMD_DESK_OPEN && m->i2 == 127 && !strcmp(m->s2, "iPhone"));
+    int seq = m ? m->seq : 0;
+    yc_msg_free(m);
+    CHECK(!desk_step(now));                                         /* once */
+    desk_answer(seq + 1, give, NULL, route, NULL);                  /* another's answer */
+    CHECK(desk_says("ask", "state", "waiting"));
+    /* the link away and back: the answer is lost, so it is asked again under another number */
+    m = yc_msg_new(EV_LINK); m->i1 = YC_LINK_CONNECTING; apply(m);
+    CHECK(!desk_step(now));
+    m = yc_msg_new(EV_LINK); m->i1 = YC_LINK_UP; apply(m);
+    m = desk_step(now);
+    CHECK(m && m->seq != seq);
+    desk_answer(seq, give, NULL, route, NULL);
+    CHECK(desk_says("ask", "state", "waiting"));
+    seq = m ? m->seq : 0;
+    yc_msg_free(m);
+    desk_answer(seq, give, NULL, route, NULL);
+    CHECK(desk_says("ask", "state", "ready"));
+    size_t n = 0;
+    char *doc = ycc_view_build("desk", &n);
+    CHECK(!strstr(doc, "token") && !strstr(doc, key));              /* the secret is not in the view */
+    free(doc);
+    CHECK(!ycc_desk_take_give(2, &n));
+    char *t = ycc_desk_take_give(1, &n);
+    yyjson_doc *d = t ? yyjson_read(t, n, 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    CHECK(d && !strcmp(yyjson_get_str(yyjson_obj_get(o, "give")), give) && !strcmp(yyjson_get_str(yyjson_obj_get(o, "host")), "192.168.1.5") && yyjson_is_null(yyjson_obj_get(o, "platform")));
+    yyjson_doc_free(d);
+    free(t);
+    CHECK(!ycc_desk_take_give(1, &n));                              /* once */
+    /* the files, by number */
+    ycc_desk_ask(2, true);
+    m = desk_step(now);
+    CHECK(m && m->i2 == 65);
+    if (m) desk_answer(m->seq, num, NULL, "npf:0011223344556677:99", "{\"config\":1}");
+    yc_msg_free(m);
+    t = ycc_desk_take_give(2, &n);
+    CHECK(t && strstr(t, "{\\\"config\\\":1}") && strstr(t, "\"host\":null"));
+    free(t);
+    /* a grant nobody takes goes after a while */
+    ycc_desk_ask(3, true);
+    m = desk_step(now);
+    if (m) desk_answer(m->seq, give, NULL, route, NULL);
+    yc_msg_free(m);
+    CHECK(!desk_step(now + YCC_DESK_KEEP_S + 2) && desk_says("ask", "why", "core-desk-timeout") && !ycc_desk_take_give(3, &n));
+    /* by a platform, the computer's desktop not on it yet; the files asked and not given */
+    ycc_desk_ask(4, false);
+    m = desk_step(yb_now());
+    if (m) desk_answer(m->seq, give, NULL, "npf:0011223344556677:99", "{}");
+    yc_msg_free(m);
+    CHECK(desk_says("ask", "why", "core-desk-platform"));
+    ycc_desk_ask(5, false);
+    m = desk_step(yb_now());
+    if (m) desk_answer(m->seq, NULL, "core-desk-screen", route, NULL);
+    yc_msg_free(m);
+    CHECK(desk_says("ask", "why", "core-desk-screen") && desk_says("ask", "state", "no"));
+    /* no answer; no link; another computer */
+    ycc_desk_ask(6, false);
+    yc_msg_free(desk_step(yb_now()));
+    CHECK(!desk_step(yb_now() + YCC_DESK_ASK_S + 1) && desk_says("ask", "why", "core-desk-timeout"));
+    ycc_desk_ask(7, false);
+    double due;
+    CHECK(!ycc_desk_step(false, "x", yb_now(), &due) && desk_says("ask", "why", "ycc-not-connected"));
+    ycc_desk_ask(8, false);
+    ycc_desk_reset();
+    CHECK(desk_says("ask", "why", "ycc-not-connected"));
+    ycc_desk_cancel();
+    yyjson_doc *cd = view("desk");
+    CHECK(yyjson_is_null(yyjson_obj_get(yyjson_doc_get_root(cd), "ask")));
+    yyjson_doc_free(cd);
+    /* what cannot, and why */
+    desk_res("{\"allow\":false,\"can\":true,\"running\":false,\"why\":\"\",\"perms\":127}");
+    CHECK(desk_says("screen", "why", "ycc-desk-off") && desk_says("files", "why", "ycc-desk-off"));
+    ycc_desk_ask(9, false);
+    CHECK(!desk_step(yb_now()) && desk_says("ask", "why", "ycc-desk-off"));
+    desk_res("{\"allow\":true,\"can\":true,\"running\":true,\"why\":\"\"}");                /* a core from before the files */
+    CHECK(desk_says("screen", "why", NULL) && desk_says("files", "why", "ycc-desk-files-old"));
+    ycc_desk_ask(10, false);
+    m = desk_step(yb_now());
+    CHECK(m && m->i2 == 63);
+    yc_msg_free(m);
+    desk_res("{\"allow\":true,\"can\":true,\"running\":true,\"why\":\"\",\"perms\":63}");   /* its Windows service is an older one's */
+    CHECK(desk_says("files", "why", "core-desk-files-old"));
+    desk_res("{\"allow\":true,\"can\":true,\"running\":false,\"why\":\"no luck\",\"perms\":127}");
+    CHECK(desk_says("screen", "why", "core-desk-failed"));
+    desk_res("{\"allow\":false,\"can\":false}");
+    CHECK(desk_says("screen", "why", "core-desk-os"));
+    desk_res("not json");
+    CHECK(desk_says("screen", "why", NULL));
+    /* a phone that may only look */
+    desk_hello("windows", YC_SCOPE_VIEW);
+    desk_res("{\"allow\":true,\"can\":true,\"running\":true,\"why\":\"\",\"perms\":127}");
+    CHECK(desk_says("screen", "why", NULL) && desk_says("files", "why", "ycc-desk-files-view"));
+    ycc_desk_ask(11, false);
+    m = desk_step(yb_now());
+    CHECK(m && m->i2 == 1);
+    yc_msg_free(m);
+    /* a core that does not know the resource: an older one, or Linux's */
+    yc_msg *r = yc_msg_new(EV_RES);
+    r->i1 = RK_DESK; r->i3 = RES_ERROR;
+    r->blob = yb_strdup("core-no-resource"); r->nblob = strlen(r->blob);
+    ui_res_apply(r);
+    yc_msg_free(r);
+    CHECK(desk_says("screen", "why", "ycc-desk-old"));
+    desk_hello("linux", YC_SCOPE_FULL);
+    CHECK(desk_says("screen", "why", "core-desk-os") && desk_says("files", "why", "core-desk-os"));
+    ycc_desk_reset();
+}
+
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     char dir[512];
@@ -1261,6 +1485,8 @@ int main(int argc, char **argv) {
     test_started_by();
     test_own();
     test_short_page();
+    test_new_core();
+    test_desk();
     test_vcache(dir);
     char rm[600];
     yb_snprintf(rm, sizeof rm, "rm -rf '%s'", dir);

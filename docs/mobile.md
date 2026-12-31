@@ -63,6 +63,10 @@ CMake：`ycode_client` 是静态库（base、proto、`os/fs.c`、`src/client/` �
 
 **一帧**：收件箱或链接有动静、或资源的宽限到期时跑一次：对每个用着的键先告诉读模型要哪些资源（会话的索引、显示的条目所在的页），然后 `ui_res_frame_end` 订阅和退订，没被用到的条目内容释放（`cmodel_trim`），再把“用着且脏”的键重新拼。拼出来和上一份字节相同就不升版本、不报变化（第 2 步的端到端里 74 次里 8 次是这样）。
 
+**一页的版本号只往上走**（2026-12-31）：两个应用都留着每个键最后一份文档，离开那一页以后也留着，版本号不同才重新读（`Client.swift`、`Client.kt` 的 `load`）。所以 `ycc_view` 的版本是整个库共用的一个计数，不是每个键各数各的：原来一个键放掉再用会从 1 数起，新文档的号可能正好等于手里旧的那份，那一页就一直显示旧内容，直到下一次变化（查到的例子：断开再连上同一台电脑，远程桌面那两个入口一直停在“还不知道”）。`ycode_clientcheck` 每读一次都检查同一个键的版本没有变小。
+
+**电脑上的 core 换了一个**（2026-12-31；`EV_HELLO` 的 epoch 和上次不同）：新 core 的条目版本从 1 数起。读模型保留手里的内容，把版本清成 0，并丢掉旧的条目页（`ui_res_drop_copies(RK_PAGE)`，和窗口的 `ui/model.c` 同一做法）。少一样，旧的都会压住新的：只差版本时连新索引里的“已处理”都不收，只差页时旧页在新页到之前填回去，审批一直停在“等回答”。`test_client.c` 的 `test_new_core` 两样分开测；`ycode_clientcheck` 的 “the core started again” 是真的：审批等着时 `kill -9` 掉 core，再起来，手机上那条要变成已处理。
+
 **手里的页比索引短**（2026-12-29）：页（`RK_PAGE`）不跟着会话变，只在要的时候算。刚打开的会话先预取最后一页，`rows:` / `item:` 晚一点才用上，这中间到的条目内容会被 `cmodel_trim` 释放；手里那一页是条目还少的时候取的，里面没有它。`page_fill` 把“页里没有、内容也不在”的条目也算过期，再要一次。以前只比页里有的那几条，这样的条目就一直是骨架，直到离开会话再进来：Android 的 `ownTools` 找不到 `own-card` 就是它。单元测试是 `test_short_page`。
 
 ### 视图
@@ -130,7 +134,7 @@ CMake：`ycode_client` 是静态库（base、proto、`os/fs.c`、`src/client/` �
 
 ## 第 3 步：交叉构建（2026-12-17）
 
-`tools/build-client.sh [ios] [android] [--debug]`（不给参数时两个都编）：每个平台用 `YCODE_CLIENT_ONLY=ON` 单独配置根目录的 CMake，只编 `ycode_client`，再把它和它链接的静态库（libnpf 和它的 mbedTLS、AnLiu，libuv、yyjson、zstd、Monocypher）合成一个。
+`tools/build-client.sh [ios] [android] [--debug]`（不给参数时两个都编）：每个平台用 `YCODE_CLIENT_ONLY=ON` 单独配置根目录的 CMake，只编 `ycode_client`，再把它和它链接的静态库（libnpf 和它的 mbedTLS、AnLiu，libuv、yyjson、zstd、Monocypher）合成一个。2026-12-31 起远程桌面的引擎也在里面，构建交给 yremote-kit 的脚本，Android 的库改名 `libyremote_engine.a`，见“远程桌面和文件”。
 
 | 产物（`build-client/out/`） | 内容 | 大小（Release，2026-12-17） |
 |---|---|---|
@@ -270,7 +274,7 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 ### 调试和测试
 
 - `YCODE_DIRECT=<主机>:<端口>:<密钥>`：启动时加上这台直连主机（只给模拟器和测试用）；`YCODE_OPEN=thread|changes|files|preview:<路径>|diff:<路径>|terminal|draft`（调试构建）：收件箱到了以后打开最新那个会话的那一页，截图用；`YCODE_DUMP=1`（调试构建）把订阅和载入的文档打到控制台；`YCODE_STALL=<秒>`（调试构建，最多 10）：草稿发出去后主线程停这么久，主机这段时间说的一起到。用 `simctl launch` 时加 `SIMCTL_CHILD_` 前缀。
-- `apps/ios/YCodeUITests`：XCUITest 对着带 mock agent 的主机：打开草稿、打字、发送、等审批卡、点允许、看到回答（10.5 s）。`TEST_RUNNER_YCODE_DIRECT=… xcodebuild test …`，截图在结果包的附件里。
+- `apps/ios/YCodeUITests`：XCUITest 对着带 mock agent 的主机（`tools/android-test.sh --host-only` 起的就行，但主机上**先要有一条会话**：`YCODE_OPEN` 打开的是“最新那个会话”的页，空的主机上这些测试全部等不到）：打开草稿、打字、发送、等审批卡、点允许、看到回答（10.5 s）。`TEST_RUNNER_YCODE_DIRECT=… xcodebuild test …`，截图在结果包的附件里。
 - 截图看过（iPhone 16 Pro，深色）：收件箱、对话（Markdown、代码块、计划清单、工具行、翻译过的“已停止。”）、改动、文件、预览、终端、草稿。
 
 ### 踩到的
@@ -496,7 +500,9 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **12-23 到 12-29 为什么一直红**：两个真的错，都不是测试或模拟器慢。① `ownTools` 找不到 `own-card`：上面“手里的页比索引短”。② `wireclient: the program ended before its line`（`--bots` 那一段每次都这样，第一段偶尔）：Linux 上 bridge 用 `systemd-run` 拉起 core 时，`uv_close` 了一个栈上的 `uv_process_t` 就返回，段错误；`a96d9bd2`（12-25）改写 `yc_core_launch` 时已经没有了。在 Ubuntu 24.04 的容器里用一个假的 `systemd-run` 各跑 40 次：之前 40 次都崩，之后一次没有。`ownTools` 要 25 秒左右，其中 20 秒是报告的节流（`YC_REPORT_THROTTLE`），不是卡住。
 - **`ownTools` 等不到 `ask-own`**（2026-12-29，运行 52469336661 第 1 次）：草稿发出去以后，手机把项目里第一个以前没有的会话当成自己的，而列表是最近更新的在前。mock Claude 一开始就派出一个会话，手机慢一点、两个在同一次刷新里到，打开的就是派出去的那个，审批在另一个会话里等着。真用的时候也会这样，不只是测试。会话视图加了 `by`（谁的 agent 发起的，`EV_THREAD` 的 base，0 是人），草稿只认 `by` 是 0 的、其中 id 最小的。测试里发送后把主线程占住 3 秒（`startWith` 的 `stall`），这样每次都走到这条路：没修时必败，截图上开着的就是派出去的那个会话。iOS 的草稿原来是同一种写法，同一天照样改了（`UI/Switch.swift` 的 `DraftView`）：界面测试在另一个进程里，占不住应用的主线程，所以调试版加了启动变量 `YCODE_STALL=<秒>`，草稿发出去后主线程停这么久；`testOwnTools` 用 3 秒，没修时必败（iOS 18.6 和 26.5 的模拟器各试过），开着的也是派出去的那个。
 - **`ownTools` 点了 `own-row` 没打开**（2026-12-31，运行 52882647863 第 1 次）：测试的错，应用没有丢点击。折叠的三行展开时，最后一行（发消息的）运行时就显示过，内容已经在手机上；第一行（读会话的）展开以后才去取。所以刚展开时“第一个 `own-row`”是最后那行，它看得见，`performScrollTo` 什么也不做；这时第一行到了，而 `onFirst()` 每一步都重新找，`performClick` 点的就成了还在列表上沿外面的那一行，落在标题栏上。看得见的那行位置一点没动，人去点是点得开的。日志里的证据是点击声（`AS.PlaybackActivityMon: No piid`）：前四下都有，这一下没有。扣住第一行的内容、滚完再放出来就必败（5 次 5 败）。现在 `FlowTest` 里“滚到再点”都用 `tapFirst`：先认定一个节点，滚和点都是它；`ownTools` 还先等两行都到。**写测试时不要在 `onFirst()` 后面分两步做事**。
+- **点了 `model` 选择面板没开**（2026-12-31，本机约六遍里一遍，每次不同的测试）：测试的错。新会话页一打开就弹键盘，页面跟着上移，测试在它移动时取到按钮的位置再点，点到的是按钮原来的地方（截图上键盘已经在、面板没开）。现在 `FlowTest` 点 `model` 和 `send` 用 `tapUntil`：点了没有结果，1.5 秒后再点；之后连跑 10 遍都过。`stall` 的那条路仍只点一次。
 - **Linux 上主机的 `core.log`**：有用户的 systemd 时 core 由 `systemd-run` 拉起，写的是 journal，数据目录里没有 `core.log`，所以 12-29 加的“留下 `core.log`”在 CI 上一直是空的。`tools/android-test.sh` 设 `YCODE_NO_SYSTEMD_RUN=1`；还是没有时说一声，不再默默跳过。
+- **加了模块或依赖以后，用全新的 Gradle 缓存构建一次**（2026-12-31）：依赖校验（`gradle/verification-metadata.xml`）开着，但本机缓存里已有的 POM 不再查，缺了也不报，到 CI 才红（yremote-kit 的模块要的 `kotlinx-coroutines-bom` 1.6.4 就是这样）。做法：`GRADLE_USER_HOME=$(mktemp -d)` 加 `android.yml` 里那条 `./gradlew` 命令和 `--continue`，缺的到 Maven Central 核对校验和再补进去，换一个新的空目录再跑到通过；不关校验。
 - **本机跑要用默认的 adb 端口**：设了 `ANDROID_ADB_SERVER_PORT` 时 AGP 的测试进程连不上设备，一个测试都不跑，Gradle 却报 `BUILD SUCCESSFUL`；`tools/android-results.py` 会报失败。
 - **`release.yml` 的 `android`**：同一个 tag，签名的 APK 进 Release，app bundle 传到 Play（secret 和变量见 `docs/releasing.md` 的“签名”）。`release` 等它做完。
 - **验证**：`actionlint` 过了；在 Ubuntu 24.04 的容器里构建 `ycoded`、用 `tools/android-test.sh --host-only` 起主机，模拟器对着它三个测试都过（Linux 上的主机第一次跑）；`tools/android-test.sh` 在本机从头跑到尾（起主机、三个测试、停主机）。`build` 任务在 Linux 上的 `tools/build-client.sh android` 和 Gradle 构建没在本机复现过（x86_64 的容器镜像拉不下来），要看 GitHub 上第一次跑。签名路径用一把临时密钥在本机试过：`assembleRelease bundleRelease` 出签名的 APK 和 AAB，`apksigner verify` 认得；`verification-metadata.xml` 覆盖到 `bundleRelease` 和 `connectedDebugAndroidTest`。GitHub 上真跑要等推送。
@@ -533,6 +539,65 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **项目列表、草稿选项目**：项目组下面写“项目组 · 成员名”，不写路径。
 - **没做**：输入框里的“@”和文件页的搜索在项目组里只找组自己的文件夹；在手机上建项目组、改成员；运行配置。
 - **测试**：`tools/android-test.sh --group` 起一台有项目组（hello-app、webshop，各改了一个文件）和一个组里的会话的主机，只跑 `projectGroup`；iOS 是 `testProjectGroup`，对着 `--group --host-only` 的主机，加 `TEST_RUNNER_YCODE_GROUP=1`。主机要新起的：留着上次的终端就不会新开。调试版在 `YCODE_OPEN` 时光标不闪，不然 UI 测试每次等它静下来要等满 60 s。
+
+## 远程桌面和文件（清单第 25 项，2026-12-31）
+
+在手机上看、控制连着的那台电脑，和它互传文件。画面、手势、键盘、文件页都是 `third_party/yremote-kit`（YRemote 手机应用拆出来的组件，它的 `docs/interface.md`），引擎是 libyremote；这里只写入口、要凭据、把两边接起来和说明原因的那些界面。
+
+### 怎么连上
+
+```
+手机                                                       电脑
+ 应用  点“远程桌面” → {"op":"desk_open","seq":n,"want":"screen"}
+ src/client/desk.c  CMD_DESK_OPEN ─ 会话用的那条连接 ─▶ core：开关、这台手机的权限档 ─▶ desk-agent 发一次性凭据
+                    EV_DESK ◀──────────────────────────────┘
+ 应用  "desk" 视图的 ask 变成 ready → ycc_desk_take(seq)，取走一次
+ yremote-kit 的引擎 ═══ 自己的 libnpf 节点和身份，第二条连接（直连，或经平台：打洞或中转） ═══▶ desk-agent
+```
+
+- **不用输密码和编号**：凭据由已经配对的那条连接要来，60 s 有效、用一次。取消远程桌面、它断了，会话那条连接都不知道。
+- **凭据是秘密**：不进视图、显示缓存、日志；库里最多留 50 s，被取走、被新的替换、换电脑时抹掉。`desk` 视图只说“问到哪一步、为什么不行”。
+- **要的权限**：“远程桌面”要 63 + 64（看、操作、剪贴板、声音这些，加文件）；“文件”要 1 + 64，不起画面。64（`YR_PERM_FS`）只在点名要时才给（core 的 `DESK_PERMS_MORE`），桌面窗口不要，所以没变；“只看”的手机最多得到 1。
+- **断了**：组件先自己接（同一个会话）；接不上，应用再要一张凭据，接着传没传完的文件。那台电脑的 desk-agent 重启过时，旧会话那边已经没有了，引擎要 105 s 才放弃，所以应用看到“问了 4 s 没回答、之前是通的”就开一个新会话（`Desk.swift`、`Desk.kt` 里的 mute），实测从断开到接回约 6.5 s。
+- **锁屏、切走**：切走时画面停，回来接着看；凭据用过了也不影响，断了就重新要。
+
+### 文件
+
+| 在哪 | 做什么 |
+|---|---|
+| `src/client/desk.{c,h}` | 能不能用（`RK_DESK` 和 hello 的平台、`perms`）、要凭据、留到被取走；`desk` 视图；`ycc_desk_take` |
+| `src/core/remote/desk.c` | “文件”（64）和“端口映射”（256，手机不要）的权限点名才给；旧版本的系统服务不认识时去掉再问一次，并在 `RK_DESK` 的 `perms` 里说明 |
+| `apps/engine/ident.c` | 引擎在这个应用里的名字（`yr_ident`） |
+| `apps/ios/YCode/UI/Desk*.swift`、`apps/android/…/ui/Desk*.kt` | `Desk`：一次访问从头到尾（要凭据、重来、原因和怎么办）；`DeskPage`：整页的画面、底部的按钮、断开；`DeskPanel`：画质、显示器、分辨率、声音、触控、键位这些；`DeskWords`：给组件的字 |
+| 首页的电脑卡片、设置里这台电脑的页面 | 两个入口“远程桌面”“文件”；设置里每台电脑多了一页（名字、连接方式、连接和断开、删除） |
+
+文字都在 `mobile.ftl`（`mobile-desk-*`、`ycc-desk-*`）和 core 的 `core-desk-*`。每个打不开的原因配一句怎么办：表在 `Desk.swift` 的 `DeskWhy.helps` 和 `Desk.kt`，加了原因两边都要加。
+
+### 只有一份 libnpf
+
+`tools/build-client.sh` 把 `ycode_client` 和引擎在一个 CMake 工程里编、合成一个静态库（yremote-kit 的 `tools/build-engine.sh`，里面的 `one-copy.sh` 查到重复的符号就停）。库只有一份，节点是两个：会话一个，远程桌面一个，身份目录也分开（`desk/`）。**改了 `src/client/`、`apps/engine/` 或子模块的 C，先跑它再编应用**：应用链接的是它的产物，旧的不会报错。
+
+### 安装包大了多少
+
+| 包（Release，未签名） | 之前（788df83c） | 之后 | 大了 |
+|---|---|---|---|
+| Android `app-release-unsigned.apk`（arm64-v8a 和 x86_64 都在） | 13,289,448 字节 | 14,831,248 字节 | 1.54 MB（12 %） |
+| iOS `YCode.app`（真机 arm64，`du`） | 28,736 KB | 31,840 KB | 3.0 MB（11 %） |
+
+### 测试
+
+- `ycode_client_unit`：要凭据的每一步（没连上、关着、旧版本、只看、超时、断开后再问、取走一次、过期抹掉）；`fuzz_client` 带上 `EV_DESK` 和 `RK_DESK`。
+- `tests/desk-check.sh`：真的凭据、有没有 64、只看的得不到、旧服务的回退；`desk-old-service-check.sh`。
+- **`tests/phone-desk.sh ios|android`**：在这台机器上起三台电脑（允许的、关着的、只给看的），界面测试（`DeskUITests.swift`、`DeskTest.kt`）从首页点进去，看画面、点、打字、换面板、翻文件夹、建文件夹、传照片上去、下载 200 MB、断一次接着传、中英文和深浅色；最后在电脑那边核对收到的点击和字、只看的那台什么都没收到、文件真的在。画面是测试源，输入只写日志，不动这台电脑，也不要屏幕录制权限。`ONLY`、`SHOTS`、`KEEP` 见脚本开头；`hosts` 只起电脑，自己连着试。这台 Mac 锁着屏时不开始（锁屏时不给看文件，手机上写着“那台电脑锁着屏”），跑的时候用 `caffeinate -d` 不让它因为闲置锁上。安卓的横屏那遍（`YCODE_DESK_WIDE=1`）结束后把设备转正：原有的测试只在竖屏下成立，而安卓的桌面另外记着上一个应用是横是竖，要有应用在前台时转才算数（只转桌面，下一个应用打开又是横的）。
+  - 经平台：`YCODE_TEST_PLATFORM=ycc.yai.best`，第一台电脑用编号和配对密码经测试平台连（要联网，每次在测试平台上留下三台测试设备）。2026-12-31 安卓整遍通过，日志里先是中转、随后打洞成直连，两种都有画面。
+  - 声音：iOS 的测试默认不放（`YCODE_DESK_SOUND=0`），`testSound` 单独一个。原因：模拟器里正放着声音的应用被测试结束掉，macOS 的 `coreaudiod` 会留下它的“防止休眠”占用，攒到几十条后系统不再给新的，`xcodebuild test` 报 “Failed to prevent system sleep during UI testing” 起不来。用 `caffeinate -s -t 1` 可以查，`sudo killall coreaudiod` 可以清。
+  - 横屏：两个系统都用 `YCODE_DESK_WIDE=1`，换设备用 `IOS_DEST`。Android 由每个测试自己转：在外面用 `adb` 锁方向不行，两个测试之间回到桌面时它又成竖屏。
+  - 最后还查电脑上的转发进程没有重启过（`docs/remote.md` “转发进程还没接手就断开的设备”）。
+- **CI**：`android.yml` 在模拟器里跑它。Linux 上的电脑是用 `-DYCODE_HEADLESS_DESK=ON` 编的 `ycoded`（只给测试用，发布的不带）：没有截屏和编码器，画面那一项跳过，换成“这台电脑没有画面”的说明；凭据、文件、只看、断开重接都是真的。iOS 的在 Mac 上手动跑，CI 里没有。
+
+### 没有做的
+
+端口映射、录像、手机当被控端。**Mac 的声音**：libyremote 还没有采集 Mac 声音的代码（`os/audio_mac.m`），所以连 Mac 时面板里没有“声音”按钮，写一句说明；Windows 有。它做好以后去掉 `DeskPanel` 里的 `quiet` / `s.mac` 判断。SSH 和 Linux 的电脑没有远程桌面，点进去会说明。
 
 ## 还没做
 

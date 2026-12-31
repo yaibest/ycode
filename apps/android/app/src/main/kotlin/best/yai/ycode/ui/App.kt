@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
@@ -70,7 +71,9 @@ fun AppRoot() {
         BoxWithConstraints(Modifier.fillMaxSize().background(y.bg).semantics { testTagsAsResourceId = best.yai.ycode.BuildConfig.DEBUG }) {
             val wide = maxWidth >= 600.dp
             LaunchedEffect(wide) { Nav.changeSplit(wide) }
-            if (wide && Nav.split) WideRoot() else if (!wide && !Nav.split) NarrowRoot()
+            // (under a visit the pages are there, not to be reached)
+            Box(if (Desk.visit != null) Modifier.clearAndSetSemantics {} else Modifier) { if (wide && Nav.split) WideRoot() else if (!wide && !Nav.split) NarrowRoot() }
+            DeskOver()
             SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
         }
     }
@@ -120,6 +123,7 @@ private fun WideRoot() {
             dests.forEachIndexed { i, d ->
                 NavigationRailItem(
                     selected = Nav.tab == i, onClick = { Nav.select(i) }, label = { Text(d.label) },
+                    modifier = Modifier.testTag("tab-$i"),
                     icon = { BadgedBox(badge = { if (i == 0 && waiting > 0) Badge { Text("$waiting") } }) { Icon(if (Nav.tab == i) d.on else d.off, null) } })
             }
         }
@@ -159,6 +163,7 @@ fun Screen(r: Route) {
         is Route.Edit -> EditScreen(r.root, r.path)
         is Route.Group -> GroupScreen(r.doc, r.key, r.title)
         Route.AddProject -> AddProjectScreen()
+        is Route.Computer -> ComputerScreen(r.id)
         Route.Usage -> UsageScreen()
         Route.Quota -> QuotaScreen()
         Route.Licenses -> LicensesScreen()
@@ -179,12 +184,19 @@ private fun Toasts(snack: SnackbarHostState) {
     }
 }
 
-/** (debug builds) YCODE_OPEN=thread|changes|files|preview:<path>|diff:<path>|terminal|draft|thread:<id>: that page of
+/** (debug builds) YCODE_OPEN=thread|changes|files|preview:<path>|diff:<path>|terminal|draft|desk|deskfiles|computer|thread:<id>: that page of
  *  the newest thread once the inbox has come (screenshots, tests) */
 private var opened = false
 private fun debugOpen() {
     if (!best.yai.ycode.BuildConfig.DEBUG || opened) return
     val what = best.yai.ycode.client.Debug.args["YCODE_OPEN"]?.takeIf { it.isNotEmpty() } ?: return
+    if (what in listOf("desk", "deskfiles", "computer")) {   // (the current computer's)
+        val envs = Client.doc("envs").root
+        val e = envs["envs"].arr.firstOrNull { it["id"].s == envs["current"].s } ?: return
+        opened = true
+        if (what == "computer") { Nav.select(2); Nav.open(Route.Computer(e["id"].s)) } else Desk.open(e, if (what == "desk") DeskTool.PICTURE else DeskTool.FILES)
+        return
+    }
     if (what.startsWith("thread:")) { what.drop(7).toLongOrNull()?.let { opened = true; Nav.open(Route.Thread(it)) }; return }
     val r = Client.doc("inbox").root
     val t = (r["waiting"].arr + r["running"].arr + r["projects"].arr.flatMap { it["threads"].arr }).maxByOrNull { it["updated"].int } ?: return

@@ -225,6 +225,7 @@
 - **主机关远程时告诉对方**：core 停辅助进程原来是 `uv_process_kill(SIGTERM)`，在 Windows 上就是 TerminateProcess，辅助进程来不及结束会话，窗口要等 45 s 的 ping 才知道（真实网络里 55 s）。现在 core 给辅助进程一根标准输入的管道（`hostrun.c` 的 `helper_stop`）：关掉它，辅助进程像收到 SIGTERM 一样退出（`npf_stop` 先告诉每个对方），3 s 还没走才强杀。core 自己没了，管道也关，辅助进程同样正常退出。
 - **真实网络**（2026-12-17，这台 Mac 经 Clash TUN，102windev 做主机，经 ycc.yai.best；`tmp/real-test.sh`：Mac 用临时数据目录跑 `ycode_clientcheck pair`，主机的命令经 ssh，`YCODE_CHECK_HOST_CMD`）：修前，配对后 8.6 s 才有问候（前一个窗口退出让主机罚了自己，走 UDP 和 WS 的桥接）；主机 `remote disable` 后窗口 24.6 s 才算断、55 s 才结束会话；主机回来后 6 s 内连不上。修后：配对后 3.0 s 连上，走 P2P；主机离开 318 ms 看到；主机回来、发 `reconnect` 后 213 ms 连上，P2P；没有罚。Windows 自己当窗口（桌面）这次没跑：手机库在 Windows 上不构建，窗口和手机用同一份 `link_npf.c`。
 - **测出来的**（本机回环，平台 dev TLS）：core 关掉连接、会话还在：约 500 ms 回来（第一次再要服务的间隔）。经平台，主机离开 24 s 再回来：libnpf 自己的下一次在 9.5 s 后，`reconnect` 后 24 ms 连上。直连，主机离开再回来：libnpf 正在试的呼叫约 1 s 内就通，不用催。真实网络（Mac ↔ 102windev、orb 的丢 UDP）还没测。
+- **转发进程还没接手就断开的设备**（2026-12-31）：设备连上、又在转发进程（`--remote-host`）打开它到 core 的管道之前断开时，`close_conn` 用了还没设的 `pipe.data`，整个进程崩掉，所有设备都断、等它重启。手机每次连上常有一条很快就放弃的连接，机器忙时就撞上。已修；`YCODE_TEST_HOST_SLOW=<毫秒>`（只给测试）让它的循环每次醒来都晚这么久，`ycode_clientcheck quick` 连上就断八次，`tests/run.sh` 要它只启动过一次；`tests/phone-desk.sh` 也查。
 - **测试**：`YCODE_TEST_REMOTE_DROP=<名字>`（只给测试）让 core 在这个名字的远程客户端第一次问候 2 s 后关掉它，一次。`ycode_clientcheck` 还有“主机离开再回来”：`YCODE_CHECK_YCODE`、`YCODE_CHECK_HOST_DATA` 给了时 `remote disable`，等它断开，等 24 s，`remote enable`（经平台时等主机重新在线），发 `reconnect`，要 6 s 内连上（libnpf 自己恰好先连上也算过，输出里写明）。`ycode_clientcheck pair <配对链接> <平台配置> <数据目录>` 走平台做同一件事；`tests/run.sh` 的平台组跑它，要求输出里 libnpf 自己的重试还在 1 s 以后。`tests/run.sh` 的直连组给主机的 core 设成 `clientcheck-drop`；`ycode_clientcheck` 最后用这个名字连上，等到断开、再连上，再发一个命令（新会话出现在列表里）；`run.sh` 要 core 日志有那一行、库的输出有 `again, N asked again`（N ≥ 1）。
 
 ## 状态栏的连接方式和往返（2026-12-15）
@@ -311,10 +312,10 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 
 ### 安全：多开了什么
 
-- 拿到“完全”权限的设备，原来就能在那台电脑上开终端，现在多了两条直接的路：**读写那个账号能读写的所有文件**（不限于项目文件夹；没有回收站以外的删除），**连那台电脑 127.0.0.1 上的端口**。
+- 拿到“全部”权限的设备，原来就能在那台电脑上开终端，现在多了两条直接的路：**读写那个账号能读写的所有文件**（不限于项目文件夹；没有回收站以外的删除），**连那台电脑 127.0.0.1 上的端口**。
 - 端口只到那台电脑自己的 `localhost`，不能借它去连局域网或互联网；YCode 自己的端口不给连。这边只在 127.0.0.1 和 ::1 上听，局域网里别的机器连不到；但这台电脑上的其他程序和其他用户都能连。
-- “只能查看”的设备两样都没有。拦在三处，前两处在那台电脑上，窗口改了也绕不过去：
-  1. `proto/route.c` 的 `yc_cmd_scope`：`CMD_TOOLS` 是“完全”档。连接的档由那台电脑按设备表定（`clients.c`），不是窗口报的；不够档的 `OPEN` 回 `REFUSED`，别的直接丢，到不了辅助进程。
+- “只看”的设备两样都没有。拦在三处，前两处在那台电脑上，窗口改了也绕不过去：
+  1. `proto/route.c` 的 `yc_cmd_scope`：`CMD_TOOLS` 是“全部”档。连接的档由那台电脑按设备表定（`clients.c`），不是窗口报的；不够档的 `OPEN` 回 `REFUSED`，别的直接丢，到不了辅助进程。
   2. 在线时把权限降下来（`yc_clients_device_scope`）：已经开着的通道立刻关掉（`yc_tools_client_lowered`），之后的走第 1 处。
   3. 窗口自己（`yc_rtools_link`）：知道是“查看”就不问，页面直接写明原因。
 
@@ -389,7 +390,7 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 | libyremote `host/host.h` | `grant_only`（只认凭据：不看 owner、信任、访问密码、decide）、`yr_host_grant`；hello 的 `auth.kind = "grant"` |
 
 - **core 和 agent 之间**是 agent 的标准输入和输出，一行一条 JSON，每行最多 `YR_GRANT_MSG_MAX`（4096）字节，超长的整行丢掉。core 同时最多 8 个没答的请求（再来回 `core-desk-busy`），20 s 没答回 `core-desk-timeout`。读过的缓冲清零（凭据经过它）。
-- **权限上限**：`CMD_DESK_OPEN` 是 VIEW 档；VIEW 的连接只拿到“看”（1），FULL 和本机窗口拿到想要的（最多 63）。
+- **权限上限**：`CMD_DESK_OPEN` 是 VIEW 档；VIEW 的连接只拿到“看”（1），FULL 和本机窗口拿到想要的：没写就是 63，“翻磁盘、传文件”（64，`YR_PERM_FS`）和“映射端口”（256，`YR_PERM_FWD`，只通到那台电脑自己，不进它的局域网）点名才给（2026-12-31；文件是手机在用；端口这一位还没有界面用它，桌面窗口的端口走上面的“文件和端口”）。`RK_DESK` 的 `perms` 是这台主机最多能给的；没有这一项的是旧版本。装着的系统服务是旧版本、不认识这两位时（回来的权限只剩“看”），core 去掉它们再问一次，记住，`perms` 从 383 变成 63；只要文件或只要端口的那次回 `core-desk-files-old`、`core-desk-ports-old`。
 - **凭据不进日志**：core 和 agent 都只记“谁要了、成没成”，测试断言日志里没有 token。
 - **直连**：give 里是端口和 psk，客户端用连这个环境时的地址。
 - **平台**（2026-12-22）：`remote/platform.json`（本机远程主机所在的平台）有，core 就取它的 `yremote` 型号配置（`<网页地址>/.well-known/ycode-platform.json?model=yremote`，平台 CONTRACT 4b），存成 `desk/platform.json`，再重起 agent；agent 以 `yremote` 型号登记、拿到编号。give 里多了 `number` 和 `code`。没取到时自己再试（2026-12-29，`yc_desk_platform_wait`）：连不上、出错是 1 min 起逐次加倍到 1 h；平台答了但没有 `yremote` 配置（太旧）是 1 h 后；开关远程桌面、设平台、core 重启时立刻取。取到以后不再问平台。测试：`tests/desk-service-check.sh`（有没有服务两种都测，要平台的二进制，约 30 s，`tests/run.sh` 会跑，没有就跳过；Windows 的管道和权限不在里面）。
@@ -400,7 +401,8 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
   - **撤销设备时换桌面的直连密钥**（2026-12-23，用户定）：每张凭据都带着桌面的端口和密钥，所以撤销任何一台设备（`devices.c`，不分档）都调 `yc_desk_rekey`：`desk.json` 里换新密钥（允许与否、端口不变），agent 重启。重启会断开所有正在进行的远控，被撤销的那台也就立刻看不到了，之后要不到凭据；其他设备收到“稍后回来”（`YR_BYE_UPDATE`），按上一条自己恢复。Windows 服务模式的密钥是服务自己的：core 经凭据管道发 `{"msg":"rekey"}`（没连上就等连上再发），会话进程在服务的目录里放一个 `rekey` 标记，服务看到后删掉旧密钥、原地重新起来（`yr_conf_rekey_ask` / `_take`）。测试：`tests/desk-check.sh`；服务的那半在 YRemote 的 `tools/lab/service-check.sh`，102windev 上也跑过（旧密钥连不上，新密钥能连；没有装成系统服务跑，用的是 lab 的服务）。
   - 测试：`tests/desk-account-check.sh`（本机回环上自己起一个平台，约 60 s，不在 `tests/run.sh` 里；没有平台的二进制就跳过）：认领、`kind` 和 `of`、日志里没有码、窗口只走中转用分享码出画面、杀掉 agent 后自己恢复（实测 8.5 s）、中转字节记在账号的 yremote 下、设置页截图。旧版平台上得到 `unsupported_type`，照旧用配对密码。
   - 实测（2026-12-22，Mac 本机，测试平台 ycc.yai.best）：桌面节点登记为 171694613，lab 的查看端凭号码 + 密码 + 凭据进来，P2P、往返约 10 ms、解出画面；60 s 后同样的密码和凭据被拒（`pairing failed (wrong password)`）。脚本 `tests/desk-platform-check.sh`（要网络，约 90 s，不在 `tests/run.sh` 里；每跑一次在测试平台上多两台测试设备，末尾打印号码；用编出来的序列号，不和本机真正的 YCode 抢号）。`RELAYS=1`：查看端只走中转，实测经 UDP 中转（`udp-relay`）解出画面（2026-12-22）。限速的中转（不属于任何账号的节点按哪一档）没量。
-- 测试：`tests/desk-check.sh`（`tests/run.sh` 跑）：core 带测试画面源（`YCODE_DESK_TEST_SOURCE=1`）拉起 agent，`ycode_wireclient` 要凭据，YRemote 的 `yremote-lab view --psk --grant` 用它解出画面（lab 在旁边的 `../yremote`，从工作树里跑时找主目录旁边的，也可以用脚本的参数给）；同一张再用、不带、VIEW 档、关掉开关各一项。
+- 测试：`tests/desk-check.sh`（`tests/run.sh` 跑）：core 带测试画面源（`YCODE_DESK_TEST_SOURCE=1`）拉起 agent，`ycode_wireclient` 要凭据，YRemote 的 `yremote-lab view --psk --grant` 用它解出画面（lab 在旁边的 `../yremote`，从工作树里跑时找主目录旁边的，也可以用脚本的参数给）；同一张再用、不带、VIEW 档、关掉开关各一项。整遍都带着 `YREMOTE_TEST_OPEN_SLOW=150`：通道开了以后 150 ms 才登记它归谁，控制端最先说的话都落在这段里（见下一条）。
+- **通道刚开时控制端说的话**（libyremote 0.2.2，2026-12-31）：libnpf 从通道一有就在它自己的线程上交字节，被控端登记“这条通道归谁”在另一个线程、稍晚一点，中间到的原来直接丢掉。手机点“文件”偶尔一直转圈就是它（列目录是通道一开就发的第一句）；主通道、输入通道同样写法，画面的第一个关键帧也可能送进还没有的流。现在开通道期间到的先按顺序留着，登记好以后先交这些（`host/early.h`，每条通道 256 KB，只对放进来的控制端，通道没了就释放，没权限的丢掉）。
 
 ### 窗口这边（D4b）
 
@@ -421,8 +423,8 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 - **第二块屏点不动**（2026-12-24 修好，libyremote `c3a9263`）：画面部件发出的位置一直写着第 0 块屏，看着别的屏时鼠标、滚轮都落在第一块上。现在由库填正在看的那块。改的是看的一方，被控的电脑不用更新（有镜像屏的 Mac 除外）。检查在 YRemote：`tools/lab/displays-check.sh`、`point-check.sh`。
 - **翻到新的一页**（2026-12-25，libyremote `3d6eaa1`、libnpf `2d6ec59`）：静止之后整屏换内容时，先发一张粗的、随后变清楚，不再卡住几秒；Windows 被控端（Intel）的编码器会跟着新的码率走。改的主要是被控的一方，被控的电脑要更新。做法和实测在 YRemote 的 `docs/design/video.md`、`docs/lab.md`，检查是 `tools/lab/page-check.sh`。
 - **被控电脑的分辨率**（2026-12-24）：默认跟随那台电脑自己的设置，YCode 不改它；控制中心“显示”里的“分辨率”可以给正在看的那块另选一个，只在远控期间有效，断开后还原。按电脑和显示器记在这台电脑的设置 `ui.desktopResolutions` 里，下次连上再用。两边都要新版本。做法在 YRemote 的 `docs/design/video.md`。
-- **文件和端口两个标签**（2026-12-31）：不走凭据，走 ycode 自己的连接（`yr_desk_host.tools`，上面的“文件和端口”），凭据的权限上限没变。
-- **库里有、ycode 没开的功能**：远程桌面里的终端、截图录像、重启关机。它们要的权限（`YR_PERM_TOOLS`）不在凭据的 63 里，要开先定被控端怎么授权；终端 ycode 在这个环境里本来就有。
+- **文件和端口两个标签**（2026-12-31）：走 ycode 自己的连接（`yr_desk_host.tools`，上面的“文件和端口”），不用桌面的凭据。手机不走这条：它的文件页用凭据里点了名的那一位（64，`docs/mobile.md` 的“远程桌面和文件”）。两条路对权限的规矩一样：“只看”的设备都不给文件和端口，“全部”的才给。
+- **库里有、ycode 没开的功能**：远程桌面里的终端、截图录像、重启关机（`YR_DESK_F_TERM` … `_POWER`）。它们要的权限（`YR_PERM_TOOLS`）不在凭据的 63 里，要开先定被控端怎么授权；终端 ycode 在这个环境里本来就有。文件和端口映射这两位（64、256）2026-12-31 起点名就给。
 - **被控时屏幕上有标记**：新版引擎在被控电脑的屏幕顶边显示一小条“谁正在操作”，点开可以收回权限或断开；用测试画面源时不显示。
 - 测试：`tests/desk-ui-check.sh`（`tests/run.sh` 跑 A、C 两种布局）：主机的数据目录开远程、允许远程桌面（测试画面源），窗口的自测 `YCODE_SELFTEST_DESK=direct:…` 切过去、打开、画面 live、终端 `pwd` 是主目录、点 × 回会话、再打开、选会话直接回去、切回本机会话结束；截图 `desk-section`、`desk-page`、`desk-terminal`、`desk-back`。`DESK_LAYOUT=2` 是工作台，`YCODE_WINDOW=1100x600` 小窗口（都看过）。
 

@@ -709,6 +709,16 @@ void cmodel_apply(const yc_msg *m) {
     case EV_HELLO:
         if (m->i1) {
             yb_replace(&app.hello, m->s1);
+            /* a new core counts its items' versions from 1 again: what is held keeps its content but not its version, or the
+             * new core's (an approval it found expired, a tool it found cut off) would lose to it. The pages kept go: they say
+             * the old versions, and one put in while the new page is on its way would win over that (ui/model.c does the same) */
+            if (app.epoch && m->ver != app.epoch) {
+                for (int i = 0; i < nthreads; i++) {
+                    for (int k = 0; k < threads[i]->nitems; k++) threads[i]->items[k].ver = 0;
+                    xs[i].stale_ver = 0;
+                }
+                ui_res_drop_copies(RK_PAGE);
+            }
             app.epoch = m->ver;
             cmodel_dirty("app");
         }

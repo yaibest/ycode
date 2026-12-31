@@ -47,7 +47,10 @@
 #define DESK_OLD_LOOKS 3          /* looks that found no pipe for the platform's config, one after another: the service is an older version's (ol_*) */
 #define DESK_OLD_EVERY_MS 1000    /* between them */
 #define DESK_PERMS_VIEW 1u        /* libyremote's YR_PERM_VIEW (proto/caps.h; not included: the core needs only this) */
-#define DESK_PERMS_ALL 63u
+#define DESK_PERMS_ALL 63u        /* YR_PERM_ALL: what an ask that names nothing gets */
+#define DESK_PERMS_FILES 64u      /* YR_PERM_FS: browse the disks and move files; given only when the ask names it */
+#define DESK_PERMS_PORTS 256u     /* YR_PERM_FWD: ports forwarded to this computer itself (not on into its network); the same */
+#define DESK_PERMS_MORE (DESK_PERMS_FILES | DESK_PERMS_PORTS)   /* everything of that sort (libyremote's YR_PERM_GRANTABLE less ALL) */
 
 static struct {
     bool allowed_here;           /* a core of its own process (yc_desk_init); an in-process one runs no agent */
@@ -66,7 +69,7 @@ static struct {
     char line[DESK_LINE_MAX];
     size_t nline;
     bool skipping;
-    struct { uint32_t id, client, seq; double at; } asks[DESK_ASKS];
+    struct { uint32_t id, client, seq; double at; yr_gask a; } asks[DESK_ASKS];
     int nasks;
     uint32_t next_id;
     char viewers[YR_GRANT_MSG_MAX + 1];   /* the agent's last "viewers" line ("" none) */
@@ -80,6 +83,7 @@ static struct {
     uv_timer_t sp_timer;
     bool sp_timer_on;
     bool svc_old;                /* it is an older version's, without the platform's pipe (ol_*): to be installed again once */
+    bool more_old;               /* the service is an older version's that does not know DESK_PERMS_MORE (seen by its give) */
     bool rekey_due;              /* a device revoked while the service was not reached: its key changed when it is */
     bool admin_busy;             /* an install or uninstall running (elevated) */
 } D;
@@ -99,7 +103,7 @@ static bool desk_can(void) {
 #if defined(__APPLE__) || defined(_WIN32)
     return true;
 #else
-    return false;   /* (no screen capture here: docs/design/remote/desktop.md "不做") */
+    return getenv("YCODE_DESK_TEST_SOURCE") != NULL;   /* (no screen capture here: docs/design/remote/desktop.md "不做"; a test's computer) */
 #endif
 }
 
@@ -290,6 +294,13 @@ static void tell_tray(void) {
     yc_emit(m);
 }
 
+static bool ask_agent(uint32_t client, uint32_t seq, yr_gask *a);
+/* An ask an older service cannot give what it is for: nothing but looking would be left of it. NULL: go on with the rest */
+static const char *old_why(unsigned perms) {
+    if (perms & DESK_PERMS_ALL & ~DESK_PERMS_VIEW) return NULL;
+    return perms & DESK_PERMS_FILES ? "core-desk-files-old" : "core-desk-ports-old";
+}
+
 static void on_line(const char *s, size_t n) {
     yr_ggive g;
     yr_gviewers v;
@@ -308,9 +319,18 @@ static void on_line(const char *s, size_t n) {
     for (int i = 0; i < D.nasks; i++) {
         if (D.asks[i].id != g.id) continue;
         uint32_t client = D.asks[i].client, seq = D.asks[i].seq;
+        yr_gask a = D.asks[i].a;
         memmove(&D.asks[i], &D.asks[i + 1], sizeof D.asks[0] * (size_t)(D.nasks - i - 1));
         D.nasks--;
-        if (g.ok) {
+        if (g.ok && (a.perms & DESK_PERMS_MORE & ~g.perms)) {
+            /* a service installed by an older version (libyremote before 0.2.0) lets one asked for more than
+             * DESK_PERMS_ALL only look: asked again without. This give is used by nobody and is over in a minute */
+            if (!D.more_old) { D.more_old = true; yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL }); }
+            const char *old = old_why(a.perms);
+            a.perms &= DESK_PERMS_ALL;
+            if (old) answer(client, seq, NULL, old);
+            else if (!ask_agent(client, seq, &a)) answer(client, seq, NULL, "core-desk-refused");
+        } else if (g.ok) {
             char *t = yb_strndup(s, n);
             answer(client, seq, t, NULL);
             memset(t, 0, n);
@@ -738,7 +758,7 @@ static void desk_apply(void) {
 #else
     D.service = getenv("YCODE_DESK_TEST_SERVICE") != NULL;
 #endif
-    if (!D.service) PF.told = D.svc_old = false;   /* (one installed later is told anew) */
+    if (!D.service) PF.told = D.svc_old = D.more_old = false;   /* (one installed later is told anew) */
     bool want = D.allowed_here && D.allow && D.have_cfg && desk_can() && D.host_on;
     if (D.service) {
         D.wanted = want;
@@ -823,6 +843,21 @@ static bool tell_agent(const char *line, size_t n) {
     return true;
 }
 
+static bool ask_agent(uint32_t client, uint32_t seq, yr_gask *a) {
+    if (D.nasks == DESK_ASKS) return false;
+    a->id = ++D.next_id;
+    char line[YR_GRANT_MSG_MAX + 1];
+    size_t n = yr_gask_json(a, line, sizeof line);
+    if (!n || !tell_agent(line, n)) return false;
+    D.asks[D.nasks].id = a->id;
+    D.asks[D.nasks].client = client;
+    D.asks[D.nasks].seq = seq;
+    D.asks[D.nasks].at = yb_now();
+    D.asks[D.nasks].a = *a;
+    D.nasks++;
+    return true;
+}
+
 void yc_desk_open(uint32_t client, uint32_t seq, const char *key_hex, unsigned want, const char *who) {
     if (!desk_can()) { answer(client, seq, NULL, "core-desk-os"); return; }
     if (!D.allow || !D.host_on) { answer(client, seq, NULL, "core-desk-off"); return; }
@@ -830,7 +865,6 @@ void yc_desk_open(uint32_t client, uint32_t seq, const char *key_hex, unsigned w
     if (D.nasks == DESK_ASKS) { answer(client, seq, NULL, "core-desk-busy"); return; }
     yr_gask a;
     memset(&a, 0, sizeof a);
-    a.id = ++D.next_id;
     if (key_hex && *key_hex) {
         if (strlen(key_hex) != 64) { answer(client, seq, NULL, "core-desk-refused"); return; }
         for (int i = 0; i < 32; i++) {
@@ -839,18 +873,17 @@ void yc_desk_open(uint32_t client, uint32_t seq, const char *key_hex, unsigned w
             a.key[i] = (uint8_t)v;
         }
     }
-    /* the grade caps it (desktop.md "凭据"): VIEW sees only; FULL and this machine's own windows everything */
-    unsigned cap = yc_client_scope(client) == YC_SCOPE_VIEW ? DESK_PERMS_VIEW : DESK_PERMS_ALL;
+    /* the grade caps it (desktop.md "凭据"): VIEW sees only; FULL and this machine's own windows everything, the files
+     * and the ports when they are named */
+    unsigned cap = yc_client_scope(client) == YC_SCOPE_VIEW ? DESK_PERMS_VIEW : DESK_PERMS_ALL | DESK_PERMS_MORE;
     a.perms = (want ? want : DESK_PERMS_ALL) & cap;
+    if (D.more_old && (a.perms & DESK_PERMS_MORE)) {
+        const char *old = old_why(a.perms);
+        if (old) { answer(client, seq, NULL, old); return; }
+        a.perms &= DESK_PERMS_ALL;
+    }
     yb_snprintf(a.who, sizeof a.who, "%s", who && *who ? who : yc_client_name(client));
-    char line[YR_GRANT_MSG_MAX + 1];
-    size_t n = yr_gask_json(&a, line, sizeof line);
-    if (!n || !tell_agent(line, n)) { answer(client, seq, NULL, "core-desk-refused"); return; }
-    D.asks[D.nasks].id = a.id;
-    D.asks[D.nasks].client = client;
-    D.asks[D.nasks].seq = seq;
-    D.asks[D.nasks].at = yb_now();
-    D.nasks++;
+    if (!ask_agent(client, seq, &a)) answer(client, seq, NULL, "core-desk-refused");
 }
 
 /* the service installed or uninstalled: this program again as an administrator (Windows asks the person: UAC), on the
@@ -873,7 +906,7 @@ static void admin_after(void *u, bool ran) {
     m->i1 = ran && j->rc == 0 ? 1 : 2;
     m->to = yc_client_bit(j->client);
     yc_emit(m);
-    if (ran && j->rc == 0 && j->install) { D.svc_old = false; if (D.sp_up) ol_start(); }   /* (looked at again) */
+    if (ran && j->rc == 0 && j->install) { D.svc_old = D.more_old = false; if (D.sp_up) ol_start(); }   /* (looked at again) */
     free(j);
     desk_apply();
 }
@@ -927,10 +960,11 @@ char *yc_res_desk_now(yc_rkey key, size_t *n, char **err) {
 #else
     bool service_can = getenv("YCODE_DESK_TEST_SERVICE") != NULL;   /* (tests/desk-old-service-check.sh) */
 #endif
-    char *head = yb_printf("{\"allow\":%s,\"can\":%s,\"host\":%s,\"running\":%s,\"service\":%s,\"service_can\":%s,\"service_old\":%s,\"admin_busy\":%s,\"why\":\"%s\",\"number\":\"%llu\",\"online\":%s,\"in_account\":%s,\"owned\":%s,\"claim_why\":\"%s\",\"viewers\":[",
+    char *head = yb_printf("{\"allow\":%s,\"can\":%s,\"host\":%s,\"running\":%s,\"service\":%s,\"service_can\":%s,\"service_old\":%s,\"admin_busy\":%s,\"why\":\"%s\",\"number\":\"%llu\",\"online\":%s,\"in_account\":%s,\"owned\":%s,\"claim_why\":\"%s\",\"perms\":%u,\"viewers\":[",
                            D.allow ? "true" : "false", desk_can() ? "true" : "false", D.host_on ? "true" : "false", D.running ? "true" : "false",
                            D.service ? "true" : "false", service_can ? "true" : "false", D.svc_old ? "true" : "false", D.admin_busy ? "true" : "false", why,
-                           (unsigned long long)N.node.number, N.node.online ? "true" : "false", N.node.account ? "true" : "false", N.owned ? "true" : "false", claim);
+                           (unsigned long long)N.node.number, N.node.online ? "true" : "false", N.node.account ? "true" : "false", N.owned ? "true" : "false", claim,
+                           D.more_old ? DESK_PERMS_ALL : DESK_PERMS_ALL | DESK_PERMS_MORE);
     yb_buf_puts(&b, head);
     free(head);
     for (int i = 0; i < v.n; i++) {

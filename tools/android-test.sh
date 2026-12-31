@@ -90,12 +90,13 @@ cd "$ROOT/apps/android"
 RESULTS=$APP/build/outputs/androidTest-results
 [ ! -d "$RESULTS" ] || find "$RESULTS" -name 'TEST-*.xml' -delete   # (the last run's: not to be taken for this one's)
 ARGS=(-Pandroid.testInstrumentationRunnerArguments.YCODE_DIRECT="$DIRECT")
-[ -z "$ONLY" ] || ARGS+=(-Pandroid.testInstrumentationRunnerArguments.class=best.yai.ycode.FlowTest#$ONLY)
+if [ -n "$ONLY" ]; then ARGS+=(-Pandroid.testInstrumentationRunnerArguments.class=best.yai.ycode.FlowTest#$ONLY)
+else ARGS+=(-Pandroid.testInstrumentationRunnerArguments.notClass=best.yai.ycode.DeskTest); fi   # (its computers: tests/phone-desk.sh)
 [ $BOTS = 0 ] || ARGS+=(-Pandroid.testInstrumentationRunnerArguments.YCODE_BOTS=1)
 [ $GROUP = 0 ] || ARGS+=(-Pandroid.testInstrumentationRunnerArguments.YCODE_GROUP=1)
 rc=0
 ${GRADLE:-./gradlew} --no-daemon :app:connectedDebugAndroidTest "${ARGS[@]}" || rc=$?
 if [ -n "$ONLY" ]; then python3 -I "$ROOT/tools/android-results.py" "$RESULTS" "$APP/src/androidTest" --only "$ONLY" || rc=1
-else python3 -I "$ROOT/tools/android-results.py" "$RESULTS" "$APP/src/androidTest" --may-skip projectGroup,botsWaiting || rc=1; fi
+else python3 -I "$ROOT/tools/android-results.py" "$RESULTS" "$APP/src/androidTest" --not-class DeskTest --may-skip projectGroup,botsWaiting || rc=1; fi
 [ $rc = 0 ] || exit $rc
 [ $BOTS = 0 ] || { sleep 1; "$PY" -I "$ROOT/tests/phone_bots.py" "$W/data" check; }

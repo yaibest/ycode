@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import best.yai.ycode.BuildConfig
+import best.yai.yremote.screen.RemoteGrant
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
@@ -45,6 +46,11 @@ object Client {
     private val net = Executors.newSingleThreadExecutor()
     lateinit var app: Context
         private set
+    /** the library's folder (env/<id>/ in it goes with that computer); how the computers list this phone */
+    lateinit var dir: File
+        private set
+    var name = ""
+        private set
     /** debug: settings written on the computer once its settings came (tests: the translation's agent a mock) */
     private var pendingSettings: JSONObject? = null
     private var envDrop = false
@@ -55,9 +61,9 @@ object Client {
         app = context.applicationContext
         Secrets.init(app)
         Drafts.init(app)
-        val dir = File(app.noBackupFilesDir, "ycode").apply { mkdirs() }
+        dir = File(app.noBackupFilesDir, "ycode").apply { mkdirs() }
         if (BuildConfig.DEBUG && debugArgs["YCODE_VCACHE_WIPE"] != null) File(dir, "viewcache").deleteRecursively()
-        val name = deviceName()
+        name = deviceName()
         val build = BuildConfig.VERSION_NAME
         opened = Native.open(dir.absolutePath.toByteArray(), name.toByteArray(), build.toByteArray())
         if (BuildConfig.DEBUG) {
@@ -97,6 +103,13 @@ object Client {
     fun cmd(op: Map<String, Any?>) {
         if (!opened) return
         Native.cmd(toJson(op).toString().toByteArray())
+    }
+
+    /** The grant the "desk" view says is ready (client/desk.h), once: a secret, handed to the engine and not kept. */
+    fun deskTake(seq: Int): RemoteGrant? {
+        val j = (if (opened) Native.deskTake(seq) else null)?.let { b -> runCatching { JSONObject(String(b, Charsets.UTF_8)) }.getOrNull() } ?: return null
+        fun of(k: String) = if (j.isNull(k)) null else j.getString(k)
+        return of("give")?.let { RemoteGrant(it.toByteArray(), of("platform")?.toByteArray(), of("host")) }
     }
 
     /** A "ycode://pair/..." or "ycode://platform/..." link (scanned, pasted, opened). A pairing link on a platform this

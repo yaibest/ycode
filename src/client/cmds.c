@@ -231,7 +231,12 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
         yyjson_val *on = yyjson_obj_get(o, "on");
         if (!yyjson_is_bool(on)) why = "ycc-cmd-field";
         else { out->kind = YCC_OP_FOREGROUND; out->n = yyjson_get_bool(on); }
-    } else if (!strcmp(op, "toast_done")) {
+    } else if (!strcmp(op, "desk_open")) {
+        const char *want = str(o, "want");
+        if (!num(o, "seq", &v) || v <= 0 || v > 0x7fffffff || !want || (strcmp(want, "screen") && strcmp(want, "files"))) why = "ycc-cmd-field";
+        else { out->kind = YCC_OP_DESK; out->n = v; if (*want == 'f') out->a = yb_strdup(want); }
+    } else if (!strcmp(op, "desk_cancel")) out->kind = YCC_OP_DESK_CANCEL;
+    else if (!strcmp(op, "toast_done")) {
         if (!num(o, "id", &v)) why = "ycc-cmd-field";
         else { out->kind = YCC_OP_TOAST_DONE; out->n = v; }
     } else why = "ycc-cmd-unknown";

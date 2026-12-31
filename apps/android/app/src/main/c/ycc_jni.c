@@ -13,6 +13,7 @@
 #include <string.h>
 #include <android/log.h>
 #include "ycode_client.h"
+#include "yremote_jni.h"
 
 static JavaVM *vm;
 static jclass native_cls;           /* a global reference to best.yai.ycode.client.Native */
@@ -113,7 +114,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *jvm, void *reserved) {
     m_put = (*e)->GetStaticMethodID(e, c, "secretPut", "([B[B)Z");
     m_get = (*e)->GetStaticMethodID(e, c, "secretGet", "([B)[B");
     if (!m_wake || !m_put || !m_get) return JNI_ERR;
-    return JNI_VERSION_1_6;
+    return yremote_jni_load(jvm);   /* (yremote-kit's bridge, in this library too) */
 }
 
 /* ---- the functions (Native.kt) ---- */
@@ -180,6 +181,19 @@ FN(jbyteArray, view)(JNIEnv *e, jclass k, jbyteArray key, jlongArray ver) {
     jbyteArray out = bytes_of(e, doc, len);
     ycc_free(doc);
     if (ver && (*e)->GetArrayLength(e, ver) > 0) { jlong jv = (jlong)v; (*e)->SetLongArrayRegion(e, ver, 0, 1, &jv); }
+    return out;
+}
+
+/* the grant (a secret): its copy here wiped before it is given back */
+FN(jbyteArray, deskTake)(JNIEnv *e, jclass k, jint seq) {
+    (void)k;
+    size_t len = 0;
+    char *s = C ? ycc_desk_take(C, (int)seq, &len) : NULL;
+    if (!s) return NULL;
+    jbyteArray out = bytes_of(e, s, len);
+    volatile char *w = s;
+    for (size_t i = 0; i < len; i++) w[i] = 0;
+    ycc_free(s);
     return out;
 }
 

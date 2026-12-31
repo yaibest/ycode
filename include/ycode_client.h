@@ -62,8 +62,9 @@ int ycc_changes(ycc *c, char (*out)[YCC_KEY_MAX], int cap);
 /* the same one key at a time (for languages that do not take an array of arrays well): false when none is left */
 bool ycc_next_change(ycc *c, char *out, size_t cap);
 
-/* a used key's document: malloc'd, *len bytes, *ver its version (each change one more); NULL when it is not written yet
- * (show a placeholder) or the key is not used. Free it with ycc_free */
+/* a used key's document: malloc'd, *len bytes, *ver its version (each change a larger one, also of a key let go
+ * of and used again: a document held past its page is current while the version is the same); NULL when it is not written
+ * yet (show a placeholder) or the key is not used. Free it with ycc_free */
 char *ycc_view(ycc *c, const char *key, size_t *len, uint64_t *ver);
 void ycc_free(void *p);
 /* a view's bytes beside its document, copied (ycc_free them): image:<root>:<side>:<path>'s pixels, RGBA8, the document's
@@ -101,6 +102,12 @@ bool ycc_term_resize(ycc *c, int64_t root, int idx, int cols, int rows);
 bool ycc_term_close(ycc *c, int64_t root, int idx);   /* the shell ends */
 /* the bytes not taken yet, at most cap; *exited the shell has ended (*status its exit status). Returns how many */
 size_t ycc_term_read(ycc *c, int64_t root, int idx, char *out, size_t cap, bool *exited, int *status);
+
+/* The computer's remote desktop and files: {"op":"desk_open","seq":n,"want":"screen"|"files"} asks its core for a one-time
+ * grant; the "desk" view says how that went, and when its "ask" is "ready" this gives it, once: {"give": the message as it
+ * came, "platform": the platform's config or null, "host": the computer's address or null}, for yremote-kit's
+ * RemoteGrant. A secret, good for a minute: not logged, not kept. NULL: not seq's, taken already. ycc_free it */
+char *ycc_desk_take(ycc *c, int seq, size_t *len);
 
 /* A piece of code colored by YCode's own lexers (the same colors as the window's and as the "file:" view), for a
  * message's code block: {"language", "kinds": [names], "lines": [{"t": text, "k": [start, end, kind, ...]}], "truncated"}

@@ -2,13 +2,18 @@
 // page is where they all go (docs/design/mobile/mobile.md "界面").
 import SwiftUI
 import Network
+import RemoteFiles
 
 @main
 struct YCodeApp: App {
     @Environment(\.scenePhase) private var phase
     @State private var nav = Nav.shared
     @AppStorage("theme") private var theme = "system"
-    init() { Client.shared.start(); Nav.shared.watchNetwork() }
+    init() {
+        try? FileManager.default.removeItem(at: RemoteFiles.uploads)   // (copies a run before left)
+        Client.shared.start()
+        Nav.shared.watchNetwork()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -35,6 +40,7 @@ enum Route: Hashable {
     case preview(root: Int64, path: String, thread: Int64)
     case terminal(root: Int64, name: String)
     case edit(root: Int64, path: String)
+    case computer(String)
     case usage, quota, licenses     // (Settings' pages: routes, not links, so the split layout opens them in its detail column)
 }
 
@@ -57,7 +63,7 @@ enum Route: Hashable {
             // on from it; the rest go on from what is there
             switch r {
             case .thread: if case .project = detail.first, detail.count == 1 { detail.append(r) } else { detail = [r] }
-            case .draft, .project, .usage, .quota, .licenses: detail = [r]
+            case .draft, .project, .computer, .usage, .quota, .licenses: detail = [r]
             default: detail.append(r)
             }
             return
@@ -95,7 +101,10 @@ enum Route: Hashable {
                 guard key != nav.pathKey else { return }
                 let first = nav.pathKey.isEmpty
                 nav.pathKey = key
-                if !first && key != "none" { Client.shared.cmd(["op": "network_changed"]) }
+                if !first && key != "none" {
+                    Client.shared.cmd(["op": "network_changed"])
+                    MainActor.assumeIsolated { Desk.shared.visit?.session?.networkChanged(); Desk.shared.visit?.hurry() }   // (its own connection)
+                }
             }
         }
         paths.start(queue: DispatchQueue(label: "dev.ycode.paths"))
@@ -121,6 +130,7 @@ struct RootView: View {
         .onChange(of: width, initial: true) { _, w in nav.setSplit(w == .regular) }
         .onChange(of: Client.shared.doc("inbox").ver) { _, _ in debugOpen() }
         .overlay(alignment: .top) { ToastView() }
+        .modifier(DeskCover())
     }
 
     @ViewBuilder private var tabs: some View {
@@ -181,11 +191,18 @@ struct SplitRoot: View {
 }
 
 #if DEBUG
-/// Screenshots and tests (simulator only): YCODE_OPEN=thread|changes|files|preview:<path>|terminal|switcher|draft opens
+/// Screenshots and tests (simulator only): YCODE_OPEN=thread|changes|files|preview:<path>|terminal|switcher|draft|desk|deskfiles|computer opens
 /// that page of the newest thread once the inbox has come.
 @MainActor private var opened = false
 @MainActor func debugOpen() {
     guard !opened, let what = ProcessInfo.processInfo.environment["YCODE_OPEN"], !what.isEmpty else { return }
+    if what == "desk" || what == "deskfiles" || what == "computer" {   // (the current computer's)
+        let envs = Client.shared.doc("envs").root
+        guard let e = envs["envs"].arr.first(where: { $0["id"].s == envs["current"].s }) else { return }
+        opened = true
+        if what == "computer" { Nav.shared.tab = 2; Nav.shared.open(.computer(e["id"].s)) } else { Desk.shared.open(e, what == "desk" ? .picture : .files) }
+        return
+    }
     if what.hasPrefix("thread:"), let id = Int64(what.dropFirst(7)) { opened = true; Nav.shared.open(.thread(id)); return }   // (a given one)
     let r = Client.shared.doc("inbox").root
     guard let t = (r["waiting"].arr + r["running"].arr + r["projects"].arr.flatMap { $0["threads"].arr }).max(by: { $0["updated"].int < $1["updated"].int }) else { return }
@@ -226,6 +243,7 @@ extension View {
             case .preview(let root, let path, let t): PreviewView(root: root, path: path, thread: t)
             case .edit(let root, let path): EditView(root: root, path: path)
             case .terminal(let root, let name): TerminalScreen(root: root, name: name)
+            case .computer(let id): ComputerView(id: id)
             case .usage: UsageView()
             case .quota: QuotaView()
             case .licenses: LicensesView()

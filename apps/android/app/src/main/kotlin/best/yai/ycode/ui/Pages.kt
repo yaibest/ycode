@@ -46,7 +46,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Laptop
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -56,7 +55,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -75,7 +73,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -429,14 +426,12 @@ fun SettingsScreen() {
     var adding by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var theming by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<J?>(null) }
     Uses("settings", "app", "link", "envs")
     Scaffold(topBar = { TopAppBar(title = { Text(L("mobile-tab-settings")) }) }, containerColor = y.bg) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item("h-computers") { SettingsHead(L("mobile-computers")) }
             items(envs["envs"].arr, key = { "e" + it["id"].s }) { e ->
                 val current = e["id"].s == envs["current"].s
-                var menu by remember { mutableStateOf(false) }
                 ListItem(
                     leadingContent = { Icon(if (e["kind"].s == "direct") Icons.Outlined.Laptop else Icons.Outlined.Public, null) },
                     headlineContent = { Text(e["name"].s) },
@@ -447,17 +442,7 @@ fun SettingsScreen() {
                                 color = if (up) y.rev else y.dim, style = MaterialTheme.typography.labelMedium)
                         }
                     },
-                    trailingContent = {
-                        Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, L("mobile-a11y-more")) }
-                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text(L(if (current) "mobile-disconnect" else "mobile-connect")) },
-                                    onClick = { menu = false; Client.cmd("op" to if (current) "env_disconnect" else "env_connect", "id" to e["id"].s) })
-                                DropdownMenuItem(text = { Text(L("mobile-rename")) }, onClick = { menu = false; renaming = e })
-                                DropdownMenuItem(text = { Text(L("mobile-remove"), color = y.err) }, onClick = { menu = false; Client.cmd("op" to "env_remove", "id" to e["id"].s) })
-                            }
-                        }
-                    },
+                    trailingContent = { IconButton(onClick = { Nav.open(Route.Computer(e["id"].s)) }, Modifier.testTag("computer-info")) { Icon(Icons.Outlined.Info, L("mobile-computer")) } },
                     colors = ListItemDefaults.colors(containerColor = if (current) y.card else Color.Transparent),
                     modifier = Modifier.clickable { Client.cmd("op" to if (current) "env_disconnect" else "env_connect", "id" to e["id"].s) })
             }
@@ -498,13 +483,6 @@ fun SettingsScreen() {
     }
     if (adding) AddDirectDialog { adding = false }
     if (scanning) ScanSheet { scanning = false }
-    renaming?.let { e ->
-        var name by remember(e) { mutableStateOf(e["name"].s) }
-        AlertDialog(onDismissRequest = { renaming = null }, title = { Text(L("mobile-rename")) },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(L("mobile-name")) }) },
-            confirmButton = { TextButton(onClick = { if (name.isNotBlank()) Client.cmd("op" to "env_rename", "id" to e["id"].s, "name" to name.trim()); renaming = null }) { Text(L("mobile-done")) } },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text(L("mobile-cancel")) } })
-    }
     if (theming) AlertDialog(onDismissRequest = { theming = false }, title = { Text(L("mobile-appearance")) },
         text = {
             Column {

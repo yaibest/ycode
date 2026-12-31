@@ -260,7 +260,8 @@ int main(int argc, char **argv) {
             const char *text = nw > 3 ? w[3] : NULL;
             for (yc_msg *m; (m = next_event(until)); yc_msg_free(m))
                 if (m->kind == kind && (!text || (m->s1 && strstr(m->s1, text)))) {
-                    printf("got %s s1=%.2000s\n", name_of(kind), m->s1 ? m->s1 : "");
+                    if (m->s1 || !m->s2) printf("got %s s1=%.2000s\n", name_of(kind), m->s1 ? m->s1 : "");
+                    else printf("got %s s1= s2=%.2000s\n", name_of(kind), m->s2);   /* (a refusal: why) */
                     fflush(stdout);
                     yc_msg_free(m);
                     goto next;

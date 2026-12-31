@@ -20,6 +20,7 @@
  *   toolrow.c     what a tool call's row says and a run of them, the window's rule (toolrow.h)
  *   viewcache.c   the display cache: the views' last documents on disk, shown till the live ones come (viewcache.h)
  *   cmds.c        the apps' commands, JSON into CMD_* or the client's own operations (cmds.h)
+ *   desk.c        the remote desktop and files: what the computer has, the one-time grant asked for (desk.h)
  *   term.c        the terminals' bytes for the app to read, their offsets and acks (term.h)
  */
 #ifndef YC_CLIENT_H

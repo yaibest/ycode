@@ -19,6 +19,9 @@
  *   topts:<thread>:<agent>  a thread's options when its agent is not running (no EV_CONFIG then)
  *   browse:<path>         the host's folders under path ("" its home), to add a project (RK_BROWSE)
  *   term:<root>:<idx>     a terminal: open, ended, how many bytes wait (client/term.h); the bytes are ycc_term_read's
+ *   desk                  the computer's remote desktop and files (client/desk.h): {known, look (this phone may only look),
+ *                         screen: {ok, why}, files: {ok, why}, ask: null | {seq, want: screen|files, state: waiting|ready|no,
+ *                         why}}; when ready the grant is ycc_desk_take's, never here
  *
  * Each document is an object with "v": YCC_VIEW_FORMAT. Fields are only added; one taken away or changed in meaning
  * raises YCC_VIEW_FORMAT. The client's thread only. */

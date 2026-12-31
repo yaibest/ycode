@@ -13,12 +13,15 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import best.yai.ycode.client.Client
 import best.yai.ycode.client.Strings
+import best.yai.ycode.ui.Desk
 import best.yai.ycode.ui.Nav
+import best.yai.yremote.files.RemoteFiles
 
 class YCodeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Strings.init(this)
+        Thread { RemoteFiles.uploads(this).deleteRecursively() }.start()   // (copies a run before left)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             // (a link down tries now, and each 15 s while looked at; back after 30 minutes away: the inbox)
             override fun onStart(owner: LifecycleOwner) { Client.cmd("op" to "foreground", "on" to true); Nav.cameBack() }
@@ -40,7 +43,7 @@ class YCodeApp : Application() {
                     NetworkCapabilities.TRANSPORT_ETHERNET, NetworkCapabilities.TRANSPORT_VPN).filter { caps.hasTransport(it) }.joinToString(",")
                 main.post {
                     val first = last == null
-                    if (key != last) { last = key; if (!first) Client.cmd("op" to "network_changed") }
+                    if (key != last) { last = key; if (!first) { Client.cmd("op" to "network_changed"); Desk.visit?.networkChanged() } }
                 }
             }
             override fun onLost(network: Network) { main.post { last = "none" } }

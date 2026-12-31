@@ -221,6 +221,7 @@ struct ComputerCard: View {
                 stat("bolt", stats["count_running"].int, "mobile-stat-running")
                 stat("cpu", agents, "mobile-stat-agents")
             }
+            if let e = envs["envs"].arr.first(where: { $0["id"].s == current }) { DeskWays(env: e) }
         }
         .padding(.vertical, 6)
     }

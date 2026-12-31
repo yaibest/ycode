@@ -3787,22 +3787,36 @@ else
     # plan 17 step 2: the phone apps' library through include/ycode_client.h only, to the same host: connect, projects, a
     # new thread, its permission answered, the streamed answer read item by item, a slow turn stopped, closed and opened again;
     # then the host's core closes its connection (YCODE_TEST_REMOTE_DROP) while the libnpf session stays up: up again on
-    # the same session by itself (the service asked again), a command after it answered
+    # the same session by itself (the service asked again), a command after it answered. Between them the core is killed with
+    # an approval waiting and started again (clientcheck itself, with the same YCODE_TEST_REMOTE_DROP): shown closed
     CC="$(dirname "$BIN")/ycode_clientcheck"
     if [ -x "$CC" ]; then
-        out=$(cd "$WORK" && YCODE_LINK_PING_MS=2000 YCODE_CHECK_YCODE="$BIN" YCODE_CHECK_HOST_DATA="$NP/data" "$CC" 127.0.0.1 "$PORT" "$KEY" "$NP/clientdata" 2>&1)
+        out=$(cd "$WORK" && YCODE_UPLOAD_WAIT=20 YCODE_TEST_REMOTE_DROP=clientcheck-drop YCODE_LINK_PING_MS=2000 YCODE_CHECK_YCODE="$BIN" YCODE_CHECK_HOST_DATA="$NP/data" "$CC" 127.0.0.1 "$PORT" "$KEY" "$NP/clientdata" 2>&1)
         if grep -q "^clientcheck: all ok" <<<"$out" && ! grep -q "Sanitizer" <<<"$out" && grep -q "closed (YCODE_TEST_REMOTE_DROP)" "$NP/data/core.log" \
            && grep -q "ycode npf link: up in [0-9]* ms .*again, [1-9]" <<<"$out"
         then echo "ok    remote: the phone apps' library (connect, a thread, permission, the answer, stop, reopen; dropped by the core, up again on the same session: $(grep -o 'dropped by the host.s core, up again ok ([0-9]* ms)' <<<"$out" | grep -o '[0-9]* ms'))"
         else echo "FAIL  remote: the phone apps' library"; grep "clientcheck\|Sanitizer" <<<"$out" | tail -4; fail=1; fi
     else echo "skip  remote: the phone apps' library (ycode_clientcheck not built)"; fi
+    # a device that is gone before the helper has opened its connection to the core (a phone's second try, given up; seen
+    # on a busy machine, here with the helper's loop held back): the helper lives, one start of it only
+    if [ -x "$CC" ]; then
+        QH="$WORK/npf-quick" && rm -rf "$QH" && mkdir -p "$QH/data" && cp "$WORK/data/agents.json" "$QH/data/"
+        env YCODE_TEST_HOST_SLOW=400 YCODE_DATA_DIR="$QH/data" "$BIN" remote enable --port $((PORT + 1)) --host 127.0.0.1 >/dev/null 2>&1
+        QK=$(env YCODE_DATA_DIR="$QH/data" "$BIN" remote key)
+        out=$(cd "$WORK" && "$CC" quick 127.0.0.1 $((PORT + 1)) "$QK" "$QH/clientdata" 2>&1)
+        if grep -q "^clientcheck: all ok" <<<"$out" && [ "$(grep -c "listening for direct" "$QH/data/remote-host.log")" = 1 ]
+        then echo "ok    remote: devices gone before the helper took them to the core"
+        else echo "FAIL  remote: devices gone at once"; grep "clientcheck" <<<"$out" | tail -2; tail -4 "$QH/data/remote-host.log"; fail=1; fi
+        env YCODE_DATA_DIR="$QH/data" "$BIN" remote disable >/dev/null 2>&1
+        QP=$(cat "$QH/data/run/core.pid" 2>/dev/null); [ -n "$QP" ] && kill "$QP" 2>/dev/null
+    fi
     H1=$(grep -c "listening for direct" "$NP/data/remote-host.log")
-    HP=$(pgrep -f -n "$BIN --remote-host")
+    CP=$(cat "$NP/data/run/core.pid" 2>/dev/null)
+    HP=$(pgrep -P "${CP:-0}" -f -- "--remote-host")   # (this core's own: other checks at the same time have theirs)
     [ -n "$HP" ] && kill -9 "$HP"
     sleep 2.5
     H2=$(grep -c "listening for direct" "$NP/data/remote-host.log")
-    HP2=$(pgrep -f -n "$BIN --remote-host")   # (the one started again)
-    CP=$(cat "$NP/data/run/core.pid" 2>/dev/null)
+    HP2=$(pgrep -P "${CP:-0}" -f -- "--remote-host")   # (the one started again)
     [ -n "$CP" ] && kill -9 "$CP"
     sleep 3
     # (it ends at once: its standard input, the core's pipe, closed with the core; else its 2 s watch of the core's pid)

@@ -207,6 +207,7 @@ ycc_blob ycc_view(ycc *c, const char *view_key);  /* 一块 JSON，交给调用�
 | A | **提问卡片**、断线时输入框的状态、按会话保存没发出的字、密钥进 Keychain、已归档 / 稍后的列表、“/”命令、“@”文件、子 agent 等审批时在活动 sheet 里提示 | 见计划第 17 批的 A |
 | B | 加大显示缓存（存多少按量出的数定） | `client/viewcache.c` |
 | D | **简单编辑**（见上面“再定的”）、添加项目、回退到某一轮、跨项目搜索会话、图片和 1 MB 以上的文件预览、工作树管理、换 agent 时连带选模型；可选：用量和额度（只看） | 文件的 CMD、`RK_BROWSE`、`CMD_REVERT`、`RK_THREADSEARCH`、`RK_IMAGE`、工作树的 CMD、`CMD_SET_AGENT` 的模型 |
+| 已做（12-31） | **远程桌面和文件**：看、操作这台电脑的桌面，翻它的文件夹、互传文件；从首页的电脑卡片和设置里这台电脑的页面进。画面和文件页是 yremote-kit 的组件，自己的 libnpf 节点（`docs/mobile.md` 的“远程桌面和文件”） | `CMD_DESK_OPEN`、`RK_DESK` |
 | F | iPad 两栏和横屏的专门布局；VoiceOver 走一遍 | — |
 | 之后 | 推送“有会话在等你”（单独的通知服务，见“后台和推送”）；iOS 的 Live Activity；小组件 | 见“后台和推送” |
 

@@ -71,6 +71,8 @@ android {
 kotlin { jvmToolchain(21) }
 
 dependencies {
+    implementation(project(":yremote-screen"))
+    implementation(project(":yremote-files"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)

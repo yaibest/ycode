@@ -30,6 +30,7 @@ sealed interface Route {
     data class Edit(val root: Long, val path: String) : Route
     data class Group(val doc: String, val key: String, val title: String) : Route
     data object AddProject : Route
+    data class Computer(val id: String) : Route
     data object Usage : Route
     data object Quota : Route
     data object Licenses : Route
@@ -57,7 +58,7 @@ object Nav {
             // from it; the rest go on from what is there
             when (r) {
                 is Route.Thread -> if (detail.size == 1 && detail[0] is Route.Project) detail.add(r) else detail.replaceAll(r)
-                is Route.Draft, is Route.Project, Route.Usage, Route.Quota, Route.Licenses -> detail.replaceAll(r)
+                is Route.Draft, is Route.Project, is Route.Computer, Route.Usage, Route.Quota, Route.Licenses -> detail.replaceAll(r)
                 else -> detail.add(r)
             }
             return

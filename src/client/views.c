@@ -1,5 +1,6 @@
 #include "client/views.h"
 #include "proto/sshtext.h"
+#include "client/desk.h"
 #include "client/model.h"
 #include "client/msgcard.h"
 #include "client/ownask.h"
@@ -1222,6 +1223,7 @@ static bool res_key(const char *key, yc_rkey *k) {
     /* slash:<thread>:cmds:<agent>: "/" commands, the session's (EV_COMMANDS) else its agent's last list (a draft: thread 0) */
     if (key_id_rest(key, "slash", &a, &rest) && !strncmp(rest, "cmds:", 5) && rest[5]) { k->kind = RK_AGENTOPTS; k->path = rest; return true; }
     if (key_id_rest(key, "topts", &a, &rest) && *rest) { k->kind = RK_AGENTOPTS; k->id = a; k->path = rest; return true; }   /* a thread's (its agent not running) */
+    if (!strcmp(key, "desk")) { k->kind = RK_DESK; return true; }
     if (!strncmp(key, "browse:", 7)) { k->kind = RK_BROWSE; k->path = key + 7; return true; }
     if (key_two_rest(key, "tr", &a, &b, &rest) && b > 0 && *rest) { k->kind = RK_TRANSLATION; k->id = a; k->n = (int)b; k->path = rest; return true; }   /* a reply's translation */
     if (key_id_rest(key, "bgout", &a, &rest) && *rest) { k->kind = RK_BGOUT; k->id = a; k->path = rest; return true; }   /* a background task's output */
@@ -1786,6 +1788,7 @@ char *ycc_view_build(const char *key, size_t *n) {
         case RK_FILEHEAD: view_head(d, o, &k); break;
         case RK_WTSUMMARY: view_wtsum(d, o, &k); break;
         case RK_TERMS: view_terms(d, o, &k); break;
+        case RK_DESK: ycc_desk_view(d, o); break;
         case RK_QUOTA: {   /* a profile's plan: its windows, its balance (core/usage/quota.c's JSON as it is) */
             const ui_res *r = res_state(d, o, &k);
             add_str(d, o, "agent", k.path);

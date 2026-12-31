@@ -418,7 +418,8 @@ enum {
                               or waits for its upload (YC_UPLOAD_WAIT s; the commands after it wait too, in order) */
     CMD_DESK_OPEN,         /* plan 19: a one-time grant to view this core's machine's screen (EV_DESK): seq the client's count, s1 the
                               viewer's libnpf key (64 hex; "" any: a direct session), i2 the permissions wanted (libyremote's YR_PERM_*,
-                              capped by the client's grade: VIEW sees only), s2 the viewer's device name */
+                              0: 63; the files, 64, and ports, 256, only when named; capped by the client's grade: VIEW sees only), s2 the
+                              viewer's device name */
     CMD_DESK,              /* plan 19, this machine's windows only: i1 YC_DESK_*: ALLOW i2 1/0 (the remote desktop allowed here),
                               DROP (every viewer's session ended) */
     CMD_BOT_ANSWER,        /* batch 21 BT7: ver what a bot asked (RK_BOT's asks), i1 YC_ANSWER_*: REPLY i2 one of its options (-1 none), s1 the
@@ -904,7 +905,8 @@ enum {
                           shows here too, "+" takes a slot none runs, and the number after a shell's name is the core's, the same
                           everywhere. Ended ones are not in it (a window's tab of one stays, with its output) */
     RK_DESK,           /* plan 19 (core/remote/desk.c): this machine's remote desktop, JSON {allow, can (this machine can be
-                          viewed: macOS, Windows), running (its agent), why (given up on, "" none), viewers: [{name, grant}]} */
+                          viewed: macOS, Windows), running (its agent), why (given up on, "" none), perms (the most a grant of it
+                          can let, YR_PERM_*: with 64 the files, with 256 ports too; not there: a core that can give neither, 63), service, viewers: [{name, grant}]} */
     RK_BOT_HOME,       /* batch 21 BT8 (core/bot/bothome.c): id a bot: JSON {automations: [{id, name, prompt, schedule, grace, enabled, next, precheck,
                           runs_in, auto, agent, model, effort, last_status (YC_BOTRUN_*, -1 none), last_at, last_note, at, until, once, check_when,
                           fails, permission}], asks: [{id, kind (YC_ASK_*), thread, question, detail, options, payload, state (YC_ASKED_*), answer,

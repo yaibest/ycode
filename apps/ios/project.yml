@@ -3,6 +3,9 @@
 # YCode.xcodeproj is generated (do not edit it; edit this and run xcodegen again) and kept in git for its Package.resolved,
 # where the packages' exact versions and revisions are. Packages are pinned exactly here too.
 name: YCode
+include:
+  - path: ../../third_party/yremote-kit/ios/kit.yml     # (the remote desktop's picture and files: RemoteScreen, RemoteFiles)
+    relativePaths: true
 options:
   bundleIdPrefix: dev.ycode
   deploymentTarget:
@@ -16,6 +19,11 @@ packages:
     url: https://github.com/migueldeicaza/SwiftTerm
     exactVersion: 1.99.6
 targets:
+  # its engine and the client library are one (tools/build-client.sh): the kit's framework finds it there, and hands it on
+  RemoteScreen:
+    dependencies:
+      - framework: ../../build-client/out/YcodeClient.xcframework
+        embed: false
   YCode:
     type: application
     platform: iOS
@@ -41,6 +49,8 @@ targets:
         NSLocalNetworkUsageDescription: YCode connects to your computer on this network.
         NSCameraUsageDescription: YCode scans the pairing QR code your computer shows.
         NSPhotoLibraryUsageDescription: YCode attaches the pictures you pick to a message.
+        UIFileSharingEnabled: true                     # (files got from the computer are seen in the Files app)
+        LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false   # (12-18, the user: exempt -- standard, published algorithms only: Noise, TLS, AES/ChaCha20, X25519, Ed25519)
     settings:
       base:
@@ -58,8 +68,15 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"
     dependencies:
-      - framework: ../../build-client/out/YcodeClient.xcframework
-        embed: false
+      - target: RemoteScreen               # (and with it build-client/out/YcodeClient.xcframework, linked once)
+      - target: RemoteFiles
+      - sdk: Accelerate.framework          # (the engine's, a static library: what it needs is linked here)
+      - sdk: AudioToolbox.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: VideoToolbox.framework
       - package: MarkdownView
       - package: SwiftTerm
   YCodeUITests:

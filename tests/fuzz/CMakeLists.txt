@@ -47,7 +47,7 @@ ycode_fuzz(fuzz_browse fuzz_browse.c)   # remote.md: another machine's folders a
 ycode_fuzz(fuzz_client fuzz_client.c ${PROJECT_SOURCE_DIR}/src/client/cmds.c ${PROJECT_SOURCE_DIR}/src/client/model.c
            ${PROJECT_SOURCE_DIR}/src/client/views.c ${PROJECT_SOURCE_DIR}/src/client/viewcache.c ${PROJECT_SOURCE_DIR}/src/client/store.c ${PROJECT_SOURCE_DIR}/src/client/res.c
            ${PROJECT_SOURCE_DIR}/src/client/term.c ${PROJECT_SOURCE_DIR}/src/client/owntool.c ${PROJECT_SOURCE_DIR}/src/client/ownsay.c
-           ${PROJECT_SOURCE_DIR}/src/client/ownask.c ${PROJECT_SOURCE_DIR}/src/client/msgcard.c)
+           ${PROJECT_SOURCE_DIR}/src/client/ownask.c ${PROJECT_SOURCE_DIR}/src/client/msgcard.c ${PROJECT_SOURCE_DIR}/src/client/desk.c)
 ycode_fuzz(fuzz_git fuzz_git.c)
 ycode_fuzz(fuzz_runconfig fuzz_runconfig.c)
 ycode_fuzz(fuzz_work fuzz_work.c)   # plan 30: set_work's arguments, the person's words looked up, an item's row read back

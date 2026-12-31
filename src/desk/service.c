@@ -150,7 +150,7 @@ int yc_desk_service_main(int argc, char **argv) {
         go.app_name = "ycode";
         fprintf(stderr, "ycode desk session: the service's pipe %s, grants on %s\n", p, YC_DESK_GRANTS_PIPE);
 #ifndef _WIN32
-        if (getenv("YCODE_DESK_TEST_SOURCE")) go.source = yr_source_test();   /* (as agent.c: no screen in a test) */
+        if (getenv("YCODE_DESK_TEST_SOURCE")) { go.source = yr_source_test(); go.inject = yc_desk_test_input; }   /* (as agent.c: no screen in a test) */
 #endif
         yc_desk_platform_kept(d);   /* (started by the service: it came up with the config there) */
         yc_desk_platform_pipe_start(plat, d, c.platform, c.platform_len);

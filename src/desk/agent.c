@@ -28,6 +28,14 @@ int yc_desk_user_host_main(int argc, char **argv) {
     return yr_user_host_main(argc, argv);
 }
 
+void yc_desk_test_input(void *u, const yr_input *e) {
+    (void)u;
+    if (e->type == YR_IN_BUTTON) fprintf(stderr, "desk test: button %u %s\n", e->button, e->down ? "down" : "up");
+    else if (e->type == YR_IN_KEY && e->down) fprintf(stderr, "desk test: key %02x\n", e->usage);
+    else if (e->type == YR_IN_TEXT) fprintf(stderr, "desk test: text of %d bytes\n", (int)e->text_len);
+    else if (e->type == YR_IN_WHEEL) fprintf(stderr, "desk test: wheel\n");
+}
+
 int yc_desk_agent_main(void) {
 #ifndef _WIN32
     signal(SIGPIPE, SIG_IGN);   /* (the core gone: a write fails, the read ends, it ends) */
@@ -67,7 +75,7 @@ int yc_desk_agent_main(void) {
     go.in_fd = go.out_fd = -1;
     go.app_name = "ycode";
     /* the self tests' and the lab's: a moving picture, no screen (no Screen Recording permission asked) */
-    if (getenv("YCODE_DESK_TEST_SOURCE")) go.source = yr_source_test();
+    if (getenv("YCODE_DESK_TEST_SOURCE")) { go.source = yr_source_test(); go.inject = yc_desk_test_input; }
     /* the platform's "yremote" model config, when the core fetched it (core/remote/desk.c): a number there too */
     char *pp = yb_printf("%s/desk/platform.json", data);
     size_t pn = 0;

@@ -53,21 +53,33 @@ class FlowTest {
         rule.onNode(SemanticsMatcher("the node $id") { it.id == id }).performScrollTo().performClick()
     }
 
+    /** Tapped until what it does is there: a new thread's page moves up with the keyboard as it opens, and a tap on its way there
+     *  is where the button was. */
+    private fun tapUntil(tag: String, done: () -> Boolean) {
+        var at = 0L
+        rule.waitUntil("$tag tapped", 10_000) {
+            if (at != 0L && done()) return@waitUntil true
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - at > 1500) { at = now; rule.onNodeWithTag(tag).performClick() }
+            false
+        }
+    }
+    private fun send() = tapUntil("send") { rule.onAllNodes(hasText("What should the agent do?")).fetchSemanticsNodes().isEmpty() }
+
     /** a new thread with the mock agent: typed, sent, its request allowed, the answer seen */
     @Test fun draftPermissionAnswer() {
         launch().use {
             rule.waitUntilAtLeastOneExists(hasTestTag("new-thread"), 20_000)
             rule.onNodeWithTag("new-thread").performClick()
             rule.waitUntilAtLeastOneExists(hasTestTag("model"), 10_000)
-            rule.onNodeWithTag("model").performClick()
-            rule.waitUntilAtLeastOneExists(hasTestTag("tab-agent"), 5_000)
+            tapUntil("model") { rule.onAllNodes(hasTestTag("tab-agent")).fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithTag("tab-agent").performClick()
             rule.onNodeWithTag("model-list").performScrollToNode(hasTestTag("agent-mock"))
             tapFirst(hasTestTag("agent-mock"))   // (never the real CLIs this computer has)
             InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
             rule.waitUntilAtLeastOneExists(hasTestTag("composer"), 5_000)
             rule.onNodeWithTag("composer").performTextInput("tools with detail")
-            rule.onNodeWithTag("send").performClick()
+            send()
             rule.waitUntilAtLeastOneExists(hasText("Allow once"), 30_000)
             rule.onNodeWithText("Allow once").performClick()
             rule.waitUntilAtLeastOneExists(hasText("Done. I wrote", substring = true), 30_000)
@@ -95,8 +107,7 @@ class FlowTest {
         rule.waitUntilAtLeastOneExists(hasTestTag("new-thread"), 20_000)
         rule.onNodeWithTag("new-thread").performClick()
         rule.waitUntilAtLeastOneExists(hasTestTag("model"), 10_000)
-        rule.onNodeWithTag("model").performClick()
-        rule.waitUntilAtLeastOneExists(hasTestTag("tab-agent"), 5_000)
+        tapUntil("model") { rule.onAllNodes(hasTestTag("tab-agent")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("tab-agent").performClick()
         rule.onNodeWithTag("model-list").performScrollToNode(hasTestTag("agent-$agent"))
         tapFirst(hasTestTag("agent-$agent"))
@@ -104,8 +115,9 @@ class FlowTest {
         rule.waitUntilAtLeastOneExists(hasTestTag("composer"), 5_000)
         if (worktree) { rule.onNodeWithTag("draft-worktree").performClick(); rule.onNodeWithTag("draft-worktree").assertIsOn() }
         rule.onNodeWithTag("composer").performTextInput(text)
+        if (stall == 0L) { send(); return }
         rule.onNodeWithTag("send").performClick()
-        if (stall > 0) InstrumentationRegistry.getInstrumentation().runOnMainSync { Thread.sleep(stall) }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { Thread.sleep(stall) }
     }
 
     /** mock Claude's sub-agent: its row in the conversation opens the activity sheet at its own conversation, read only */

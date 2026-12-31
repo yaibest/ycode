@@ -4,6 +4,7 @@
 import Foundation
 import UIKit
 import Observation
+import RemoteScreen
 import YcodeClient
 
 /// One view's document (client/views.h): its JSON as it last came, and its version.
@@ -17,6 +18,7 @@ import YcodeClient
     static let shared = Client()
 
     private var c: OpaquePointer?
+    private(set) var dir = URL(fileURLWithPath: NSTemporaryDirectory())   // the library's folder; env/<id>/ in it goes with that computer
     private var docs: [String: Doc] = [:]
     private var refs: [String: Int] = [:]
     private var draining = false
@@ -32,6 +34,7 @@ import YcodeClient
         dir.appendPathComponent("ycode", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true,
                                 attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        self.dir = dir
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? dir.setResourceValues(values)
@@ -64,6 +67,7 @@ import YcodeClient
         if let direct = ProcessInfo.processInfo.environment["YCODE_DIRECT"] {
             let p = direct.split(separator: ":").map(String.init)
             if p.count == 3, let port = Int(p[1]) { cmd(["op": "env_add_direct", "host": p[0], "port": port, "key": p[2]]) }
+            if direct.hasPrefix("ycode://pair/") { openLink(direct) }     // (through a platform)
         }
         #endif
     }
@@ -195,6 +199,17 @@ import YcodeClient
         guard let p else { return J(nil) }
         defer { ycc_free(p) }
         return J(try? JSONSerialization.jsonObject(with: Data(bytes: p, count: len)))
+    }
+
+    /// The grant the "desk" view says is ready (client/desk.h), once: a secret, handed to the engine and not kept.
+    func deskTake(_ seq: Int) -> RemoteGrant? {
+        guard let c else { return nil }
+        var n = 0
+        guard let p = ycc_desk_take(c, Int32(seq), &n) else { return nil }
+        defer { ycc_free(p) }
+        let j = J(try? JSONSerialization.jsonObject(with: Data(bytes: p, count: n)))
+        guard let give = j["give"].str else { return nil }
+        return RemoteGrant(give: Data(give.utf8), platform: j["platform"].str.map { Data($0.utf8) }, host: j["host"].str)
     }
 
     // ---- terminals (client/term.h): the bytes are read, not kept here ----

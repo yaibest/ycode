@@ -825,6 +825,7 @@ final class YCodeUITests: XCTestCase {
         model.tap()
         app.buttons["Agent"].tap()
         let other = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'agent-mock' AND identifier != 'agent-mock-claude'")).firstMatch
+        for _ in 0..<3 where !other.waitForExistence(timeout: 3) { app.swipeUp() }   // (below the computer's real ones, when it has many)
         XCTAssertTrue(other.waitForExistence(timeout: 10), "another agent")
         other.tap()
         let def = app.buttons["agent-model-default"]
@@ -865,7 +866,7 @@ final class YCodeUITests: XCTestCase {
         // the home page after it: its link said (path and round trip), a thread opens
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.tabBars.buttons.element(boundBy: 0).tap()
-        let q = app.staticTexts["link-quality"]
+        let q = app.descendants(matching: .any)["link-quality"].firstMatch   // (the card's head is a menu: a button that says it)
         XCTAssertTrue(q.waitForExistence(timeout: 10), "the link line")
         XCTAssertTrue(q.label.contains("ms"), "its round trip: \(q.label)")
         app.buttons.matching(identifier: "thread-row").firstMatch.tap()

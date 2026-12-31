@@ -370,6 +370,7 @@ private fun ComputerCard(stats: J) {
             Stat(Icons.Outlined.Bolt, stats["count_running"].int, "mobile-stat-running")
             Stat(Icons.Outlined.Memory, agents, "mobile-stat-agents")
         }
+        envs["envs"].arr.firstOrNull { it["id"].s == current }?.let { DeskWays(it, Modifier.padding(top = 12.dp)) }
     }
 }
 

@@ -74,6 +74,7 @@ static struct {
     char *dir, *endpoint;
     int rc;
     bool stopping;
+    unsigned slow_ms;                 /* YCODE_TEST_HOST_SLOW (tests): the loop this late to each wake, as on a busy machine */
 } H;
 
 static hconn *by_channel(uint32_t ch) {
@@ -182,15 +183,15 @@ typedef struct { uv_write_t w; hconn *c; size_t n; char data[]; } wreq;
 
 static void conn_closed(uv_handle_t *h) {
     hconn *c = h->data;
+    yc_chan_reader_free(&c->crd);
+    for (int i = 0; i < YC_CH_COUNT; i++) { yb_buf_free(&c->pend[i]); c->pend_at[i] = 0; }
     uv_mutex_lock(&H.lock);
     yb_buf_free(&c->to_core);
     bool had_channel = c->channel != 0;
     uint32_t chs[YC_CH_COUNT];
     memcpy(chs, c->chs, sizeof chs);
-    c->used = false;
+    c->used = false;   /* (the next device's from here: nothing of it touched below) */
     uv_mutex_unlock(&H.lock);
-    yc_chan_reader_free(&c->crd);
-    for (int i = 0; i < YC_CH_COUNT; i++) { yb_buf_free(&c->pend[i]); c->pend_at[i] = 0; }
     /* the core ended it: the device's channels too; or the device's main one ended: the others this side opened (a
      * session has 30 streams: a device that comes back on the same session must not find them used up). One that has
      * ended already: NPF_ENOENT, nothing */
@@ -201,7 +202,7 @@ static void close_conn(hconn *c) {
     if (c->closing) return;
     c->closing = true;
     if (c->pipe_open && !uv_is_closing((uv_handle_t *)&c->pipe)) uv_close((uv_handle_t *)&c->pipe, conn_closed);
-    else conn_closed((uv_handle_t *)&c->pipe);
+    else { c->pipe.data = c; conn_closed((uv_handle_t *)&c->pipe); }   /* (gone before its pipe was opened: a phone's second try, given up) */
 }
 
 static void on_core_written(uv_write_t *w, int status) {
@@ -283,6 +284,7 @@ static void on_core_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
 
 static void on_core_connected(uv_connect_t *req, int status) {
     hconn *c = req->data;
+    if (c->closing) return;   /* (the device gone meanwhile) */
     if (status < 0) { fprintf(stderr, "ycode host: the core is not there (%s)\n", uv_strerror(status)); close_conn(c); return; }
     char *token = yb_core_token(H.dir);
     if (!token) { close_conn(c); return; }
@@ -306,6 +308,7 @@ static void platform_state(void);
 
 static void on_wake(uv_async_t *a) {
     (void)a;
+    if (H.slow_ms) uv_sleep(H.slow_ms);
     platform_state();
     for (int i = 0; i < HOST_CONNS; i++) {
         hconn *c = &H.conns[i];
@@ -617,6 +620,8 @@ int yc_remote_host_main(void) {
 #endif
     memset(&H, 0, sizeof H);
     H.loop = uv_default_loop();
+    const char *slow = getenv("YCODE_TEST_HOST_SLOW");
+    H.slow_ms = slow && atoi(slow) > 0 && atoi(slow) <= 5000 ? (unsigned)atoi(slow) : 0;
     H.dir = yb_data_dir();
     H.endpoint = yb_core_endpoint(H.dir);
     yc_host_cfg cfg;
