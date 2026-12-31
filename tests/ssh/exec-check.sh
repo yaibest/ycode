@@ -48,10 +48,14 @@ json.dump(dict(version=1, servers=[
     s("lvwrite1", "write", "ops", 3, write_ask=False), s("lvnoisy1", "noisy", "s_bash", 3, write_ask=False), s("lvprod01", "prod", "ops", 2, tag=2), s("lvoff001", "off", "ops", 0), s("lvother1", "other", "ops", 3, projects=[99]),
     s("lvown001", "own", "ops", 1, own_ssh=1, host="own.example.com")]), open(sys.argv[1], "w"))
 P
+[ "${PART:-}" = 1 ] && FG=${FG:-9}   # (none of 1 looks at a command that goes on as a job: the first connections of five parts at once may take more than 3 s)
 start_core() {
 rm -f "$D/run/core.sock" "$D/run/core.token"
+ASAN=quarantine_size_mb=8
+# (6 looks at the core's memory: what ASan keeps of the freed is given back at once, else it is that which is measured. 200 MB each way: 30 MB more, not 70 to 140)
+[ "${PART:-}" = 6 ] && ASAN=quarantine_size_mb=1:thread_local_quarantine_size_kb=64:allocator_release_to_os_interval_ms=100
 env YCODE_DATA_DIR="$D" YCODE_TRASH_DIR="$W/trash" YCODE_WORKTREES_DIR="$W/wt" YCODE_SSH_CONFIG="$W/ssh/config" YCODE_CORE_LINGER=60 \
-    ASAN_OPTIONS="${ASAN_OPTIONS:-quarantine_size_mb=8}" YCODE_SSH_FOREGROUND="${FG:-3}" "$B/ycoded" --core >> "$W/core.out" 2>&1 &
+    ASAN_OPTIONS="${ASAN_OPTIONS:-$ASAN}" YCODE_SSH_FOREGROUND="${FG:-3}" "$B/ycoded" --core >> "$W/core.out" 2>&1 &
 CORE=$!
 for i in $(seq 100); do [ -S "$D/run/core.sock" ] && [ -s "$D/run/core.token" ] && break; sleep 0.1; done
 }

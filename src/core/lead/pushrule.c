@@ -12,6 +12,8 @@ int yc_lead_mode(const yc_lead *l) { return l->thread ? l->mode : YC_LEAD_HAND; 
 int yc_lead_paused(const yc_lead *l) { return l->paused ? YC_LEAD_PAUSED : l->nstuck == YC_LEAD_ROW ? YC_LEAD_BROKEN : YC_LEAD_GOES; }
 bool yc_lead_by_hand(const yc_lead *l) { return yc_lead_mode(l) == YC_LEAD_HAND || yc_lead_paused(l); }
 
+int yc_lead_together(const yc_lead *l) { return l->together < 1 ? 1 : l->together > YC_LEAD_TOGETHER ? YC_LEAD_TOGETHER : l->together; }
+
 /* being done and going on by itself: one that waits for the person takes no place of the others' */
 static bool running(const yc_work *w) { return (w->state == YC_WORK_DOING || w->state == YC_WORK_CHECK) && !w->permit && !(w->flags & (YC_WORKF_TAKEN | YC_WORKF_HALT)); }
 
@@ -77,7 +79,7 @@ static yc_wait before_its_turn(const yc_lead *l, const yc_work *w) {
 /* its turn has come: there is a place for it, and none being done changes the same. Those before it that begin now take theirs first */
 static yc_wait in_its_turn(const yc_lead *l, const yc_work *w) {
     const yc_work *at[YC_LEAD_TOGETHER];   /* being done; then those that begin now */
-    const int room = l->together < 1 ? 1 : l->together > YC_LEAD_TOGETHER ? YC_LEAD_TOGETHER : l->together;
+    const int room = yc_lead_together(l);
     int n = 0;
     for (int i = 0; i < l->nworks; i++) {
         if (!running(l->works[i])) continue;
@@ -93,7 +95,7 @@ static yc_wait in_its_turn(const yc_lead *l, const yc_work *w) {
         if (x == w) return same ? (yc_wait){ YC_FOR_ITEM, YC_WAIT_CLASH, same->id } : (yc_wait){ YC_FOR_APP, YC_WAIT_NOW, 0 };
         if (!same) at[n++] = x;
     }
-    return (yc_wait){ YC_FOR_ITEM, YC_WAIT_ROOM, 0 };
+    return l->crowded && n < room ? (yc_wait){ YC_FOR_APP, YC_WAIT_CROWD, 0 } : (yc_wait){ YC_FOR_ITEM, YC_WAIT_ROOM, 0 };
 }
 
 yc_wait yc_work_waits(const yc_lead *l, const yc_work *w) {
@@ -113,13 +115,13 @@ yc_wait yc_work_waits(const yc_lead *l, const yc_work *w) {
             back++;
             if (!(x->flags & YC_WORKF_TAKEN) && decides(l, x) == YC_FOR_LEAD) whose = YC_FOR_LEAD;
         }
-        if (back >= YC_WORK_PILE) return (yc_wait){ whose, YC_WAIT_PILE, 0 };
+        if (back >= (yc_lead_together(l) > YC_WORK_PILE ? yc_lead_together(l) : YC_WORK_PILE)) return (yc_wait){ whose, YC_WAIT_PILE, 0 };
         return in_its_turn(l, w);
     }
     case YC_WORK_BACK: return (yc_wait){ decides(l, w), YC_WAIT_JUDGE, 0 };
     case YC_WORK_STUCK: return (yc_wait){ decides(l, w), YC_WAIT_STUCK, 0 };
     case YC_WORK_DONE: return w->flags & YC_WORKF_LAND ? to_merge(l, w) : (yc_wait){ YC_FOR_PERSON, (w->flags & YC_WORKF_LOOK) && !(w->flags & YC_WORKF_SEEN) ? YC_WAIT_LOOK : YC_WAIT_MERGE, 0 };
-    default: return w->making ? (yc_wait){ YC_FOR_APP, YC_WAIT_TREE, 0 } : w->until ? (yc_wait){ YC_FOR_APP, w->net ? YC_WAIT_NET : YC_WAIT_LIMIT, 0 } : (yc_wait){ YC_FOR_WORKER, w->flags & YC_WORKF_CATCH ? YC_WAIT_CATCH : YC_WAIT_WORK, 0 };
+    default: return w->making ? (yc_wait){ YC_FOR_APP, YC_WAIT_TREE, 0 } : w->until ? (yc_wait){ YC_FOR_APP, w->net ? YC_WAIT_NET : YC_WAIT_LIMIT, 0 } : w->crowd ? (yc_wait){ YC_FOR_APP, YC_WAIT_CROWD, 0 } : (yc_wait){ YC_FOR_WORKER, w->flags & YC_WORKF_CATCH ? YC_WAIT_CATCH : YC_WAIT_WORK, 0 };
     }
 }
 

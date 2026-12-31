@@ -104,6 +104,7 @@ struct DeleteThreadSheet: View {
         let hasTree = !t["wt"].isNull
         let key = "wtsum:\(thread)"
         let s = Client.shared.doc(key).root
+        let known = !s["deletable"].isNull   // (being looked at, or it could not be: that is not "it cannot go")
         let deletable = s["deletable"].bool
         let branch = t["branch"].str ?? t["worktree_name"].s
         NavigationStack {
@@ -111,7 +112,8 @@ struct DeleteThreadSheet: View {
                 Section { Text(L("threads-delete-desc")).font(.callout) }
                 if hasTree {
                     Section {
-                        if !Client.shared.doc(key).present { SkeletonLines(height: 18) }
+                        if !known && s["state"].s == "error" { Text(coreText(s["error"].s)).font(.footnote).foregroundStyle(Theme.err) }
+                        else if !known { SkeletonLines(height: 18) }
                         else if deletable {
                             Toggle(L("threads-delete-wt"), isOn: $withTree).accessibilityIdentifier("delete-wt")
                             if withTree {
@@ -128,7 +130,6 @@ struct DeleteThreadSheet: View {
                             }
                         } else { note(L("threads-delete-wt-shared")) }
                     }
-                    .uses(key)
                 }
                 let bg = t["background"].arr.count
                 if bg > 0 { Section { note(L("threads-delete-background", ["n": bg])) } }
@@ -151,6 +152,7 @@ struct DeleteThreadSheet: View {
                 }
             }
         }
+        .uses(hasTree ? [key] : [])   // (the page's, not its row's: a row is another one once the answer is there, and gave it back as it went)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }

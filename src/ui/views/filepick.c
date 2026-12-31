@@ -66,6 +66,7 @@ void ui_pick(const ui_pick_opts *o, ui_pick_fn done) {
     if (!o || !done) return;
     if (!builtin(o)) {   /* the system's dialog: it answers at once */
         char path[4096];
+        if (ui_kept_back("the system's file dialog")) return;
         cui_file_dialog_kind k = o->kind == UI_PICK_SAVE ? CUI_FILE_SAVE : o->kind == UI_PICK_FOLDER ? CUI_FILE_FOLDER : CUI_FILE_OPEN;
         if (cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = k, .title = o->title, .filter_name = o->filter_name, .filter = o->filter,
                                                                .default_name = o->name }, path, sizeof path))

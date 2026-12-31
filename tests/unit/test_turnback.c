@@ -5,6 +5,7 @@
 #include "base/util.h"
 #include "core/git/gitops.h"
 #include "core/git/turnback.h"
+#include "core/parts.h"
 #include "os/env.h"
 #include "os/fs.h"
 #include "os/proc.h"
@@ -203,8 +204,21 @@ static void parse(void) {
     CHECK(yc_git_parse_raw(bad, sizeof bad - 1, c, 8, &steps) == 0);
 }
 
+/* a list gone through while another one is: each keeps its own place (strtok's is one for all: two commits at once) */
+static void parts(void) {
+    char a[] = "\none\n\ntwo\nthree\n", b[] = "x,y", *ra = a, *rb = b, *none = NULL, empty[] = "\n\n", *re = empty, *p;
+    CHECK((p = yc_next_part(&ra, '\n')) && !strcmp(p, "one"));
+    CHECK((p = yc_next_part(&rb, ',')) && !strcmp(p, "x"));
+    CHECK((p = yc_next_part(&ra, '\n')) && !strcmp(p, "two"));
+    CHECK((p = yc_next_part(&rb, ',')) && !strcmp(p, "y"));
+    CHECK(!yc_next_part(&rb, ',') && !yc_next_part(&rb, ','));
+    CHECK((p = yc_next_part(&ra, '\n')) && !strcmp(p, "three"));
+    CHECK(!yc_next_part(&ra, '\n') && !yc_next_part(&none, ',') && !yc_next_part(&re, '\n'));
+}
+
 void test_turnback(void) {
     parse();
+    parts();
 #ifndef _WIN32
     if (!yb_env_ready()) { yb_env_prepare(); yb_env_init(); }   /* git found through PATH, as the core's */
     char dir[] = "/tmp/ycode-turnback-XXXXXX";

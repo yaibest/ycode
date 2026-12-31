@@ -245,7 +245,7 @@ void ui_paste_drain(cui_ctx *ui) {
             t->used = ++clock_;
         }
         if (j->save || (!j->png && !j->file && !j->raw && j->format == -1)) {   /* a remote file written here: opened */
-            if (j->save) { char *url = yb_file_url(j->save); if (!getenv("YCODE_SELFTEST")) cui_app_open_url(url); free(url); opened++; yb_snprintf(opened_path, sizeof opened_path, "%s", j->save); }
+            if (j->save) { char *url = yb_file_url(j->save); if (!ui_kept_back("a picture in its app")) cui_app_open_url(url); free(url); opened++; yb_snprintf(opened_path, sizeof opened_path, "%s", j->save); }
             else { yb_replace(&M.toast_text, TR(files_open_failed)); M.toast_tone = 2; }
             free(j->save);
             free(j);

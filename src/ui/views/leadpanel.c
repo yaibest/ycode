@@ -266,6 +266,7 @@ void lead_waits(const lead_view *v, const ui_work *w, char *out, size_t cap) {
         return;
     }
     case YC_WAIT_ROOM: s = TR(lead_w_room); break;
+    case YC_WAIT_CROWD: TRF(out, cap, lead_w_crowd, TN("n", ui_pref(PREF_STARTED_AT_ONCE))); return;
     case YC_WAIT_CLASH: TRF(out, cap, lead_w_clash, TS("title", t)); return;
     case YC_WAIT_NOW: s = TR(lead_w_now); break;
     case YC_WAIT_TREE: s = TR(lead_w_tree); break;

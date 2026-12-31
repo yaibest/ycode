@@ -5,6 +5,7 @@
 # Usage: tests/ssh/ui-check.sh [build dir] [a lab dir that is up, or -] [a folder for the shots] [many|lab|term|env|exec|files: only that]
 # WINDOW=1100x600 the window's size; BIG=300 the MB of the file "files" sends (a debug build's speed); YCODE_LANG=zh-CN, YCODE_DARK=1 as everywhere. No docker: only "many".
 set -u
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 B=${1:-$ROOT/build}; LAB=${2:--}; SHOTS=${3:-}; ONLY=${4:-}
 PY=$(command -v python3)

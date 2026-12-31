@@ -54,6 +54,7 @@ import best.yai.ycode.client.Client
 import best.yai.ycode.client.J
 import best.yai.ycode.client.L
 import best.yai.ycode.client.Uses
+import best.yai.ycode.client.coreText
 
 /** the line over the composer while its worktree is not ready */
 @Composable
@@ -120,8 +121,8 @@ fun DeleteThreadSheet(thread: Long, t: J, done: () -> Unit) {
     val ctx = LocalContext.current
     val hasTree = !t["wt"].isNull
     val key = "wtsum:$thread"
-    val d = Client.doc(key)
-    val s = d.root
+    val s = Client.doc(key).root
+    val known = !s["deletable"].isNull   // (being looked at, or it could not be: that is not "it cannot go")
     val deletable = s["deletable"].bool
     val branch = t["branch"].str ?: t["worktree_name"].s
     var withTree by remember { mutableStateOf(true) }
@@ -133,7 +134,8 @@ fun DeleteThreadSheet(thread: Long, t: J, done: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(L("threads-delete-desc"))
                 if (hasTree) {
-                    if (!d.present) SkeletonLines(18.dp)
+                    if (!known && s["state"].s == "error") Text(coreText(s["error"].s), style = MaterialTheme.typography.bodySmall, color = y.err)
+                    else if (!known) SkeletonLines(18.dp)
                     else if (deletable) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(L("threads-delete-wt"), modifier = Modifier.weight(1f))

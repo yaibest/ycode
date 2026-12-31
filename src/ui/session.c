@@ -629,6 +629,7 @@ void ui_session_prefetch(void) {
 
 static bool restored;
 void ui_session_unhold(void) { held = false; }
+bool ui_session_held(void) { return held; }
 
 /* batch 9: another environment current: its tabs closed, the next state restored is its own */
 void ui_session_reset(void) {

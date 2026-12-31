@@ -7,6 +7,7 @@
  * the keys mean and checks the values it reads. The core reads only its own keys
  * (yc_setting_bool and friends) and never the client's. */
 #include "core/core_internal.h"
+#include "core/lead/leads.h"
 #include "os/net.h"
 #include "core/store.h"
 #include <uv.h>
@@ -85,6 +86,7 @@ void yc_settings_set(const char *key, const char *value, int seq) {
     }
     apply_core_settings();
     emit(seq);
+    if (!strcmp(key, "agents.startedAtOnce")) { yc_queue_room(); yc_leads_places(); }   /* (more may be at work now: those that wait go on) */
     if (!strcmp(key, "bots.enabled")) { yc_bots_emit(); yc_chans_bot_changed(0); }   /* (EV_BOT's "shown" bit follows it: the tray's Bots; its channels on or off) */
 }
 

@@ -34,7 +34,7 @@ static struct {
 } T;
 
 /* the other lists' (below) */
-static struct { int64_t item[8], group, member; int shown, went, freed, begun, passed, again, page, none, first, keeper, chosen, grouped, small, now, active; char *dir; } F;
+static struct { int64_t item[8], group, member; int number[4], shown, went, freed, begun, passed, again, page, none, first, keeper, chosen, grouped, small, now, active; char *dir; } F;
 
 static const ui_lead_list *works(void) { return ui_lead_list_use(T.project, NULL); }
 
@@ -408,7 +408,7 @@ static bool i_first(cui_ctx *ui) {
     (void)ui;
     const ui_lead *l = ui_lead_of(T.project);
     const ui_lead_list *w = works();
-    F.first = l && !l->keeper && l->left == 1 && w && w->n == 1 && w->works[0].why == YC_WAIT_START;
+    F.first = l && !l->keeper && l->left == 1 && w && w->n == 1 && w->works[0].why == YC_WAIT_START && w->together == YC_LEAD_TOGETHER_NEW;
     if (F.first) F.item[0] = w->works[0].id;
     return F.first;
 }
@@ -520,6 +520,34 @@ static bool i_active(cui_ctx *ui) {   /* spaces made: it is in the activity over
 static void s_bare_log(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_LOG, 0); }
 static void s_bare_set(cui_ctx *ui) { (void)ui; ui_lead_test_show(V_SET, 0); }
 
+/* how many at once, written in its field: more than all projects may have raises that; no number leaves it; one too large is the most; and all projects' lowered since: said */
+static const char *types;
+static void s_number(cui_ctx *ui) { (void)ui; types = "8"; T.sub = 0; }
+static void s_number_bad(cui_ctx *ui) { (void)ui; types = "two"; T.sub = 0; }
+static void s_number_most(cui_ctx *ui) { (void)ui; types = "99"; T.sub = 0; }
+static bool typed(cui_ctx *ui, int is, int all, int says) {
+    int note;
+    const cui_rect r = ui_lead_test_number(&note);
+    if (T.sub <= 6) { pressed(ui, r); return false; }
+    if (T.sub == 7) cui_input_key(ui, CUI_KEY_A, true, CUI_MOD_PRIMARY);
+    if (T.sub == 8) { cui_input_key(ui, CUI_KEY_A, false, 0); cui_input_key(ui, CUI_KEY_NONE, false, 0); }   /* (Command let go too: a letter's release does not say that) */
+    if (T.sub == 9) cui_input_text(ui, types);
+    if (T.sub == 11) cui_input_key(ui, CUI_KEY_ENTER, true, 0);
+    if (T.sub == 12) cui_input_key(ui, CUI_KEY_ENTER, false, 0);
+    if (T.sub++ < 15) return false;
+    const ui_lead_list *l = works();
+    yb_snprintf(T.why, sizeof T.why, "%s: %d at once, all projects %d, says %d", types, l ? l->together : -1, ui_pref(PREF_STARTED_AT_ONCE), note);
+    const bool so = l && l->together == is && ui_pref(PREF_STARTED_AT_ONCE) == all && note == says;
+    return so;
+}
+static bool i_number(cui_ctx *ui) { const bool so = typed(ui, 8, 8, 3); F.number[0] |= so; return so; }
+static bool i_number_bad(cui_ctx *ui) { const bool so = typed(ui, 8, 8, 1); F.number[1] |= so; return so; }
+static bool i_number_most(cui_ctx *ui) { const bool so = typed(ui, 32, 32, 2); F.number[2] |= so; return so; }
+static void s_number_short(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_STARTED_AT_ONCE, 6); }
+static bool i_number_short(cui_ctx *ui) { (void)ui; int note; ui_lead_test_number(&note); F.number[3] |= note == 4; return note == 4; }
+static void s_number_back(cui_ctx *ui) { (void)ui; ui_lead_send(T.project, YC_LEADCMD_SET, 0, 0, "{\"together\":2}"); }
+static bool i_number_back(cui_ctx *ui) { (void)ui; return works() && works()->together == 2; }
+
 static const step FEW[] = {
     { "few", s_open, i_few }, { "few-end", s_few_end, NULL }, { "few-idea", s_few_yes, i_page }, { "few-look", s_few_look, i_stuck }, { "few-merge", s_few_merge, i_stuck }, { "few-unmerged", s_few_unmerged, i_stuck }, { "few-command", s_few_command, i_page },
     { "few-allowed", s_allow, i_allow }, { NULL, s_fine, i_fine }, { NULL, s_merged, i_merged }, { "few-yes", s_yes, i_yes }, { "few-lit", s_few_lit, i_few_lit },
@@ -527,6 +555,7 @@ static const step FEW[] = {
 static void s_none(cui_ctx *ui) { (void)ui; }
 static const step BARE[] = {
     { NULL, s_none, i_there }, { "bare", s_open, i_bare }, { "bare-end", s_few_end, NULL }, { "bare-item", s_bare_item, i_stuck }, { NULL, s_back, NULL }, { "bare-log", s_bare_log, NULL }, { "bare-settings", s_bare_set, NULL },
+    { "bare-number", s_number, i_number }, { "bare-number-bad", s_number_bad, i_number_bad }, { "bare-number-most", s_number_most, i_number_most }, { "bare-number-short", s_number_short, i_number_short }, { NULL, s_number_back, i_number_back },
     { NULL, s_pass, i_pass }, { NULL, s_start, i_start }, { "bare-begun", s_again, i_again },
     { "bare-added", s_add, i_add }, { "bare-lost", s_lost, i_lost }, { NULL, s_forget, i_forget },
 };
@@ -573,7 +602,7 @@ bool selftest_leadpanel(cui_ctx *ui) {
         T.few = T.most > 10 && T.most < 100;   /* (some 60, of 600; a part drawn for the first time builds about a screen of itself: two in one frame came to 68) */
         fprintf(stderr, "selftest: leadpanel most %d rows built, the slowest list %.2f ms, drawn %c\n", T.most, T.slowest, ui_lead_test_drew() ? ui_lead_test_drew() : '-');
         if (few) fprintf(stderr, "selftest: leadpanel few shown=%d lit=%d allowed=%d freed=%d begun=%d\n", F.shown, T.lit, F.went, F.freed, F.begun);
-        else if (bare) fprintf(stderr, "selftest: leadpanel bare page=%d passed=%d begun=%d again=%d added=%d lost=%d forgot=%d\n", F.page, F.passed, F.begun, F.again, T.added, T.lost, T.forgot);
+        else if (bare) fprintf(stderr, "selftest: leadpanel bare page=%d number=%d%d%d%d passed=%d begun=%d again=%d added=%d lost=%d forgot=%d\n", F.page, F.number[0], F.number[1], F.number[2], F.number[3], F.passed, F.begun, F.again, T.added, T.lost, T.forgot);
         else if (stood) fprintf(stderr, "selftest: leadpanel stood shown=%d small=%d went=%d now=%d active=%d\n", F.shown, F.small, F.went, F.now, F.active);
         else if (empty) fprintf(stderr, "selftest: leadpanel empty none=%d first=%d draft=%d keeper=%d member=%d group=%d\n", F.none, F.first, T.drawn, F.keeper, F.chosen, F.grouped);
         else if (GO.nb) fprintf(stderr, "selftest: leadpanel came=%d few=%d over=%d talks=%d steps=%d log=%d draft=%d named=%d folds=%d put=%d menus=%d lit=%d sought=%d opened=%d moved=%d dropped=%d stopped=%d\n", T.came, T.few, T.folded, T.talks, T.told, T.logged, T.drawn, T.named, T.folds, T.put, T.menus == 3, T.lit, T.sought, T.opened, T.moved, T.dropped, T.stopped);

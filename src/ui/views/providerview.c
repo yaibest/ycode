@@ -664,7 +664,7 @@ static void login_panel(cui_ctx *ui, const ui_agent *a, ui_auth *s) {
             kit_text(ui, s->user_code, .medium = true, .mono = true);
         } else kit_text(ui, !s->codex && !text ? TR(accounts_browser_claude) : s->url ? TR(accounts_browser_codex) : TR(accounts_browser_soon), .small = true, .tone = KIT_TONE_MUTED);
         if (s->url) cui_row(ui, .gap = 8) {
-            if (kit_button(ui, "open-page", TR(accounts_open_page), KIT_BUTTON_NEUTRAL, true)) cui_app_open_url(s->url);
+            if (kit_button(ui, "open-page", TR(accounts_open_page), KIT_BUTTON_NEUTRAL, true)) ui_open_url(s->url);
             if (kit_icon_button(ui, CUI_ICON_COPY, TR(accounts_copy_link))) cui_set_clipboard_text(ui, s->url);
         }
         /* what the sign-in page gives back, for when its own way back to this computer does not work: Claude's code (it

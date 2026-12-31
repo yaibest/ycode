@@ -6,6 +6,7 @@
 #include "ui/term/term.h"
 #include "client/res.h"
 #include "ui/ui_internal.h"
+#include "ui/test/selftest.h"
 #include "present/toolrow.h"
 #include "ui/desk/desk.h"
 #include <cui/cui_app.h>
@@ -190,7 +191,20 @@ void ui_open_url(const char *url) {
             return;
         }
     }
-    cui_app_open_url(url);
+    if (!ui_kept_back("a page")) cui_app_open_url(url);
+}
+
+bool ui_off_screen(void) {
+    static int off = -1;
+    if (off < 0) off = getenv("YCODE_HIDDEN") || (selftest_enabled() && !getenv("YCODE_SELFTEST_SHOW"));
+    return off;
+}
+
+bool ui_kept_back(const char *what) {
+    if (!ui_off_screen()) return false;
+    fprintf(stderr, "ycode: off the screen: %s\n", what);
+    selftest_kept_back(what);
+    return true;
 }
 
 /* a sign-in page's way back (its redirect_uri, %-encoded or not) to the machine's own address: its port, 0 none. On a

@@ -11,6 +11,7 @@
 # agent (as tests/run.sh's fresh), once per build, at YCODE_WINDOW (default 1400x900). The pictures go in
 # <out>/A/<scene>/ and <out>/B/<scene>/; the exit status is 0 when every picture of A is in B with the same bytes.
 set -u
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PY=${YCODE_TEST_PYTHON:-python3}
 SCENES=$1 OUT=$2 A=$3 B=$4

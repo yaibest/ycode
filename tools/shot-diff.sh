@@ -7,6 +7,7 @@
 #                                                      differing one in <b>/diff/ (when Python has PIL)
 # The exit status is 0 when nothing differs (compare) or every picture was written (capture).
 set -u
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PY=${YCODE_TEST_PYTHON:-python3}
 SIZES=${YCODE_SHOT_SIZES:-"1400x900 1100x600 900x700"}

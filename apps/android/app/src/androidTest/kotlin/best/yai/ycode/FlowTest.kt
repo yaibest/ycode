@@ -6,6 +6,8 @@ package best.yai.ycode
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -89,7 +91,7 @@ class FlowTest {
 
     /** a new thread with an agent picked in the draft's model sheet, its first message sent; stall: the phone too busy to take
      *  anything in for that long right after, so what the host says meanwhile comes all at once */
-    private fun startWith(agent: String, text: String, stall: Long = 0) {
+    private fun startWith(agent: String, text: String, stall: Long = 0, worktree: Boolean = false) {
         rule.waitUntilAtLeastOneExists(hasTestTag("new-thread"), 20_000)
         rule.onNodeWithTag("new-thread").performClick()
         rule.waitUntilAtLeastOneExists(hasTestTag("model"), 10_000)
@@ -100,6 +102,7 @@ class FlowTest {
         tapFirst(hasTestTag("agent-$agent"))
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         rule.waitUntilAtLeastOneExists(hasTestTag("composer"), 5_000)
+        if (worktree) { rule.onNodeWithTag("draft-worktree").performClick(); rule.onNodeWithTag("draft-worktree").assertIsOn() }
         rule.onNodeWithTag("composer").performTextInput(text)
         rule.onNodeWithTag("send").performClick()
         if (stall > 0) InstrumentationRegistry.getInstrumentation().runOnMainSync { Thread.sleep(stall) }
@@ -112,6 +115,25 @@ class FlowTest {
             rule.waitUntilAtLeastOneExists(hasTestTag("agent-row"), 30_000)
             rule.onAllNodesWithTag("agent-row").onFirst().performClick()
             rule.waitUntilAtLeastOneExists(hasText(best.yai.ycode.client.L("mobile-sub-readonly")), 15_000)
+        }
+    }
+
+    /** a thread in a worktree, deleted: that can go with it (said once the host has looked, never "it stays" before that) */
+    @Test fun worktreeDeleted() {
+        launch().use {
+            startWith("mock-claude", "in a worktree", worktree = true)
+            rule.waitUntilAtLeastOneExists(hasText("Done."), 40_000)
+            rule.waitUntil(10_000) {   // (its turn over: deleting is not offered while it runs)
+                rule.onNodeWithTag("more").performClick()
+                val on = runCatching { rule.onNodeWithTag("menu-delete").assertIsEnabled() }.isSuccess
+                if (!on) InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                on
+            }
+            rule.onNodeWithTag("menu-delete").performClick()
+            rule.waitUntilAtLeastOneExists(hasTestTag("delete-wt"), 15_000)
+            shot("wt-delete")
+            rule.onNodeWithTag("delete-ok").performClick()
+            rule.waitUntilDoesNotExist(hasText("in a worktree"), 15_000)
         }
     }
 

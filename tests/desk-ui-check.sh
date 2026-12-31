@@ -4,6 +4,7 @@
 # folder of its own) that switches to it, opens the desktop and checks the page. Every data folder is a temporary one:
 # never ~/.ycode. Usage: tests/desk-ui-check.sh [ycode build dir] [shots dir]
 set -u
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B=${1:-$ROOT/build}
 BIN="$B/ycode"

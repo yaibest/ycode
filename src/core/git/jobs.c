@@ -14,6 +14,7 @@
 #include "core/git/turnfolders.h"
 #include "os/proc.h"
 #include "core/lanes.h"
+#include "core/parts.h"
 #include "core/lead/leads.h"
 #include "core/res.h"
 #include "text/linediff.h"
@@ -223,7 +224,7 @@ static char *commit_diff(const char *repo, const char *paths) {
     char *argv[72] = { "git", "--literal-pathspecs", "diff", "HEAD", "--stat", "-p", "--" };
     int n = 7;
     char *copy = paths ? yb_strdup(paths) : NULL;
-    for (char *p = copy ? strtok(copy, "\n") : NULL; p && n < 70; p = strtok(NULL, "\n")) argv[n++] = p;
+    for (char *rest = copy, *p; n < 70 && (p = yc_next_part(&rest, '\n')); ) argv[n++] = p;
     argv[n] = NULL;
     yb_run(repo, argv, NULL, &out, 4u << 20);
     /* and the new files git does not follow yet (a diff leaves them out): their start */
@@ -235,7 +236,7 @@ static char *commit_diff(const char *repo, const char *paths) {
     yb_buf b = { 0 };
     if (out) yb_buf_puts(&b, out);
     int files = 0;
-    for (char *p = list ? strtok(list, "\n") : NULL; p && files < 20; p = strtok(NULL, "\n"), files++) {
+    for (char *rest = list, *p; files < 20 && (p = yc_next_part(&rest, '\n')); files++) {
         char *path = yb_printf("%s/%s", repo, p), head[2048];
         FILE *f = fopen(path, "rb");
         size_t got = f ? fread(head, 1, sizeof head - 1, f) : 0;

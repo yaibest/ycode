@@ -140,6 +140,7 @@ static void waits(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_v
     case YC_WAIT_PAUSE: yb_buf_puts(b, "waits: the list is stopped"); break;
     case YC_WAIT_PILE: yb_buf_puts(b, "starts when those that are back have been judged"); break;
     case YC_WAIT_ROOM: yb_buf_puts(b, "starts when one being done is finished"); break;
+    case YC_WAIT_CROWD: yb_buf_puts(b, "waits for a place: as many agents are at work in ycode, all projects together, as its settings allow at once"); break;
     case YC_WAIT_CLASH: put(b, yb_printf("starts after #%lld, which may change the same files", (long long)q.item)); break;
     case YC_WAIT_NOW: yb_buf_puts(b, "starts now"); break;
     case YC_WAIT_TREE: yb_buf_puts(b, "its worktree is being made"); break;

@@ -116,6 +116,85 @@ static void row_begin(cui_ctx *ui, const char *name, const char *says) {
 }
 #define ROW(ui, name, says) for (int r__ = (row_begin((ui), (name), (says)), 1); r__; r__ = 0, cui_box_end(ui))
 
+/* How many at once: a number to be written, with one fewer and one more at its sides. It is taken with Enter or as the field is left: what is no number leaves it as it was, one too large
+ * is the most there may be; both are said under it. The places of all projects' agents (agents.startedAtOnce) are raised with it (core/lead/lead.c), and that is said; fewer since: said, with
+ * a button that raises them */
+enum { TG_FINE, TG_BAD, TG_MOST, TG_RAISED, TG_SHORT };   /* (the last two for the self test) */
+static struct { int64_t project; char text[12]; bool edited, raised; int note, sent, left; double at; cui_rect field; int said; } TG;   /* field, said: for the self test */
+cui_rect ui_lead_test_number(int *note) { *note = TG.said; return TG.field; }
+
+static int lead_number(const char *s, int most) {   /* 1..most, most + 1 more than that; 0 no such number. A full width digit is one */
+    long n = 0;
+    int digits = 0;
+    while (*s == ' ') s++;
+    for (; *s && *s != ' '; digits++) {
+        int d = *s >= '0' && *s <= '9' ? *s - '0' : -1, w = 1;
+        if (d < 0 && !strncmp(s, "\xef\xbc", 2) && (unsigned char)s[2] >= 0x90 && (unsigned char)s[2] <= 0x99) { d = (unsigned char)s[2] - 0x90; w = 3; }
+        if (d < 0) return 0;
+        n = n * 10 + d > most ? most + 1 : n * 10 + d;
+        s += w;
+    }
+    while (*s == ' ') s++;
+    return digits && !*s ? (int)n : 0;
+}
+
+static void at_once_send(const lead_view *v, int n) {
+    TG.raised = n > ui_pref(PREF_STARTED_AT_ONCE);
+    TG.sent = n;
+    TG.at = yb_now();
+    yb_snprintf(TG.text, sizeof TG.text, "%d", n);
+    send(v, n, NULL, NULL);
+}
+
+static void at_once(cui_ctx *ui, const lead_view *v, const ui_lead_list *l) {
+    const int now = l->together < 1 ? 1 : l->together, all = ui_pref(PREF_STARTED_AT_ONCE);
+    if (TG.project != v->project) { memset(&TG, 0, sizeof TG); TG.project = v->project; }
+    if (TG.sent == now || (TG.sent && yb_now() - TG.at > 3)) TG.sent = 0;
+    const bool focused = cui_focused_id(ui) == cui_make_id(ui, "ls-together");
+    TG.left = focused ? 0 : TG.left < 9 ? TG.left + 1 : 9;
+    if (TG.left > 3) TG.edited = false;   /* (it was closed in the middle of it: that it was left is said a frame or two later, or never) */
+    if (!focused && !TG.edited && !TG.sent) yb_snprintf(TG.text, sizeof TG.text, "%d", now);   /* (what is written in it comes a frame later: left alone meanwhile) */
+    char s[240];
+    const bool fewer = !TG.sent && now > all;   /* (they lowered it since) */
+    if (fewer && !TG.edited) TG.note = TG_FINE;
+    TG.said = fewer ? TG_SHORT : TG.note ? TG.note : TG.raised && !TG.sent ? TG_RAISED : TG_FINE;
+    cui_column(ui, .width = CUI_FILL, .gap = 6) {
+        cui_row(ui, .width = CUI_FILL, .gap = 12, .align = CUI_ALIGN_CENTER) {
+            cui_column(ui, .width = CUI_FILL, .gap = 1) {
+                kit_text(ui, TR(lead_s_together), .fill = true);
+                kit_text(ui, TR(lead_s_together_says), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+            }
+            cui_row(ui, .gap = 2, .align = CUI_ALIGN_CENTER) {
+                const int shown = TG.sent ? TG.sent : now;
+                if (kit_icon_button_on(ui, CUI_ICON_MINUS, TR(lead_s_together_less), shown > 1)) { TG.edited = false; TG.note = TG_FINE; at_once_send(v, shown - 1); }
+                int r = 0;
+                cui_box(ui, .width = CUI_PX(80)) { r = kit_input(ui, "ls-together", TG.text, sizeof TG.text, .framed = true, .height = 28); }
+                TG.field = cui_get_rect(ui, cui_make_id(ui, "ls-together"));
+                if (kit_icon_button_on(ui, CUI_ICON_PLUS, TR(lead_s_together_more), shown < YC_LEAD_TOGETHER)) { TG.edited = false; TG.note = TG_FINE; at_once_send(v, shown + 1); }
+                else if ((r & (CUI_SUBMITTED | CUI_BLURRED)) && TG.edited) {
+                    const int n = lead_number(TG.text, YC_LEAD_TOGETHER);
+                    TG.edited = false;
+                    TG.note = !n ? TG_BAD : n > YC_LEAD_TOGETHER ? TG_MOST : TG_FINE;
+                    const int is = !n ? shown : n > YC_LEAD_TOGETHER ? YC_LEAD_TOGETHER : n;
+                    yb_snprintf(TG.text, sizeof TG.text, "%d", is);
+                    if (is != shown) at_once_send(v, is);
+                } else if (r & CUI_CHANGED) {
+                    const int n = lead_number(TG.text, YC_LEAD_TOGETHER);
+                    TG.edited = true;
+                    TG.note = TG.text[0] && !n ? TG_BAD : TG_FINE;
+                    TG.raised = false;
+                }
+            }
+        }
+        if (TG.note == TG_BAD) kit_text(ui, TRF(s, sizeof s, lead_s_together_bad, TN("most", YC_LEAD_TOGETHER)), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+        else if (TG.note == TG_MOST) kit_text(ui, TRF(s, sizeof s, lead_s_together_most, TN("most", YC_LEAD_TOGETHER)), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+        if (fewer) {
+            kit_text(ui, TRF(s, sizeof s, lead_s_together_short, TN("want", now), TN("n", all)), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+            cui_row(ui, .width = CUI_FILL) { if (kit_button(ui, "ls-raise", TRF(s, sizeof s, lead_s_together_raise, TN("want", now)), KIT_BUTTON_NEUTRAL, true)) at_once_send(v, now); }
+        } else if (TG.raised && !TG.sent) kit_text(ui, TRF(s, sizeof s, lead_s_together_raised, TN("n", all)), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+    }
+}
+
 void lead_settings(cui_ctx *ui, const lead_view *v) {
     const ui_res *r;
     const ui_lead_list *l = ui_lead_list_use(v->project, &r);
@@ -129,15 +208,7 @@ void lead_settings(cui_ctx *ui, const lead_view *v) {
         cui_column(ui, .width = CUI_FILL, .pad_x = LEAD_PAD, .pad_top = 14, .pad_bottom = 18, .gap = 14) {
             cui_push_disabled(ui, wait);
             LEAD_HEAD(ui, TR(lead_s_how));
-            cui_row(ui, .width = CUI_FILL, .gap = 12, .align = CUI_ALIGN_CENTER) {
-                const char *n[] = { "1", "2", "3" };
-                int at = (l->together < 1 ? 1 : l->together > YC_LEAD_TOGETHER ? YC_LEAD_TOGETHER : l->together) - 1;
-                cui_column(ui, .width = CUI_FILL, .gap = 1) {
-                    kit_text(ui, TR(lead_s_together), .fill = true);
-                    kit_text(ui, TR(lead_s_together_says), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
-                }
-                if (kit_segmented(ui, "ls-together", n, YC_LEAD_TOGETHER, &at)) send(v, at + 1, NULL, NULL);
-            }
+            at_once(ui, v, l);
             cui_row(ui, .width = CUI_FILL, .gap = 12, .align = CUI_ALIGN_CENTER) {
                 cui_column(ui, .width = CUI_FILL, .gap = 1) {
                     kit_text(ui, TR(lead_s_lands), .fill = true);

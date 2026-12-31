@@ -100,18 +100,19 @@ static uint64_t last_bot;                     /* the last EV_BOT's with its fold
 static int64_t last_project, last_thread;   /* the ids the last EV_PROJECT and EV_THREAD named (sendf's "@") */
 static int last_srv_ask;                      /* EV_SRV_ASK's number (seq=ask) */
 static const struct { const char *name; int kind; } RKS[] = {   /* `sub`'s */
-    { "desk", RK_DESK }, { "servers", RK_SERVERS }, { "server", RK_SERVER }, { "sshconf", RK_SSHCONF }, { "sshaddr", RK_SSHADDR }, { "srvlog", RK_SRVLOG }, { "srvdir", RK_SRVDIR }, { "srvxfers", RK_SRVXFERS },
+    { "desk", RK_DESK }, { "wtsummary", RK_WTSUMMARY }, { "servers", RK_SERVERS }, { "server", RK_SERVER }, { "sshconf", RK_SSHCONF }, { "sshaddr", RK_SSHADDR }, { "srvlog", RK_SRVLOG }, { "srvdir", RK_SRVDIR }, { "srvxfers", RK_SRVXFERS },
 };
 static int last_ask;                          /* the item of the last request an EV_SUMMARY said waits (seq=@) */
 
 static int perm_answered = -1;                  /* the request `perm` took: not taken again */
 
-static char *unescape(const char *v) {   /* "%20" a space, "%1f" a key's separator */
+static char *unescape(const char *v) {   /* "%20" a space, "%09" a tab, "%1f" a key's separator */
     char *o = malloc(strlen(v) + 1);
     if (!o) abort();
     size_t k = 0;
     for (const char *p = v; *p; p++) {
         if (p[0] == '%' && p[1] == '2' && p[2] == '0') { o[k++] = ' '; p += 2; }
+        else if (p[0] == '%' && p[1] == '0' && p[2] == '9') { o[k++] = '\t'; p += 2; }
         else if (p[0] == '%' && p[1] == '1' && p[2] == 'f') { o[k++] = '\x1f'; p += 2; }
         else o[k++] = *p;
     }
@@ -273,11 +274,12 @@ int main(int argc, char **argv) {
                 if (m->kind == kind && m->i1 == want) { printf("got %s i1=%d\n", name_of(kind), want); fflush(stdout); yc_msg_free(m); goto next; }
             fprintf(stderr, "wireclient: step %d: no %s with i1 %d\n", step, w[1], want);
             return 1;
-        } else if (!strcmp(w[0], "sub") && nw > 1) {   /* a resource: sub <name> [path or -] [n] */
+        } else if (!strcmp(w[0], "sub") && nw > 1) {   /* a resource: sub <name> [path or -] [n] [id, @ the last EV_THREAD's] */
             yc_msg *m = yc_msg_new(CMD_SUB);
             for (size_t k = 0; k < sizeof RKS / sizeof *RKS; k++) if (!strcmp(RKS[k].name, w[1])) m->i1 = RKS[k].kind;
             if (nw > 2 && strcmp(w[2], "-")) m->s1 = unescape(w[2]);
             m->i2 = nw > 3 ? atoi(w[3]) : 0;
+            if (nw > 4) m->thread = !strcmp(w[4], "@") ? last_thread : atoll(w[4]);
             put(m);
         } else if (!strcmp(w[0], "expectres") && nw > 3) {   /* expectres <name> <ms> <text in it>: a version of it that has the text */
             int rk = 0;

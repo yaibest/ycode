@@ -11,7 +11,6 @@
 #include <string.h>
 #include <time.h>
 #include <yyjson.h>
-#include <cui/cui_app.h>   /* cui_app_open_url (J45: the login page, when the person asks) */
 
 #define MASK "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"
 
@@ -210,7 +209,7 @@ static void login_state(cui_ctx *ui, const char *name) {
             char line[600];   /* the address itself, cut to the row (the whole one copied) */
             yb_snprintf(line, sizeof line, "%s %s", TR(mcp_login_open), url);
             kit_text(ui, line, .small = true, .fill = true, .nowrap = true);
-            if (kit_link(ui, "login-open", TR(mcp_login_open_page))) cui_app_open_url(url);
+            if (kit_link(ui, "login-open", TR(mcp_login_open_page))) ui_open_url(url);
             if (kit_icon_button(ui, CUI_ICON_COPY, TR(mcp_login_copy))) cui_set_clipboard_text(ui, url);
             if (kit_link(ui, "login-cancel", TR(common_cancel))) { yc_msg *m = yc_msg_new(CMD_MCP); m->i1 = YC_MCP_LOGIN_CANCEL; yc_core_send(m); }
             login_rows_shown = 2;

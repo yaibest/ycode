@@ -70,7 +70,13 @@ static void work(int64_t project, int what, int64_t item, const char *s1) {   /*
 
 static void set_work(int64_t project, char *json) { work(project, YC_WORKCMD_SET, 0, json); free(json); }   /* (taken) */
 
-static void keep(int64_t project, int64_t thread) {   /* the main conversation, 0 none */
+static void keep(int64_t project, int64_t thread) {   /* the main conversation, 0 none. One at a time (a new list does YC_LEAD_TOGETHER_NEW): what is looked at here is one after another */
+    yc_msg *one = yc_msg_new(CMD_LEAD);
+    one->project = project;
+    one->i1 = YC_LEADCMD_SET;
+    one->s1 = yb_strdup("{\"together\":1}");
+    if (thread) yc_core_send(one);
+    else yc_msg_free(one);
     yc_msg *m = yc_msg_new(CMD_LEAD);
     m->project = project;
     m->thread = thread;

@@ -15,6 +15,7 @@
  *                     (store_internal.h: what the two share)
  *   lanes.c           the core's lanes on the thread pool (os/sched.h): every job goes through them, never uv_queue_work
  *   res.c             resources (res.h): who subscribes to which key, computing them, versions, EV_RES
+ *   parts.h           a list in one string, a part at a time (not strtok: its place is the whole process's)
  *   shrun.c           a shell command kept going, its whole group ended with the core (shrun.h): a bot's watch, a background task
  *   settings.c        the settings window's values: kept, stored, sent to the clients (EV_SETTINGS); the core's own keys
  *   agent/            the agents
@@ -322,7 +323,7 @@ typedef struct ya_conv {
     int64_t origin;                        /* G40: the thread that started it (MCP start_thread), 0 the person (schema 14) */
     int64_t home;                          /* the project whose list it is in, 0 no row of its own (projsum.c yc_thread_home) */
     bool report_quiet;                     /* G41: start_thread's notify false: its turns' ends not reported to its origin (not kept) */
-    bool cap_wait;                         /* G46: its message waits in its queue for an agent to end (agents.startedAtOnce) */
+    int cap_wait;                          /* G46: its message waits in its queue for an agent to end (agents.startedAtOnce): its number among those that wait, the lowest has waited longest; 0 it does not */
     int last_end;                          /* G43: how its last turn ended: YC_END_* (mcp.c's reports) */
     int last_turn_secs;                    /* J60: how long its last turn took (s), for its report's card; 0 not known */
     yc_spent spent;                        /* J54: what its agents spent in all (threads.spent) */
@@ -1162,8 +1163,10 @@ void yc_queue_ask(yc_thread *t, const char *text, const yc_card *card);   /* J57
 void yc_queue_report_json(yc_thread *t, const char *text, const char *card);   /* J58: a card made before (its JSON) */
 void yc_queue_now(yc_thread *t, const char *text, const yc_card *card);   /* J58: not held after its turn (the person's doing) */
 int yc_agents_working(void);                /* G46: agents at work now (a thread asking its driver not counted, J57) */
-bool yc_agents_room(void);                  /* G46: room for one more (agents.startedAtOnce) */
-void yc_queue_room(void);                   /* G46: a place freed: the threads waiting for one looked at */
+int yc_agents_most(void);                   /* G46: agents.startedAtOnce; 0 as many as there are */
+int yc_agents_started(void);                /* ... at work now of those that agents started: what counts for an item of a list (its main conversation, and the person's own, take no place of theirs) */
+bool yc_agents_room(const yc_thread *t);    /* G46: room for one more, this one */
+void yc_queue_room(void);                   /* G46: a place freed: the threads waiting for one looked at, the one that has waited longest first */
 void yc_chain_stats(unsigned *throttled, unsigned *asks, unsigned *answered, unsigned *cap_waits);   /* J57, J58: counts (RK_STATS) */
 void yc_chain_answered(void);                /* J57: an ask answered (counted) */
 void yc_chain_save(yc_thread *t);   /* J56: the chain's state into its row, when it changed */

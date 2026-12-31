@@ -234,7 +234,7 @@ static const char *under(const lead_view *v, const ui_work *w, int part, char *o
     case DOING: if (w->why != YC_WAIT_WORK || w->fails || w->backs || *w->step) lead_how(v, w, s, sizeof s); break;
     case PILE: if (w->why != YC_WAIT_MERGE) lead_waits(v, w, s, sizeof s); break;   /* (that it is to be merged its button says) */
     case NEXT:
-        if (w->why == YC_WAIT_LANDS || w->why == YC_WAIT_AFTER || w->why == YC_WAIT_CLASH || w->why == YC_WAIT_PILE || w->why == YC_WAIT_TREE || w->why == YC_WAIT_LIMIT || w->why == YC_WAIT_NET || (v->hand && (w->flags & YC_WORKF_GO)))
+        if (w->why == YC_WAIT_LANDS || w->why == YC_WAIT_AFTER || w->why == YC_WAIT_CLASH || w->why == YC_WAIT_PILE || w->why == YC_WAIT_CROWD || w->why == YC_WAIT_TREE || w->why == YC_WAIT_LIMIT || w->why == YC_WAIT_NET || (v->hand && (w->flags & YC_WORKF_GO)))
             lead_waits(v, w, s, sizeof s);
         break;
     case IDEAS: yb_snprintf(s, sizeof s, "%s", TR(lead_found)); break;
@@ -293,7 +293,7 @@ static void mark(const ui_work *w, int part, int n, bool hovered, row_paint *r) 
     switch (part) {
     case DOING:
         if (own_doing(w)) r->icon = w->why == YC_WAIT_TAKEN ? CUI_ICON_USER : CUI_ICON_SQUARE;
-        else if (w->why != YC_WAIT_LIMIT && w->why != YC_WAIT_NET) r->mark = M_RUN;
+        else if (w->why != YC_WAIT_LIMIT && w->why != YC_WAIT_NET && w->why != YC_WAIT_CROWD) r->mark = M_RUN;
         break;
     case NEXT:
         r->mark = hovered ? M_GRIP : M_NUMBER;

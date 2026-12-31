@@ -7,10 +7,12 @@
 # network, about 90 s; RELAYS=1: the viewer through the relay only). Each run leaves two devices of no account on the
 # platform (the host, its desk node; their numbers said at the end) (it has no way to delete one: removed by hand from its state.json). Usage: tests/desk-platform-check.sh [platform address] [ycode build dir] [yremote-lab]
 set -u
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 P=${1:-ycc.yai.best}
 B=${2:-$ROOT/build}
 LAB=${3:-$ROOT/../yremote/build-rel/yremote-lab}
+[ -x "$LAB" ] || [ -n "${3:-}" ] || LAB=$ROOT/../../../yremote/build-rel/yremote-lab   # (from a worktree: beside the main checkout)
 W=$(mktemp -d "${TMPDIR:-/tmp}/ycdeskp.XXXXXX"); D=$W/data
 mkdir -p "$D/desk" "$D/remote"
 # (a made-up computer: this one's own serial is the real YCode's, online there: refused as a clone, again and again)

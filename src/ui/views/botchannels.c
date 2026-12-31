@@ -7,7 +7,6 @@
 #include "ui/ui_internal.h"
 #include "client/res.h"
 #include "proto/link.h"
-#include <cui/cui_app.h>   /* cui_app_open_url: the page a code to scan leads to */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -270,7 +269,7 @@ static void sign_block(cui_ctx *ui, const chan_row *c) {
     }
     kit_actions(ui, false) {
         if (kit_button(ui, "bc-sign-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) sign_cmd(3, NULL);
-        if (going) { if (kit_button(ui, "bc-sign-open", TR(botch_sign_open), KIT_BUTTON_NEUTRAL, BC.sign.state == S_SHOW)) cui_app_open_url(BC.sign.url); }
+        if (going) { if (kit_button(ui, "bc-sign-open", TR(botch_sign_open), KIT_BUTTON_NEUTRAL, BC.sign.state == S_SHOW)) ui_open_url(BC.sign.url); }
         else if (kit_button(ui, "bc-sign-again", TR(botch_sign_again), KIT_BUTTON_PRIMARY, true)) sign_cmd(2, c);
     }
 }

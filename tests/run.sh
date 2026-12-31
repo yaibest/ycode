@@ -14,6 +14,7 @@ fail=0
 export YCODE_SELFTEST_TIMEOUT=180   # a scenario that waits forever fails in 3 minutes, saying at which step
 export YCODE_WORKTREES_DIR="$WORK/worktrees"   # new worktrees here (a set root), not in the project's .worktrees
 export YCODE_TRASH_DIR="$WORK/trash"; mkdir -p "$WORK/trash"   # what the tests delete goes here, never the user's trash (os/trash_test.c)
+export YCODE_HIDDEN="$ROOT/tmp/logs/kept-back.txt"; : > "$YCODE_HIDDEN"   # nothing on this computer's screen: every ycode started here, also one that is no self test (ui/ui_internal.h ui_off_screen); what would have come out is in that file
 export YCODE_NO_TRAY=1   # cores started here (`ycode --core`) put nothing in the menu bar; the tray tests set YCODE_TRAY_TEST
 
 keep_out() {   # keep_out <line>: a failed check's whole output, in tmp/logs/fail-<group>-<line>.txt (the line in its group's file)
@@ -36,6 +37,10 @@ run() {     # run <name> [VAR=value ...]
     if grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer" <<<"$out"; then echo "ok    $name"
     else echo "FAIL  $name"; grep "selftest\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 }
+
+# whoever uses this computer meanwhile is not disturbed: what of all this is seen on the screen, in the Dock or in the menu bar, or takes the focus, is watched for and fails at the end
+WW="$(dirname "$BIN")/ycode_winwatch"
+[ -x "$WW" ] && { WINWATCH_ROOT=$$ "$WW" "$(dirname "$BIN")" "$WORK" > "$WORK/seen.out" 2>&1 & ww_pid=$!; }
 
 # the unit tests run beside the groups (their result said at the end): two minutes of their own, the lint gate's most of it
 ( "$(dirname "$BIN")/ycode_unit" > "$WORK/unit.out" 2>&1; echo $? > "$WORK/unit.rc" ) &
@@ -176,6 +181,16 @@ for g in "$GDIR"/g*.sh; do
     wanted "$g" || continue
     [ "$(cat "$g.rc" 2>/dev/null)" = 0 ] || fail=1
 done
+if [ ! -x "$WW" ]; then echo "skip  nothing of the tests on the screen (ycode_winwatch: macOS)"
+else
+    kill "$ww_pid" 2>/dev/null; wait "$ww_pid" 2>/dev/null
+    if grep -q "^looked [1-9].* 0 seen$" "$WORK/seen.out"; then echo "ok    nothing of the tests on the screen, in the Dock or the menu bar, no focus taken ($(sed -n 's/^looked \([0-9]* times\).*/\1/p' "$WORK/seen.out"))"
+    else echo "FAIL  something of the tests was on the screen (the whole list in tmp/logs/fail-seen.txt)"; grep "^seen" "$WORK/seen.out" | head -8 | cut -c1-400; cp "$WORK/seen.out" "$ROOT/tmp/logs/fail-seen.txt"; fail=1; fi
+fi
+# ... and in the code: what leaves the window goes by ui_kept_back, which a test's stops at
+bad=$(cd "$ROOT" && grep -rnE 'cui_app_(activate|open_url|file_dialog)\(|yb_notify_init\(' src/ui --include='*.c' | grep -v 'ui_kept_back(\|ui_off_screen()\|src/ui/tray/tray.c\|filepick.c')
+if [ -z "$bad" ]; then echo "ok    what leaves the window is kept back in a test"
+else echo "FAIL  what leaves the window without ui_kept_back"; head -5 <<<"$bad"; fail=1; fi
 failed=$(cat "$GDIR"/g*.out 2>/dev/null | grep "^FAIL")
 [ -n "$failed" ] && printf 'failed:\n%s\n' "$failed"
 echo "slowest groups: $(cat "$GDIR"/g*.time 2>/dev/null | sort -rn | head -5 | awk '{printf "%s%s (%d s)", (NR > 1 ? ", " : ""), $2, $1}')"
@@ -290,7 +305,7 @@ lists "a lost connection" "selftest: worklist net waited=1 line=1 back=1 clean=1
 # another conversation of the project only adds
 fresh
 run "the list of work: the tools, the folder's first run"
-lists "the main conversation by its agent" "selftest: worklist tools began=1 did=1 unasked=1 came=1 row=1 silent=1 quiet=1 news=1 passed=1 looked=1 stopped=1 goes_on=1 beside=1 less=1 pushes=1" YCODE_SELFTEST_WORKLIST=tools
+lists "the main conversation by its agent" "selftest: worklist tools began=1 did=1 unasked=1 came=1 row=1 silent=1 quiet=1 news=1 passed=1 looked=1 stopped=1 goes_on=1 beside=1 less=1 pushes=1" YCODE_SELFTEST_WORKLIST=tools GIT_CONFIG_PARAMETERS=   # (its agents push to a repository of the test: run by one that does an item, that is kept from it by what stands there)
 # two conversations of the person's handed over to the main one: one goes on in its worktree, another takes over from the one in the project's folder,
 # once what that wrote is committed. Shots handed, takeover
 fresh
@@ -327,7 +342,7 @@ panels whole C 1100x600 "selftest: leadpanel came=1 few=1 over=1 talks=1 steps=1
 panels few B 900x700 "selftest: leadpanel few shown=1 lit=1 allowed=1 freed=1 begun=1"
 # no main conversation: a page of its own, by hand; come to as the menu bar starts the window; what no word came back about is in its field again, and nothing half done is
 # kept for another computer's lists
-panels bare C 1100x700 "selftest: leadpanel bare page=1 passed=1 begun=1 again=1 added=1 lost=1 forgot=1" --open-list=1
+panels bare C 1100x700 "selftest: leadpanel bare page=1 number=1111 passed=1 begun=1 again=1 added=1 lost=1 forgot=1" --open-list=1
 # it stopped by itself: said at the list's top; what one asks in a small window; gone on with, a turn the main conversation is woken for while that runs
 panels stood C 900x500 "selftest: leadpanel stood shown=1 small=1 went=1 now=1 active=1"
 # none yet: its first item, its first main conversation, a project group's
@@ -3534,6 +3549,11 @@ else
     if grep -q "selftest: passed" <<<"$out" && [ -f "$WORK/shots/remote-page.png" ] && ! grep -q Sanitizer <<<"$out"
     then echo "ok    remote: the settings page \"Devices & remote\""
     else echo "FAIL  remote: the settings page"; grep "selftest\|Sanitizer" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+    # what deleting a conversation's worktree would take (RK_WTSUMMARY), asked for while that is still being made: "it cannot go" then, and by itself
+    # "it can" once it is there (git/worktree.c set_state); deleted with it
+    out=$(printf 'hello wt\nsendf CMD_NEW_THREAD project=1 s1=mock i1=1 s2=in%%20a%%20worktree\nexpect EV_THREAD 10000\nsub wtsummary - 0 @\nexpectres wtsummary 10000 deletable%%090\nexpectres wtsummary 30000 deletable%%091\nsendf CMD_CANCEL thread=@\nsendf CMD_DELETE_THREAD thread=@ i1=1\nexpect EV_THREAD_GONE 10000\n' | "$WC" --spawn "$RD/fakessh" 2>&1; echo "rc=$?")
+    if grep -q "rc=0" <<<"$out"; then echo "ok    worktree: whether it can be deleted is asked while it is made, and said again once it is there"
+    else echo "FAIL  worktree: whether it can be deleted, once it is there"; tail -4 <<<"$out"; keep_out $LINENO; fail=1; fi
     # the platform by its address (views/platfield.c, core/remote/platfetch.c): a server on loopback gives its
     # /.well-known/ycode-platform.json; a config kept from before with another root at that address: the warning shown
     PW="$WORK/platweb" && rm -rf "$PW" && mkdir -p "$PW/.well-known" "$RD/data/remote/platforms"
@@ -3750,10 +3770,13 @@ else
         if [ -x "$CC" ]; then
             PLINK=$(export_dd pair --uses 1 2>&1 | grep -o 'ycode://pair/[^ ]*' | head -1)
             out=$(cd "$WORK" && YCODE_CHECK_YCODE="$BIN" YCODE_CHECK_HOST_DATA="$PL/data" "$CC" pair "$PLINK" "$PL/config.json" "$PL/clientpair" 2>&1)
+            # (in less time than libnpf's own retry had left, from none to some 10 s as it falls; no "tried now": that retry had just got a session itself)
+            took=$(sed -nE 's/^clientcheck: host away and back, reconnect ok \(([0-9]+) ms.*/\1/p' <<<"$out" | head -1)
+            own=$(sed -nE "s/.*tried now.*own retry was in ([0-9]+) ms.*/\1/p" <<<"$out" | tail -1)
             if grep -q "^clientcheck: all ok" <<<"$out" && ! grep -q "Sanitizer" <<<"$out" \
-               && { grep -q "^clientcheck: host away and back, reconnect ok" <<<"$out" && grep -qE "libnpf's own retry was in [0-9]{4,} ms" <<<"$out" || grep -q "up before it was asked" <<<"$out"; }
+               && { { [ -n "$took" ] && { [ "$took" -lt "${own:-0}" ] || ! grep -q "tried now" <<<"$out"; }; } || grep -q "up before it was asked" <<<"$out"; }
             then echo "ok    remote: reconnecting through the platform ($(grep -oE 'reconnect ok \([0-9]+ ms after it\)|up before it was asked' <<<"$out" | head -1); libnpf's own retry: $(grep -oE "own retry was in [0-9]+ ms" <<<"$out" | grep -oE '[0-9]+ ms' | head -1))"
-            else echo "FAIL  remote: reconnecting through the platform"; grep "clientcheck\|tried now\|Sanitizer" <<<"$out" | tail -4; fail=1; fi
+            else echo "FAIL  remote: reconnecting through the platform"; grep "clientcheck\|tried now\|Sanitizer" <<<"$out" | tail -8; fail=1; fi
             for i in $(seq 1 40); do grep -q '"online":true' "$PL/data/remote/host-status.json" 2>/dev/null && break; sleep 0.5; done   # (online again for the rest)
         fi
         # the settings page's share code on that host (owned, online): its link, and the same link as a QR code (decoded

@@ -224,6 +224,7 @@ static void delete_thread(yc_thread *t) {
     yc_emit(g);
     yc_project_dirty(t->home);
     yc_thread_free(t);
+    yc_queue_room();   /* (was it at work: its place is free) */
 }
 
 /* the data folder's own id (B1): in its file "install-id", made once */
@@ -430,7 +431,7 @@ void yc_chain_save(yc_thread *t) {
 }
 
 static int msg_from;            /* YC_FROM_*: who the message cmd_message or cmd_prompt takes now is from (the person's by default) */
-static bool msg_report;         /* ... it is a report of ycode's (G41): one more kept in its queue may go with it */
+static int msg_report;          /* ... it is so many reports of ycode's, 0 none (G41): one more kept in its queue may go with it */
 static const char *msg_cards;   /* J60: its cards (a JSON array) when it comes from another thread, NULL the person's own */
 static bool continuing;         /* J50: the message cmd_prompt takes now is "continue" itself (no notice put before it) */
 static bool limit_reset;        /* ... is ycode's, for a turn that hit a usage limit */
@@ -472,7 +473,7 @@ static bool turn_runs(const yc_thread *t) { return t->status == TH_RUNNING || t-
 static void limit_done(yc_thread *t);
 
 /* the first queued message, as a prompt of its own */
-static bool prompt_is_report;   /* G41: the message cmd_prompt sends now is reports (its item says so: title "report") */
+static int prompt_is_report;    /* G41: the message cmd_prompt sends now is reports, so many (its item says so: title "report"); 0 none */
 
 static void queue_start(yc_thread *t) {
     if (!t->nqueue || turn_runs(t)) return;
@@ -480,7 +481,7 @@ static void queue_start(yc_thread *t) {
     if (yc_sendtr_blocked(t)) { if (!t->queue_held) { t->queue_held = true; queue_emit(t); } return; }   /* TS4: one not sent yet goes first */
     if (t->queue[0].reports > 0 && !yc_autos_wake_ok(t)) return;   /* J51: its run at a cap: not woken (held, the note says) */
     char *text = t->queue[0].text, *files = t->queue[0].files, *cards = t->queue[0].cards;
-    bool report = t->queue[0].reports > 0;
+    const int report = t->queue[0].reports;
     int from = t->queue[0].from;
     t->queue[0].text = t->queue[0].files = t->queue[0].cards = NULL;
     queue_drop(t, 0);
@@ -489,7 +490,7 @@ static void queue_start(yc_thread *t) {
     msg_from = report ? YC_FROM_AGENT : from;
     msg_cards = cards;
     cmd_prompt(t, text, files);
-    prompt_is_report = false;
+    prompt_is_report = 0;
     msg_from = YC_FROM_OWNER;
     msg_cards = NULL;
     free(text);
@@ -619,11 +620,11 @@ static void queue_report(yc_thread *t, const char *text, const char *card, bool 
         const int from = msg_from;   /* (whoever has the core say it now) */
         const char *const cards = msg_cards;
         msg_from = YC_FROM_AGENT;
-        msg_report = true;
+        msg_report = 1;
         msg_cards = arr;
         bool added = queue_add(t, text, NULL, false);
         msg_from = from;
-        msg_report = false;
+        msg_report = 0;
         msg_cards = cards;
         free(arr);
         free(c);
@@ -746,12 +747,12 @@ char *yc_card_json(const yc_card *c, size_t base) {
     return s;
 }
 
+static void places_give(void);
 static void on_queue(uv_timer_t *h) {
     (void)h;
-    for (yc_thread *t = CORE.threads; t; t = t->next) {
+    for (yc_thread *t = CORE.threads; t; t = t->next)
         if (t->queue_due) { t->queue_due = false; if (!t->queue_held) queue_start(t); }
-        else if (t->cap_wait && !turn_runs(t)) { t->cap_wait = false; yc_chain_save(t); if (!t->queue_held) queue_start(t); }   /* G46: room now, or waits again (stopped meanwhile: held) */
-    }
+    places_give();
 }
 
 void yc_queue_kick(yc_thread *t) { if (t->queue_due) uv_timer_start(&queue_timer, on_queue, 0, 0); }
@@ -783,6 +784,7 @@ void yc_load_failed(yc_thread *t) {
     }
     t->queue_due = false;
     if (t->nqueue && !t->queue_held) { t->queue_held = true; queue_emit(t); }
+    if (t->cap_wait) yc_queue_room();   /* (the place it was read for is another's) */
 }
 
 /* G46: agents working at once; a thread an agent started waits (its message first in its queue) while
@@ -794,9 +796,49 @@ static int agents_working(void) {
     return n;
 }
 int yc_agents_working(void) { return agents_working(); }
-bool yc_agents_room(void) {   /* G46: room for one more agent at work */
-    int at_once = yc_setting_int("agents.startedAtOnce", STARTED_AT_ONCE);
-    return at_once <= 0 || agents_working() < at_once;
+int yc_agents_most(void) { return yc_setting_int("agents.startedAtOnce", STARTED_AT_ONCE); }
+int yc_agents_started(void) {
+    int n = 0;
+    for (yc_thread *t = CORE.threads; t; t = t->next) n += turn_runs(t) && !t->asking && !t->errand && t->origin > 0;
+    return n;
+}
+
+/* An item of a list: how many are done at once the person says there, so what they do themselves, and its main conversation, are not counted against it (plan 30) */
+static bool is_item(const yc_thread *t) { return yc_lead_work_of(t, NULL) != NULL; }
+static int places_taken(bool item) { return item ? yc_agents_started() : agents_working(); }
+bool yc_agents_room(const yc_thread *t) {
+    const int most = yc_agents_most();
+    return most <= 0 || places_taken(is_item(t)) < most;
+}
+
+/* Those that wait for a place, in the order they began to: each has a number, higher than those before it, and keeps it until its turn begins or it waits no more */
+static int cap_last;   /* the highest one given */
+static bool waits_for_place(const yc_thread *t) { return t->cap_wait && !turn_runs(t) && !t->queue_held && t->nqueue; }
+static bool waits_longer(const yc_thread *a, const yc_thread *b) { return a->cap_wait != b->cap_wait ? a->cap_wait < b->cap_wait : a->id < b->id; }
+static void waits_no_more(yc_thread *t) { t->cap_wait = 0; yc_chain_save(t); yc_lead_changed(t); }
+
+/* there is none for it: as many are at work as may be, those counted that have waited longer than it (it does not wait yet: all of them). For an item: of the items */
+static bool no_place(const yc_thread *t) {
+    const int most = yc_agents_most();
+    if (most <= 0) return false;
+    const bool item = is_item(t);
+    int n = places_taken(item);
+    for (const yc_thread *o = CORE.threads; o; o = o->next) n += o != t && waits_for_place(o) && (!t->cap_wait || waits_longer(o, t)) && (!item || is_item(o));
+    return n >= most;
+}
+
+/* the places that are free, to those that have waited longest. One whose items are read first has its place meanwhile (queue_start) */
+static void places_give(void) {
+    for (yc_thread *next;;) {
+        next = NULL;
+        for (yc_thread *t = CORE.threads; t; t = t->next) {
+            if (t->cap_wait && !turn_runs(t) && !waits_for_place(t)) waits_no_more(t);   /* stopped meanwhile, or what waited was taken out */
+            else if (waits_for_place(t) && !t->queue_due && (!next || waits_longer(t, next)) && !no_place(t)) next = t;
+        }
+        if (!next) return;
+        queue_start(next);
+        if (waits_for_place(next) && !next->queue_due && !no_place(next)) waits_no_more(next);   /* (it did not begin: it is not a place that it waits for) */
+    }
 }
 void yc_queue_room(void) {   /* G46: a place freed (J57: an agent asking its driver): a thread waiting for room may go */
     for (yc_thread *o = CORE.threads; o; o = o->next)
@@ -804,8 +846,7 @@ void yc_queue_room(void) {   /* G46: a place freed (J57: an agent asking its dri
 }
 
 void yc_queue_turn_ended(yc_thread *t, bool ok) {
-    for (yc_thread *o = CORE.threads; o; o = o->next)   /* one ended: a thread waiting for room may go */
-        if (o->cap_wait) { uv_timer_start(&queue_timer, on_queue, 0, 0); break; }
+    yc_queue_room();   /* one ended: a thread waiting for room may go */
     if (!t->nqueue) return;
     if (!ok) { t->queue_held = true; queue_emit(t); return; }   /* stopped or failed: the person says when to go on */
     t->queue_due = true;
@@ -882,11 +923,11 @@ bool yc_report_into(yc_thread *t, const char *text, const yc_card *card) {
     const int from = msg_from;
     const char *const cards = msg_cards;
     msg_from = YC_FROM_AGENT;
-    msg_report = true;
+    msg_report = 1;
     msg_cards = arr;
     const bool taken = steer(t, text, NULL);
     msg_from = from;
-    msg_report = false;
+    msg_report = 0;
     msg_cards = cards;
     free(arr);
     free(placed);
@@ -923,7 +964,7 @@ void yc_ev_steer_failed(yc_thread *t, const char *text) {
     msg_cards = cards ? with : NULL;
     msg_report = report;
     queue_add(t, as_written ? as_written : text, cards ? NULL : with, true);
-    msg_report = false;
+    msg_report = 0;
     msg_from = from;
     msg_cards = cards_now;
     free(as_written);
@@ -973,6 +1014,7 @@ static void cmd_queue(yc_thread *t, int op, int id, const char *text) {
         memmove(&t->queue[1], &t->queue[0], sizeof one * (size_t)i);
         memcpy(&t->queue[0], one, sizeof one);
         t->queue_held = false;
+        yc_lead_resumed(t);
         if (!turn_runs(t)) queue_start(t);
         else queue_emit(t);
         break;
@@ -980,6 +1022,7 @@ static void cmd_queue(yc_thread *t, int op, int id, const char *text) {
     case YC_QUEUE_RESUME:
         t->queue_held = false;
         queue_emit(t);
+        yc_lead_resumed(t);
         if (!turn_runs(t)) queue_start(t);
         break;
     }
@@ -1252,7 +1295,7 @@ static void check_limits(void) {
         msg_from = t->turn_from;   /* (going on: the turn's own) */
         limit_reset = true;
         if (latest) cmd_message(t, again ? again : "Continue where you left off.", carded ? NULL : files, false);
-        prompt_is_report = false;
+        prompt_is_report = 0;
         msg_cards = NULL;
         limit_reset = false;
         msg_from = YC_FROM_OWNER;
@@ -1646,8 +1689,11 @@ void yc_work_say(yc_thread *t, const char *text, const char *card) {
     }
     msg_from = card ? YC_FROM_AGENT : YC_FROM_OWNER;
     msg_cards = arr;
-    if (t->loaded || turn_runs(t)) cmd_message(t, text, NULL, true);
+    bool told = true;   /* (what the list had it told before is not in its queue still: it was stopped as that waited for a place, and is to have it first) */
+    for (int i = 0; i < t->nqueue; i++) told &= !(t->queue_held && t->queue[i].cards && !t->queue[i].reports);
+    if (turn_runs(t) || (t->loaded && told)) cmd_message(t, text, NULL, true);
     else {   /* (its items are read first) */
+        if (t->loaded && t->limit_until) limit_done(t);
         t->queue_held = false;
         if (queue_add(t, text, NULL, false)) queue_start(t);
     }
@@ -2162,12 +2208,16 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     /* the person's own words may be translated before they go (translation-send.md TS1): not reports, nor from elsewhere */
     bool translate = msg_from == YC_FROM_OWNER && !prompt_is_report && !msg_cards && !continuing;
     if (translate && yc_sendtr_blocked(t)) { sendtr_hold(t, text, files_json); return; }
-    int at_once = yc_setting_int("agents.startedAtOnce", STARTED_AT_ONCE);
-    if (t->origin > 0 && at_once > 0 && agents_working() >= at_once) {   /* G46: it waits for room, first in its queue */
-        if (queue_add(t, text, files_json, true)) { t->cap_wait = true; chain_n.cap_waits++; yc_chain_save(t); }
+    if (t->origin > 0 && no_place(t)) {   /* G46: it waits for room, first in its queue */
+        const int was = msg_report;
+        msg_report = prompt_is_report;   /* (reports stay reports) */
+        const bool kept = queue_add(t, text, files_json, true);
+        msg_report = was;
+        if (kept && !t->cap_wait) { t->cap_wait = ++cap_last; chain_n.cap_waits++; yc_chain_save(t); yc_lead_changed(t); }
+        yc_queue_room();   /* (where there is a place, others have waited longer: theirs now) */
         return;
     }
-    if (t->cap_wait) { t->cap_wait = false; yc_chain_save(t); }   /* (it begins: it waits no more) */
+    if (t->cap_wait) waits_no_more(t);   /* (it begins) */
     agent_next_apply(t);   /* G20: a switch chosen happens now */
     yc_lead_restart(t);    /* plan 30: it keeps the list of work now, or not any more */
     if (t->wt_state == YC_WT_FAILED || ((t->wt_state == YC_WT_PREPARING || t->wt_state == YC_WT_MISSING || t->wt_state == YC_WT_SETUP_FAILED) && t->wt_wait)) { yc_toast(YC_T("core-worktree-not-ready"), 0); return; }
@@ -2279,10 +2329,11 @@ static void cmd_cancel(yc_thread *t) {
     yc_sendtr_cancel(t);   /* TS4: what is being translated stops (failed: retried, or sent as written); its turn had not started */
     yc_sshjob_turn_ended(t, true);   /* plan 22: its commands on servers, there too */
     yc_tree_make_cancel_of(t);       /* plan 25: a worktree its agent is waiting for */
-    if (t->cap_wait && !turn_runs(t) && !yc_lead_work_of(t, NULL)) {   /* G46: not begun: what waits is held, as after a turn that was stopped. (An item's: its list would tell it again) */
-        t->cap_wait = false;
+    if (t->cap_wait && !turn_runs(t)) {   /* G46: not begun: what waits is held, as after a turn that was stopped */
+        waits_no_more(t);
         yc_queue_hold(t);
-        yc_chain_save(t);
+        yc_lead_not_begun(t);   /* plan 30: ... and its list does not tell it again */
+        yc_queue_room();
     }
     if (!turn_runs(t)) return;
     if (t->prompt_waiting) {
@@ -2427,7 +2478,7 @@ static void reveal_work(void *u) {
     uv_fs_t req;
     bool dir = uv_fs_stat(NULL, &req, (const char *)u, NULL) == 0 && (req.statbuf.st_mode & 0170000) == 0040000;   /* (S_IFMT, S_IFDIR) */
     uv_fs_req_cleanup(&req);
-    if (dir) yb_reveal((const char *)u);
+    if (dir && !getenv("YCODE_HIDDEN") && !getenv("YCODE_SELFTEST")) yb_reveal((const char *)u);   /* (a test opens nothing on the screen) */
 }
 static void reveal_after(void *u, bool ran) { (void)ran; free(u); }
 void yc_reveal_later(const char *path) {
@@ -2615,8 +2666,8 @@ static void restart_chain(void) {
             m->thread = t->id;
             yc_core_handle(m);
             yc_msg_free(m);
-        } else if (t->nqueue && !t->queue_held) { t->queue_due = true; uv_timer_start(&queue_timer, on_queue, 0, 0); }
-        else if (t->cap_wait) uv_timer_start(&queue_timer, on_queue, 0, 0);
+        } else if (t->cap_wait) uv_timer_start(&queue_timer, on_queue, 0, 0);   /* (in the order they waited) */
+        else if (t->nqueue && !t->queue_held) { t->queue_due = true; uv_timer_start(&queue_timer, on_queue, 0, 0); }
     }
 }
 
@@ -3258,6 +3309,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->report_quiet = r->report_quiet;   /* J56 */
     t->driven_turns = r->driven_turns;
     t->cap_wait = r->cap_wait;
+    if (t->cap_wait > cap_last) cap_last = t->cap_wait;
     t->chain_saved = -1;
     t->taken = r->taken;   /* J53 */
     t->spent = t->turn_spent = YC_SPENT_NONE;   /* J54: its row's "in out cache_read cache_write usd" */

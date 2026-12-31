@@ -353,6 +353,13 @@ static int lead_cmd(int kind, int64_t project, int what, int64_t item, int64_t t
 #define KEEP(thread) lead_cmd(CMD_LEAD, lp, YC_LEADCMD_KEEPER, 0, thread, NULL)
 #define RUN(what, how) (lead_how = (how), lead_cmd(CMD_LEAD, lp, YC_LEADCMD_##what, 0, 0, NULL))
 static int64_t lp;
+static bool list_has(const char *what) {
+    size_t n = 0;
+    char *err = NULL, *json = yc_res_lead_now((yc_rkey){ RK_LEAD, lp, 0, NULL }, &n, &err);
+    const bool yes = json && strstr(json, what);
+    free(json); free(err);
+    return yes;
+}
 static bool list_says(const char *what) {   /* RK_LEAD has this in it */
     size_t n = 0;
     char *err = NULL, *json = yc_res_lead_now((yc_rkey){ RK_LEAD, lp, 0, NULL }, &n, &err);
@@ -426,12 +433,13 @@ static void test_leads(const char *dir) {
     CHECK(WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"title\":\"Faster list\",\"said\":\"make it faster\"},{\"title\":\"Docs\"}]}") == YC_LEADNO_OK && heard.item == 1);
     CHECK(heard.lists == 1 && heard.left == 2 && !heard.asks && heard.mode == YC_LEAD_AUTO && heard.base == YC_LEADF_RESTS && !heard.since);
     yc_lead *l = yc_lead_of(lp);
+    CHECK(l && l->together == 3 && list_says("\"together\":3"));   /* a new list's */
     CHECK(l && l->nworks == 2 && l->works[0]->state == YC_WORK_QUEUED && l->works[0]->source == YC_WORK_SAID && list_says("\"title\":\"Faster list\"") && list_says("\"whom\":1,\"why\":9"));
     CHECK(WORK(YC_WORKCMD_SET, 0, "nonsense") == YC_LEADNO_BAD && WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"said\":\"no title\"}]}") == YC_LEADNO_BAD && l->nworks == 2);
     CHECK(WORK(YC_WORKCMD_SET, 0, "{\"change\":[{\"id\":1,\"who\":\"nobody-of-that-name\"}]}") == YC_LEADNO_WHO && !l->works[0]->who);
     CHECK(WORK(YC_WORKCMD_SET, 0, "{\"change\":[{\"id\":1,\"who\":\"{\\\"agent\\\":\\\"claude-code\\\",\\\"model\\\":\\\"haiku\\\",\\\"x\\\":1}\"}]}") == YC_LEADNO_OK && l->works[0]->who && !strcmp(l->works[0]->who, "{\"agent\":\"claude-code\",\"model\":\"haiku\"}"));
     CHECK(lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"together\":2,\"who\":{\"agent\":\"codex-cli\"}}") == YC_LEADNO_OK && l->together == 2 && list_says("\"together\":2,\"who\":{\"agent\":\"codex-cli\"}"));
-    CHECK(lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"together\":9}") == YC_LEADNO_BAD && lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"who\":{\"agent\":\"none\"}}") == YC_LEADNO_WHO && l->together == 2);
+    CHECK(lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"together\":33}") == YC_LEADNO_BAD && lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"together\":0}") == YC_LEADNO_BAD && lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"together\":\"8\"}") == YC_LEADNO_BAD && lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"who\":{\"agent\":\"none\"}}") == YC_LEADNO_WHO && l->together == 2);
     CHECK(WORK(YC_WORKCMD_LATER, 2, NULL) == YC_LEADNO_OK && WORK(YC_WORKCMD_LATER, 2, NULL) == YC_LEADNO_OK && WORK(YC_WORKCMD_READY, 2, NULL) == YC_LEADNO_OK && WORK(YC_WORKCMD_READY, 2, NULL) == YC_LEADNO_NOW);
     CHECK(WORK(YC_WORKCMD_LOOKED, 2, NULL) == YC_LEADNO_NOW && WORK(YC_WORKCMD_SAY, 2, "go on") == YC_LEADNO_NOW && WORK(YC_WORKCMD_MERGED, 2, NULL) == YC_LEADNO_NOW && WORK(77, 2, NULL) == YC_LEADNO_BAD);
 
@@ -689,6 +697,7 @@ static void test_keeper(const char *dir) {
     CHECK(tool_says(sent, "set_work", "{\"add\":[{\"title\":\"a\",\"done\":\"b\"}]}", true, "This project's list of work is not for this conversation", NULL));
 
     /* the person's own words, wherever they said them; not the agent's, not a report's */
+    CHECK(lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"together\":1}") == YC_LEADNO_OK);
     int first = wrote(k, IT_USER, "\xe7\x99\xbb\xe5\xbd\x95\xe9\xa1\xb5\xe7\x9a\x84\xe8\xbf\x87\xe6\x9c\x9f\xe6\x8f\x90\xe7\xa4\xba\xe6\x94\xb9\xe6\x88\x90\xe4\xb8\xad\xe6\x96\x87\xef\xbc\x8c\n\xe9\xa1\xba\xe4\xbe\xbf\xe5\x8a\xa0\xe4\xb8\x80\xe4\xb8\xaa\xe5\xaf\xbc\xe5\x87\xba\xe6\x8c\x89\xe9\x92\xae\xe3\x80\x82", NULL);   /* 登录页的过期提示改成中文，⏎顺便加一个导出按钮。 */
     wrote(k, IT_TEXT, "I could rename the button besides.", NULL);
     wrote(k, IT_USER, "[A report from ycode] the words of a report", "[{\"kind\":\"report\",\"from\":9}]");
@@ -1702,8 +1711,8 @@ static char *tool(yc_thread *t, const char *name, const char *args, bool *no) { 
     return said;
 }
 
-static struct { int64_t id, driven; int seen, taken; char *queue; } row;   /* what the database has of a conversation */
-static void on_row(void *u, const yc_thread_row *r) { (void)u; if (r->id == row.id) { row.driven = r->driven; row.seen = r->seen_turn; row.taken = r->taken; yb_replace(&row.queue, r->queue); } }
+static struct { int64_t id, driven; int seen, taken, cap; char *queue; } row;   /* what the database has of a conversation */
+static void on_row(void *u, const yc_thread_row *r) { (void)u; if (r->id == row.id) { row.driven = r->driven; row.seen = r->seen_turn; row.taken = r->taken; row.cap = r->cap_wait; yb_replace(&row.queue, r->queue); } }
 #define row_of(t) (row.id = (t)->id, row.driven = row.seen = row.taken = -1, yc_store_load_project((t)->project, &(yc_store_load_cb){ on_proj, on_row }, NULL), row)
 static bool no_items(void) { return !yc_lead_of(lp)->nworks; }
 
@@ -2288,6 +2297,7 @@ static void test_going(const char *dir) {
     CHECK(WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"title\":\"One\",\"said\":\"one\"},{\"title\":\"Two\",\"said\":\"two\"},{\"title\":\"Three\",\"said\":\"three\"},{\"title\":\"Four\",\"said\":\"four\"},{\"title\":\"Five\",\"said\":\"five\"}]}") == YC_LEADNO_OK);
     CHECK(heard.mode == YC_LEAD_AUTO && heard.base == YC_LEADF_RESTS && !heard.asks && list_says("\"mode\":1") && list_says("\"whom\":1,\"why\":9"));
     yc_lead *l = yc_lead_of(lp);
+    CHECK(lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"together\":1}") == YC_LEADNO_OK);
     CHECK(KEEP(k->id) == YC_LEADNO_OK && !heard.base && list_says("\"whom\":4,\"why\":13") && yc_lead_next(l) == yc_lead_work(l, 1));
 
     /* stopped by the person, but for what they start all the same; it goes on. By hand, and by itself again; not in a way there is none of */
@@ -2316,11 +2326,14 @@ static void test_going(const char *dir) {
     /* three in a row are held up: it stops by itself, and that is before the person, once; one that they stopped was not */
     yc_settings_set("agents.startedAtOnce", "1", 0);
     k->status = TH_RUNNING;
+    yc_thread *has = a_thread(lp, "has the only place");   /* (one that an agent started: the main conversation takes none of the items') */
+    has->origin = k->id;
+    has->status = TH_RUNNING;
     yc_leads_start();
     fails(yc_lead_work(l, 1), k);
     fails(yc_lead_work(l, 2), k);
     hear();
-    CHECK(!yc_lead_paused(l) && !(heard.base & YC_LEADF_PAUSE) && !heard.asks && !heard.since && list_says("\"whom\":5,\"why\":11"));   /* (no room) */
+    CHECK(!yc_lead_paused(l) && !(heard.base & YC_LEADF_PAUSE) && !heard.asks && !heard.since && list_says("\"whom\":4,\"why\":29"));   /* (no place among all the agents) */
     fails(yc_lead_work(l, 3), k);
     hear();
     CHECK(yc_lead_paused(l) == YC_LEAD_BROKEN && heard.base == YC_LEAD_BROKEN && heard.asks == 1 && heard.since && !strcmp(heard.call, "0\t22\t") && list_says("\"pause\":2") && list_says("\"whom\":1,\"why\":22") && noted(YC_WL_PAUSE, YC_BY_APP) == 1);
@@ -2374,7 +2387,7 @@ static void test_going(const char *dir) {
     says(t, IT_USER, "do it"); says(t, IT_TEXT, "Done.");
     run_git(tree, "echo four >> a.txt && git commit -qam four");
     yc_lead_turn_ended(t);
-    CHECK(loop_until(w_back) && !yc_lead_paused(l) && list_says("\"whom\":5,\"why\":11") && noted(YC_WL_PAUSE, YC_BY_APP) == 2);
+    CHECK(loop_until(w_back) && !yc_lead_paused(l) && list_says("\"whom\":4,\"why\":29") && noted(YC_WL_PAUSE, YC_BY_APP) == 2);
     hear();
     CHECK(!heard.base && !heard.asks && !heard.since);
     yc_projsum_all();
@@ -2672,6 +2685,218 @@ static void test_stopped(const char *dir) {
     yc_store_close();
 }
 
+/* Several wait for a place (G46): the one that has waited longest begins first, however old its conversation is, over an end of the app too, and one that comes just as a
+ * place frees goes behind them. A report that waits so is a report still. An item of the list is stopped as it waits, by the person, by the main conversation, or dropped:
+ * it does not begin when a place frees, nor is it told its task again; and it goes on with that task when they say so */
+static yc_thread *turn_of;
+static bool its_turn(void) { return at_work(turn_of); }
+static bool begins_now(yc_thread *t, const char *text) {   /* it does, with that; and it ends */
+    turn_of = t;
+    const bool ok = loop_until(its_turn) && loop_until(was_given) && given_as(text, NULL);
+    if (!ok) printf("  (thread %lld: %s)\n", (long long)t->id, given ? given : "nothing");
+    yb_replace(&given, NULL);
+    if (at_work(t)) yc_ev_turn_ended(t, "end_turn", NULL);
+    return ok;
+}
+static bool stays_idle(const yc_thread *t) {   /* however often it is looked at */
+    for (int i = 0; i < 30; i++) { yc_queue_room(); uv_run(&CORE.loop, UV_RUN_NOWAIT); uv_sleep(1); }
+    if (given) printf("  (thread %lld was idle; given: %.300s)\n", (long long)t->id, given);
+    return !given && !at_work(t) && !t->cap_wait;
+}
+static yc_thread *item_waits(yc_lead *l, yc_thread *k, ya_driver *d, int64_t id) {   /* that item is begun, as the list begins one, and there is no place: its task waits */
+    yc_work *w = yc_lead_work(l, id);
+    yc_thread *t = a_thread(lp, w->title);
+    t->driver = d;
+    t->driven = t->origin = k->id;
+    t->report_quiet = true;
+    w->state = YC_WORK_DOING;
+    w->thread = t->id;
+    w->plain = w->changed = true;
+    yc_lead_due(l);
+    yc_leads_run();
+    CHECK(t->cap_wait && t->nqueue == 1 && strstr(t->queue[0].text, w->title) && w->state == YC_WORK_DOING);
+    return t;
+}
+static bool begins_with_task(yc_thread *t) {   /* its turn, with what the list had it told; it goes on */
+    turn_of = t;
+    const bool ok = loop_until(its_turn) && loop_until(was_given) && strstr(given, t->title) && strstr(given, "[From ycode: item #");
+    if (!ok) printf("  (%s: %s)\n", t->title, given ? given : "nothing");
+    yb_replace(&given, NULL);
+    return ok;
+}
+static void test_places(const char *dir) {
+    char path[1100], root[1100], args[200];
+    snprintf(path, sizeof path, "%s/places.db", dir);
+    snprintf(root, sizeof root, "%s/places", dir);
+    stage(dir);
+    start_over();
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    yc_settings_set("intros.auto", "false", 0);
+    yc_settings_set("agents.startedAtOnce", "1", 0);
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    lp = p->id;
+    yc_queues_init(&CORE.loop);
+    yc_leads_init(&CORE.loop);
+    yc_mcp_start();
+    ya_driver takes = YA_DRIVER_CLAUDE;   /* (it is only kept what it is given) */
+    takes.prompt = keep_prompt;
+    yc_thread *k = a_thread(lp, "main"), *t[4];
+    k->driver = &takes;
+    for (int i = 0; i < 4; i++) {
+        char name[8];
+        snprintf(name, sizeof name, "t%d", i);
+        t[i] = a_thread(lp, name);
+        t[i]->driver = &takes;
+        t[i]->driven = t[i]->origin = k->id;
+        t[i]->report_quiet = true;
+    }
+
+    /* neither the newest nor the oldest conversation, but the one that has waited longest */
+    static const int came[3] = { 1, 0, 2 };
+    place(k, false);
+    for (int i = 0; i < 3; i++) yc_driven_send(t[came[i]], "Yours.", false);
+    CHECK(t[0]->cap_wait && t[1]->cap_wait && t[2]->cap_wait);
+    CHECK(stays_idle(t[3]));   /* (looked at in between: they keep their places in the row) */
+    place(k, true);
+    yc_driven_send(t[3], "Yours.", false);   /* there is a place now, and it is not this one's */
+    CHECK(!at_work(t[3]) && t[3]->cap_wait);
+    for (int i = 0; i < 3; i++) CHECK(begins_now(t[came[i]], "Yours."));
+    CHECK(begins_now(t[3], "Yours."));
+
+    /* over an end of the app: the row has it, and what comes after goes behind */
+    place(k, false);
+    for (int i = 0; i < 3; i++) yc_driven_send(t[came[i]], "Yours.", false);
+    int kept[3];
+    for (int i = 0; i < 3; i++) kept[i] = row_of(t[came[i]]).cap;
+    CHECK(kept[0] > 0 && kept[0] < kept[1] && kept[1] < kept[2]);
+    /* its items not in memory: the place is its as they are read, and nobody passes it by */
+    if (!t[1]->unwatched_since) yc_flush_all();
+    t[1]->unwatched_since -= YC_UNLOAD_SECONDS + 1;
+    yc_flush_all();
+    CHECK(!t[1]->loaded && t[0]->loaded);
+    place(k, true);
+    for (int i = 0; i < 3; i++) CHECK(begins_now(t[came[i]], "Yours."));
+
+    /* the one at work is deleted: its place is free */
+    yc_thread *gone = a_thread(lp, "gone");
+    place(gone, false);
+    yc_driven_send(t[1], "Yours.", false);
+    CHECK(t[1]->cap_wait && !at_work(t[1]));
+    yc_thread_delete(gone);
+    CHECK(begins_now(t[1], "Yours."));
+
+    /* the reports of those it sent out wait so too: reports they stay, and the next one goes with them */
+    place(k, false);
+    yc_queue_now(t[0], "[A report from ycode: one]", &(yc_card){ .kind = YC_CARD_REPORT, .end = -1, .files = -1 });
+    for (int i = 0; i < 5; i++) uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    CHECK(t[0]->cap_wait && t[0]->nqueue == 1 && t[0]->queue[0].reports == 1);
+    yc_queue_now(t[0], "[A report from ycode: two]", &(yc_card){ .kind = YC_CARD_REPORT, .end = -1, .files = -1 });
+    for (int i = 0; i < 5; i++) uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    CHECK(t[0]->cap_wait && t[0]->nqueue == 1 && t[0]->queue[0].reports == 2);
+    place(k, true);
+    CHECK(begins_now(t[0], "[A report from ycode: one]\n\n[A report from ycode: two]"));
+    const yc_item *last = NULL;
+    for (int i = 0; i < t[0]->nitems; i++) if (t[0]->items[i].kind == IT_USER) last = &t[0]->items[i];
+    CHECK(last && last->title && !strcmp(last->title, "report"));
+
+    /* the items */
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"title\":\"Alpha\",\"said\":\"one\"},{\"title\":\"Beta\",\"said\":\"two\"},{\"title\":\"Gamma\",\"said\":\"three\"},{\"title\":\"Delta\",\"said\":\"four\"}]}") == YC_LEADNO_OK && KEEP(k->id) == YC_LEADNO_OK && RUN(MODE, YC_LEAD_HAND) == YC_LEADNO_OK);
+    yc_lead *l = yc_lead_of(lp);
+    yc_leads_start();
+    k->turn = 1;
+    yc_thread *has = a_thread(lp, "has the only place");   /* (for an item: one that an agent started. The main conversation, or the person's own, at work take none of theirs) */
+    has->origin = k->id;
+
+    /* the person stops it: theirs to go on with, with its task as it was told */
+    place(has, false);
+    yc_thread *a = item_waits(l, k, &takes, 1);
+    yc_msg *m = yc_msg_new(CMD_CANCEL);
+    m->thread = a->id;
+    yc_core_handle(m);
+    yc_msg_free(m);
+    yc_leads_run();
+    CHECK(a->queue_held && !a->cap_wait && a->nqueue == 1 && yc_lead_work(l, 1)->state == YC_WORK_DOING && (yc_lead_work(l, 1)->flags & YC_WORKF_HALT) && noted(YC_WL_STOPPED, YC_BY_PERSON) == 1);
+    place(has, true);
+    yc_lead_due(l);
+    CHECK(stays_idle(a) && a->nqueue == 1);
+    queue_cmd(a, YC_QUEUE_RESUME, 0);
+    CHECK(begins_with_task(a) && !(yc_lead_work(l, 1)->flags & YC_WORKF_HALT) && !a->nqueue);
+    yc_ev_turn_ended(a, "cancelled", NULL);
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":1}]}") == YC_LEADNO_OK);
+
+    /* the main conversation does: held up, to be judged; returned to it, the task goes first and what is said now after it */
+    place(has, false);
+    yc_thread *b = item_waits(l, k, &takes, 2);
+    bool no = false;
+    snprintf(args, sizeof args, "{\"thread_id\":%lld}", (long long)b->id);
+    CHECK(tells(tool(k, "stop_thread", args, &no), "was not at work", "is being stopped") && !no);
+    yc_leads_run();
+    CHECK(b->queue_held && !b->cap_wait && b->nqueue == 1 && yc_lead_work(l, 2)->state == YC_WORK_STUCK && !strcmp(yc_lead_work(l, 2)->report, YC_T("core-work-stopped")) && !k->nqueue);
+    place(has, true);
+    yc_lead_due(l);
+    CHECK(stays_idle(b) && b->nqueue == 1);
+    says(k, IT_USER, "go on with it");
+    CHECK(tool_says(k, "set_work", "{\"judge\":[{\"id\":2,\"verdict\":\"return\",\"wrong\":\"Go on, in blue.\"}]}", false, "#2 ", NULL));
+    CHECK(begins_with_task(b) && b->nqueue == 1 && strstr(b->queue[0].text, "Go on, in blue.") && yc_lead_work(l, 2)->state == YC_WORK_DOING);
+    yc_ev_turn_ended(b, "cancelled", NULL);
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":2}]}") == YC_LEADNO_OK);
+
+    /* dropped, by either: nothing of it begins */
+    for (int i = 0; i < 2; i++) {
+        place(has, false);
+        yc_thread *c = item_waits(l, k, &takes, 3 + i);
+        says(k, IT_USER, "Drop Delta.");
+        k->turn_from = YC_FROM_OWNER;
+        if (i) CHECK(tool_says(k, "set_work", "{\"drop\":[{\"id\":4,\"why\":\"no\"}]}", false, "#4 dropped", NULL));
+        else CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":3}]}") == YC_LEADNO_OK);
+        CHECK(c->queue_held && !c->cap_wait && !yc_lead_work(l, 3 + i));
+        place(has, true);
+        CHECK(stays_idle(c));
+    }
+
+    /* as many as the person says are done at once: whatever they do themselves, the places of all projects' agents raised with it, and not lowered. In a project of no git
+     * one after another all the same; so these are of the same project and are told to begin by hand here */
+    CHECK(yc_agents_most() == 1 && lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"together\":4}") == YC_LEADNO_OK && l->together == 4 && yc_agents_most() == 4);
+    CHECK(lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"together\":2}") == YC_LEADNO_OK && yc_agents_most() == 4 && lead_cmd(CMD_LEAD, lp, YC_LEADCMD_SET, 0, 0, "{\"together\":4}") == YC_LEADNO_OK);
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"title\":\"E1\",\"said\":\"1\"},{\"title\":\"E2\",\"said\":\"2\"},{\"title\":\"E3\",\"said\":\"3\"},{\"title\":\"E4\",\"said\":\"4\"},{\"title\":\"E5\",\"said\":\"5\"}]}") == YC_LEADNO_OK);
+    k->status = TH_RUNNING;
+    yc_thread *own = a_thread(lp, "the person's own"), *e[5];
+    own->status = TH_RUNNING;
+    for (int i = 0; i < 5; i++) {
+        yc_work *w = l->works[l->nworks - 5 + i];
+        e[i] = a_thread(lp, w->title);
+        e[i]->driver = &takes;
+        e[i]->driven = e[i]->origin = k->id;
+        e[i]->report_quiet = true;
+        w->state = YC_WORK_DOING;
+        w->thread = e[i]->id;
+        w->plain = w->changed = true;
+    }
+    yc_lead_due(l);
+    yc_leads_run();
+    for (int i = 0; i < 4; i++) CHECK(at_work(e[i]) && !e[i]->cap_wait);
+    CHECK(!at_work(e[4]) && e[4]->cap_wait);
+    yc_leads_run();
+    CHECK(list_says("\"whom\":4,\"why\":29"));   /* and that is said */
+    yc_settings_set("agents.startedAtOnce", "5", 0);   /* (more places in the settings: it goes on at once) */
+    turn_of = e[4];
+    CHECK(loop_until(its_turn) && !e[4]->cap_wait && !e[4]->nqueue);
+    yc_leads_run();
+    CHECK(!list_has("\"why\":29"));
+
+    yb_replace(&given, NULL);
+    yb_replace(&row.queue, NULL);
+    yc_settings_set("agents.startedAtOnce", NULL, 0);
+    yc_mcp_stop();
+    yc_leads_close();
+    yc_leads_free();
+    yc_queues_close();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    yc_store_close();
+}
+
 /* whose list a conversation is in (projsum.c): where it was started, once; found where it works when that is gone */
 static int64_t told_home(const yc_thread *t) {   /* what EV_THREAD says of it, 0 nothing: its own project's, or none */
     int64_t home = -1;
@@ -2746,6 +2971,9 @@ static void test_homes(const char *dir) {
     sent->work = 0;
     sent->origin = sent->driven = 999;
     CHECK(yc_thread_home(sent) == web);
+    yc_leads_close();
+    yc_leads_free();   /* (the next one's projects have these numbers again) */
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
     yc_store_close();
 }
 
@@ -2767,11 +2995,12 @@ int main(void) {
     snprintf(dir, sizeof dir, "%s", r.path);
     uv_fs_req_cleanup(&r);
     uv_os_setenv("YCODE_DATA_DIR", dir);   /* never the person's */
+    uv_os_unsetenv("GIT_CONFIG_PARAMETERS");   /* (run by one that does an item it has what keeps that one from pushing, which is looked for here: keeper.c) */
     yc_yahost_install();
     const char *only = getenv("YCODE_CORE_ONLY");   /* the names of those to be run, all without it */
     static const struct { const char *name; void (*run)(const char *dir); } EACH[] = {
         { "output", test_tool_output }, { "spaces", test_spaces }, { "picture", test_picture }, { "lanes", test_lanes }, { "unload", test_unload }, { "leads", test_leads }, { "keeper", test_keeper },
-        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "landing", test_landing }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose }, { "homes", test_homes }, { "room", test_room }, { "tasks", with_tasks },
+        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "landing", test_landing }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose }, { "homes", test_homes }, { "room", test_room }, { "places", test_places }, { "tasks", with_tasks },
     };
     for (size_t i = 0; i < sizeof EACH / sizeof *EACH; i++)   /* (the lanes always: the loop of the others is made there) */
         if (!only || strstr(only, EACH[i].name) || EACH[i].run == test_lanes) EACH[i].run(dir);

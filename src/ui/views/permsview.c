@@ -73,7 +73,7 @@ static void state_text(cui_ctx *ui, int state) {
 
 #ifdef __APPLE__
 #define PANE(x) "x-apple.systempreferences:com.apple.preference.security?" x
-static void open_pane(const char *url) { cui_app_open_url(url); }
+static void open_pane(const char *url) { if (!ui_kept_back("the system's settings")) cui_app_open_url(url); }
 
 static const char *owner_name(void) { return P.owner[0] ? P.owner : "YCode"; }
 

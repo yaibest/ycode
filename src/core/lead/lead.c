@@ -291,7 +291,8 @@ bool yc_lead_change(yc_lead *l, yyjson_val *args, const yc_change_ask *ask, int 
     for (int i = 0; i < n; i++) {
         yc_thread *t = yc_thread_get(todo[i].thread);
         if (t && todo[i].say) yc_work_say(t, todo[i].say, todo[i].card);
-        if (t && todo[i].stop && runs(t)) yc_driven_stop(t);
+        if (t && todo[i].stop && (runs(t) || t->cap_wait)) yc_driven_stop(t);
+        else if (t && todo[i].stop && t->nqueue) yc_queue_hold(t);   /* (it was about to begin) */
         if (t && todo[i].gone) yc_thread_delete(t);
         free(todo[i].say);
     }
@@ -353,7 +354,13 @@ static int set(int64_t project, const char *json) {
     yc_lead *l = why == YC_LEADNO_OK ? yc_lead_made(project) : NULL;
     if (why == YC_LEADNO_OK && !l) why = YC_LEADNO_GONE;
     if (l) {
-        if (together) l->together = (int)yyjson_get_sint(together);
+        if (together) {   /* as many are done at once then: the places of all projects' agents too, where those are fewer (the settings' to lower again) */
+            l->together = (int)yyjson_get_sint(together);
+            const int most = yc_agents_most();
+            char n[16];
+            yb_snprintf(n, sizeof n, "%d", l->together);
+            if (most > 0 && most < l->together) yc_settings_set("agents.startedAtOnce", n, 0);
+        }
         if (lands) l->lands = yyjson_is_true(lands);
         if (who) { free(l->who); l->who = by; by = NULL; }
         l->changed = true;

@@ -8,6 +8,7 @@
 #   type-src checkpoint wtcreate contention busy unfocused codeblock tools. The 50,000 file repository they use is made once (about 20 s)
 # The 1 GB file is made once in the bench's work folder (about 5 s) and removed after.
 set -u
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B="$ROOT/build-bench"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/ycode-bench.XXXXXX")

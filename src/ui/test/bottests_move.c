@@ -168,9 +168,11 @@ bool selftest_bot_move(void) {
         phase = 13; break;
     case 13: {
         const ui_bot *two = bot_named("Mover 2");
-        WAIT(M.env[0] || !ui_env_ready() || !two || page_of() != two->id || !b, 20);
+        WAIT(M.env[0] || !ui_env_ready() || !two || page_of() != two->id || !arrived(two, data) || !b, 20);   /* (its files come after its row) */
         back = two && two->project > 0 && !two->paused && !strncmp(two->folder, data, strlen(data)) && arrived(two, data) && page_of() == two->id;
         home_paused = b && b->paused && b->id == bid;
+        if (!back) fprintf(stderr, "selftest: botmove back: env=\"%s\" ready=%d two=%d project=%lld paused=%d arrived=%d page=%lld selected=%lld project shown=%lld\n", M.env, ui_env_ready(), two != NULL,
+                           two ? (long long)two->project : 0, two && two->paused, two && arrived(two, data), (long long)page_of(), (long long)M.selected, (long long)M.current_project);
         ui_new_bot();
         ui_bot_test_fill("Fresh", "mock", "Made from afar.");
         phase = 14; break;

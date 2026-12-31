@@ -154,7 +154,7 @@ static void frame(cui_ctx *ui, void *user) {
     if (F.open_settings) { ui_settings_open(-1); F.open_settings = false; }
     if (M.raise) {   /* a second launch: this window to the front, what it was started for done here */
         M.raise = false;
-        cui_app_activate(app);
+        if (!ui_kept_back("the window to the front (a second launch)")) cui_app_activate(app);
         const char *ra = M.raise_args;
         if (ra && !strncmp(ra, "--open-thread=", 14)) { F.open_thread = atoll(ra + 14); F.started = yb_now(); }
         if (ra && !strncmp(ra, "--open-list=", 12)) { F.open_list = atoll(ra + 12); F.started = yb_now(); }
@@ -163,7 +163,7 @@ static void frame(cui_ctx *ui, void *user) {
         if (ra && !strncmp(ra, "ycode://env/", 12)) ui_env_want(ra + 12);
         selftest_raised(ra);
     }
-    if (M.front) { M.front = false; cui_app_activate(app); }   /* (a notification clicked: ui_go_to_thread) */
+    if (M.front) { M.front = false; if (!ui_kept_back("the window to the front")) cui_app_activate(app); }   /* (a notification clicked: ui_go_to_thread) */
     if (F.open_thread && model_thread(F.open_thread)) { ui_select_thread(F.open_thread); F.open_thread = 0; }
     else if (F.open_thread && yb_now() - F.started > 10) F.open_thread = 0;   /* (not there: deleted meanwhile) */
     const ui_lead *list = F.open_list ? ui_lead_of(F.open_list) : NULL;
@@ -264,8 +264,7 @@ int main(int argc, char **argv) {
                                                    .app_id = "dev.ycode.app",
                                                    /* the platform's GPU renderer (Metal on macOS); CUI_RENDERER=opengl|software overrides */
                                                    .renderer = getenv("CUI_RENDERER") ? CUI_RENDERER_AUTO : CUI_RENDERER_GPU,
-                                                   /* self tests run without a window on screen (YCODE_SELFTEST_SHOW=1 shows it) */
-                                                   .hidden = selftest_enabled() && !getenv("YCODE_SELFTEST_SHOW"),
+                                                   .hidden = ui_off_screen(),   /* self tests run without a window on the screen */
                                                    .fixed_dt = ui_record_dt() });   /* YCODE_RECORD: a fixed step a frame */
     yc_core_settle();   /* a core started for this window came up while it was made, or the core runs in process */
     if (!app) { yc_core_stop(); ui_waker_stop(); return 1; }
