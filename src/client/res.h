@@ -86,6 +86,9 @@ void ui_res_resync(yc_rkey key);
 /* let go of it now and drop its copy: data used once (a backup looked at when a file opens). A use
  * later starts afresh. Pointers to it are no good after */
 void ui_res_forget(yc_rkey key);
+/* the copies of a kind go, their keys and what is to be asked of the core stay (after ui_res_reconnected(true): asked for
+ * anew. A key forgotten there would lose that: the core, which has the subscription, would not answer it again) */
+void ui_res_drop_copies(int kind);
 void ui_res_frame_begin(void);
 /* After the frame is built: subscribes, re-prioritizes, lets go. Returns the seconds until it needs a
  * frame built (a key's grace running out), or a negative number. */

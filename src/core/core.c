@@ -2999,6 +2999,7 @@ static void on_env_ready(uv_async_t *a) {
  * YC_CORE_LINGER after its last client went with nothing to do; then it ends ---- */
 #define YC_CORE_LINGER 600   /* seconds; YCODE_CORE_LINGER in tests */
 #define SUCCESSOR_WAIT 30    /* seconds the core this one starts at its end waits for the data folder */
+#define FIRST_CLIENT_WAIT 10 /* seconds a core waits at the least for its first client */
 
 static struct {
     bool serving, retiring;
@@ -3006,6 +3007,7 @@ static struct {
     bool successor;    /* it retires with something that must go on (resident): it starts the next one itself */
     char build[128];   /* the build of ~/.ycode/bin it is, "" another program */
     double idle_since, linger;
+    bool visited;      /* a client has been here */
 #ifndef _WIN32
     uv_signal_t term;
 #endif
@@ -3057,13 +3059,15 @@ static void check_linger(void) {
     /* the tray in process is a client for as long as the core runs: a resident core never lingers out (batch 11) */
     if (yc_clients_count() > 0 || yc_clients_inproc() || working() || resident()) { SERVE.idle_since = 0; return; }
     if (!SERVE.idle_since) SERVE.idle_since = now;
-    if (now - SERVE.idle_since >= SERVE.linger) {
-        fprintf(stderr, "ycode core: no client and nothing to do for %.0f s: ending\n", SERVE.linger);
+    /* nobody yet: the window that started it is still to come (it tries every 2 s at the least: ui/link_socket.c) */
+    double linger = !SERVE.visited && SERVE.linger < FIRST_CLIENT_WAIT ? FIRST_CLIENT_WAIT : SERVE.linger;
+    if (now - SERVE.idle_since >= linger) {
+        fprintf(stderr, "ycode core: no client and nothing to do for %.0f s: ending\n", linger);
         cmd_quit();
     }
 }
 
-static void client_gone(void) { SERVE.idle_since = 0; check_linger(); }
+static void client_gone(void) { SERVE.visited = true; SERVE.idle_since = 0; check_linger(); }
 
 /* ---- J52: a request nobody is there to answer (a thread another drives, a run an automation started): refused after
  * agents.unattendedAsk minutes (YCODE_UNATTENDED_SECS in tests), the agent told why and what to do, the conversation and
@@ -3589,6 +3593,8 @@ static int serve_prepare(bool with_inproc) {
         if (!said) fprintf(stderr, "ycode core: another core has %s: waiting for it to end\n", dir);
         uv_sleep(SERVE.service ? 500 : 100);
     }
+    const char *slow = getenv("YCODE_TEST_CORE_SLOW_MS");   /* a test: it has the folder and does not listen for so long (tests/run.sh) */
+    if (slow) uv_sleep((unsigned)atoi(slow));
     unsigned char r[32];
     char tok[65];
     if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) { fprintf(stderr, "ycode core: no randomness for its token\n"); return 1; }

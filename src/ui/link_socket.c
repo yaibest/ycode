@@ -3,7 +3,10 @@
  * Commands from the UI thread go into a queue the transport writes out as frames (proto/wire.c); frames read become
  * events in the queue the UI drains each frame, as in process. Starting: connect; nothing there, start the core and
  * return at once: it comes up while the window is made (tried each 20 ms), the commands meanwhile held and sent after
- * the hello. A core that cannot be started at all: start() says so and link.c runs the core in process instead.
+ * the hello. A core that cannot be started at all: start() says so and link.c runs the core in process instead; so does
+ * one that has not answered CONNECT_WAIT after the start (settle). In process only with the data folder's lock taken here
+ * (run/core.lock, a core's: folder_ours), so that there is one core on it: the one started, when it comes up after
+ * all, finds the lock held and ends. When another has the lock, a core is there and only slow: it is waited for.
  *
  * The UI's CMD_HELLO is kept (with the core's token, read from run/core.token) and sent again first on each
  * reconnect; the UI hears of the link going down and coming back as EV_LINK (made here, never on the wire), after
@@ -20,7 +23,9 @@
 #include <string.h>
 #include <uv.h>
 
-#define CONNECT_WAIT 2.0            /* seconds from start() a core this window started has to answer (sock_settle) */
+#define CONNECT_WAIT 2.0            /* seconds from start() a core this window started has to answer (sock_settle); YCODE_CORE_WAIT in tests */
+#define FIRST_BACKOFF_MAX 0.25      /* the longest wait between the tries before the first connection, seconds: the window is empty until then */
+#define FIRST_STUCK_BACKOFF 2.0     /* the same once that has taken LINK_STUCK_AFTER (the banner says it) */
 #define SEND_QUEUE_MAX (32u << 20)  /* bytes written and not yet taken by the core: past it the link is closed */
 #define BACKOFF_MAX 10.0            /* the longest wait between reconnects, seconds */
 #define SPAWN_FAST 3.0              /* seconds after starting a core: connecting is tried each 20 ms */
@@ -63,6 +68,17 @@ static struct {
 #define HELD_MAX 8192           /* commands held before the first connection; past it the oldest goes */
 
 static double now_s(void) { return (double)uv_hrtime() / 1e9; }
+
+static double connect_wait(void) { const char *e = getenv("YCODE_CORE_WAIT"); return e && atof(e) > 0 ? atof(e) : CONNECT_WAIT; }
+
+/* the data folder's lock taken by this process, for a core in it (held until it ends); false: a core has it */
+static bool folder_ours(void) {
+    char *lock = yb_printf("%s/run/core.lock", S.data_dir);
+    bool ours = yb_lock_take(lock);
+    free(lock);
+    if (!ours) fprintf(stderr, "ycode: a core has the data folder and does not answer yet (%s): waited for\n", S.endpoint);
+    return ours;
+}
 
 static void push_event(yc_msg *m) {
     if (yc_queue_push(S.in, m)) {
@@ -164,6 +180,10 @@ static void on_frame(void *u, yc_msg *m) {
  * how long what it sent has waited for the window to take it (the window stuck: the tray offers to restart it) */
 static void on_ping(uv_timer_t *t) {
     (void)t;
+    if (!S.ever_up) {   /* not reached yet, and it has the folder (settle): said after as long as for one that stopped answering */
+        if (S.state == YC_LINK_CONNECTING && now_s() - S.began > LINK_STUCK_AFTER) link_event(YC_LINK_STUCK, false);
+        return;
+    }
     if (S.state != YC_LINK_UP && S.state != YC_LINK_STUCK) return;
     double quiet = now_s() - S.last_rx;
     if (quiet > LINK_STUCK_AFTER && S.state == YC_LINK_UP) link_event(YC_LINK_STUCK, false);
@@ -189,9 +209,11 @@ static void on_pipe_closed(uv_handle_t *h) {
     yc_wire_reader_free(&S.rd);
     if (S.quitting || S.bye) return;   /* (a complete quit: the window goes, no core is started again) */
     if (S.state == YC_LINK_UP) link_event(YC_LINK_DOWN, false);
-    S.state = YC_LINK_CONNECTING;
-    if (S.spawned_at && now_s() - S.spawned_at < SPAWN_FAST) S.backoff = 0.02;   /* a core just started: tried often until it listens */
-    else S.backoff = S.backoff <= 0 ? 0.05 : S.backoff * 2 > BACKOFF_MAX ? BACKOFF_MAX : S.backoff * 2;
+    bool late = !S.ever_up && S.state == YC_LINK_STUCK;   /* (stays so until the first connection) */
+    double most = S.ever_up ? BACKOFF_MAX : late ? FIRST_STUCK_BACKOFF : FIRST_BACKOFF_MAX;
+    if (!late) S.state = YC_LINK_CONNECTING;
+    if (!late && S.spawned_at && now_s() - S.spawned_at < SPAWN_FAST) S.backoff = 0.02;   /* a core just started: tried often until it listens */
+    else S.backoff = S.backoff <= 0 ? 0.05 : S.backoff * 2 > most ? most : S.backoff * 2;
     uv_timer_start(&S.retry, on_retry, (uint64_t)(S.backoff * 1000), 0);
 }
 
@@ -224,6 +246,7 @@ static void on_connected(uv_connect_t *c, int status) {
         close_pipe();
         return;
     }
+    if (S.state == YC_LINK_STUCK) link_event(YC_LINK_UP, false);   /* (the first connection, late) */
     S.state = YC_LINK_UP;
     uv_mutex_lock(&S.lock);
     if (!S.connected) { S.connected = true; uv_cond_broadcast(&S.cond); }
@@ -321,7 +344,7 @@ static bool sock_start(yc_wake_fn wake) {
     uv_thread_create(&S.thread, transport_main, NULL);
     /* up to CONNECT_WAIT for the first connection (a core started now takes some tens of ms) */
     uv_mutex_lock(&S.lock);
-    uint64_t deadline = uv_hrtime() + (uint64_t)(CONNECT_WAIT * 1e9);
+    uint64_t deadline = uv_hrtime() + (uint64_t)(connect_wait() * 1e9);
     while (!S.start_done) {
         uint64_t now = uv_hrtime();
         if (now >= deadline || uv_cond_timedwait(&S.cond, &S.lock, deadline - now) != 0) break;
@@ -329,6 +352,7 @@ static bool sock_start(yc_wake_fn wake) {
     bool ok = S.start_done && S.started_ok;
     S.start_done = true;   /* a late connection is not waited for any more */
     uv_mutex_unlock(&S.lock);
+    if (!ok && !folder_ours()) return true;   /* (a core is there: tried on) */
     if (!ok) {   /* not reached: the thread stops, link.c uses the core in process */
         uv_async_send(&S.quit);
         uv_thread_join(&S.thread);
@@ -341,17 +365,18 @@ static bool sock_start(yc_wake_fn wake) {
 
 /* the window made (main.c): a core this window started has had that long to come up; still not connected at
  * CONNECT_WAIT from the start, it is given up on (one that hangs as it starts: research 2.1), and the commands sent
- * so far -- the hello first -- go to the core in process instead */
+ * so far -- the hello first -- go to the core in process instead. But when a core has the data folder by then (slow on a
+ * busy machine): true, not connected yet, and the link goes on trying */
 static bool sock_settle(yc_msg **held) {
     uv_mutex_lock(&S.lock);
-    uint64_t deadline = (uint64_t)((S.began + CONNECT_WAIT) * 1e9);
+    uint64_t deadline = (uint64_t)((S.began + connect_wait()) * 1e9);
     while (!S.connected) {
         uint64_t now = uv_hrtime();
         if (now >= deadline || uv_cond_timedwait(&S.cond, &S.lock, deadline - now) != 0) break;
     }
     bool ok = S.connected;
     uv_mutex_unlock(&S.lock);
-    if (ok) return true;
+    if (ok || !folder_ours()) return true;   /* (the lock taken: no core is on the folder, and none can be from here on) */
     uv_async_send(&S.quit);
     uv_thread_join(&S.thread);
     yc_msg *list = NULL, **tail = &list;

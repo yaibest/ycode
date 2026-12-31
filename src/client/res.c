@@ -263,6 +263,16 @@ void ui_res_forget(yc_rkey key) {
     }
 }
 
+void ui_res_drop_copies(int kind) {
+    for (ui_res *r = list; r; r = r->next) {
+        if (r->key.kind != kind) continue;
+        drop_data(r);
+        if (r->state == RS_ERROR) continue;   /* (its reason stands until the answer) */
+        r->state = RS_IDLE;
+        r->refreshing = false;
+    }
+}
+
 void ui_res_frame_begin(void) { frame++; }
 
 /* the copies let go of: within cache_bytes and cache_seconds (UI_RES_CACHE_*, ui_res_set_cache), the oldest go first */

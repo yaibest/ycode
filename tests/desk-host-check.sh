@@ -32,7 +32,7 @@ cleanup() {
     return 0
 }
 trap cleanup EXIT
-env YCODE_AGENT=mock YCODE_SELFTEST="$W/proj" YCODE_DATA_DIR="$W/win" YCODE_SHOT_DIR="$SHOTS" YCODE_NO_TRAY=1 YCODE_LINK=socket \
+env YCODE_AGENT=mock YCODE_SELFTEST="$W/proj" YCODE_DATA_DIR="$W/win" YCODE_SHOT_DIR="$SHOTS" YCODE_NO_TRAY=1 YCODE_LINK=socket YCODE_CORE_WAIT=60 \
     YREMOTE_NO_CLIP=1 YCODE_DESK_TEST_SOURCE=1 YCODE_SELFTEST_DESKHOST=1 "$BIN" > "$W/win.log" 2>&1 &
 WIN=$!
 for i in $(seq 300); do grep -q "selftest: deskhost waiting" "$W/win.log" && break; sleep 0.1; done

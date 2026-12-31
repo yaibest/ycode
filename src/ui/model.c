@@ -2029,10 +2029,13 @@ void model_apply(yc_msg *m) {
         if (yc_link_remote_on() && m->from != YC_FROM_HOME) ui_env_hello();   /* batch 9: its identity checked, its window's state asked for */
         else if (!yc_link_remote_on()) ui_session_unhold();   /* (its state, when it had one, came before: EV_UI_STATE) */
         /* J50: a new core counts its items' versions from 1 again: what this window holds of before keeps its content but
-         * not its version, or the new core's (an approval it found expired, a tool it found cut off) would lose to it */
-        if (was && m->ver != was)
+         * not its version, or the new core's (an approval it found expired, a tool it found cut off) would lose to it. The
+         * pages kept go: they say the old versions, and one put in while the new page is on its way would win over that */
+        if (was && m->ver != was) {
             for (int i = 0; i < M.nthreads; i++)
                 for (int k = 0; k < M.threads[i]->nitems; k++) M.threads[i]->items[k].ver = 0;
+            ui_res_drop_copies(RK_PAGE);
+        }
         /* a core that worked on with no window (it ran before this one came): said once, the first time */
         if (m->i3 > 0 && yc_link_state() != YC_LINK_LOCAL && !M.core.remote && !ui_pref(PREF_BG_TOLD)) {   /* (this computer's core only) */
             yb_replace(&M.toast_text, TR(app_background_note));
