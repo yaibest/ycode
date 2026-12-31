@@ -355,6 +355,9 @@ bool yc_lead_marks(const char *text, size_t n);   /* a conflict's marks are in i
  * at ("" it is not there any more; or not settled). How many, at most max */
 typedef struct { const char *path; char was[65], is[65]; } yc_sub_at;   /* path: in raw */
 int yc_lead_subs(const char *raw, size_t n, yc_sub_at *out, int max);
+/* What .gitmodules calls the one at that path, and its address, from git's words (config -z --get-regexp, path and url): malloc'd, NULL it does not say. A name that is no folder below
+ * another one ("..", one that begins at the root) is none: a repository can have anything written there */
+void yc_lead_sub_named(const char *rows, size_t n, const char *path, char **name, char **url);
 /* the paths (a NUL after each) that are in both lists, a line each, the first `most` of them; *n how many in all. NULL none */
 char *yc_lead_in_both(const char *a, size_t na, const char *b, size_t nb, int most, int *n);
 /* of rows, a NUL after each, those whose path (what stands after so many tabs) is among since: *n bytes are left of them */

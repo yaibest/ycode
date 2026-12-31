@@ -1283,6 +1283,7 @@ enum {
     TR_core_land_moving,
     TR_core_land_no_tree,
     TR_core_land_sub,
+    TR_core_land_sub_unnamed,
     TR_core_linger,
     TR_core_link_broken,
     TR_core_link_denied,

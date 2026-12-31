@@ -8,6 +8,7 @@
 #include "os/fs.h"
 #include "os/proc.h"
 #include "os/sched.h"
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -16,6 +17,8 @@
 #define LIST_MOST (4u << 20)      /* bytes of a list of git's: past it the first of it */
 #define SUBS_MOST 64              /* submodules at another commit, in one repository; more: not merged, said */
 #define SUBS_DEEP 3               /* submodules in submodules */
+#define ASK_SECS 120              /* a submodule's address asked, at most: then it is as if it had nothing */
+#define SUB_BEING_MADE "ycode-sub"   /* in a repository's git folder: a submodule's before it has its place. One left there is of no use to anyone */
 #define NAMED 20                  /* files, commits named; the others are counted */
 /* None of the repository's hooks: they are files that an agent may just have written (commit.c). What the person left there is not put aside and back, and its submodules are followed here */
 #define PLAINLY "-c", "core.hooksPath=/dev/null", "-c", "merge.autoStash=false", "-c", "submodule.recurse=false", "-c", "core.commentChar=#"
@@ -125,34 +128,215 @@ static int raw_subs(const char *repo, const char *was, const char *is, char **ra
     return yc_lead_subs(*raw, n, subs, SUBS_MOST + 1);
 }
 
-/* The commits that from's submodules are at in `is` and not in `was`, brought to the same ones of to (ref: what keeps them there). A commit that is nowhere but in from's copy would be
- * lost with it. The path of the first that could not be, malloc'd; NULL all of them are there. must false: those that can be */
-static char *bring_subs(const char *from, const char *to, const char *was, const char *is, const char *ref, bool must, int deep) {
+/* git, in a repository whose files may not be out anywhere (its own config names a folder that is not there: git would not begin) */
+static bool in_git(const char *git, char **out, ...) {
+    char *argv[16] = { "git", yb_printf("--git-dir=%s", git), yb_printf("--work-tree=%s", git) };
+    int n = 3;
+    va_list more;
+    va_start(more, out);
+    while (n < 15 && (argv[n] = va_arg(more, char *))) n++;
+    va_end(more);
+    argv[n] = NULL;
+    const bool ok = yb_run(git, argv, NULL, out, 4096) == 0;
+    free(argv[1]); free(argv[2]);
+    if (out && *out) (*out)[strcspn(*out, "\r\n")] = 0;
+    return ok;
+}
+
+static bool git_has(const char *git, const char *oid) {
+    char *spec = yb_printf("%s^{commit}", oid);
+    const bool yes = in_git(git, NULL, "cat-file", "-e", spec, NULL);
+    free(spec);
+    return yes;
+}
+
+static bool at_remote(const char *repo, const char *oid) {   /* as far as is known there */
+    char *has[] = { "git", "branch", "-r", "--contains", (char *)oid, NULL }, *one = line(repo, has);
+    free(one);
+    return one != NULL;
+}
+
+static char *git_of(const char *folder) {
+    char *rp[] = { "git", "rev-parse", "--absolute-git-dir", NULL };
+    return line(folder, rp);
+}
+
+/* The submodules that a folder did not have out and gets: the repository of each is put where git keeps those (modules/<name> in its git folder) before anything is merged, as one that is
+ * not to be had must be known by then; checked out from there once it is merged, which asks no network. */
+enum { NO_COMMIT = 1, NO_NAME, IN_THE_WAY };
+typedef struct { char *repo, *path, *name, *git, is[65]; bool made, used; } new_sub;   /* repo, path: whose it is, where in it; name: as it is said; made: git is new; used: it has its files elsewhere */
+typedef struct {
+    const char *ref;           /* what keeps the commits */
+    bool must;                 /* false: those that can be */
+    int why;                   /* the first that could not be, */
+    char lacks[65];            /* ... and at which commit */
+    int n;
+    new_sub at[SUBS_MOST];
+} new_subs;
+
+static void new_subs_end(new_subs *g, bool undo) {   /* undo: it was not merged after all */
+    while (g->n) {
+        new_sub *s = &g->at[--g->n];
+        if (undo && s->made) yb_fs_rmtree(s->git, 64, NULL);
+        free(s->repo); free(s->path); free(s->name); free(s->git);
+    }
+}
+
+static char *not_had(new_subs *g, int why, const yc_sub_at *s) {
+    g->why = why;
+    yb_snprintf(g->lacks, sizeof g->lacks, "%s", s->is);
+    return yb_strdup(s->path);
+}
+
+/* the commit into a repository that is there: from the copy at `from`, or (NULL) from its own address */
+static bool get_commit(const char *git, const char *from, const char *oid, const char *ref) {
+    if (from) {
+        char *spec = yb_printf("+%s:%s", oid, ref);
+        in_git(git, NULL, "fetch", "-q", "--no-tags", "--no-recurse-submodules", from, spec, NULL);
+        free(spec);
+        return git_has(git, oid);
+    }
+    const yb_run_limits before = yb_run_limit(ASK_SECS, yb_run_limits_now().cancel);
+    in_git(git, NULL, "fetch", "-q", "--no-tags", "--no-recurse-submodules", "origin", NULL);
+    if (!git_has(git, oid)) in_git(git, NULL, "fetch", "-q", "--no-tags", "--no-recurse-submodules", "origin", oid, NULL);
+    yb_run_limit_restore(before);
+    return git_has(git, oid) && in_git(git, NULL, "update-ref", ref, oid, NULL);
+}
+
+/* A repository of its own at `to`, with that commit: of the copy at `from` (its branches and tags; nothing of its files is shared), or (NULL) of its address, which has the last word on
+ * where it is fetched from later. Whole or not at all */
+static bool make_git(const char *super, const char *to, const char *from, const char *name, const char *url, const char *oid, const char *ref) {
+    char *tmp = yb_printf("%s/" SUB_BEING_MADE, super), *key = yb_printf("submodule.%s.url", name), *known = NULL, *got = NULL;
+    if (!url || !strncmp(url, "./", 2) || !strncmp(url, "../", 3)) {   /* (beside this one's own: git has worked that out where it was added or set up) */
+        in_git(super, &known, "config", "--get", key, NULL);
+        if (known && *known) url = known;
+        else if (!from) url = NULL;
+    }
+    yb_fs_rmtree(tmp, 64, NULL);
+    if (from) {
+        char *cl[] = { "git", "clone", "-q", "--bare", "--no-local", "--template=", "--", (char *)from, tmp, NULL };
+        if (yb_run(super, cl, NULL, NULL, 0) == 0) got = yb_strdup(tmp);
+    } else if (url) {   /* (it is the repository's word, not the person's: git's rules for those hold) */
+        char *cl[] = { "git", "clone", "-q", "--no-checkout", "--template=", "--", (char *)url, tmp, NULL }, *env[] = { "GIT_PROTOCOL_FROM_USER=0", NULL };
+        const yb_run_limits before = yb_run_limit(ASK_SECS, yb_run_limits_now().cancel);
+        if (yb_run(super, cl, env, NULL, 0) == 0) got = yb_printf("%s/.git", tmp);
+        yb_run_limit_restore(before);
+    }
+    bool ok = got && (git_has(got, oid) || get_commit(got, from, oid, ref)) && in_git(got, NULL, "update-ref", ref, oid, NULL);
+    if (ok && from) ok = in_git(got, NULL, "config", "core.bare", "false", NULL) && in_git(got, NULL, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*", NULL) && (!url || in_git(got, NULL, "config", "remote.origin.url", url, NULL));
+    if (ok) {
+        char *in = yb_strdup(to), *slash = strrchr(in, '/');
+        if (slash) *slash = 0;
+        ok = yb_fs_mkdirs(in, YB_FS_SHARED, NULL) && yb_fs_rename(got, to, NULL);
+        free(in);
+    }
+    yb_fs_rmtree(tmp, 64, NULL);
+    free(tmp); free(key); free(known); free(got);
+    return ok;
+}
+
+static bool used_elsewhere(const char *git) {   /* its files are out somewhere (it was put at another path, and what is at the old one stays) */
+    char *w = NULL;
+    in_git(git, &w, "config", "--get", "core.worktree", NULL);
+    char *at = !w || !*w ? NULL : *w == '/' || w[1] == ':' ? yb_strdup(w) : yb_printf("%s/%s", git, w);
+    const bool yes = at && is_out(at);
+    free(w); free(at);
+    return yes;
+}
+
+static bool something_there(const char *folder, const char *path) {   /* that git does not have (it would merge around it) */
+    char *ls[] = { "git", "--literal-pathspecs", "ls-files", "--others", "-z", "--", (char *)path, NULL };
+    size_t n;
+    free(paths_of(folder, ls, &n));
+    return n != 0;
+}
+
+/* One of them, and those in it that from has out. git: the git folder of the one it belongs to, which has the commit `in` that names it; from: that one's folder there, to: here. What
+ * could not be, as bring_subs says it */
+static char *new_sub_in(new_subs *g, const char *from, const char *to, const char *git, const char *in, const yc_sub_at *s, const char *before, int deep) {
+    char *dir = yb_printf("--git-dir=%s", git), *spec = yb_printf("%s:.gitmodules", in), *tree = yb_printf("--work-tree=%s", git), *list[] = { "git", dir, tree, "config", "-z", "--blob", spec, "--get-regexp", "^submodule\\..*\\.(path|url)$", NULL };
+    char *a = yb_printf("%s/%s", from, s->path), *b = yb_printf("%s/%s", to, s->path), *shown = yb_printf("%s%s", before, s->path), *name = NULL, *url = NULL, *no = NULL, *at = NULL;
+    size_t n;
+    char *rows = paths_of(git, list, &n);
+    const bool here = is_out(a) && has_commit(a, s->is);
+    bool made = false;
+    yc_lead_sub_named(rows, n, s->path, &name, &url);
+    if (!name) { if (!here || !at_remote(a, s->is)) no = not_had(g, NO_NAME, s); }
+    else if (something_there(to, s->path)) no = not_had(g, IN_THE_WAY, s);
+    else if (g->n == SUBS_MOST) no = not_had(g, NO_COMMIT, s);
+    else {
+        at = yb_printf("%s/modules/%s", git, name);
+        if (!yb_fs_exists(at)) made = make_git(git, at, here ? a : NULL, name, url, s->is, g->ref);
+        if (!git_has(at, s->is) && (made || !get_commit(at, here ? a : NULL, s->is, g->ref))) no = not_had(g, NO_COMMIT, s);
+        else {
+            new_sub *w = &g->at[g->n++];
+            memset(w, 0, sizeof *w);
+            w->repo = yb_strdup(to); w->path = yb_strdup(s->path); w->name = yb_strdup(shown); w->git = yb_strdup(at);
+            memcpy(w->is, s->is, sizeof w->is);
+            w->made = made;
+            w->used = !made && used_elsewhere(at);
+        }
+    }
+    if (at && !no && here && deep < SUBS_DEEP) {
+        char *none[] = { "git", "hash-object", "-t", "tree", "--stdin", NULL }, *empty = line(a, none), *raw = NULL, *deeper = yb_printf("%s/", shown);
+        yc_sub_at subs[SUBS_MOST + 1];
+        const int k = empty ? raw_subs(a, empty, s->is, &raw, subs) : 0;
+        for (int i = 0; i < k && !no; i++) {
+            char *c = yb_printf("%s/%s", a, subs[i].path), *lacks = is_out(c) ? new_sub_in(g, a, b, at, s->is, &subs[i], deeper, deep + 1) : NULL;
+            if (lacks) no = yb_printf("%s/%s", s->path, lacks);
+            free(c); free(lacks);
+        }
+        free(empty); free(raw); free(deeper);
+    }
+    free(dir); free(tree); free(spec); free(rows); free(a); free(b); free(shown); free(name); free(url); free(at);
+    return no;
+}
+
+/* ... once it is merged: checked out where they belong, each that is at the commit it was brought for. One that is not: into *left */
+static void new_subs_out(new_subs *g, yb_buf *left) {
+    for (int i = 0; i < g->n; i++) {
+        const new_sub *s = &g->at[i];
+        if (!is_out(s->repo)) continue;   /* (the one it is in was said) */
+        char *spec = yb_printf(":0:%s", s->path), *rp[] = { "git", "rev-parse", "-q", "--verify", spec, NULL }, *is = line(s->repo, rp), *at = yb_printf("%s/%s", s->repo, s->path);
+        char *up[] = { "git", "--literal-pathspecs", PLAINLY, "submodule", "--quiet", "update", "--init", "--checkout", "--", s->path, NULL }, *sync[] = { "git", "--literal-pathspecs", "submodule", "--quiet", "sync", "--", s->path, NULL };
+        if (!s->used && is && !strcmp(is, s->is)) {
+            yb_run(s->repo, up, NULL, NULL, 0);
+            if (s->made && is_out(at)) yb_run(s->repo, sync, NULL, NULL, 0);   /* (the address that .gitmodules has now, worked out where it is beside this one's) */
+        }
+        char *now = is_out(at) ? yc_git_head_oid(at, NULL) : NULL;
+        if ((!now || strcmp(now, s->is)) && left->len < 2000) { if (left->len) yb_buf_puts(left, "\n"); yb_buf_puts(left, s->name); }
+        free(spec); free(is); free(at); free(now);
+    }
+}
+
+/* The commits that from's submodules are at in `is` and not in `was`, brought to the same ones of to (g->ref: what keeps them there). A commit that is nowhere but in from's copy would be
+ * lost with it. One that to has not out: into g. The path of the first that could not be (g->why), malloc'd; NULL all of them are there */
+static char *bring_subs(new_subs *g, const char *from, const char *to, const char *was, const char *is, const char *before, int deep) {
     yc_sub_at subs[SUBS_MOST + 1];
     char *raw, *no = NULL;
     const int n = raw_subs(from, was, is, &raw, subs);
-    if (n > SUBS_MOST && must) no = yb_strdup(subs[SUBS_MOST].path);
+    if (n > SUBS_MOST && g->must) no = not_had(g, NO_COMMIT, &subs[SUBS_MOST]);
     for (int i = 0; i < n && i < SUBS_MOST && !no; i++) {
         const yc_sub_at *s = &subs[i];
         if (!s->is[0]) continue;
-        char *a = yb_printf("%s/%s", from, s->path), *b = yb_printf("%s/%s", to, s->path);
-        const bool there = is_out(b), here = is_out(a) && has_commit(a, s->is);
+        char *a = yb_printf("%s/%s", from, s->path), *b = yb_printf("%s/%s", to, s->path), *deeper = yb_printf("%s%s/", before, s->path);
+        const bool there = is_out(b), here = is_out(a) && has_commit(a, s->is), ask = g->must && !deep;
         if (there && !has_commit(b, s->is)) {
-            char *spec = yb_printf("+%s:%s", s->is, ref), *fetch[] = { "git", "fetch", "-q", "--no-tags", "--no-recurse-submodules", a, spec, NULL };
-            if (!here || yb_run(b, fetch, NULL, NULL, 0) != 0 || !has_commit(b, s->is)) no = yb_strdup(s->path);
-            free(spec);
-        } else if (!there && here) {   /* nobody has it out there: it is enough that its remote has the commit */
-            char *has[] = { "git", "branch", "-r", "--contains", (char *)s->is, NULL }, *one = line(a, has);
-            if (!one) no = yb_strdup(s->path);
-            free(one);
+            char *git = here || ask ? git_of(b) : NULL;
+            if (!git || !get_commit(git, here ? a : NULL, s->is, g->ref)) no = not_had(g, NO_COMMIT, s);
+            free(git);
+        } else if (!there && (s->was[0] ? here && g->must && !at_remote(a, s->is) : is_out(a) || ask)) {   /* (one that was there and nobody has out: it is enough that its remote has the commit) */
+            char *git = git_of(to);
+            if (git) no = new_sub_in(g, from, to, git, is, s, before, deep);
+            free(git);
         }
         if (!no && there && here && s->was[0] && deep < SUBS_DEEP && has_commit(a, s->was)) {
-            char *in = bring_subs(a, b, s->was, s->is, ref, must, deep + 1);
+            char *in = bring_subs(g, a, b, s->was, s->is, deeper, deep + 1);
             if (in) no = yb_printf("%s/%s", s->path, in);
             free(in);
         }
-        if (!must) { free(no); no = NULL; }
-        free(a); free(b);
+        if (!g->must) { free(no); no = NULL; }
+        free(a); free(b); free(deeper);
     }
     free(raw);
     return no;
@@ -166,7 +350,7 @@ static void follow_subs(const char *folder, const char *was, const char *is, con
     const int n = raw_subs(folder, was, is, &raw, subs);
     for (int i = 0; i < n && i < SUBS_MOST; i++) {
         const yc_sub_at *s = &subs[i];
-        char *at = yb_printf("%s/%s", folder, s->path), *name = yb_printf("%s%s", in, s->path), *now = s->is[0] && s->was[0] && is_out(at) ? yc_git_head_oid(at, NULL) : NULL;
+        char *at = yb_printf("%s/%s", folder, s->path), *name = yb_printf("%s%s", in, s->path), *now = s->is[0] && is_out(at) ? yc_git_head_oid(at, NULL) : NULL;
         bool stays = now != NULL && strcmp(now, s->is);
         if (stays && !strcmp(now, s->was)) {
             char *st[] = { "git", "status", "--porcelain", "--untracked-files=no", NULL }, *dirty = line(at, st), *sy[] = { "git", "symbolic-ref", "-q", "HEAD", NULL }, *branch = line(at, sy);
@@ -201,11 +385,16 @@ static char *in_the_way(const char *root, const char *head, const char *to, int 
 }
 
 static void forward(landing *j, const char *head, const char *to, const char *from) {   /* from: where its submodules' commits are */
-    char *ref = yb_printf("refs/ycode/list/%lld", (long long)j->work), *no = bring_subs(from, j->root, head, to, ref, true, 0), *out = NULL;
+    char *ref = yb_printf("refs/ycode/list/%lld", (long long)j->work), *out = NULL;
+    new_subs subs = { .ref = ref, .must = true };
+    char *no = bring_subs(&subs, from, j->root, head, to, "", 0);
     char *ff[] = { "git", PLAINLY, "merge", "--ff-only", "--no-overwrite-ignore", (char *)to, NULL };
-    free(ref);
-    if (no) held(j, YC_LAND_FAILED, yc_t("core-land-sub", no, NULL));
-    else if (!in_turn(j->root, ff, &out)) {
+    if (no && subs.why == IN_THE_WAY) held(j, YC_LAND_DIRTY, yc_t("core-land-dirty", "1", no));
+    else if (no) {
+        char oid[13];
+        yb_snprintf(oid, sizeof oid, "%s", subs.lacks);
+        held(j, YC_LAND_FAILED, yc_t(subs.why == NO_NAME ? "core-land-sub-unnamed" : "core-land-sub", no, oid));
+    } else if (!in_turn(j->root, ff, &out)) {
         int n = 0;
         char *files = in_the_way(j->root, head, to, &n), count[16];
         yb_snprintf(count, sizeof count, "%d", n);
@@ -217,8 +406,11 @@ static void forward(landing *j, const char *head, const char *to, const char *fr
         yb_buf left = { 0 };
         j->what = LANDED;
         follow_subs(j->root, head, to, "", &left, 0);
+        new_subs_out(&subs, &left);
         j->left = left.len ? in_line(yb_buf_take(&left)) : NULL;
     }
+    new_subs_end(&subs, j->what != LANDED);
+    free(ref);
     free(no);
     free(out);
 }
@@ -263,7 +455,8 @@ static void bring(landing *j, const char *head, const char *mine) {
     char *mb[] = { "git", "merge-base", (char *)mine, (char *)head, NULL }, *base = line(j->tree, mb);
     char *msg = yb_printf("Merge branch '%s' into %s", j->on, j->branch ? j->branch : "HEAD"), *out = NULL;
     char *merge[] = { "git", PLAINLY, "merge", "--no-verify", "--no-ff", "--no-edit", "-m", msg, (char *)head, NULL };
-    if (base) bring_subs(j->root, j->tree, base, head, "refs/ycode/list/main", false, 0);
+    new_subs subs = { .ref = "refs/ycode/list/main" };
+    if (base) bring_subs(&subs, j->root, j->tree, base, head, "", 0);
     came_in(j, mine, head);
     const bool clean = in_turn(j->tree, merge, &out);
     if (!clean) in_conflict(j);
@@ -274,9 +467,11 @@ static void bring(landing *j, const char *head, const char *mine) {
     } else {
         yb_buf left = { 0 };   /* (its own: a submodule it left changes in is told of when its turn is over) */
         follow_subs(j->tree, mine, NULL, "", &left, 0);
+        new_subs_out(&subs, &left);
         yb_buf_free(&left);
         j->what = BROUGHT;
     }
+    new_subs_end(&subs, j->what != BROUGHT);
     free(base); free(msg); free(out);
 }
 

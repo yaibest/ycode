@@ -257,6 +257,33 @@ int yc_lead_subs(const char *raw, size_t n, yc_sub_at *out, int max) {
     return k;
 }
 
+static bool sub_name_ok(const char *name, size_t n) {
+    if (!n || n > 1024 || name[0] == '/' || name[n - 1] == '/') return false;
+    for (size_t i = 0, from = 0; i <= n; i++) {
+        if (i < n && ((unsigned char)name[i] < 0x20 || name[i] == '\\' || name[i] == ':')) return false;
+        if (i < n && name[i] != '/') continue;
+        if (i == from || (i - from == 1 && name[from] == '.') || (i - from == 2 && name[from] == '.' && name[from + 1] == '.')) return false;
+        from = i + 1;
+    }
+    return true;
+}
+
+void yc_lead_sub_named(const char *rows, size_t n, const char *path, char **name, char **url) {
+    *name = *url = NULL;
+    for (int k = 0; k < 2 && (!k || *name); k++)
+        for (size_t at = 0; rows && at < n;) {   /* "submodule.<name>.path", a newline, what it is, a NUL */
+            const char *row = rows + at, *end = memchr(row, 0, n - at), *nl = end ? memchr(row, '\n', (size_t)(end - row)) : NULL;
+            if (!end) break;
+            at = (size_t)(end - rows) + 1;
+            const size_t tail = k ? 4 : 5, key = nl ? (size_t)(nl - row) : 0;
+            if (key <= 10 + tail || strncmp(row, "submodule.", 10) || memcmp(nl - tail, k ? ".url" : ".path", tail)) continue;
+            const char *its = row + 10;
+            const size_t len = key - 10 - tail;
+            if (!k && !strcmp(nl + 1, path) && sub_name_ok(its, len)) { free(*name); *name = yb_strndup(its, len); }
+            if (k && nl[1] && strlen(*name) == len && !memcmp(*name, its, len)) yb_replace(url, nl + 1);
+        }
+}
+
 char *yc_lead_in_both(const char *a, size_t na, const char *b, size_t nb, int most, int *n) {
     const paths c = paths_of(b, nb);
     yb_buf out = { 0 };

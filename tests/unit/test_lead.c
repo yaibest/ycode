@@ -916,6 +916,19 @@ static void merging(void) {
     yc_sub_at s[4];
     CHECK(yc_lead_subs(raw, sizeof raw - 1, s, 4) == 3 && !strcmp(s[0].path, "third party/x") && !strcmp(s[0].was, O1) && !strcmp(s[0].is, O2) && !strcmp(s[1].path, "new") && !s[1].was[0] && !strcmp(s[2].path, "old") && !s[2].is[0]);
     CHECK(yc_lead_subs(raw, sizeof raw - 1, s, 1) == 1 && !yc_lead_subs(NULL, 0, s, 4) && !yc_lead_subs(":160000 160000 x", 16, s, 4));
+    /* what .gitmodules calls one, and its address */
+    static const char mods[] = "submodule.lib/x.path\nthird party/x\0submodule.lib/x.url\nhttps://a.example/x.git\0submodule.a.b.path\nnew\0submodule.../../up.path\nup\0submodule./root.path\nroot\0submodule.lib/x.path";
+    char *name, *url;
+    yc_lead_sub_named(mods, sizeof mods - 1, "third party/x", &name, &url);
+    CHECK(name && !strcmp(name, "lib/x") && url && !strcmp(url, "https://a.example/x.git"));
+    free(name); free(url);
+    yc_lead_sub_named(mods, sizeof mods - 1, "new", &name, &url);
+    CHECK(name && !strcmp(name, "a.b") && !url);
+    free(name);
+    static const char *const none[] = { "up", "root", "third party", "" };
+    for (int i = 0; i < 4; i++) { yc_lead_sub_named(mods, sizeof mods - 1, none[i], &name, &url); CHECK(!name && !url); }
+    yc_lead_sub_named(NULL, 0, "new", &name, &url);
+    CHECK(!name && !url);
     int n = 0;
     char *both = yc_lead_in_both("a\0b/c\0d\0e/\0", 11, "b/c\0e/f\0d\0", 11, 2, &n);
     CHECK(n == 3 && both && !strcmp(both, "b/c\nd"));

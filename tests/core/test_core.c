@@ -1315,6 +1315,15 @@ static bool log_has(int kind, int whose, int times) {   /* the list's record has
     return found == times;
 }
 
+static bool log_says(const char *what) {
+    size_t n = 0;
+    char *log = yc_store_lead_log_json(lp, 0, &n);
+    const bool yes = log && strstr(log, what);
+    if (!yes) printf("  (no %s: %s)\n", what, log ? log : "no log");
+    free(log);
+    return yes;
+}
+
 static void test_uncommitted(const char *dir) {
     char path[1100], root[1100], tree[1200], other[1200];
     snprintf(path, sizeof path, "%s/loose.db", dir);
@@ -1461,6 +1470,8 @@ static bool is_in(void) { return !yc_lead_work(yc_lead_of(lp), landing_item); }
 static bool w_unmerged(void) { return lw->land && lw->land != YC_LAND_BUSY && !lw->job; }
 static bool w_passed_on(void) { return lw->state != YC_WORK_DONE; }
 static bool w_busy(void) { return lw->land == YC_LAND_BUSY; }
+static bool w_refused(void) { return !is_in() && w_unmerged(); }   /* (it may have gone in after all, and lw with it) */
+static bool w_in_the_way(void) { return w_refused() && strstr(lw->unmerged, "\x1f" "c.txt"); }
 static yc_thread *landing_does(yc_lead *l, yc_thread *k, ya_driver *d, const char *title, const char *root, char *tree, size_t cap) {
     char branch[80];
     snprintf(tree, cap, "%s-%s", root, title);
@@ -1642,6 +1653,106 @@ static void test_landing(const char *dir) {
     CHECK(WORK(YC_WORKCMD_SET, 0, "{\"drop\":[{\"id\":9}]}") == YC_LEADNO_OK);
 
     CHECK(yc_leads_count.landed == landed + 8 && yc_leads_count.brought >= came + 3);
+    yb_replace(&given, NULL);
+    yc_leads_close();
+    yc_leads_free();
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    yc_store_close();
+}
+
+/* ... with a submodule that the project's folder does not have yet: its repository goes there with it. Its remote is nowhere: the commit is in the item's worktree and in no other place */
+#define NEW_SUB(at) "git init -q -b main " at " && git -C " at " config user.name t && git -C " at " config user.email t@t && echo " at " > " at "/x.txt && git -C " at " add -A && git -C " at " commit -qm 'First " at "' && "
+#define NOWHERE "https://nowhere.invalid/"
+static void test_landing_new_subs(const char *dir) {
+    char path[1100], root[1100], tree[1300], in[1400];
+    snprintf(path, sizeof path, "%s/newsubs.db", dir);
+    snprintf(root, sizeof root, "%s/newsubs", dir);
+    stage(dir);
+    start_over();
+    CHECK(yc_store_open(path) && yb_fs_mkdirs(root, YB_FS_SHARED, NULL));
+    run_git(root, "git init -q -b main && git config user.name t && git config user.email t@t && echo a > a.txt && git add -A && git commit -qm one");
+    yc_settings_set("intros.auto", "false", 0);
+    yc_project *p = yc_add_project_named(root, "api");
+    CHECK(p != NULL);
+    if (!p) return;
+    lp = p->id;
+    yc_leads_init(&CORE.loop);
+    ya_driver keeps_it = YA_DRIVER_CLAUDE;
+    keeps_it.prompt = keep_prompt;
+    yc_thread *k = landing_keeper = a_thread(lp, "main");
+    CHECK(KEEP(k->id) == YC_LEADNO_OK);
+    yc_lead *l = yc_lead_of(lp);
+    k->turn = 1; k->status = TH_RUNNING;
+    yc_leads_start();
+
+    /* one with another in it: both are checked out there, at their commits, with the addresses that .gitmodules has, and hold when the worktree is gone */
+    yc_thread *t = landing_does(l, k, &keeps_it, "kit", root, tree, sizeof tree);
+    landing_passes(t, tree, NEW_SUB("deps/kit") "cd deps/kit && " NEW_SUB("in") "git submodule add " NOWHERE "in.git in && git commit -qam 'Kit with in' && cd ../.. && git submodule add " NOWHERE "old.git deps/kit && git config -f .gitmodules submodule.deps/kit.url " NOWHERE "kit.git", "Done.");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(is_in) && says_git(root, "log -1 --format=%s", "kit"));
+    run_git(root, "git worktree remove --force ../newsubs-kit && test -f deps/kit/.git && test -f deps/kit/in/x.txt && test -z \"$(git submodule status --recursive | grep '^[-+U]')\" && git -C deps/kit fsck && git -C deps/kit/in fsck");
+    CHECK(says_git(root, "status --porcelain", "") && says_git(root, "-C deps/kit log -1 --format=%s", "Kit with in") && says_git(root, "-C deps/kit log -1 --format=%s main", "Kit with in") && says_git(root, "-C deps/kit/in log -1 --format=%s", "First in"));
+    CHECK(says_git(root, "-C deps/kit remote get-url origin", NOWHERE "kit.git") && says_git(root, "-C deps/kit/in remote get-url origin", NOWHERE "in.git") && says_git(root, "-C deps/kit branch -r", ""));
+
+    /* the main branch got one meanwhile: it is in the item's worktree too when that is brought in */
+    t = landing_does(l, k, &keeps_it, "other", root, tree, sizeof tree);
+    landing_passes(t, tree, "echo b > b.txt", "Done.");
+    run_git(root, NEW_SUB("deps/two") "git submodule add " NOWHERE "two.git deps/two && git submodule absorbgitdirs && git commit -qam 'Their two'");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(was_given) && says_git(tree, "-C deps/two log -1 --format=%s", "First deps/two") && says_git(tree, "status --porcelain", ""));
+    ends(t, "It holds.");
+    CHECK(loop_until(is_in) && says_git(root, "log -1 --format=%s", "Merge branch 'main' into ycode/other") && says_git(root, "status --porcelain", ""));
+
+    /* it is nowhere: which one and which commit is said, and nothing is changed. There again, it goes in */
+    t = landing_does(l, k, &keeps_it, "gone", root, tree, sizeof tree);
+    landing_passes(t, tree, NEW_SUB("deps/here") NEW_SUB("deps/gone") "git submodule add " NOWHERE "here.git deps/here && git submodule add " NOWHERE "gone.git deps/gone && git add -A && git commit -qm gone && mv deps/gone ../newsubs-aside && mkdir deps/gone", "Done.");
+    char *oid = NULL, *rp[] = { "git", "rev-parse", "--short=12", "HEAD:deps/gone", NULL };
+    CHECK(yb_run(tree, rp, NULL, &oid, 100) == 0 && oid);
+    if (oid) oid[strcspn(oid, "\n")] = 0;
+    snprintf(in, sizeof in, "core-land-sub\x1f" "deps/gone\x1f%s", oid ? oid : "?");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(w_refused) && lw->land == YC_LAND_FAILED && strstr(lw->unmerged, in) && waits_why(l, YC_FOR_PERSON, YC_WAIT_UNMERGED));
+    CHECK(says_git(root, "log -1 --format=%s", "Merge branch 'main' into ycode/other") && says_git(root, "status --porcelain --ignored", ""));
+    run_git(root, "test ! -e deps/gone && test ! -e deps/here && test ! -e .git/modules/deps/gone && test ! -e .git/modules/deps/here && test ! -e .git/ycode-sub");
+    free(oid);
+    run_git(tree, "rmdir deps/gone && mv ../newsubs-aside deps/gone");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(is_in) && says_git(root, "-C deps/gone log -1 --format=%s", "First deps/gone") && says_git(root, "-C deps/here log -1 --format=%s", "First deps/here") && says_git(root, "status --porcelain", ""));
+
+    /* its worktree is gone, and the address has it: from there */
+    t = landing_does(l, k, &keeps_it, "far", root, tree, sizeof tree);
+    landing_passes(t, tree, NEW_SUB("../newsubs-far.git") "git -c protocol.file.allow=always submodule add \"$(cd ../newsubs-far.git && pwd)\" deps/far", "Done.");
+    run_git(root, "git worktree remove --force ../newsubs-far");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(w_refused) && strstr(lw->unmerged, "core-land-sub\x1f" "deps/far\x1f"));   /* (a repository does not get to name a folder of this computer: git's own rule) */
+    run_git(root, "git config --file ../gitconfig protocol.file.allow always");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(is_in) && says_git(root, "-C deps/far log -1 --format=%s", "First ../newsubs-far.git") && says_git(root, "-C deps/far branch -r --contains HEAD", "  origin/HEAD -> origin/main\n  origin/main") && says_git(root, "status --porcelain", ""));
+    run_git(root, "rm ../gitconfig");
+
+    /* something of the person's is where it goes (git would merge around it), then where a file of it goes: as it was, and by itself once that is away */
+    t = landing_does(l, k, &keeps_it, "way", root, tree, sizeof tree);
+    landing_passes(t, tree, NEW_SUB("deps/way") "git submodule add " NOWHERE "way.git deps/way && echo c > c.txt", "Done.");
+    run_git(root, "mkdir -p deps/way && echo mine > deps/way/mine.txt");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(w_refused) && lw->land == YC_LAND_DIRTY && strstr(lw->unmerged, "core-land-dirty\x1f" "1\x1f" "deps/way") && says_git(root, "status --porcelain", "?? deps/way/"));
+    run_git(root, "rm -r deps/way && echo mine > c.txt");
+    yc_git_changed_at(root);
+    CHECK(loop_until(w_in_the_way) && says_git(root, "status --porcelain", "?? c.txt"));
+    run_git(root, "test ! -e .git/modules/deps/way && rm c.txt");
+    yc_git_changed_at(root);
+    CHECK(loop_until(is_in) && says_git(root, "-C deps/way log -1 --format=%s", "First deps/way") && says_git(root, "status --porcelain", ""));
+
+    /* a folder of the project's own that is a submodule now */
+    run_git(root, "mkdir own && echo own > own/own.txt && git add own && git commit -qm 'A folder'");
+    t = landing_does(l, k, &keeps_it, "own", root, tree, sizeof tree);
+    landing_passes(t, tree, "git rm -qr own && " NEW_SUB("own") "git submodule add " NOWHERE "own.git own && git commit -qm own", "Done.");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(is_in) && says_git(root, "-C own log -1 --format=%s", "First own") && says_git(root, "status --porcelain", ""));
+
+    /* one put elsewhere: what the person has in the old folder is not touched, and that it did not go along is said */
+    t = landing_does(l, k, &keeps_it, "put", root, tree, sizeof tree);
+    landing_passes(t, tree, "git clone -q \"$(git -C ../newsubs rev-parse --absolute-git-dir)/../deps/two\" deps/two && git mv deps/two two && echo 2 > two/x.txt && git -C two config user.name t && git -C two config user.email t@t && git -C two commit -qam Second && git add two", "Done.");
+    run_git(root, "echo mine > deps/two/mine.txt && git -C deps/two add mine.txt");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(is_in) && says_git(root, "-C deps/two status --porcelain", "A  mine.txt") && says_git(root, "-C deps/two log -1 --format=%s", "First deps/two") && log_says("core-land-left\\u001Ftwo"));
+
+    /* a repository in it that .gitmodules does not name */
+    t = landing_does(l, k, &keeps_it, "loose", root, tree, sizeof tree);
+    landing_passes(t, tree, NEW_SUB("loose") "git add loose && git commit -qm loose", "Done.");
+    CHECK(LAND_IT == YC_LEADNO_OK && loop_until(w_refused) && lw->land == YC_LAND_FAILED && strstr(lw->unmerged, "core-land-sub-unnamed\x1f" "loose"));
+
     yb_replace(&given, NULL);
     yc_leads_close();
     yc_leads_free();
@@ -2995,18 +3106,20 @@ int main(void) {
     snprintf(dir, sizeof dir, "%s", r.path);
     uv_fs_req_cleanup(&r);
     uv_os_setenv("YCODE_DATA_DIR", dir);   /* never the person's */
+    snprintf(tpl, sizeof tpl, "%s/gitconfig", dir);
+    uv_os_setenv("GIT_CONFIG_GLOBAL", tpl);   /* (nor their git's settings) */
     uv_os_unsetenv("GIT_CONFIG_PARAMETERS");   /* (run by one that does an item it has what keeps that one from pushing, which is looked for here: keeper.c) */
     yc_yahost_install();
     const char *only = getenv("YCODE_CORE_ONLY");   /* the names of those to be run, all without it */
     static const struct { const char *name; void (*run)(const char *dir); } EACH[] = {
         { "output", test_tool_output }, { "spaces", test_spaces }, { "picture", test_picture }, { "lanes", test_lanes }, { "unload", test_unload }, { "leads", test_leads }, { "keeper", test_keeper },
-        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "landing", test_landing }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose }, { "homes", test_homes }, { "room", test_room }, { "places", test_places }, { "tasks", with_tasks },
+        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "landing", test_landing }, { "newsubs", test_landing_new_subs }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose }, { "homes", test_homes }, { "room", test_room }, { "places", test_places }, { "tasks", with_tasks },
     };
     for (size_t i = 0; i < sizeof EACH / sizeof *EACH; i++)   /* (the lanes always: the loop of the others is made there) */
         if (!only || strstr(only, EACH[i].name) || EACH[i].run == test_lanes) EACH[i].run(dir);
     start_over();
     free(answered);
-    yb_fs_rmtree(dir, 8, NULL);
+    yb_fs_rmtree(dir, 24, NULL);   /* (a submodule's repository, kept in its project's) */
     printf("core unit: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }

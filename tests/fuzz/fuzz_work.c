@@ -191,6 +191,13 @@ static void of_git(const char *in, size_t n) {   /* its first byte: how much of 
             if (subs[i].path < raw || subs[i].path + strlen(subs[i].path) >= raw + nraw || !*subs[i].path) abort();
             if (strchr(subs[i].was, ' ') || strchr(subs[i].is, ' ')) abort();
         }
+        char *name, *url;   /* (.gitmodules: a name becomes a folder's) */
+        yc_lead_sub_named(raw, nraw, nsubs ? subs[0].path : "x", &name, &url);
+        char *in = name ? yb_printf("/%s/", name) : NULL;
+        if (in && (strstr(in, "//") || strstr(in, "/../") || strstr(in, "/./"))) abort();
+        free(in);
+        if (url && !name) abort();
+        free(name); free(url);
     }
     yc_lead_marks(in, n);
     for (int k = 0; k < 2; k++) {
