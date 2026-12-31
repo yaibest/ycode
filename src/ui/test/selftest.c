@@ -249,6 +249,8 @@ bool still_waiting_(double since, double secs, int line, const char *what) {
 
 #define CORE_BACK 60   /* seconds a killed core's successor has to be there: started again each few seconds, on a busy computer slow each time */
 
+static uint64_t killed_epoch;   /* the epoch of the core killed last (kill_core) */
+
 /* The window's own core process killed, for the scenarios that need one: its pid, or 0 with the reason said. The core in
  * this process (YCODE_LINK not socket, or the one started did not answer in YCODE_CORE_WAIT: link_socket.c) cannot be
  * killed under the window, and another core on the folder would not be the window's: nothing is waited for then. */
@@ -261,8 +263,13 @@ static int64_t kill_core(void) {
         fprintf(stderr, "selftest: no core of its own to kill (link=%d%s, pid=%lld)\n", link, link == YC_LINK_LOCAL ? ": the core runs in this process" : "", (long long)pid);
         return 0;
     }
+    killed_epoch = ui_res_epoch();
     return pid;
 }
+
+/* The core after it is there: it has greeted this window (a new epoch, its lists came before). The link being up again does
+ * not say so: a killed core that is still ending takes one more connection, and what is sent on that goes with it */
+static bool core_back(void) { return yc_link_state() == YC_LINK_UP && ui_res_epoch() != killed_epoch; }
 
 /* The shot is taken after the next frame is built: change nothing that should be in it (closing a
  * menu, starting a run) in the same step, only in the one after. */
@@ -5732,7 +5739,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * thinking, its mode set to the narrowest it offers, a turn; the core killed (no exit of the agent seen); the next
              * message resumes it: the same mode and model. Asks are answered as the person would. */
             static int phase, kept;
-            static double at, killed;
+            static double at;
             static int64_t th, first;
             static char chosen[64], after[64], model_was[96], model_after[96];
             ui_thread *w = th > 0 ? model_thread(th) : NULL;
@@ -5772,11 +5779,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 2) {   /* set (its report back), then the core killed */
                 if (STILL_WAITING(!(mode && mode->current && !strcmp(mode->current, chosen)), at, 20)) break;
                 if (!kill_core()) { phase = 9; break; }   /* (it needs YCODE_LINK=socket) */
-                killed = yb_now();
                 at = yb_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if (STILL_WAITING(yc_link_state() != YC_LINK_UP || M.link_back_at < killed || !w, at, CORE_BACK)) break;
+                if (STILL_WAITING(!core_back() || !w, at, CORE_BACK)) break;
                 ui_cmd(CMD_PROMPT, 0, th, "Reply with only the word: two", NULL, 0, 0);
                 at = yb_now(); phase = 4; break;
             }
@@ -10642,7 +10648,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * reports its end to the driver */
             static int phase, noted, own_noted, told, resumed, reported, cards_before, expired;
             static int64_t p, own, kid, home;
-            static double at, killed;
+            static double at;
             if (phase == 0) {
                 if (!t) { phase = 99; break; }
                 home = t->id;
@@ -10687,11 +10693,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = 0; o && i < o->nitems; i++) in = in && o->items[i].loaded;
                 if (STILL_WAITING(!in || !ui_res_peek((yc_rkey){ RK_PAGE, own, 0, NULL }), at, 20)) break;
                 if (!kill_core()) { phase = 99; break; }
-                killed = yb_now();
                 at = yb_now(); phase = 4; break;
             }
             if (phase == 4) {   /* a new core: the child shows its note (viewed: its items here) */
-                if (STILL_WAITING(yc_link_state() != YC_LINK_UP || M.link_back_at < killed, at, CORE_BACK)) break;
+                if (STILL_WAITING(!core_back(), at, CORE_BACK)) break;
                 ui_select_thread(kid);
                 at = yb_now(); phase = 5; break;
             }
@@ -10779,7 +10784,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * said cut off, not gone on with */
             static int phase, went, stopped, goes_done;
             static int64_t gid, sid, home;
-            static double at, killed;
+            static double at;
             const ui_bot *g = NULL, *s = NULL;
             for (int i = 0; i < M.nbots; i++) {
                 if (M.bots[i].name && !strcmp(M.bots[i].name, "Goes")) g = &M.bots[i];
@@ -10815,11 +10820,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                             fprintf(stderr, "selftest: restartauto thread %lld of %s status=%d pending=%d turns=%d\n", (long long)x->id, g && x->project == g->project ? "Goes" : "Stops", x->status, x->pending, x->turn_count);
                     }
                 if (!kill_core()) { phase = 99; break; }
-                killed = yb_now();
                 at = yb_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if (STILL_WAITING(yc_link_state() != YC_LINK_UP || M.link_back_at < killed, at, CORE_BACK)) break;
+                if (STILL_WAITING(!core_back(), at, CORE_BACK)) break;
                 at = yb_now(); phase = 4; break;
             }
             if (phase == 4) {   /* "Stops": its run said cut off */
@@ -10856,7 +10860,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * options asked as its session opened (mock-acp-slowcfg answers them late) */
             static int phase, claude, lost, codex, acp_order, acp_model, nthreads;
             static int64_t cl, cx, ac, home;
-            static double at, killed;
+            static double at;
             const char *data = getenv("YCODE_DATA_DIR");
             char path[1100];
             if (phase == 0) {
@@ -10895,12 +10899,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 yb_snprintf(path, sizeof path, "%s/mock-claude-starts", data); yb_fs_remove(path, NULL);
                 yb_snprintf(path, sizeof path, "%s/mock-codex-starts", data); yb_fs_remove(path, NULL);
                 if (!kill_core()) { phase = 99; break; }
-                killed = yb_now();
                 nthreads = M.nthreads;
                 at = yb_now(); phase = 4; break;
             }
             if (phase == 4) {   /* a new core: Claude's stored session gone (it ends before its init on --resume), a message to each */
-                if (STILL_WAITING(yc_link_state() != YC_LINK_UP || M.link_back_at < killed || M.nthreads < nthreads, at, CORE_BACK)) break;
+                if (STILL_WAITING(!core_back() || M.nthreads < nthreads, at, CORE_BACK)) break;
                 yb_snprintf(path, sizeof path, "%s/mock-claude-lost", data);
                 FILE *f = fopen(path, "w");
                 if (f) fclose(f);
@@ -10975,17 +10978,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_COREDIE") && yb_now() - S.step_t > 1.5) {   /* the core killed under the window: down, back, and working */
-            static int phase, down, works;
-            static double at, killed;
+            static int phase, down, back, works;
+            static double at;
             static int nthreads;
             if (phase == 0) {
                 if (!kill_core()) { phase = 9; break; }
-                killed = yb_now();
                 at = yb_now(); phase = 1; break;
             }
             if (phase == 1) {   /* it shows the link down, then back */
                 if (yc_link_state() != YC_LINK_UP) down = 1;
-                if (STILL_WAITING((!down || M.link_back_at < killed), at, CORE_BACK)) break;
+                if (STILL_WAITING(!down || !core_back(), at, CORE_BACK)) break;
+                back = 1;
                 nthreads = M.nthreads;
                 if (t) ui_create_thread(t->project, false);   /* a command to the new core */
                 at = yb_now(); phase = 2; break;
@@ -10995,7 +10998,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 works = M.nthreads > nthreads;
                 phase = 9; break;
             }
-            fprintf(stderr, "selftest: coredie down=%d back=%d works=%d\n", down, M.link_back_at >= killed && killed > 0, works);
+            fprintf(stderr, "selftest: coredie down=%d back=%d works=%d\n", down, back, works);
             clear_env("YCODE_SELFTEST_COREDIE");
             S.step_t = yb_now() - 1.6;
             break;

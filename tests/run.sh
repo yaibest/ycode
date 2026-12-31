@@ -2528,13 +2528,33 @@ run "switched and back, nothing sent"    YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_F
 grep -q "selftest: switchback chosen=1 plain=1 revert=1" <<<"$LAST" && echo "ok    switch agent: a choice taken back costs nothing" \
   || { echo "FAIL  switch agent and back"; grep "switchback\|gave up" <<<"$LAST"; fail=1; }
 git -C "$WORK/proj" for-each-ref refs/ycode | grep -q "/checkpoints/" && echo "ok    checkpoints" || { echo "FAIL  checkpoints were not written"; fail=1; }
-# T8: a core with no client and nothing to do ends after YCODE_CORE_LINGER (2 s here)
+# T8: a core with nothing to do and no client ends by itself: one that no client has come to yet not before 10 s (core.c
+# FIRST_CLIENT_WAIT: the window that started it may be slow to come), however short YCODE_CORE_LINGER (2 s here); one whose
+# client went after those 2 s. Both timed, side by side, each on a data folder of its own; 6 s more allowed, for a busy computer
 #@ group 20
 fresh
-env YCODE_DATA_DIR="$WORK/data" YCODE_CORE_LINGER=2 "$BIN" --core >/dev/null 2>&1 &
+mkdir -p "$WORK/data-idle"
+env YCODE_DATA_DIR="$WORK/data-idle" YCODE_CORE_LINGER=2 "$BIN" --core > "$WORK/idle.out" 2>&1 &
 cpid=$!
-for i in $(seq 1 40); do kill -0 $cpid 2>/dev/null || break; sleep 0.25; done
-if kill -0 $cpid 2>/dev/null; then echo "FAIL  an idle core with no client did not end"; kill $cpid; fail=1; else echo "ok    an idle core with no client ends by itself"; fi
+( for _ in $(seq 1 240); do grep -q "^ycode core: pid" "$WORK/idle.out" && break; sleep 0.25; done
+  t0=$(date +%s)   # (it listens: its time runs from here)
+  for _ in $(seq 1 160); do kill -0 $cpid 2>/dev/null || break; sleep 0.25; done
+  echo $(($(date +%s) - t0)) > "$WORK/idle.took" ) &
+timer=$!
+run "a base for a core left alone" YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=2
+t0=$(date +%s)
+own_core "$LAST" "a base for a core left alone" || fail=1
+left=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
+for _ in $(seq 1 80); do pid_alive "$left" || break; sleep 0.25; done
+took=$(($(date +%s) - t0))
+if [ -n "$left" ] && ! pid_alive "$left" && [ $took -le 8 ] && grep -q "no client and nothing to do for 2 s: ending" "$WORK/data/core.log"
+then echo "ok    a core whose window went ends by itself after its 2 s (gone in $took s)"
+else echo "FAIL  a core whose window went did not end after its 2 s ($took s)"; tail -3 "$WORK/data/core.log"; pid_alive "$left" && pid_kill "$left"; fail=1; fi
+wait $timer
+took=$(cat "$WORK/idle.took")
+if ! kill -0 $cpid 2>/dev/null && [ "$took" -ge 9 ] && [ "$took" -le 16 ] && grep -q "no client and nothing to do for 10 s: ending" "$WORK/idle.out"   # (9: whole seconds)
+then echo "ok    a core no client came to waits 10 s for one, then ends by itself (after $took s)"
+else echo "FAIL  a core no client came to: not ended after its 10 s, or before ($took s)"; tail -3 "$WORK/idle.out"; kill $cpid 2>/dev/null; fail=1; fi
 #@ group 24
 fresh
 run "a base for this group"
