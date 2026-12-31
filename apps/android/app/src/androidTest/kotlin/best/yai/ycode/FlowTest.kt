@@ -5,6 +5,7 @@ package best.yai.ycode
 
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -43,6 +44,13 @@ class FlowTest {
         return ActivityScenario.launch(i)
     }
 
+    /** The first of them scrolled to and tapped, the same one throughout: onFirst() looks again at each step, and one that comes
+     *  above it meanwhile (a row whose content is only now here) would be tapped where it is, outside the list. */
+    private fun tapFirst(what: SemanticsMatcher) {
+        val id = rule.onAllNodes(what).onFirst().fetchSemanticsNode().id
+        rule.onNode(SemanticsMatcher("the node $id") { it.id == id }).performScrollTo().performClick()
+    }
+
     /** a new thread with the mock agent: typed, sent, its request allowed, the answer seen */
     @Test fun draftPermissionAnswer() {
         launch().use {
@@ -53,7 +61,7 @@ class FlowTest {
             rule.waitUntilAtLeastOneExists(hasTestTag("tab-agent"), 5_000)
             rule.onNodeWithTag("tab-agent").performClick()
             rule.onNodeWithTag("model-list").performScrollToNode(hasTestTag("agent-mock"))
-            rule.onAllNodesWithTag("agent-mock").onFirst().performClick()   // (never the real CLIs this computer has)
+            tapFirst(hasTestTag("agent-mock"))   // (never the real CLIs this computer has)
             InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
             rule.waitUntilAtLeastOneExists(hasTestTag("composer"), 5_000)
             rule.onNodeWithTag("composer").performTextInput("tools with detail")
@@ -89,7 +97,7 @@ class FlowTest {
         rule.waitUntilAtLeastOneExists(hasTestTag("tab-agent"), 5_000)
         rule.onNodeWithTag("tab-agent").performClick()
         rule.onNodeWithTag("model-list").performScrollToNode(hasTestTag("agent-$agent"))
-        rule.onAllNodesWithTag("agent-$agent").onFirst().performClick()
+        tapFirst(hasTestTag("agent-$agent"))
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         rule.waitUntilAtLeastOneExists(hasTestTag("composer"), 5_000)
         rule.onNodeWithTag("composer").performTextInput(text)
@@ -130,18 +138,18 @@ class FlowTest {
             shot("own-report")
             rule.onAllNodesWithTag("own-card").onFirst().performScrollTo()
             shot("own-card")
-            rule.onAllNodesWithTag("own-card").onFirst().performClick()
+            tapFirst(hasTestTag("own-card"))
             rule.waitUntilDoesNotExist(hasTestTag("own-card"), 10_000)
             rule.waitUntilAtLeastOneExists(hasTestTag("card-head"), 20_000)   // (its own page: what it was told, from the first)
             shot("own-there")
-            rule.onAllNodesWithTag("card-head").onFirst().performScrollTo().performClick()   // (back to the one that sent it: not a third page on top)
+            tapFirst(hasTestTag("card-head"))   // (back to the one that sent it: not a third page on top)
             rule.waitUntil(10_000) { best.yai.ycode.ui.Nav.stack.size == 2 }
             val folded = hasText(best.yai.ycode.client.L("chat-tools-other", "n" to 3), substring = true, ignoreCase = true)
             rule.waitUntilAtLeastOneExists(folded, 10_000)
-            rule.onAllNodes(folded).onFirst().performScrollTo().performClick()
-            rule.waitUntilAtLeastOneExists(hasTestTag("own-row"), 10_000)
+            tapFirst(folded)
+            rule.waitUntilNodeCount(hasTestTag("own-row"), 2, 10_000)   // (what it read and what it sent: the second is there first, the first above the list's top)
             shot("own-row")
-            rule.onAllNodesWithTag("own-row").onFirst().performScrollTo().performClick()
+            tapFirst(hasTestTag("own-row"))
             rule.waitUntil(10_000) { best.yai.ycode.ui.Nav.stack.size == 3 }
             rule.waitUntilAtLeastOneExists(hasTestTag("card-head"), 20_000)
             shot("own-row-there")
@@ -159,17 +167,17 @@ class FlowTest {
         }
         launch().use {
             see("bot-option-0")
-            rule.onNodeWithTag("bot-option-0").performClick()
+            tapFirst(hasTestTag("bot-option-0"))
             see("bot-ask-agree")
-            rule.onNodeWithTag("bot-ask-agree").performClick()
+            tapFirst(hasTestTag("bot-ask-agree"))
             see("bot-card-resume")   // (three show: these come up as the ones above are answered)
-            rule.onNodeWithTag("bot-card-resume").performClick()
+            tapFirst(hasTestTag("bot-card-resume"))
             see("botmem-take")
-            rule.onNodeWithTag("botmem-take").performClick()
+            tapFirst(hasTestTag("botmem-take"))
             see("bot-answer")
             rule.onNodeWithTag("bot-answer").performTextInput("the team one")
             see("bot-ask-send")
-            rule.onNodeWithTag("bot-ask-send").performClick()
+            tapFirst(hasTestTag("bot-ask-send"))
             rule.waitUntil(15_000) { rule.onAllNodesWithTag("bots-waiting").fetchSemanticsNodes().isEmpty() }
         }
     }

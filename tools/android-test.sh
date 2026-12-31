@@ -29,6 +29,7 @@ for b in ycoded ycode_wireclient; do
     [ -x "$BIN/$b" ] || { echo "android-test: no $BIN/$b (cmake --build build --target ycoded ycode_wireclient)" >&2; exit 1; }
 done
 export YCODE_DATA_DIR=$W/data YCODE_TRASH_DIR=$W/trash YCODE_IMPORT_HOME=$W/importhome
+export YCODE_NO_SYSTEMD_RUN=1   # (Linux: a unit of the user's manager writes to the journal, not to core.log)
 # (never the person's own data: the core this starts runs agents and keeps threads)
 case "$YCODE_DATA_DIR" in "$HOME/.ycode"|"$HOME/.ycode/"*) echo "android-test: refusing $YCODE_DATA_DIR" >&2; exit 1 ;; esac
 mkdir -p "$W/data" "$W/trash" "$W/importhome" "$W/projs"
@@ -43,7 +44,7 @@ APP=$ROOT/apps/android/app
 KEPT=$APP/build/outputs/mock-host/$KIND
 finish() {   # (however it ends: the host stopped, its log kept without the key)
     stop
-    [ -f "$W/data/core.log" ] || return 0
+    [ -f "$W/data/core.log" ] || { echo "android-test: the host left no core.log in $W/data" >&2; return 0; }
     mkdir -p "$KEPT"
     [ -n "$KEY" ] || KEY=$("$BIN/ycoded" remote key 2>/dev/null || true)
     if [ ${#KEY} -eq 64 ]; then sed "s/$KEY/<direct key>/g" "$W/data/core.log" > "$KEPT/core.log"
