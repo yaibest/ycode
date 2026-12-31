@@ -12690,7 +12690,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * page, then in a window too low for it, the card stays inside the page and the window, its command scrolls
              * in it (the buttons stay seen) */
             static const int sizes[][2] = { { 1400, 800 }, { 1400, 600 }, { 1400, 600 }, { 1100, 600 }, { 900, 700 } };   /* the third: the page at its least; the last two: no panel */
-            static int phase, k, inside = 1, scrolls = 1;
+            static int phase, k, inside = 1, scrolls = 1, stuck_out;
             static int64_t th;
             static double at;
             ui_thread *w = th > 0 ? model_thread(th) : NULL;
@@ -12714,10 +12714,20 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 k = 0; cui_app_set_size(app, sizes[0][0], sizes[0][1]); at = yb_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if (yb_now() - at < 1.0) break;
                 cui_rect card, area, body, page = ui_threadpage_test_page();
-                ui_chat_test_card_fit(&card, &area, &body);
+                ui_chat_test_card_fit(&card, &area, &body);   /* (all three of one frame) */
                 cui_vec2 vp = cui_viewport_size(ui);
+                /* measured once the window has the size asked for and nothing has moved for a while (a busy machine: the size
+                 * came after more than a second); in no frame on the way may the card stand out of the page's foot */
+                static cui_rect was[3];
+                static double still;
+                if (card.h > 0 && card.y + card.h > area.y + area.h + 0.5f) {
+                    if (!stuck_out++) fprintf(stderr, "selftest: asklong %dx%d stands out for a frame: card to %.0f, page to %.0f\n", sizes[k][0], sizes[k][1], card.y + card.h, area.y + area.h);
+                }
+                cui_rect now3[3] = { card, area, body };
+                if (memcmp(was, now3, sizeof was)) { memcpy(was, now3, sizeof was); still = yb_now(); }
+                bool sized = fabsf(vp.x - (float)sizes[k][0]) < 1 && fabsf(vp.y - (float)sizes[k][1]) < 1;
+                if (yb_now() - at < 1.0 || ((!sized || yb_now() - still < 0.4) && yb_now() - at < 8)) break;   /* (8 s: a screen too small for it, or one that never settles: judged as it is) */
                 bool clamped = window_clamped(ui, sizes[k][0], sizes[k][1]);   /* (a screen smaller than the size: not judged) */
                 bool beside = page.w > 0 && page.x + page.w < vp.x - 50;   /* the panel beside the page, not over it */
                 float right = beside ? page.x + page.w : vp.x;
@@ -12745,7 +12755,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 5 && STILL_WAITING(w && (w->pending || ui_thread_busy(w)), at, 15)) break;
             ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
             M.panel_open = false;
-            fprintf(stderr, "selftest: asklong inside=%d scrolls=%d\n", inside, scrolls);
+            fprintf(stderr, "selftest: asklong inside=%d scrolls=%d out=%d\n", inside, scrolls, stuck_out);
             clear_env("YCODE_SELFTEST_ASKLONG");
             S.step_t = yb_now() - 1.0;
             break;
