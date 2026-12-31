@@ -48,7 +48,7 @@ while IFS= read -r hit; do
     file=${hit%%:*}
     inc=$(sed -n 's/.*#include "yremote\/\([^"]*\)".*/\1/p' <<<"${hit#*:}")
     case $file in
-        src/core/*)   [[ $inc == proto/grant.h || $inc == os/svc.h || $inc == os/admin.h || $inc == os/spawn.h ]] && continue ;;   # (D6: the service installed? its installer elevated)
+        src/core/*)   [[ $inc == proto/grant.h || $inc == os/svc.h || $inc == os/admin.h || $inc == os/spawn.h || $inc == proto/upipe.h || $inc == proto/caps.h || $inc == session/node.h ]] && continue ;;   # (D6: the service installed? its installer elevated; remote/tools.c: the pipe to --tools-host, the grants and the channels' tags in it)
         src/client/*) [[ $inc == viewer/* || $inc == proto/* || $inc == session/node.h ]] && continue ;;
         src/desk/*)   [[ $inc == host/* || $inc == service/* || $inc == session/* || $inc == proto/* || $inc == os/* || $inc == base/* ]] && continue ;;
         src/ui/*)     continue ;;
@@ -78,6 +78,7 @@ R1_EXCEPTIONS=(
     src/ui/editor/park.c     # files over 1 MB, read or mapped by the editor (remote: a range resource, design 18.2)
     src/ui/test/selftest.c   # self tests
     src/ui/test/bottests.c   # self tests
+    src/ui/test/rtoolstest.c # self tests: what was sent is there
     src/ui/test/bottests_chan.c # self tests
     src/ui/test/bottests_move.c # self tests
     src/ui/test/bottests_look.c # ... what the mock wrote down

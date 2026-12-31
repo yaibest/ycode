@@ -1072,6 +1072,15 @@ void ui_frame_term(cui_ctx *ui) {
 
 /* the main card's top: its bar (A); with the page's own bars, the sidebar's toggle and back and forward while the
  * sidebar is hidden and there is no title bar of the window's own for them */
+/* the left end of the bar of a page that covers the content (desk/rtools.c): what the main content's bar has there, while
+ * the sidebar is closed */
+void ui_frame_page_left(cui_ctx *ui) {
+    if (M.sidebar_shown || win_titlebar()) { cui_box(ui, .width = CUI_PX(4)) {} return; }
+    float x = toggle_x() - KIT_MARGIN;
+    if (x > 0) ui_drag_area(ui, "drag-page-t", CUI_PX(x));
+    if (ui_icon_button(ui, "sidebar-show-page", ICON_SIDEBAR_CLOSED, KIT_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
+}
+
 void ui_frame_main_top(cui_ctx *ui) {
     if (!ui_lay()->own_bars) main_top_bar(ui);
     else if (!M.sidebar_shown && !win_titlebar())

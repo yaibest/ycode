@@ -12,6 +12,8 @@
 #include <ykit/kit.h>
 #include "ui/ui_internal.h"
 #include "ui/desk/desk.h"
+#include "ui/desk/rtools.h"
+#include "ui/desk/rtools_desk.h"
 #include "ui/env.h"
 #include "ui/lang/tr.h"
 #include "client/res.h"
@@ -102,7 +104,9 @@ static void read_res(void) {
     yyjson_doc_free(d);
 }
 
-bool ui_desk_shown(void) { return U.inited && U.page && yr_desk_count(&U.d) > 0; }
+bool ui_desk_page_on(void) { return U.inited && U.page && yr_desk_count(&U.d) > 0; }
+
+static void page_on(void) { ui_rtools_leave(); U.page = true; }   /* (one page over the content at a time) */
 
 /* the section shows (the environment is a remote one this computer reaches by libnpf, its core knows RK_DESK) */
 static bool section_on(void) { return M.env[0] && env_npf() && U.ver > 0; }
@@ -238,7 +242,7 @@ void ui_desk_event(const yc_msg *m) {
     else if (slot >= 0 && U.d.conns[slot].used) yr_desk_reopen_with(&U.d, slot, &vc, U.ask.display, U.ask.relay);
     else if (yr_desk_open(&U.d, &vc, e ? e->name : "", e ? e->id : "") >= 0) {
         yb_snprintf(U.env, sizeof U.env, "%s", M.env);
-        U.page = true;
+        page_on();
     }
     memset(token, 0, sizeof token);
     memset(psk, 0, sizeof psk);
@@ -255,10 +259,12 @@ static void h_title(void *u, const yr_desk_conn *c, char *out, size_t cap) {
     yb_snprintf(out, cap, "%s", e && e->name[0] ? e->name : c->name);
 }
 static void h_renew(void *u, int slot, int display, bool relay) { (void)u; ask_grant(slot, display, relay); }
-static void h_front(void *u, int slot) { (void)u; (void)slot; U.page = true; }
+static void h_front(void *u, int slot) { (void)u; (void)slot; page_on(); }
 static void h_leave(void *u) { (void)u; U.page = false; }
 static void h_dmodes_load(void *u, char *out, size_t cap) { (void)u; const char *s = ui_pref_desk_modes(); if (strlen(s) < cap) strcpy(out, s); }
 static void h_dmodes_save(void *u, const char *json) { (void)u; ui_pref_set_desk_modes(json); }
+static bool h_tools(void *u, int slot, yr_desk_tools *t) { (void)u; (void)slot; return ui_rtools_desk(t); }   /* (one environment's sessions at a time: the current one's) */
+static void h_ports_save(void *u, const yr_ports_kept *k) { (void)u; ui_rtools_desk_ports(k); }
 static void h_closed(void *u, int slot) { (void)u; (void)slot; if (!yr_desk_count(&U.d)) U.page = false; }
 
 void ui_desk_init(cui_app *app) {
@@ -269,7 +275,7 @@ void ui_desk_init(cui_app *app) {
     memset(&h, 0, sizeof h);
     h.version = YR_DESK_HOST_VERSION;
     h.app = app;
-    h.features = YR_DESK_F_ALL;
+    h.features = YR_DESK_F_ALL | YR_DESK_F_FILES | YR_DESK_F_PORTS;
     h.keymap = &U.keymap;
     h.sidebar = &M.sidebar_shown;
     h.title = h_title;
@@ -279,6 +285,8 @@ void ui_desk_init(cui_app *app) {
     h.leave = h_leave;
     h.dmodes_load = h_dmodes_load;
     h.dmodes_save = h_dmodes_save;
+    h.tools = h_tools;
+    h.ports_save = h_ports_save;
     static char clip_dir[1100];
     char *data = yb_data_dir();
     yb_snprintf(clip_dir, sizeof clip_dir, "%s/desk", data);
@@ -310,11 +318,11 @@ void ui_desk_frame_end(cui_ctx *ui) {
 }
 
 void ui_desk_toggle(void) {   /* the shortcut and the command palette: the page and back, or open it */
-    if (yr_desk_count(&U.d)) U.page = !U.page;
+    if (yr_desk_count(&U.d)) { if (U.page) U.page = false; else page_on(); }
     else if (section_on() && !blocked()[0]) ask_grant(-1, -1, false);
 }
 
-void ui_desk_leave(void) { U.page = false; }   /* (its sessions kept; the split folds it away) */
+void ui_desk_page_off(void) { U.page = false; }   /* (its sessions kept; the split folds it away) */
 
 bool ui_desk_can_toggle(void) { return yr_desk_count(&U.d) || (section_on() && !blocked()[0]); }
 
@@ -322,7 +330,7 @@ bool ui_desk_can_toggle(void) { return yr_desk_count(&U.d) || (section_on() && !
 
 static void rows(cui_ctx *ui) {
     if (yr_desk_count(&U.d)) {
-        if (yr_desk_rows(ui, &U.d, "desk", U.page) && !U.page) U.page = true;
+        if (yr_desk_rows(ui, &U.d, "desk", U.page) && !U.page) page_on();
         return;
     }
     const char *why = blocked();
@@ -336,52 +344,14 @@ static void rows(cui_ctx *ui) {
     cui_pop_id(ui);
 }
 
-void ui_desk_list(cui_ctx *ui) {
-    const kit_stack_section s = { .shown_id = "desk-shown", .hidden = !section_on(), .gap_after = 6 };   /* (folds in and out with the environment) */
-    if (!U.inited || !kit_stack_section_shown_begin(ui, &s)) return;
-    cui_gap(ui, 6);
-    cui_column(ui, .width = CUI_FILL, .pad_x = 8) rows(ui);   /* (in from the card's edges as the threads' rows are) */
-    kit_stack_section_shown_end(ui, &s);
-}
+bool ui_desk_row_on(void) { return U.inited && section_on(); }
+void ui_desk_row(cui_ctx *ui) { rows(ui); }
 
-/* ---- the page: over the main content (ui/layout/presets.c: a split of it) ---- */
+/* ---- the page: over the main content (deskpage.c) ---- */
 
-void ui_desk_split(cui_ctx *ui, kit_split_opts *o) {
-    /* one above the other (a column, as the content's place was: a row let the content's own width push past the
-     * card, C's panel cut at its right), the page coming down over the content as it fades; the column's height is the
-     * main card's above the terminal (chrome.c) */
-    float k = kit_fold_progress(ui, "desk-page-fold", ui_desk_shown());
-    float total = ui_main_card_h > 0 ? ui_main_card_h : cui_viewport_size(ui).y;
-    *o = (kit_split_opts){ .box = { .id = "desk-switch", .width = CUI_FILL, .height = CUI_FILL }, .vertical = true, .sized_first = true,
-                          .total = total, .size = total, .k = k, .over = true, .side = { .id = "desk-page", .bg = kit_c(kit_pal()->editor_bg), .radius = KIT_RADIUS_CARD },
-                          .other = { .id = "desk-content" }, .other_fill = true };
-}
-
-/* the card's corners over the page: what it draws to its edges (the bar's line, the dark stage, the picture itself) is
- * clipped to a rectangle, so the window's color is put back outside the rounded outline: a border around it, its inner
- * edge that outline, all but the corners clipped away */
-static void paint_corners(cui_ctx *ui, cui_rect r, void *user) {
-    (void)user;
-    const float w = KIT_RADIUS_CARD;
-    cui_draw_rect_border(ui, (cui_rect){ r.x - w, r.y - w, r.w + 2 * w, r.h + 2 * w }, CUI_CORNERS(KIT_RADIUS_CARD + w), CUI_RGBA(0),
-                         cui_token_color(ui, CUI_TOKEN_BACKGROUND), w);
-}
-
-void ui_desk_page(cui_ctx *ui) {
-    if (!U.inited || !yr_desk_count(&U.d)) return;
-    /* its own area, as last laid out (a FILL box here: the split's sized part, the column's height): the page is built
-     * to that size, never past it (a picture taller than its place pushed the status bar out) */
-    cui_id aid = cui_make_id(ui, "desk-area");
-    cui_rect laid = cui_get_rect(ui, aid);
-    U.area = laid;
-    float w = laid.w > 0 ? laid.w : ui_main_width(ui);
-    float h = ui_main_card_h > 0 ? ui_main_card_h : 400;   /* (the column's, not this box's: it would grow to its content) */
-    if (getenv("YCODE_TRACE_DESK")) { static double t; if (yb_now() - t > 0.5) { t = yb_now(); fprintf(stderr, "trace: desk area %.0fx%.0f page %.0fx%.0f\n", laid.w, laid.h, w, h); } }
-    cui_box(ui, .id = "desk-area", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(h), .clip = true) {
-        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) yr_desk_page(ui, &U.d, w, h, false);
-        cui_canvas_ex(ui, "desk-corners", CUI_FILL, CUI_FILL, paint_corners, NULL, 0, &(cui_canvas_opts){ .no_input = true });
-    }
-    if (laid.w <= 0) cui_request_wakeup(ui, 0);   /* (the first frame: laid out once, the next one at its size) */
+void ui_desk_page_body(cui_ctx *ui, float w, float h) {
+    U.area = cui_get_rect(ui, cui_make_id(ui, "desk-area"));
+    if (U.inited && yr_desk_count(&U.d)) yr_desk_page(ui, &U.d, w, h, false);
 }
 
 int ui_desk_count(void) { return U.inited ? yr_desk_count(&U.d) : 0; }
@@ -409,6 +379,7 @@ void ui_desk_viewers_menu(cui_ctx *ui, const char *id, cui_rect anchor) {
 /* self tests: the section shows and the desk can be opened; the session in front live with a picture shown */
 bool ui_desk_test_ready(void) { return section_on() && !blocked()[0]; }
 cui_rect ui_desk_test_area(void) { return U.area; }
+void ui_desk_test_tab(int files, bool open) { unsigned t = files ? YR_DTAB_FILES : YR_DTAB_PORTS; if (open) yr_desk_tab(&U.d, U.d.front, t); else yr_desk_tab_close(&U.d, U.d.front, t); }
 int ui_desk_test_live(void) {
     if (!U.inited || U.d.front < 0 || !U.d.conns[U.d.front].used) return 0;
     const yr_desk_conn *c = &U.d.conns[U.d.front];

@@ -8,6 +8,8 @@
  *   ownsay.c      ... what its row says: text ids and what goes into them, never words of its own (ownsay.h)
  *   ownask.c      ... a request to call one: every argument as a row (ownask.h)
  *   msgcard.c     the cards of a message another conversation sent (msgcard.h)
+ *   rtools.c      the files and the ports of a remote environment: libyremote's engines joined to CMD_TOOLS (rtools.h;
+ *                 builds with YC_HAVE_TOOLS)
  *
  * The phone apps' library (ycode_client, include/ycode_client.h), on top of those; the window does not use these:
  *

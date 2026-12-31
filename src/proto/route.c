@@ -20,7 +20,7 @@ int yc_audience(int kind) {
         return YC_AUD_ALL;
     case EV_BYE: case EV_CLIENTS:
         return YC_AUD_ALL;
-    case EV_HELLO: case EV_CAPS: case EV_UI_STATE: case EV_LINK: case EV_PONG: case EV_RAISE: case EV_NOTIFIER: case EV_ASKPASS: case EV_REMOTE_KEY: case EV_DIRECT_KEY: case EV_ENV_CACHE: case EV_ENV_BACKUP: case EV_HOSTBUILD: case EV_SRV_LINK: case EV_DESK: case EV_DESK_VIEWED: case EV_SRV_ASK:
+    case EV_HELLO: case EV_CAPS: case EV_UI_STATE: case EV_LINK: case EV_PONG: case EV_RAISE: case EV_NOTIFIER: case EV_ASKPASS: case EV_REMOTE_KEY: case EV_DIRECT_KEY: case EV_ENV_CACHE: case EV_ENV_BACKUP: case EV_HOSTBUILD: case EV_SRV_LINK: case EV_DESK: case EV_DESK_VIEWED: case EV_SRV_ASK: case EV_TOOLS:
         return YC_AUD_ONE;
     default:
         return YC_AUD_NONE;
@@ -62,6 +62,7 @@ int yc_cmd_scope(int kind) {
     case CMD_DIRECT: case CMD_TAKEOVER: case CMD_ROLE: case CMD_STORAGE: case CMD_BG_STOP: case CMD_CONTINUE: case CMD_BOT_CHANNEL:
     case CMD_BOT_LIMITS: case CMD_HANDBACK: case CMD_BOT_PROJECTS: case CMD_SYNTAX: case CMD_QUOTA_TEST: case CMD_PROJECT_MOVE:
     case CMD_PROJECT_ICON: case CMD_SPACE: case CMD_PROJECT_SPACE: case CMD_PICTURE: case CMD_INTRO: case CMD_GROUP: case CMD_LEAD: case CMD_WORK: case CMD_TRANSLATE: case CMD_DIRECT_TEST: case CMD_TRANSLATE_TEXT:
+    case CMD_TOOLS:   /* (this machine's files and ports: what a terminal here reaches) */
     case CMD_SRV: case CMD_SRV_ANSWER: case CMD_SRV_FILE:   /* (a server's commands run as this machine's user: servers.md SV14) */
         return YC_SCOPE_FULL;
     case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE: case CMD_DEVICE: case CMD_DESK: case CMD_SRV_LINK:   /* this computer's environments: its own windows' (a remote one has no business there) */

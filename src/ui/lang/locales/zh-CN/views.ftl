@@ -237,3 +237,37 @@ env-platform-desc = 指纹 { $fp } · { $n ->
 }
 env-platform-in-use = 在用
 env-platform-forget = 删除
+
+## 远程环境的文件和端口（docs/remote.md“文件和端口”，src/ui/desk/rtools.c）
+rtools-title = 文件和端口
+rtools-files = 文件
+rtools-ports = 端口
+rtools-row-going = { $title } · 正在传 { $pct }%
+rtools-row-begun = { $title } · 正在传
+rtools-row-asks = { $title } · 等你决定
+rtools-close = 收起，回到会话
+rtools-wait = 还没连上那台电脑
+rtools-no-scope = 这台设备只能查看，用不了那台电脑的文件和端口
+rtools-no-scope-more = 要用的话，在那台电脑的“设置 › 设备与远程”里把这台设备的权限改成“完全”。
+rtools-no-old = 那台电脑上的 YCode 太旧，还没有文件和端口
+rtools-no-old-more = 更新那台电脑上的 YCode，再连一次。
+rtools-no-now = 那台电脑没有同意
+rtools-link-no = 这个地址在那台电脑上，从这里打不开：{ $why }
+rtools-link-full = 已经映射了 { $n } 个端口，先在“端口”里去掉一个。
+rtools-link-title = 把 { $name } 的 { $port } 端口映射过来？
+rtools-link-desc = 这个地址在 { $name } 上。映射以后，在这台电脑上打开 { $here } 就到那里，只有这台电脑能用。
+rtools-link-other = 这台电脑的 { $port } 端口已经有程序在用，这边改用 { $local }。
+rtools-link-low = { $port } 是系统保留的端口，这边改用 { $local }。
+rtools-link-go = 映射并打开
+rtools-link-failed = 这台电脑的 { $port } 端口打不开，没有映射成。
+rtools-link-nobody = { $name } 的 { $port } 端口上没有程序在听。先在那边启动程序，再点一次。
+rtools-link-ours = 那边的 { $port } 端口是 YCode 自己的，不能映射。
+rtools-and-more = { $name } 等 { $n } 项
+rtools-putting = 正在传到 { $name }：{ $what }
+rtools-getting = 正在存到这台电脑的“下载”：{ $what }
+rtools-too-many = 同时传的太多了，等前面的传完再来：{ $what }
+rtools-there-already = 有 { $n } 个同名的文件已经在那里了，要你决定怎么办
+rtools-not-all = 没有全部传完：{ $what }
+rtools-put-done = 已传到 { $name }，{ $n } 个文件
+rtools-get-done = 已存到这台电脑的“下载”，{ $n } 个文件
+rtools-look = 查看

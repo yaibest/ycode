@@ -50,3 +50,4 @@ files-more-not-listed = 还有 { $n } 项没有列出
 files-csv-too-large = 这个文件太大，不能显示成表格。源码视图可以看到全部。
 files-csv-empty = 文件里没有行。
 files-csv-first = 只显示前 { $n } 行。
+files-save-here = 存到这台电脑的“下载”

@@ -35,6 +35,8 @@ bool selftest_knows(void);   /* knowtests.c: BOTWAKE, KNOWSCODEX, KNOWSREAL (the
 char *selftest_real_options(void);                /* a real agent's thread options: the cheapest model, the lowest thinking (malloc'd) */
 /* servers_test.c: YCODE_SELFTEST_SERVERS, called each frame (busy: a screenshot is waited for): 1 done, -1 failed, 0 going */
 int ui_servers_selftest(bool busy);
+/* rtoolstest.c: YCODE_SELFTEST_RTOOLS, the same */
+int ui_rtools_selftest(cui_ctx *ui, bool busy);
 /* mdlivetest.c: YCODE_SELFTEST_MDLIVE, each frame: 1 done, 0 going */
 int ui_mdlive_selftest(cui_ctx *ui);
 /* scenes.c: YCODE_SCENE, the website's scenes, run instead of the self test's steps */

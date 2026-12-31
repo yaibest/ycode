@@ -43,5 +43,15 @@ void test_chan(void) {
     CHECK(st.overflow && yc_chan_pick(&st, small, 10) == YC_CH_BULK);
     yc_chan_handed(&st, st.written - st.handed);
     CHECK(!st.overflow && st.n == 0 && yc_chan_pick(&st, small, 10) == YC_CH_MAIN);
+    /* files and ports: from the opening's answer to its close on one channel, whatever their size (a file's OPENED on the bulk one: the
+     * client's own bytes go there from the first) */
+    for (int ch = 0; ch < YC_TOOLCHS; ch++) for (int op = YC_TOOLS_OPENED; op <= YC_TOOLS_PONG; op++) {
+        yc_msg *k = yc_msg_new(EV_TOOLS);
+        k->i1 = op; k->i2 = ch;
+        bool way = op == YC_TOOLS_OPENED || op == YC_TOOLS_BYTES || op == YC_TOOLS_CLOSE;
+        int want = !way || ch == YC_TOOLCH_FS ? YC_CH_MAIN : ch == YC_TOOLCH_FILES ? YC_CH_BULK : YC_CH_TERM;
+        CHECK(yc_chan_pick(&st, k, 10) == want && yc_chan_pick(&st, k, 60000) == want);
+        yc_msg_free(k);
+    }
     yc_msg_free(t); yc_msg_free(small); yc_msg_free(big); yc_msg_free(delta);
 }

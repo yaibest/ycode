@@ -77,6 +77,8 @@
  *     desk.c          plan 19: the remote desktop's host side: desk/desk.json, `ycode --desk-agent` started and watched,
  *                     CMD_DESK_OPEN's one-time grants (EV_DESK), CMD_DESK, RK_DESK; the platform's "yremote"
  *                     config fetched (again later when it was not), offered to the Windows service
+ *     tools.c         this computer's files and ports for a remote client (CMD_TOOLS, EV_TOOLS): its channels carried to and
+ *                     from `--tools-host` (src/desk/tools.c), libyremote's process for them; each side held to what the other took
  *     hostbuild.c     a host build fetched from this version's release when an SSH host lacks it (signed SHA256SUMS), EV_HOSTBUILD
  *   ssh/ (plan 22, docs/design/remote/servers.md; its own table: ssh/ssh.h) the servers agents and the person reach over SSH
  *   mcp/              ycode's MCP service for the agents it runs
@@ -1395,6 +1397,13 @@ void yc_hostbuild_cmd(const char *machine, bool give_up);   /* CMD_ENV HOSTBUILD
 void yc_hostbuild_stats(unsigned long *downloads, unsigned long *cached, unsigned long *failures, int *running);
 void yc_remote_direct_key_to(uint32_t client);      /* EV_DIRECT_KEY to a "full" device of the platform */
 void yc_remote_rotate_key(void);                    /* a device revoked: a new direct key */
+/* remote/tools.c: the files and the ports of this computer for a remote client. Built only with libyremote (YC_HAVE_TOOLS) */
+void yc_tools_command(yc_msg *m);          /* CMD_TOOLS (its blob may be taken over) */
+void yc_tools_client_gone(uint32_t client);
+void yc_tools_client_lowered(uint32_t client);   /* it may only look from now on: its channels closed, told */
+void yc_tools_stop(void);                  /* the core ending */
+typedef struct { unsigned long starts, opened, refused, closed, paused; uint64_t in, out; size_t queue_peak; int running; } yc_tools_stats;
+void yc_tools_get_stats(yc_tools_stats *s);
 void yc_desk_init(void);                   /* remote/desk.c (plan 19): desk.json read, its agent started when allowed */
 void yc_desk_stop(void);                   /* ... the core ending: asks refused, the agent's input closed */
 void yc_desk_host_changed(void);           /* hostrun.c: remote on or off (the agent runs only while remote is on) */

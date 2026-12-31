@@ -1,6 +1,7 @@
 #include "os/fs.h"
 #include "proto/link.h"
 #include "ui/desk/desk.h"
+#include "ui/desk/rtools.h"
 #include "os/daemon.h"
 #include "os/selfupdate.h"
 #include "os/wake.h"
@@ -18,6 +19,9 @@
 #include <uv.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifndef _WIN32
+#include <signal.h>
+#endif
 #include <string.h>
 
 /* The core's events, applied to the read model at the start of a frame, within a budget: a burst
@@ -172,6 +176,7 @@ static void frame(cui_ctx *ui, void *user) {
     ui_env_frame_begin();   /* an environment switch asked last frame: here, the frame before it painted (env.h) */
     ui_env_focus(cui_window_focused(ui));
     ui_waker_frame(cui_window_focused(ui), cui_window_visible(ui));
+    ui_rtools_frame_begin();
     ui_desk_frame_begin();   /* (the environment changed: its desk sessions end; RK_DESK read) */
     view_frame(ui);
     ui_desk_frame_end(ui);   /* (desk sessions closed after the frame that drew them, the clipboard, the keys' grab) */
@@ -208,6 +213,9 @@ int main(int argc, char **argv) {
 #ifdef YCODE_NPF
     if (argc > 1 && !strcmp(argv[1], "--remote-host")) return yc_remote_host_main();   /* its helper (the core starts it) */
 #endif
+#ifdef YC_HAVE_TOOLS
+    if (argc > 1 && !strcmp(argv[1], "--tools-host")) return yc_tools_host_main();   /* a remote client's files and ports (the core starts it) */
+#endif
 #ifdef YC_HAVE_DESK
     if (argc > 1 && !strcmp(argv[1], "--desk-agent")) return yc_desk_agent_main();   /* plan 19: the remote desktop's host (the core starts it) */
     if (argc > 1 && !strcmp(argv[1], "--user-host")) return yc_desk_user_host_main(argc, argv);   /* the files' process beside it (the agent, the service's session process start it) */
@@ -215,6 +223,9 @@ int main(int argc, char **argv) {
         int rc = yc_desk_service_main(argc, argv);   /* plan 19 D6: Windows' service mode */
         if (rc >= 0) return rc;
     }
+#endif
+#ifndef _WIN32
+    signal(SIGPIPE, SIG_IGN);   /* an ssh or a core gone mid-write (a file on its way to a remote environment): an error from the write, not the end of the window */
 #endif
     F.started = yb_now();   /* YCODE_BENCH=start: to the first frame built */
     F.first = true;
@@ -281,6 +292,7 @@ int main(int argc, char **argv) {
     yb_wake_init(cui_app_native_window(app));
     yb_wake_by(wake_app, app);
     cui_app_set_live_frame(app, frame, app);
+    ui_rtools_init();   /* the files and the ports of a remote environment (libyremote's yr_tools) */
     ui_desk_init(app);   /* plan 19: the remote desktop's page (libyremote's yr_desk) */
     cui_app_set_key_hook(app, desk_key_hook, NULL);   /* (the remote picture with the keys takes them first) */
     F.ready = yb_now();
@@ -304,6 +316,7 @@ int main(int argc, char **argv) {
     pending = pending_tail = NULL;
     ui_session_flush();
     kit_editor_flush_backups();   /* sent before the core stops */
+    ui_rtools_down();
     /* its agents and shells end with it; else a goodbye: closed, not crashed. No tray (Linux): nothing would show the
      * core working on, so it ends with the window as an in-process one did */
     if (yc_link_state() != YC_LINK_LOCAL && !M.core_bye)
@@ -313,6 +326,7 @@ int main(int argc, char **argv) {
     cui_app_destroy(app);
     ui_fonts_release();
     yc_core_stop();
+    ui_rtools_quit();   /* (no link calls it any more) */
     ui_waker_stop();
     return 0;
 }

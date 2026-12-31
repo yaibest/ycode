@@ -91,6 +91,7 @@ void test_route(void);
 void test_ssh(void);
 void test_hold(void);
 void test_chan(void);
+void test_toolflow(void);
 void test_platform(void);
 void test_desk_platform(void);
 void test_platform_address(void);

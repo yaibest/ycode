@@ -4,7 +4,12 @@
  *   agent.c   `ycode --desk-agent`: the granted host (libyremote's service/granted.h), started by the core;
  *             `ycode --user-host`: its process for files and the clipboard's files (service/user_host.h), started by it
  *   service.c the service mode (Windows): `--service`, its session process `--agent`, installing and uninstalling it
- *   platpipe.c the session process's pipe on which the core offers the platform's config; platcfg.c what is taken of it */
+ *   platpipe.c the session process's pipe on which the core offers the platform's config; platcfg.c what is taken of it
+ *
+ * and what needs no picture (docs/remote.md "文件和端口"; ycoded and Linux have it too):
+ *
+ *   tools.c   `--tools-host`: libyremote's process for the files and the ports (service/user_host.h), for the clients that
+ *             come over ycode's own connection, started by the core (core/remote/tools.c); ycode's name for libyremote */
 #ifndef YC_DESK_H
 #define YC_DESK_H
 
@@ -18,6 +23,5 @@ int yc_desk_service_main(int argc, char **argv);
  * the caller's until the stop */
 void yc_desk_platform_pipe_start(const char *pipe, const char *dir, const char *used, size_t nused);
 void yc_desk_platform_pipe_stop(void);
-void yc_desk_ident_set(void);   /* libyremote's yr_ident for ycode (before any of libyremote runs in this process) */
 
 #endif

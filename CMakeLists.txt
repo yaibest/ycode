@@ -131,18 +131,20 @@ endif()
 # libyremote (yaibest/libyremote, a submodule; docs/design/remote/desktop.md, plan 19): the remote desktop's engine and
 # control page. It takes the targets above (uv_a, yyjson, ybase, yos_*, monocypher, npf_common, cui, ykit) and ycode's
 # zstd (one copy of its symbols); its Opus is its own. Not in ycoded, not in the mobile client. macOS and Windows only:
-# libyremote has no screen, codec or input for Linux yet, where the window then has no remote desktop section at all
+# libyremote has no screen, codec or input for Linux yet, where the window then has no remote desktop section at all.
+# Its files and ports without the picture (yr_tools, yr_tools_host, yremote_tools_ui; docs/remote.md "文件和端口") are in
+# every build with libnpf, ycoded and Linux too
 if(APPLE OR WIN32)
     option(YCODE_DESK "Build the remote desktop (libyremote)" ON)
 else()
     option(YCODE_DESK "Build the remote desktop (libyremote)" OFF)
 endif()
-if(YCODE_NPF AND YCODE_DESK AND NOT YCODE_CLIENT_ONLY)
+if(YCODE_NPF AND NOT YCODE_CLIENT_ONLY)
     set(YREMOTE_ZSTD_TARGET ycode_zstd CACHE STRING "" FORCE)
     set(YREMOTE_LIB_TESTS OFF CACHE BOOL "" FORCE)
     set(YREMOTE_LIB_UI ON CACHE BOOL "" FORCE)
     add_subdirectory(third_party/libyremote EXCLUDE_FROM_ALL)
-    set(YC_DESK ON)
+    set(YC_DESK ${YCODE_DESK})
 endif()
 add_library(ycode_sqlite STATIC third_party/sqlite/sqlite3.c)
 target_include_directories(ycode_sqlite PUBLIC third_party/sqlite)
@@ -152,7 +154,7 @@ target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAU
 # A layer includes only the layers below it: tools/check-deps.sh checks that (tests/run.sh runs it).
 
 # proto: the messages between the core and the UI, their queues, the client's link to a core
-set(YC_PROTO src/proto/app.c src/proto/wtname.c src/proto/envname.c src/proto/msg.c src/proto/browse.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c src/proto/bridgeline.c src/proto/zc.c src/proto/chan.c src/proto/platform.c src/proto/envroute.c src/proto/sshtext.c src/proto/evhead.c src/proto/cronsay.c src/proto/trees.c ${CMAKE_CURRENT_BINARY_DIR}/official_platform.c)
+set(YC_PROTO src/proto/app.c src/proto/wtname.c src/proto/envname.c src/proto/msg.c src/proto/browse.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c src/proto/bridgeline.c src/proto/zc.c src/proto/chan.c src/proto/toolflow.c src/proto/platform.c src/proto/envroute.c src/proto/sshtext.c src/proto/evhead.c src/proto/cronsay.c src/proto/trees.c ${CMAKE_CURRENT_BINARY_DIR}/official_platform.c)
 # the official platform (docs/remote.md "平台地址"): the config the build ships, the default a window offers; none unless
 # a build names the file (its JSON or its "ycode://platform/..." link): -DYCODE_OFFICIAL_PLATFORM=<path>
 set(YCODE_OFFICIAL_PLATFORM "" CACHE FILEPATH "the official platform's config shipped as the default (none: empty)")
@@ -253,10 +255,11 @@ set(YC_UI
     src/ui/views/reswait.c src/ui/views/mdtext.c src/ui/views/codeblock.c src/ui/views/toolview.c src/ui/views/question.c src/ui/views/srvask.c src/ui/views/ownask.c src/ui/views/ownsrv.c src/ui/views/ownbot.c src/ui/views/ownwork.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c src/ui/views/envview.c src/ui/views/serversview.c src/ui/views/serverdlg.c src/ui/views/serverfiles.c src/ui/views/filepick.c src/ui/views/remoteview.c src/ui/views/qr.c src/ui/views/platfield.c
     src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/permsview.c src/ui/views/diagram.c
     src/ui/editor/edhost.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/links.c src/ui/editor/blame.c src/ui/editor/nav.c src/ui/editor/mdpreview.c src/ui/editor/mdlive.c src/ui/editor/mdwrite.c src/ui/editor/mdinsert.c src/ui/editor/mdtools.c src/ui/editor/mdpaste.c
+    src/ui/desk/deskpage.c src/ui/desk/rtools.c
     src/ui/term/term.c src/ui/term/termpanel.c
     src/ui/tray/tray.c ${CMAKE_BINARY_DIR}/tray_template.c ${CMAKE_BINARY_DIR}/tray_color.c)   # the resident process's tray (`ycode --core`)
 if(YCODE_SELFTEST)
-    list(APPEND YC_UI src/ui/test/selftest.c src/ui/test/servers_test.c src/ui/test/mdlivetest.c src/ui/test/bottests.c src/ui/test/bottests_chan.c src/ui/test/bottests_move.c src/ui/test/bottests_look.c src/ui/test/spacetests.c src/ui/test/owntests.c src/ui/test/looktests.c src/ui/test/introtests.c src/ui/test/grouptests.c src/ui/test/treetests.c src/ui/test/leadtests.c src/ui/test/leadpaneltests.c src/ui/test/listtests.c src/ui/test/asktests.c src/ui/test/knowtests.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
+    list(APPEND YC_UI src/ui/test/selftest.c src/ui/test/servers_test.c src/ui/test/rtoolstest.c src/ui/test/mdlivetest.c src/ui/test/bottests.c src/ui/test/bottests_chan.c src/ui/test/bottests_move.c src/ui/test/bottests_look.c src/ui/test/spacetests.c src/ui/test/owntests.c src/ui/test/looktests.c src/ui/test/introtests.c src/ui/test/grouptests.c src/ui/test/treetests.c src/ui/test/leadtests.c src/ui/test/leadpaneltests.c src/ui/test/listtests.c src/ui/test/asktests.c src/ui/test/knowtests.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
 else()
     list(APPEND YC_UI src/ui/test/none.c)
 endif()
@@ -320,6 +323,9 @@ if(YCODE_NPF)   # batch 9 step 2: the remote host's helper (core/remote/host.c) 
     target_sources(ycode PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c src/client/link_npf.c)
     target_link_libraries(ycode PRIVATE npf_common)
     target_compile_definitions(ycode PRIVATE YCODE_NPF)
+    target_sources(ycode PRIVATE src/core/remote/tools.c src/desk/tools.c src/client/rtools.c)   # the files and the ports of a remote environment
+    target_link_libraries(ycode PRIVATE yr_tools_host yremote_tools_ui)
+    target_compile_definitions(ycode PRIVATE YC_HAVE_TOOLS)
     if(YC_DESK)   # plan 19: the remote desktop's host side (core/remote/desk.c, src/desk/) on libyremote
         target_sources(ycode PRIVATE src/core/remote/desk.c src/desk/agent.c src/desk/service.c src/desk/platpipe.c src/desk/platcfg.c src/ui/desk/deskui.c)
         target_link_libraries(ycode PRIVATE yremote_core yremote_ui)
@@ -426,6 +432,9 @@ if(YCODE_HEADLESS)
         target_sources(ycode_headless PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c)
         target_link_libraries(ycode_headless PUBLIC npf_common)
         target_compile_definitions(ycode_headless PUBLIC YCODE_NPF)
+        target_sources(ycode_headless PRIVATE src/core/remote/tools.c src/desk/tools.c)
+        target_link_libraries(ycode_headless PUBLIC yr_tools_host)
+        target_compile_definitions(ycode_headless PUBLIC YC_HAVE_TOOLS)
     endif()
     if(APPLE)
         target_link_libraries(ycode_headless PUBLIC "-framework Foundation" "-framework Security" "-framework ApplicationServices" "-framework CoreServices")
@@ -461,6 +470,17 @@ if(NOT WIN32)
     target_include_directories(ycode_wireclient PRIVATE src)
     target_compile_definitions(ycode_wireclient PRIVATE _POSIX_C_SOURCE=200809L _DARWIN_C_SOURCE _DEFAULT_SOURCE)
     target_link_libraries(ycode_wireclient PRIVATE ybase uv_a yyjson ycode_zstd)
+    if(YCODE_NPF)   # tests/toolsclient.c: a remote environment's files and ports with no window (tests/tools-check.sh)
+        add_executable(ycode_toolsclient tests/toolsclient.c src/client/rtools.c ${YC_PROTO})
+        set_target_properties(ycode_toolsclient PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+        target_include_directories(ycode_toolsclient PRIVATE src)
+        target_compile_definitions(ycode_toolsclient PRIVATE _POSIX_C_SOURCE=200809L _DARWIN_C_SOURCE _DEFAULT_SOURCE)
+        target_link_libraries(ycode_toolsclient PRIVATE yr_tools ybase uv_a yyjson ycode_zstd)
+        if(YCODE_ASAN)
+            target_compile_options(ycode_toolsclient PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(ycode_toolsclient PRIVATE -fsanitize=address,undefined)
+        endif()
+    endif()
     add_executable(ycode_sshwrap tests/ssh/wrapcli.c src/core/ssh/sshwrap.c src/proto/app.c)   # tests/ssh/shells.sh
     set_target_properties(ycode_sshwrap PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
     target_include_directories(ycode_sshwrap PRIVATE src)

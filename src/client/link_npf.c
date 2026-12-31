@@ -143,6 +143,9 @@ void yc_link_npf_status(char *out, size_t cap, bool *failed) {
     uv_mutex_unlock(&S.lock);
 }
 
+static void (*tools)(const yc_msg *m);   /* (yc_link_npf_tools) */
+void yc_link_npf_tools(void (*on)(const yc_msg *m)) { tools = on; }
+
 static void push_event(yc_msg *m) { if (yc_queue_push(S.in_q, m) && S.wake) S.wake(); }
 
 /* the status bar's: how the session goes now (direct: a link without a platform), its round trips (-1 not known) */
@@ -428,11 +431,21 @@ static void flush_out(void) {
     if (S.out_at == S.out.len) { S.out.len = 0; S.out_at = 0; }
 }
 
+static int file_seq;      /* the files' opening whose bytes went last (0 none) ... */
+static bool file_bulk;    /* ... and where: the bulk channel */
+
 static void write_msg(yc_msg *m) {
     size_t n = 0;
+    bool file = m->kind == CMD_TOOLS && m->i1 == YC_TOOLS_BYTES && m->i2 == YC_TOOLCH_FILES;
+    int seq = m->seq;
     char *f = yc_wire_encode(m, &n);
     yc_msg_free(m);
     if (!f) return;
+    /* a file's bytes: on the bulk channel as they are, one after the other, behind every command (their window holds them:
+     * proto/toolflow.h). The host opens that channel only when it has something for it: the opening's answer (proto/chan.c), so
+     * it is here by now. Chosen once an opening: some there and some on the main one would overtake each other */
+    if (file && file_seq != seq) { file_seq = seq; file_bulk = bulk_channel() != 0; }
+    if (file && file_bulk) { yb_buf_append(&up_out, f, n); free(f); flush_up(); return; }
     if (n > YC_CH_BULK_FROM && caps > 0 && (caps & YC_CAP_UPLOAD) && bulk_channel() && up_out.len - up_at + n <= NPF_SEND_MAX) {
         yc_msg *u = yc_msg_new(CMD_UPLOAD), *r = yc_msg_new(CMD_UPLOADED);
         u->seq = r->seq = (int)++up_seq;
@@ -501,6 +514,7 @@ static void on_frame(void *u, yc_msg *m) {
         yc_msg_free(m);
         return;
     }
+    if (m->kind == EV_TOOLS) { if (tools) tools(m); yc_msg_free(m); return; }
     if (m->kind == EV_BYE) { yc_msg_free(m); return; }   /* the host's complete quit is not this window's */
     if (m->kind == EV_PONG && S.ping_at > 0) {   /* the status bar's response time: the window's ping, the remote core's answer */
         int ms = (int)((now_s() - S.ping_at) * 1000 + 0.5);
@@ -561,6 +575,7 @@ static void channel_down(void) {   /* the main channel gone (the host's close, i
     memset(&S.rd, 0, sizeof S.rd);
     S.rd.compact_after_hello = true;   /* (the core's frames are compact after its hello: proto/wire.h) */
     S.out.len = S.out_at = 0;
+    file_seq = 0;
     up_out.len = up_at = 0;   /* (another channel is another connection of the core's: its uploads begin again) */
     S.hello_due = false;
     S.t_down = now_s();

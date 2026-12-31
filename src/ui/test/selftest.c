@@ -12,6 +12,7 @@
 #include "ui/ui_internal.h"
 #include "ui/views/threadlist_internal.h"
 #include "ui/desk/desk.h"
+#include "ui/desk/rtools.h"
 #include <ykit/tilefx.h>
 #include "client/msgcard.h"
 #include "os/notify.h"
@@ -771,7 +772,25 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             shot("desk-again");
             if (!ui_desk_test_live() || ui_desk_count() != 1) { ph = 999; next(99); return; }
             ph = 41;
-        } else if (ph == 41 && !S.shot_pending) {   /* the terminal below the page: that machine's home folder, not a project's */
+        } else if (ph == 41 && !S.shot_pending) {   /* the control page's own two tabs: the environment's files, its ports (desk/rtools.c) */
+            ui_desk_test_tab(1, true);
+            ph = 411; at = yb_now();
+        } else if (ph == 411 && yb_now() - at > 1.2) {
+            shot("desk-files");
+            ph = 412;
+        } else if (ph == 412 && !S.shot_pending) {
+            ui_desk_test_tab(0, true);
+            ph = 413; at = yb_now();
+        } else if (ph == 413 && yb_now() - at > 0.8) {
+            shot("desk-ports");
+            ph = 414;
+        } else if (ph == 414 && !S.shot_pending) {
+            fprintf(stderr, "selftest: desk tabs live=%d no=\"%s\"\n", ui_desk_test_live(), ui_rtools_no());
+            ui_desk_test_tab(0, false);
+            ui_desk_test_tab(1, false);
+            if (ui_rtools_no()[0]) { ph = 999; next(99); return; }
+            ph = 415; at = yb_now();
+        } else if (ph == 415) {   /* the terminal below the page: that machine's home folder, not a project's */
             if (getenv("YCODE_SELFTEST_DESK_NO_TERM")) { ph = 5; return; }   /* (another machine: its home is not this one's) */
             M.term_open = true;
             ph = 42; at = yb_now();
@@ -829,6 +848,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             next(ui_desk_count() == 0 && !ui_desk_shown() ? 51 : 99);
         }
         if (ph != 999) return;
+    }
+    if (getenv("YCODE_SELFTEST_RTOOLS") && S.step >= 1) {   /* a remote environment's files and ports (rtoolstest.c) */
+        static bool over;
+        int r = over ? 0 : ui_rtools_selftest(ui, S.shot_pending);
+        if (r) { over = true; next(r > 0 ? 51 : 99); }
+        if (!over) return;
     }
     if (getenv("YCODE_SELFTEST_SERVERS") && S.step >= 1) {   /* plan 22 (servers_test.c) */
         static bool over;

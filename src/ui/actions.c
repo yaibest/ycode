@@ -9,6 +9,7 @@
 #include "ui/test/selftest.h"
 #include "present/toolrow.h"
 #include "ui/desk/desk.h"
+#include "ui/desk/rtools.h"
 #include <cui/cui_app.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -178,18 +179,22 @@ void ui_test_add_project(const char *path) {   /* self test: as the trust dialog
     ui_cmd(CMD_ADD_PROJECT, 0, 0, path, NULL, 0, 0);
 }
 
-/* a link followed (an agent's reply, a tool's output, the editor): on a remote environment one to this machine's own
- * address is that machine's, not this computer's (remote.md "localhost 链接"): said, not opened here */
+bool ui_url_own_address(const char *url) {
+    const char *h = strstr(url, "://");
+    h = h ? h + 3 : url;
+    return !strncmp(h, "localhost", 9) || !strncmp(h, "127.", 4) || !strncmp(h, "[::1]", 5) || !strncmp(h, "0.0.0.0", 7);
+}
+
+/* a link followed (an agent's reply, a tool's output, the editor, a terminal): on a remote environment one to this machine's own
+ * address is that machine's, not this computer's (remote.md "文件和端口"): opened through a port here that leads to it,
+ * asked first (desk/rtools.c); any other (its scheme, an address of its own) said, not opened here */
 void ui_open_url(const char *url) {
     if (!url || !*url) return;
-    if (M.core.remote) {
-        const char *h = strstr(url, "://");
-        h = h ? h + 3 : url;
-        if (!strncmp(h, "localhost", 9) || !strncmp(h, "127.", 4) || !strncmp(h, "[::1]", 5) || !strncmp(h, "0.0.0.0", 7)) {
-            yb_replace(&M.toast_text, TR(env_localhost));
-            M.toast_tone = 0;
-            return;
-        }
+    if (ui_rtools_link(url)) return;
+    if (M.core.remote && ui_url_own_address(url)) {
+        yb_replace(&M.toast_text, TR(env_localhost));
+        M.toast_tone = 0;
+        return;
     }
     if (!ui_kept_back("a page")) cui_app_open_url(url);
 }

@@ -924,6 +924,13 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yc_turns_get_stats(&tu);
     yb_snprintf(line, sizeof line, "turns\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%.0f\n", tu.looks, tu.missed, tu.left_out, tu.back, tu.left, tu.undone, tu.longest * 1000);
     yb_buf_puts(&b, line);
+#ifdef YC_HAVE_TOOLS
+    yc_tools_stats to;   /* a remote client's files and ports (remote/tools.c): the helper's starts, its pid; channels opened, refused, closed; pauses; bytes; the most that waited */
+    yc_tools_get_stats(&to);
+    yb_snprintf(line, sizeof line, "tools\t%lu\t%d\t%lu\t%lu\t%lu\t%lu\t%llu\t%llu\t%zu\n", to.starts, to.running, to.opened, to.refused, to.closed, to.paused,
+                (unsigned long long)to.in, (unsigned long long)to.out, to.queue_peak);
+    yb_buf_puts(&b, line);
+#endif
     yc_wtfound_stats fs;   /* plan 25 AW4: the looks for worktrees agents made; trees refused for want of room */
     yc_wtfound_get_stats(&fs);
     yb_snprintf(line, sizeof line, "wtfound\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%.1f\n", fs.looks, fs.again, fs.found, fs.unowned, fs.gone, fs.refused + yc_trees_refused(), fs.longest * 1000);

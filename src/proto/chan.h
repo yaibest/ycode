@@ -7,7 +7,7 @@
  * The helper sends each channel's bytes on a libnpf channel of its own (the main one is the service's), the core sends
  * a channel's bytes only within its credit (YC_CH_CREDIT_MAX not yet handed over), so no queue the core cannot see
  * builds up in the helper or in libnpf's 2 MB window. Which channel a frame goes on (yc_chan_pick): a terminal's
- * output on its own; a frame over YC_CH_BULK_FROM on the bulk one; and a key (a resource, a thread's items) that has a
+ * output on its own (a forwarded port's too: both answer a person); a file's bytes on the bulk one; a frame over YC_CH_BULK_FROM on the bulk one; and a key (a resource, a thread's items) that has a
  * frame on the bulk one not handed over yet keeps going there, so its delta never overtakes its snapshot. Pure. */
 #ifndef YC_CHAN_H
 #define YC_CHAN_H

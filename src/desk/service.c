@@ -15,6 +15,7 @@
 #include "desk/desk.h"
 #include "desk/platcfg.h"
 #include "base/util.h"
+#include "proto/link.h"
 #include "os/daemon.h"
 #include "os/fs.h"
 #include "yremote/base/ident.h"

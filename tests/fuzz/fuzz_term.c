@@ -4,7 +4,9 @@
  * the grid size, so resizes in the middle of a sequence are covered too. */
 #include "media/image.h"
 #include "base/util.h"
+#include "ykit/term.h"
 #include <ghostty/vt.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -120,5 +122,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (k % 8 == 0) read_frame(T.term, T.rs, T.it, T.cells, T.images);
     }
     read_frame(T.term, T.rs, T.it, T.cells, T.images);
+    int from, to;   /* a web address in its text (ykit/term.h), wherever the pointer is */
+    for (int at = 0, n = size < 4096 ? (int)size : 4096, step = 1 + n / 64; at < n; at += step)
+        if (kit_term_url_at((const char *)data, n, at, &from, &to) && !(from >= 0 && from <= at && at < to && to <= n)) abort();
     return 0;
 }

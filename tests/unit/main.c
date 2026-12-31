@@ -78,6 +78,7 @@ int main(void) {
     RUN(test_ssh);
     RUN(test_hold);
     RUN(test_chan);
+    RUN(test_toolflow);
     RUN(test_platform);
     RUN(test_desk_platform);
     RUN(test_platform_address);

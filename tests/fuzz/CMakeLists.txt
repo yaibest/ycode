@@ -81,9 +81,9 @@ ycode_fuzz(fuzz_fontface fuzz_fontface.c ${PROJECT_SOURCE_DIR}/src/ui/look/fontf
 ycode_fuzz(fuzz_markdown fuzz_markdown.c)   # the preview's Markdown and HTML (CUI's cui_markdown)
 target_link_libraries(fuzz_markdown PRIVATE cui::cui)
 
-ycode_fuzz(fuzz_term fuzz_term.c)
+ycode_fuzz(fuzz_term fuzz_term.c ${PROJECT_SOURCE_DIR}/third_party/ykit/src/term_link.c)
 target_include_directories(fuzz_term PRIVATE ${PROJECT_SOURCE_DIR}/third_party/wuffs)
-target_link_libraries(fuzz_term PRIVATE ghostty_vt)
+target_link_libraries(fuzz_term PRIVATE ghostty_vt cui::cui)
 ycode_fuzz(fuzz_memlines fuzz_memlines.c)
 ycode_fuzz(fuzz_wakebuf fuzz_wakebuf.c)
 ycode_fuzz(fuzz_telegram fuzz_telegram.c)

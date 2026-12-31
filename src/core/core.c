@@ -2530,6 +2530,9 @@ static void cmd_quit(void) {
     }
     yc_term_close_all();
     yc_remote_host_stop();   /* batch 9: the remote host's helper ends with the core */
+#ifdef YC_HAVE_TOOLS
+    yc_tools_stop();         /* and the files' and the ports' */
+#endif
 #ifdef YC_HAVE_DESK
     yc_desk_stop();          /* plan 19: and the desk agent */
 #endif
@@ -2895,6 +2898,9 @@ static void handle(yc_msg *m) {
         yc_sshask_answer(m->seq, m->i1 == 1, m->s1, m->i2 == 1);
         if (m->s1) for (volatile char *p = m->s1; *p; p++) *p = 0;   /* (a password: not left in freed memory) */
         break;
+#ifdef YC_HAVE_TOOLS
+    case CMD_TOOLS: yc_tools_command(m); break;   /* (remote/tools.c) */
+#endif
 #ifdef YC_HAVE_DESK
     case CMD_DESK_OPEN: yc_desk_open(m->from, (uint32_t)m->seq, m->s1, (unsigned)m->i2, m->s2); break;   /* plan 19 (remote/desk.c) */
     case CMD_DESK: yc_desk_command((int)m->i1, m->i2); break;
@@ -2914,7 +2920,7 @@ static bool needs_env(int kind) {
     switch (kind) {
     case CMD_SAVE_FILE: case CMD_BACKUP_SAVE: case CMD_UI_STATE_SAVE: case CMD_PING: case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE: case CMD_DEVICE: case CMD_DESK_OPEN: case CMD_DESK:
     case CMD_RENAME_THREAD: case CMD_RUN_CONFIGS: case CMD_TERM_ACK: case CMD_QUIT: case CMD_SETTINGS_SET:
-    case CMD_REVIEWED: case CMD_SUB: case CMD_UNSUB: case CMD_HELLO: case CMD_ATTACH_IMAGE: case CMD_RAISE:   /* recorded at once; kinds that need it wait inside res.c */
+    case CMD_TOOLS: case CMD_REVIEWED: case CMD_SUB: case CMD_UNSUB: case CMD_HELLO: case CMD_ATTACH_IMAGE: case CMD_RAISE:   /* recorded at once; kinds that need it wait inside res.c */
         return false;
     default:
         return true;
@@ -3474,6 +3480,9 @@ static void emit_thread_all(yc_thread *t) {
 void yc_greet(uint32_t client, const char *name) {
     yc_route_only(yc_client_bit(client));
     int caps = yc_client_remote(client) ? (int)(yc_client_caps(client) & YC_CAPS) : 0;   /* (a local one keeps the plain frames) */
+#ifndef YC_HAVE_TOOLS
+    caps &= ~YC_CAP_TOOLS;
+#endif
     if (getenv("YCODE_REMOTE_CAPS")) caps &= atoi(getenv("YCODE_REMOTE_CAPS"));   /* (the comparisons' "off": docs/testing.md) */
     if ((caps & YC_CAP_EARLY) && (caps & (YC_CAP_COMPACT | YC_CAP_ZSTD))) {   /* the choice first: the greeting compact and compressed */
         yc_msg *e = yc_msg_new(EV_CAPS);

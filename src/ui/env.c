@@ -14,6 +14,7 @@
 #include "base/util.h"
 #include "proto/link.h"
 #include "ui/env.h"
+#include "ui/desk/rtools.h"
 #include "ui/link_ssh.h"
 #include "proto/envroute.h"
 #include "proto/hold.h"
@@ -312,6 +313,7 @@ bool ui_env_switch(const char *id) {
     model_forget_all();
     ui_session_reset();
     ui_term_reclaim();
+    ui_rtools_down();                     /* (nothing more of its files and ports is sent) */
     yc_link_remote_stop();                /* the old remote one's ssh ends (its agents go on there) */
     yb_snprintf(M.env, sizeof M.env, "%s", to ? to->id : "");
     ui_settings_env_switched();
@@ -435,6 +437,7 @@ void ui_env_remove(const char *id) {
     m->i1 = YC_ENV_DELETE;
     m->s1 = yb_strdup(id);
     yc_home_send(m);
+    ui_rtools_forget(id);
 }
 
 static void env_set(const char *id, const char *key, const char *value) {

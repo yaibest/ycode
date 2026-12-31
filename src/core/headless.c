@@ -6,6 +6,7 @@
  *   ycoded remote …    this machine as a remote host (core/remote/cli.c)
  *   ycoded service …   the core kept running here, from the machine's start (core/remote/service.c)
  *   ycoded --remote-host   the remote host's helper (core/remote/host.c; the core starts it)
+ *   ycoded --tools-host    a remote client's files and ports (src/desk/tools.c; the core starts it)
  *   ycoded --version   the build number (yc_build_number), what an SSH client checks before it uses this one
  *
  * The app itself (ui/main.c) has the same modes; this is the build of them that has no window. */
@@ -23,6 +24,9 @@ int main(int argc, char **argv) {
     if (ask && *ask && (argc < 2 || strncmp(argv[1], "--", 2))) return yc_askpass_main(ask, argc > 1 ? argv[1] : "");   /* ssh asks (core/ssh/askpass.c) */
     const char *mode = argc > 1 ? argv[1] : "--core";
     if (!strcmp(mode, "--version")) { printf("%s\n", yc_build_number()); return 0; }
+#ifdef YC_HAVE_TOOLS
+    if (!strcmp(mode, "--tools-host")) return yc_tools_host_main();
+#endif
     if (!strcmp(mode, "--bridge")) return yc_bridge_main();
     if (!strcmp(mode, "remote")) return yc_remote_cli(argc, argv);
     if (!strcmp(mode, "service")) return yc_service_cli(argc, argv);

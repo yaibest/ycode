@@ -33,3 +33,4 @@ term-servers = 服务器的终端
 term-server-ended = 连接已结束。
 term-server-lost = 已断开：{ $why }
 term-server-again = 重新连接
+term-open-link = 打开链接

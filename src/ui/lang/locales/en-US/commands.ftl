@@ -92,6 +92,8 @@ menu-thread = Thread
 cmd-env-switch = Switch environment…
 cmd-env-connect = Connect to remote…
 cmd-desk = Remote desktop: show it or go back
+cmd-remote-files = Remote environment: its files
+cmd-remote-ports = Remote environment: its ports
 # writing in a Markdown file (editor/mdwrite.c), in the palette
 cmd-md-bold = Markdown: Bold
 cmd-md-italic = Markdown: Italic

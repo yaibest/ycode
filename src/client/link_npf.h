@@ -24,6 +24,8 @@ void yc_link_npf_network_changed(void);   /* the device's network changed: libnp
 void yc_link_npf_quality(int *path, bool *platform, int *net_ms, int *app_ms);
 /* ... the UDP relay found unreliable: the signs (NPF_UDPBAD_* bits; 0 not found), when (Unix s), seconds before UDP again */
 void yc_link_npf_udp_bad(int *why, int64_t *at, int *left_s);
+/* EV_TOOLS (docs/remote.md "文件和端口") handed to on, on the link's thread, instead of to the window. Set before the first start */
+void yc_link_npf_tools(void (*on)(const yc_msg *m));
 unsigned long yc_link_npf_uploads(void);   /* commands sent as uploads on the bulk channel (self tests) */
 
 /* how this link came back (docs/remote.md "重连"; self tests and the logs): since its start */

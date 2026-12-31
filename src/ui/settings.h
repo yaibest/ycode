@@ -144,6 +144,9 @@ void ui_pref_set_seen_version(const char *v);
 const char *ui_pref_desk_modes(void);                /* ui.desktopResolutions: the resolutions chosen for other computers' displays, libyremote's JSON
                                                       * (yr_desk_host.dmodes_load; ui/desk/deskui.c); "" none */
 void ui_pref_set_desk_modes(const char *json);
+const char *ui_pref_remote_ports(void);             /* ui.remotePorts: the ports of this computer that lead to remote environments' (desk/rtools.c), by environment: libyremote's JSON
+                                                     * (yremote/proto/lists.h); this computer's, whichever environment is current; "" none */
+void ui_pref_set_remote_ports(const char *json);
 
 void ui_settings_received(const char *json, int seq, bool from_home);   /* EV_SETTINGS (from_home: from this computer's core while a remote environment is current) */
 void ui_settings_env_switched(void);   /* batch 9: another environment current: its answers counted afresh */

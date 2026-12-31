@@ -247,3 +247,46 @@ env-platform-desc = Fingerprint { $fp } · { $n ->
 }
 env-platform-in-use = In use
 env-platform-forget = Forget
+
+## the files and the ports of a remote environment (docs/remote.md, src/ui/desk/rtools.c)
+rtools-title = Files and ports
+rtools-files = Files
+rtools-ports = Ports
+rtools-row-going = { $title } · { $pct }%
+rtools-row-begun = { $title } · moving
+rtools-row-asks = { $title } · your answer
+rtools-close = Put away, back to the conversation
+rtools-wait = Not connected to that computer yet
+rtools-no-scope = This device may only look: it cannot use that computer’s files and ports
+rtools-no-scope-more = To use them, set this device to “Full” on that computer: Settings, Devices & remote.
+rtools-no-old = YCode on that computer is too old for its files and ports
+rtools-no-old-more = Update YCode there, then connect again.
+rtools-no-now = that computer refused
+rtools-link-no = That address is on the other computer and cannot be opened from here: { $why }
+rtools-link-full = { $n } ports lead to that computer already. Take one away under Ports first.
+rtools-link-title = Open port { $port } of { $name } here?
+rtools-link-desc = This address is on { $name }. With its port mapped, { $here } on this computer leads there. Only this computer can use it.
+rtools-link-other = Port { $port } is in use on this computer, so { $local } is used here.
+rtools-link-low = Port { $port } is the system’s on this computer, so { $local } is used here.
+rtools-link-go = Map and open
+rtools-link-failed = Port { $port } could not be opened on this computer.
+rtools-link-nobody = Nothing listens on port { $port } of { $name }. Start the program there, then click again.
+rtools-link-ours = Port { $port } there is YCode’s own and is not mapped.
+rtools-and-more = { $name } and { $n } in all
+rtools-putting = Copying to { $name }: { $what }
+rtools-getting = Copying to this computer’s downloads: { $what }
+rtools-too-many = Too much is being copied already. Try again when some of it is done: { $what }
+rtools-there-already = { $n -> 
+    [one] A file is there already. What should happen to it?
+   *[other] { $n } files are there already. What should happen to them?
+}
+rtools-not-all = Not everything was copied: { $what }
+rtools-put-done = { $n -> 
+    [one] Copied to { $name }
+   *[other] { $n } files copied to { $name }
+}
+rtools-get-done = { $n -> 
+    [one] Copied to this computer’s downloads
+   *[other] { $n } files copied to this computer’s downloads
+}
+rtools-look = Show

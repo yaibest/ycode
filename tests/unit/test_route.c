@@ -17,5 +17,6 @@ void test_route(void) {
     /* "view" reads only; a remote client's complete quit or raise is refused whatever its grade */
     CHECK(yc_scope_allows(YC_SCOPE_VIEW, CMD_SUB) && !yc_scope_allows(YC_SCOPE_VIEW, CMD_PROMPT) && !yc_scope_allows(YC_SCOPE_VIEW, CMD_TERM_INPUT));
     CHECK(yc_scope_allows(YC_SCOPE_FULL, CMD_PROMPT) && !yc_scope_allows(YC_SCOPE_FULL, CMD_QUIT) && !yc_scope_allows(YC_SCOPE_FULL, CMD_RAISE));
+    CHECK(!yc_scope_allows(YC_SCOPE_VIEW, CMD_TOOLS) && yc_scope_allows(YC_SCOPE_FULL, CMD_TOOLS));   /* this machine's files and ports (docs/remote.md) */
     CHECK(yc_scope_allows(YC_SCOPE_LOCAL, CMD_QUIT) && yc_scope_allows(YC_SCOPE_LOCAL, CMD_PROMPT));
 }

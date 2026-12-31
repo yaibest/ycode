@@ -224,7 +224,12 @@ bool yc_clients_device_connected(const char *key) {
     return false;
 }
 void yc_clients_device_scope(const char *key, int scope) {
-    for (conn *c = conns; c; c = c->next) if (c->id && c->remote && !strcmp(device_key(c), key) && scope && scope < c->scope) c->scope = scope;
+    for (conn *c = conns; c; c = c->next) if (c->id && c->remote && !strcmp(device_key(c), key) && scope && scope < c->scope) {
+        c->scope = scope;
+#ifdef YC_HAVE_TOOLS
+        if (scope < YC_SCOPE_FULL) yc_tools_client_lowered(c->id);
+#endif
+    }
 }
 void yc_clients_device_drop(const char *key) {
     for (conn *c = conns, *n; c; c = n) { n = c->next; if (c->id && c->remote && !strcmp(device_key(c), key)) close_conn(c); }
@@ -399,6 +404,9 @@ static void close_conn(conn *c) {
         by_id[c->id] = NULL;
         yc_res_client_gone((int)c->id);
         yc_term_client_gone((int)c->id);
+#ifdef YC_HAVE_TOOLS
+        yc_tools_client_gone(c->id);
+#endif
         yc_srvlink_client_gone((int)c->id);
         yc_client_named(c->id, NULL);
     }
@@ -579,6 +587,7 @@ static void resume(conn *c) {   /* the wait over: the main channel's bytes held 
 
 static void on_upload(void *u, yc_msg *m) {
     conn *c = u;
+    if (!c->closing && m->kind == CMD_TOOLS) { on_frame(c, m); return; }   /* (a file's bytes: in their own order, claimed by nothing) */
     if (c->closing || m->kind != CMD_UPLOAD || !m->blob || !m->nblob) { yc_msg_free(m); return; }
     while (c->nups && (c->nups == YC_UPLOADS || c->up_bytes + m->nblob > YC_UPLOAD_BYTES)) {   /* full: the oldest goes */
         c->up_bytes -= c->ups[0].n;
@@ -722,6 +731,16 @@ static void on_frame(void *u, yc_msg *m) {
         return;
     }
     if (c->id && !yc_scope_allows(c->scope, m->kind)) {   /* not its grade (a "view" device's change, a remote quit): refused */
+        if (m->kind == CMD_TOOLS) {   /* (its page says it: no toast) */
+            if (m->i1 == YC_TOOLS_OPEN) {
+                yc_msg *t = yc_msg_new(EV_TOOLS);
+                t->i1 = YC_TOOLS_REFUSED; t->i2 = m->i2; t->i3 = YC_TOOLNO_SCOPE; t->seq = m->seq;
+                t->to = yc_client_bit(c->id);
+                yc_emit(t);
+            }
+            yc_msg_free(m);
+            return;
+        }
         if (m->kind != CMD_QUIT && m->kind != CMD_RAISE) {   /* (the person told; a remote link never sends those two) */
             yc_msg *t = yc_msg_new(EV_TOAST);
             t->s1 = yb_strdup(YC_T("core-remote-refused"));
@@ -733,7 +752,7 @@ static void on_frame(void *u, yc_msg *m) {
         yc_msg_free(m);
         return;
     }
-    if (c->id && c->remote && m->kind != CMD_PING && m->kind != CMD_SUB && m->kind != CMD_UNSUB && m->kind != CMD_TERM_ACK && m->kind != CMD_UI_STATE_SAVE)
+    if (c->id && c->remote && m->kind != CMD_PING && m->kind != CMD_SUB && m->kind != CMD_UNSUB && m->kind != CMD_TERM_ACK && m->kind != CMD_UI_STATE_SAVE && m->kind != CMD_TOOLS)
         { bool first = c->last_input == 0 || yb_now() - c->last_input > 5; c->last_input = yb_now(); if (first) notifiers(); }   /* the person at that client: notifications go to the latest (notifiers) */
     if (!c->id) {
         /* the token, compared whole (not stopping at the first difference); a bridged connection proved it already in its

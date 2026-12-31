@@ -138,7 +138,9 @@
  *   tray/tray.c   the resident process's tray (`ycode --core`: the core on a thread, this on the main one; base, proto,
  *                 os, lang, ykit's ykit/tray.h; no CUI): the menu bar item
  *   desk/         plan 19: the remote desktop (desk.h): libyremote's control page (yremote/ui/desk.h) over the main content,
- *                 its sidebar row, the grants from the environment's core (deskui.c; deskui_none.c without it)
+ *                 its sidebar row, the grants from the environment's core (deskui.c; deskui_none.c without it); a remote
+ *                 environment's files and ports (rtools.h, rtools.c; docs/remote.md "文件和端口") and which of the two pages
+ *                 shows (deskpage.c)
  *   layout/       the layouts as what they do (layout.h, docs/design/product/layout-composition.md)
  *     presets.c   A's and C's rows: a thread as a tab or the page, which projects the list has, where the views open
  *     tree.c      a layout's geometry as data (tree.h), built each frame; presets.c has A's and C's trees
@@ -238,6 +240,7 @@ void ui_set_view(cui_ctx *ui, int view);
 void ui_view_switch(cui_ctx *ui);
 void ui_preview_modes(cui_ctx *ui);               /* chrome.c: Markdown's source / split / preview, when the active tab previews */
 extern float ui_main_card_h;   /* chrome.c, each frame: the main card's height above the terminal (the term split's) */
+void ui_frame_page_left(cui_ctx *ui);   /* chrome.c: the left end of a bar over the main content (the sidebar's button while it is closed) */
 void ui_drag_area(cui_ctx *ui, const char *id, cui_size w);   /* chrome.c: an empty part of a bar in the title bar's band: moves the window */                 /* chrome.c: the files / search / Git switch (A's top bar, C's drawer) */
 enum { ICON_SIDEBAR, ICON_SIDEBAR_CLOSED, ICON_PLUS, ICON_REFRESH, ICON_ADD_FILE, ICON_ADD_FOLDER, ICON_COLLAPSE_ALL,
        ICON_LOCATE, ICON_MORE, ICON_GEAR, ICON_CLOSE, ICON_NEW_THREAD, ICON_WORKTREE, ICON_CODE, ICON_SPLIT, ICON_EYE, ICON_FILTER, ICON_TERMINAL, ICON_FILES, ICON_GIT,
@@ -280,7 +283,8 @@ bool ui_qr(cui_ctx *ui, const char *id, const char *text, float side);
  * log (YCODE_HIDDEN a path: in that file too, with the self test it was); true: it was kept back, and is not to be done */
 bool ui_off_screen(void);
 bool ui_kept_back(const char *what);
-void ui_open_url(const char *url);               /* batch 9: a link followed; a remote machine's localhost said, not opened */
+void ui_open_url(const char *url);               /* batch 9: a link followed; a remote machine's localhost through a port here that leads to it (desk/rtools.c) */
+bool ui_url_own_address(const char *url);        /* localhost, 127.…: of the machine it was written on */
 void ui_add_project_path(const char *path);      /* actions.c: a folder chosen: its trust asked, then added */
 void ui_env_test_menu_home(void);   /* views/envview.c, self test: the menu's "This computer" as clicked, mid-frame */
 void ui_env_open_list(void);                     /* views/envview.c (batch 9): the environments to switch to */

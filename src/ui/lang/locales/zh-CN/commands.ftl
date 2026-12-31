@@ -92,6 +92,8 @@ menu-thread = 会话
 cmd-env-switch = 切换到环境…
 cmd-env-connect = 连接到远程…
 cmd-desk = 远程桌面：打开或回到会话
+cmd-remote-files = 远程环境：文件
+cmd-remote-ports = 远程环境：端口
 # writing in a Markdown file (editor/mdwrite.c), in the palette
 cmd-md-bold = Markdown：粗体
 cmd-md-italic = Markdown：斜体

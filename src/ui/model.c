@@ -11,6 +11,7 @@
 #include "client/msgcard.h"
 #include "text/searchmatch.h"
 #include "ui/ui_internal.h"
+#include "ui/desk/rtools.h"
 #include "ui/servers.h"
 #include "os/wake.h"
 #include <uv.h>
@@ -2026,6 +2027,7 @@ void model_apply(yc_msg *m) {
         uint64_t was = ui_res_epoch();
         ui_res_apply(m);
         hello_about(m);
+        if (yc_link_remote_on() && m->from != YC_FROM_HOME) ui_rtools_hello(m);
         if (yc_link_remote_on() && m->from != YC_FROM_HOME) ui_env_hello();   /* batch 9: its identity checked, its window's state asked for */
         else if (!yc_link_remote_on()) ui_session_unhold();   /* (its state, when it had one, came before: EV_UI_STATE) */
         /* J50: a new core counts its items' versions from 1 again: what this window holds of before keeps its content but
@@ -2136,6 +2138,7 @@ void model_apply(yc_msg *m) {
         break;
     case EV_BYE: M.core_bye = true; break;   /* a complete quit (another client's): this window goes too (main.c) */
     case EV_LINK:   /* the link to the core went down or came back (ui/link_socket.c) */
+        if (m->i1 != YC_LINK_UP && m->i1 != YC_LINK_STUCK && yc_link_remote_on()) ui_rtools_down();
         M.link_state = m->i1;
         if (m->i2) { ui_res_reconnected(false); term_reattach_all(); M.link_back_at = yb_now(); }   /* the hello went first */
         break;

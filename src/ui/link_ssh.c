@@ -118,6 +118,11 @@ void yc_link_ssh_status(char *out, size_t cap, bool *failed) {
     uv_mutex_unlock(&S.lock);
 }
 
+/* the files' and the ports' messages (EV_TOOLS) go to who asked for them here, on this thread, not to the window's queue: as
+ * many as a file has pieces (ui/desk/rtools.c). Set before the first start */
+static void (*tools)(const yc_msg *m);
+void yc_link_ssh_tools(void (*on)(const yc_msg *m)) { tools = on; }
+
 static void push_event(yc_msg *m) { if (yc_queue_push(S.in_q, m) && S.wake) S.wake(); }
 
 static void on_ping(uv_timer_t *t);
@@ -226,6 +231,7 @@ static void on_frame(void *u, yc_msg *m) {
         stop_proc();
         return;
     }
+    if (m->kind == EV_TOOLS) { if (tools) tools(m); yc_msg_free(m); return; }
     if (m->kind == EV_BYE) { yc_msg_free(m); return; }   /* the host's complete quit is not this window's */
     push_event(m);
 }

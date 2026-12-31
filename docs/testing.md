@@ -332,6 +332,12 @@ Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` �
 - 第一份数据的时间里包括主机上 core 第一次被 bridge 拉起的时间（800 多 ms 的那次）。
 - libnpf 路线的 UDP 限速转发器还没做；平台的中转是本机回环，没有量。
 
+## 远程环境的文件和端口（2026-12-31）
+
+`tests/tools-check.sh`、`tests/rtools-ui-check.sh`（各自说明见 `docs/remote.md` 的“文件和端口”，`tests/run.sh` 第 29 组都跑）。自测 `YCODE_SELFTEST_RTOOLS=<环境的路线>`（`src/ui/test/rtoolstest.c`），`YCODE_RTOOLS_ONLY` 是 `lowered`、`no`、`shots` 时只走那一段，`away` 用于对面真的是另一台电脑。每一份都在自己的临时目录里；整个脚本**同时**跑几份会抢同一个空闲端口，报“端口打不开”，那是测试的，不是产品的。
+
+`YCODE_REMOTE_CAPS=<数>` 让被连的 core 少说几样能力（15：没有文件和端口，当作旧版本）。
+
 ## libnpf 的基准：经真实平台的中转（2026-12-16）
 
 自测 `YCODE_SELFTEST_NPFBENCH=<配对链接>`（手动；`YCODE_SELFTEST_PLATFORM` 平台的配置）：按链接配对到平台上的主机，然后三段，每 200 ms 记一次 `ui_env_quality`（应用层往返和 libnpf 的 srtt），打印 `selftest: npfbench <idle|download|upload> path= bytes= seconds= mbps= app_p50/p95/max net_p50/p95/max`：

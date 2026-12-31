@@ -211,6 +211,8 @@ enum {
     EV_LEAD_DONE,      /* CMD_LEAD's, CMD_WORK's answer, to the client that asked: seq its, project, ver the item (the first one added), i1
                           YC_LEADNO_OK or why nothing was done; DIRTY, MAYBE: s1 the files, a line each (at most YC_LEAD_UNSAVED), i2 how many in all;
                           HELD: s1 what they had said */
+    EV_TOOLS,          /* the files and the ports of a remote environment's machine (docs/remote.md "文件和端口"), CMD_TOOLS's other way, to
+                          the client whose they are: i1 YC_TOOLS_*, i2 the channel (YC_TOOLCH_*), seq its opening */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -464,9 +466,20 @@ enum {
                               YC_WORKCMD_*: SET s1 what set_work takes (core/lead/workargs.c), theirs: ver not used. SAY s1 to the one who does it: it
                               goes on with that. AGREE s1 the command it waits for them to agree to, as they were shown it. HAND (core/lead/
                               handover.c) thread a conversation of theirs, an item from now on: ver not used; i2 YC_HAND_*, their answer to MAYBE and HELD */
+    CMD_TOOLS,             /* the files and the ports of this core's machine for a remote client (docs/remote.md "文件和端口"; core/remote/tools.c):
+                              i1 YC_TOOLS_*, i2 the channel (YC_TOOLCH_*), seq the channel's opening (the client counts them; what is of
+                              another one is dropped), blob the channel's bytes (libyremote's messages: the core does not read them).
+                              Only after a hello that chose YC_CAP_TOOLS. FULL's: whoever has it has terminals there */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
+/* CMD_TOOLS, EV_TOOLS i1. OPEN (client): the channel wanted; OPENED or REFUSED (i3 YC_TOOLNO_*) answers. BYTES: both ways, once it is
+ * open, within what the other side has taken (proto/toolflow.h). TAKEN: ver all of the opening's bytes taken so far. CLOSE: no more of
+ * it (either; the core's when what serves it went: opened again when it is wanted). PING (client) i3 a number; PONG gives it back: the
+ * round trip; RTT (client) i3 what it was, ms, for the other way's rate */
+enum { YC_TOOLS_OPEN = 1, YC_TOOLS_OPENED, YC_TOOLS_REFUSED, YC_TOOLS_BYTES, YC_TOOLS_TAKEN, YC_TOOLS_CLOSE, YC_TOOLS_PING, YC_TOOLS_PONG, YC_TOOLS_RTT };
+enum { YC_TOOLCH_FILES = 0 /* the files' bytes: behind everything else */, YC_TOOLCH_FS /* requests, answers */, YC_TOOLCH_FWD /* the ports */, YC_TOOLCHS };
+enum { YC_TOOLNO_SCOPE = 1 /* this device may only look */, YC_TOOLNO_BUSY /* not now: tried again later */, YC_TOOLNO_CANNOT /* this build has none */ };
 enum { YC_LOOK_NOW, YC_LOOK_GO, YC_LOOK_NO };   /* CMD_BOT_LOOK */
 /* a bot's last look, how it went (RK_BOT_HOME's look.state): suggested (maybe nothing); nothing new, nobody sent; not come to its end:
  * its time or tokens, an error (note), stopped by the person; no main conversation yet; no agent that can only read (Claude Code, Codex) */
@@ -696,8 +709,8 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
 #define YC_PROTO_VERSION 1   /* the newest protocol this build speaks (CMD_HELLO i1, EV_HELLO i1) */
 /* capability bits (CMD_HELLO ver, EV_HELLO seq): what a connection may use beyond the plain frames; the core picks those
  * both have. COMPACT: proto/wire.c's compact frames (transport.md "帧的紧凑编码"), remote connections only */
-enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2, YC_CAP_UPLOAD = 4, YC_CAP_EARLY = 8 };   /* EARLY: the choice in EV_CAPS first, not after the greeting */   /* UPLOAD: its large commands as CMD_UPLOAD on the bulk channel (libnpf) */   /* ZSTD: the core's frames to it compressed (proto/zc.h), after its hello */
-#define YC_CAPS ((uint64_t)(YC_CAP_COMPACT | YC_CAP_ZSTD | YC_CAP_UPLOAD | YC_CAP_EARLY))
+enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2, YC_CAP_UPLOAD = 4, YC_CAP_EARLY = 8, YC_CAP_TOOLS = 16 /* CMD_TOOLS */ };   /* EARLY: the choice in EV_CAPS first, not after the greeting */   /* UPLOAD: its large commands as CMD_UPLOAD on the bulk channel (libnpf) */   /* ZSTD: the core's frames to it compressed (proto/zc.h), after its hello */
+#define YC_CAPS ((uint64_t)(YC_CAP_COMPACT | YC_CAP_ZSTD | YC_CAP_UPLOAD | YC_CAP_EARLY | YC_CAP_TOOLS))
 #define YC_UPLOADS 16                      /* uploads a connection holds not yet claimed; past them the oldest goes */
 #define YC_UPLOAD_BYTES ((size_t)160 << 20)   /* their bytes; past them the oldest go */
 #define YC_UPLOAD_WAIT 60                  /* seconds a command waits with no bytes of its upload coming: then it fails, said */

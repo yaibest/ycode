@@ -86,6 +86,13 @@ static bool translate_key(void *u, int mods, cui_key key) {
 /* translation-select.md SL1: the selection translated in a popover by the pointer, kept inside the terminal */
 static void translate(void *u, cui_ctx *ui, const char *text, size_t n, cui_rect at) { (void)u; ui_seltr_open(ui, text, n, at); }
 
+/* a web address in it: a server's own (servers.h) is that server's, no port leads there */
+static void open_link(void *u, const char *url) {
+    const ui_term *x = u;
+    if (x->server[0] && ui_url_own_address(url)) { yb_replace(&M.toast_text, TR(env_localhost)); M.toast_tone = 0; }
+    else ui_open_url(url);
+}
+
 static ui_term *term_get(int64_t root, int slot, bool create) {
     for (ui_term *x = g_terms; x; x = x->next) if (x->root == root && x->slot == slot) return x;
     if (!create) return NULL;
@@ -96,7 +103,7 @@ static ui_term *term_get(int64_t root, int slot, bool create) {
     x->slot = slot;
     x->gen = ++gens;
     kit_term_host h = { .u = x, .write = send_input, .reply = send_reply, .size = on_size, .wants_marks = wants_marks, .away = away, .notify = on_notify,
-                        .translate_key = translate_key, .translate = translate };
+                        .translate_key = translate_key, .translate = translate, .link = open_link };
     x->k = kit_term_new(&h);
     if (!x->k) { free(x); return NULL; }
     x->next = g_terms;
@@ -362,7 +369,7 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
         .face = ui_term_face, .size = TERM_FONT_SIZE,
         .starting = x->server[0] ? TR(srv_state_connecting) : x->command ? TR(term_starting_command) : TR(term_starting_shell),
         .focus_unfocused_window = getenv("YCODE_SELFTEST_FOCUS") != NULL,   /* hidden test windows have no focus */
-        .copy = TR(cmd_copy), .paste = TR(cmd_paste), .translate = TR(cmd_translate_selection), .select_all = TR(cmd_select_all),
+        .copy = TR(cmd_copy), .paste = TR(cmd_paste), .translate = TR(cmd_translate_selection), .open_link = TR(term_open_link), .select_all = TR(cmd_select_all),
         .copy_keys = UI_K_COPY, .paste_keys = UI_K_PASTE, .translate_keys = UI_K_TRANSLATE_SEL, .select_all_keys = UI_K_SELECT_ALL,
         .ended = ended_row, .ended_u = x,
     };

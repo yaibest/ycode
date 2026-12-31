@@ -6,6 +6,7 @@
 #include "os/notify.h"
 #include "ui/term/term.h"
 #include "ui/ui_internal.h"
+#include "ui/desk/rtools.h"
 #include "ui/servers.h"
 #include "ui/desk/desk.h"
 #include <string.h>
@@ -578,6 +579,7 @@ void view_frame(cui_ctx *ui) {
     ui_auto_dialog(ui);
     ui_history_dialog(ui);
     ui_import_dialog(ui);
+    ui_rtools_overlays(ui);
     ui_env_dialogs(ui);   /* batch 9 */
     ui_own_frame();
     ui_srvfiles_frame(ui);   /* plan 22: a server's files */

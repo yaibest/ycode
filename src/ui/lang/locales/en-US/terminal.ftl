@@ -33,3 +33,4 @@ term-servers = Terminal on a server
 term-server-ended = The connection ended.
 term-server-lost = Disconnected: { $why }
 term-server-again = Connect Again
+term-open-link = Open the link

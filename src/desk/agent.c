@@ -6,9 +6,9 @@
  * closed it or went away). Its log is <data>/desk/desk-agent.log (the core's redirection of standard error). */
 #include "desk/desk.h"
 #include "base/util.h"
+#include "proto/link.h"
 #include "os/daemon.h"
 #include "os/fs.h"
-#include "yremote/base/ident.h"
 #include "yremote/host/source.h"
 #include "yremote/service/granted.h"
 #include "yremote/service/user_host.h"
@@ -19,13 +19,6 @@
 #ifndef _WIN32
 #include <signal.h>
 #endif
-
-/* ycode as libyremote names a program (yremote/base/ident.h): the service's name and folder (the Windows service mode,
- * plan 19 D6), launchd's labels, the system dialogs' title; user_host: `ycode --user-host` (ui/main.c), the process with
- * the person's own rights that the engine starts for the files and the clipboard's images and files */
-static const yr_ident ycode_desk_ident = { "ycode-desk", "YCode", "dev.ycode.desk", "ycode\\desk", 1 };
-
-void yc_desk_ident_set(void) { yr_ident_set(&ycode_desk_ident); }
 
 int yc_desk_user_host_main(int argc, char **argv) {
 #ifndef _WIN32

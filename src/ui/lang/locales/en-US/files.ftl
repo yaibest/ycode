@@ -50,3 +50,4 @@ files-more-not-listed = { $n } more not listed
 files-csv-too-large = This file is too large to show as a table. Its source shows it whole.
 files-csv-empty = The file has no rows.
 files-csv-first = The first { $n } rows are shown.
+files-save-here = Copy to this computer’s downloads

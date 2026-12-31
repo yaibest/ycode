@@ -57,6 +57,10 @@ uint64_t yc_chan_key(const yc_msg *m) {
 
 int yc_chan_pick(const yc_chan_sticky *st, const yc_msg *m, size_t n) {
     if (m->kind == EV_TERM_DATA || m->kind == EV_TERM_EXIT) return YC_CH_TERM;
+    if (m->kind == EV_TOOLS) {   /* one channel each, from its OPENED to its CLOSE: in order, and a client that has a file's OPENED has the bulk channel (client/link_npf.c) */
+        bool way = m->i1 == YC_TOOLS_OPENED || m->i1 == YC_TOOLS_BYTES || m->i1 == YC_TOOLS_CLOSE;
+        return !way ? YC_CH_MAIN : m->i2 == YC_TOOLCH_FILES ? YC_CH_BULK : m->i2 == YC_TOOLCH_FWD ? YC_CH_TERM : YC_CH_MAIN;
+    }
     uint64_t key = yc_chan_key(m);
     bool bulk = n > YC_CH_BULK_FROM;
     if (!bulk && key) {

@@ -4,6 +4,7 @@
 #include "proto/link.h"
 #include "client/res.h"
 #include "ui/ui_internal.h"
+#include "ui/desk/rtools.h"
 #include "ui/servers.h"
 #include <ykit/tree.h>
 #include "text/csv.h"
@@ -584,6 +585,24 @@ static void drop_rows(int64_t root) {
     DR.moves++;
 }
 
+/* files of this computer let go over a remote project's tree: sent to the folder of it they were let go on (desk/rtools.c) */
+static void put_there(cui_ctx *ui, int64_t root, int n) {
+    const char *at = model_root_path(root);
+    const char **l = malloc(sizeof *l * (size_t)n);
+    if (!l) abort();
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        const char *f = cui_dropped_file(ui, i);
+        if (f && *f) l[k++] = f;
+    }
+    if (at && k) {
+        char *dir = DR.target[0] ? yb_printf("%s/%s", at, DR.target) : yb_strdup(at);
+        ui_rtools_put(l, k, dir);
+        free(dir);
+    }
+    free(l);
+}
+
 /* each frame before the rows: the press held, moved, let go; files from outside over the tree, dropped */
 static void drag_update(cui_ctx *ui, int64_t root, const cui_scroll_info *si) {
     DR.dropped = false;
@@ -598,12 +617,15 @@ static void drag_update(cui_ctx *ui, int64_t root, const cui_scroll_info *si) {
         drop_target(cui_file_drag_pos(ui), si);
         if (dropped_n && DR.target_ok) {   /* taken here: the composer does not attach them too */
             cui_claim_dropped_files(ui);
-            for (int i = 0; i < dropped_n; i++) {
-                const char *f = cui_dropped_file(ui, i);
-                if (f && *f) ui_cmd(CMD_FILE_OP, 0, root, f, DR.target, FILE_OP_IMPORT, 0);
+            if (M.core.remote) put_there(ui, root, dropped_n);   /* (this computer's paths say nothing to that one's core) */
+            else {
+                for (int i = 0; i < dropped_n; i++) {
+                    const char *f = cui_dropped_file(ui, i);
+                    if (f && *f) ui_cmd(CMD_FILE_OP, 0, root, f, DR.target, FILE_OP_IMPORT, 0);
+                }
+                sel_clear();
+                SEL.collect = dropped_n;
             }
-            sel_clear();
-            SEL.collect = dropped_n;
             if (DR.target[0] && open_index(DR.target) < 0) toggle_open(root, DR.target);
             DR.moves++;
         }
@@ -749,6 +771,21 @@ static void open_renamed(const char *from, const char *to) {
         }
 }
 
+/* a remote project's file or folder, or all the selected ones, into this computer's downloads */
+static void save_here(int64_t root, const char *child) {
+    const char *at = model_root_path(root), *tops[SEL_MAX];
+    if (!at) return;
+    int n = 1;
+    if (SEL.multi && SEL.n > 1 && sel_has(child)) n = sel_tops(tops, SEL_MAX);
+    else tops[0] = child;
+    char **full = malloc(sizeof *full * (size_t)(n ? n : 1));
+    if (!full) abort();
+    for (int i = 0; i < n; i++) full[i] = yb_printf("%s/%s", at, tops[i]);
+    ui_rtools_get((const char *const *)full, n);
+    for (int i = 0; i < n; i++) free(full[i]);
+    free(full);
+}
+
 /* a row's menu, in the order of Winc's tree menu: new, reveal, copy, rename and trash */
 static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *name, bool dir) {
     if (!kit_context_menu_begin(ui, "row-menu")) return;
@@ -760,6 +797,7 @@ static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *n
     kit_menu_separator(ui);
     const char *reveal = TR(files_reveal);
     if (!M.core.remote && kit_menu_item(ui, reveal)) ui_cmd(CMD_FILE_OP, 0, root, child, NULL, FILE_OP_REVEAL, 0);   /* (batch 9: not on another machine) */
+    if (ui_rtools_has() && kit_menu_item(ui, TR(files_save_here))) save_here(root, child);
     kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(files_copy_path))) {
         char *full = yb_printf("%s/%s", model_root_path(root), child);
