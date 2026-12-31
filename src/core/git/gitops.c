@@ -1,5 +1,6 @@
 #include "core/git/gitops.h"
 #include "core/git/wtparse.h"
+#include "core/parts.h"
 #include "os/proc.h"
 #include "base/util.h"
 #include "os/fs.h"
@@ -330,7 +331,7 @@ char *yc_git_commit(const char *repo, const char *message, const char *paths, bo
     if (list) {
         argv[k++] = "git"; argv[k++] = "--literal-pathspecs"; argv[k++] = "add"; argv[k++] = "-A"; argv[k++] = "--";   /* (a path is a path: "[id].ts" is no pattern) */
         int first = k;
-        for (char *p = strtok(list, "\n"); p; p = strtok(NULL, "\n")) argv[k++] = p;
+        for (char *rest = list, *p; (p = yc_next_part(&rest, '\n')); ) argv[k++] = p;
         argv[k] = NULL;
         if (yb_run_merged(repo, argv, &out, 1 << 20) != 0) {
             char *e = yc_t("core-git-op-failed", "add", out ? out : "");

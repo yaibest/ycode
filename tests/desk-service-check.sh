@@ -10,9 +10,12 @@
 # pipes and rights are not in it). Temporary folders only, about 40 s.
 # Usage: tests/desk-service-check.sh [ycode build dir]
 set -u
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B=${1:-$ROOT/build}; BIN="$B/ycode"
 PBIN=${YCODE_PLATFORM_BIN:-$ROOT/../ycode-platform/bin/ycode-platform}
+[ -x "$PBIN" ] || [ -n "${YCODE_PLATFORM_BIN:-}" ] || PBIN=$ROOT/../../../ycode-platform/bin/ycode-platform   # (from a worktree: beside the main checkout)
+export YCP_PROBE_UDP=127.0.0.1:0   # (the platform's second probe port, a free one: its default, 3479, is one port for all, and it does not start without it)
 [ -x "$PBIN" ] || { echo "skip  desk-service: no platform binary ($PBIN)"; exit 0; }
 W=$(mktemp -d /tmp/ycdsvc.XXXXXX)   # (short: a socket's path has 103 bytes)
 D=$W/data; S=$W/svc
@@ -26,7 +29,9 @@ PP=$((21000 + $$ % 900)); PU=$((PP + 1000)); PW=$((PP + 2000)); PORT=$((PP + 300
 CORE=; SVC=; WEB=
 cleanup() { for p in $CORE $SVC; do kill $p 2>/dev/null; done; sleep 0.5; for p in $CORE $SVC $WEB $PSV; do kill $p 2>/dev/null; done; }
 trap cleanup EXIT
-"$PBIN" config --data "$W/pd" > "$W/host.json"; "$PBIN" config --data "$W/pd" --model yremote > "$W/yremote.json"
+# (the yremote model's part is made by the first serve: asked until it is there)
+configs() { "$PBIN" config --data "$W/pd" > "$W/host.json" 2>/dev/null && "$PBIN" config --data "$W/pd" --model yremote > "$W/yremote.json" 2>/dev/null && [ -s "$W/host.json" ] && [ -s "$W/yremote.json" ]; }
+wait_for 30 configs || { check "its platform is up" 1; tail -n 5 "$W/serve.log"; echo "logs: $W"; exit 1; }
 python3 -I - "$W" $PW <<'PY'
 import json, sys, base64, os
 w, port = sys.argv[1], sys.argv[2]

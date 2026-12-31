@@ -17,6 +17,7 @@
 # YCODE_ORB_KEEP=1 keeps the machines (YCODE_ORB_REUSE=1 then runs on them again) (debugging; delete them with `orb delete -f ycode-e2e-...`). The build for Linux
 # is kept in tmp/orb-e2e/cache/<build number>/ for the next run. Exit status: 0 every part passed.
 set -u
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BIN="$ROOT/build/ycode"; YD="$ROOT/build/ycoded"; WC="$ROOT/build/ycode_wireclient"
 W="$ROOT/tmp/orb-e2e"; P=ycode-e2e

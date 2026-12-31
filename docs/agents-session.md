@@ -16,7 +16,7 @@
   - 从这一轮的条目里找“跳过”的工具和“过期”的审批，加一条说明（`IT_INFO`，`title` 是 `interrupted`；`core-turn-interrupted` / `-tool` / `-ask`），会话标成 `interrupted`，队列暂停；
   - 是被调度的（`driven`，没关报告）：给发起它的会话排一条报告（卡片种类 `interrupted`，英文写明当时在做什么、“要它接着做就 `send_to_thread` 它 continue，不要了就 `stop_thread` 或告诉人”），由主会话决定；
   - 再重启一次时，如果最后一条已经是这条说明，不再加。
-  - 其余的会话：队列里有东西又不该暂停的，环境就绪后照常发；`cap_wait` 的照常等名额。
+  - 其余的会话：队列里有东西又不该暂停的，环境就绪后照常发；`cap_wait` 的照常等名额，按原来排的先后（`docs/agents-mcp.md` G46）。
 - **继续**：说明下面的“继续”（只在它还是最后一条时出现，`chat.c` 的 `info_item`）发 `CMD_CONTINUE`：用平常的路恢复会话，发 `YC_CONTINUE_TEXT`（“Continue where you left off. The app was restarted…”），对话里是一张 ycode 的卡片（种类 `continue`），不是人的话；这一轮结束后队列照常发。人或主会话（`send_to_thread`）不点“继续”而直接发消息也行：那条消息前面会附上 `YC_CONTINUE_NOTICE`（说明 app 重启过、工具被切断、审批过期），只附一次。
 - **链状态落盘**（J56）：`queue_held`、`report_quiet`（`notify: false` 和接管）、`driven_turns`、`cap_wait` 进 threads 行（schema 28），`yc_chain_save` 在它们变的地方（`queue_emit` 的末尾、接管、`send_to_thread`、人说话、等名额）写，值没变不写；启动时读回。
 - **窗口里旧条目的版本**：新的 core 的条目版本从 1 重新数，窗口里先前读过的条目版本更大，新 core 读入时改成“过期”的审批因此一直画成还能点的样子（RESTARTCHAIN 的截图里看到的）。现在 `EV_HELLO` 换了 epoch 时，窗口把手里条目的版本清零（内容留着，不出空白），新的页一来就换上。

@@ -25,6 +25,17 @@
 - **CI 红了怎么在本机复现**（2026-12-29：12-24 起一直是红的，前面一步失败，后面的都没跑到，一共六处）：CI 是 Ubuntu 24.04 和没装任何 agent 的 macOS，和开发机差三样。一是 Linux 上 ASan 带 LeakSanitizer，进程结束时没释放的就是失败，macOS 上没有：测试自己建的也要释放（`test_core.c` 的 `start_over`）。二是没有 `claude`、`codex`：测试不能靠本机装了什么，要 agent 的摆一个假的（`YCODE_TEST_BIN`，`test_core.c` 的 `stage`）。三是旧一点的工具：clang 18 的 UBSan 不许 `NULL + 0`；MinGW-w64 11 的头文件少东西、它的链接器（binutils 2.41）里 libghostty-vt 在链接行上只能出现一次。在 docker 的 `ubuntu:24.04` 里照 `.github/workflows/ci.yml` 装包、跑同样的几步（要 `--cap-add SYS_PTRACE`；代码用 `git ls-files --recurse-submodules` 打包进去，不带 macOS 的 `._` 文件）。
 - 改 CUI 后，在独立构建目录里跑它的 `ctest`。2026-12-28 合并上游后，已知失败只剩 `cui_test_window_state`（窗口管理器给的位置；未改动的上游在这台机器和 openbox 下同样失败）；以前记的 `cui_rtl_layout` 和 `cui_tests` 的 6 条（下拉选择）都过了，再失败就是回归。Linux 的几种后端在 docker 里构建和跑（X11 要一个窗口管理器，如 openbox）。
 
+## 不打扰人（2026-12-30）
+
+跑测试时电脑还有人在用：不出现窗口，不抢焦点，Dock 和菜单栏不多出图标，不弹系统通知、浏览器、访达和系统对话框。
+
+- **窗口**：自测的窗口一直是隐藏着建的，漏的是后来被拉出来的：`cui_app_activate` 会把隐藏的窗口也拉到最前、拿走焦点。现在离开窗口的事都先问 `ui_kept_back(做什么)`（`ui_internal.h`；拉到最前、打开网页和文件、系统的文件对话框、系统设置），是测试就只记一行 `ycode: off the screen: …`，不做；系统通知和托盘看 `ui_off_screen()`。为真的两种情况：自测（没有 `YCODE_SELFTEST_SHOW`），或者有 `YCODE_HIDDEN`。
+- **`YCODE_HIDDEN`**：`tests/run.sh` 和单独跑的脚本（`tests/desk-*.sh`、`tests/ssh/ui-check.sh`、`tests/bench.sh`、`tools/shot-diff.sh`、`scene-shots.sh`、`test-update.sh`、`orb-e2e.sh`）都设上，不带自测变量、另外启动的 ycode（第二次启动那种）也就不出来。值是一个完整路径时，拦下的每一件都记进那个文件，带上是哪个自测（`run.sh` 记在 `tmp/logs/kept-back.txt`）。
+- **检查**：`run.sh` 全程开着 `ycode_winwatch`（`tests/winwatch.m`，只有 macOS）：每秒看 20 次屏幕上的窗口、Dock 里的应用、菜单栏和焦点，凡是属于测试的（构建目录、临时目录里的程序，和 `run.sh` 启动的所有后代）就记下，最后有一条就失败，名单在 `tmp/logs/fail-seen.txt`。比一次看的间隔还短的看不到，机器忙时看得更稀，所以另有一条查代码：不经过 `ui_kept_back` 就离开窗口的，也失败。
+- 单独跑的东西前面加 `tests/offscreen.sh`，同样地看：`tests/offscreen.sh tools/shot-diff.sh …`，看见了什么退出码是 90。
+- **锁着屏跑**（人走了，夜里）：`tests/desk-check.sh` 的“发一个文件”那一项，锁屏时产品按规定拒收（`locked`），脚本就改查它被拒；没锁时查文件收到。2026-12-31 前锁着屏跑必败，不是负载的偶发。
+- 要亲眼看一个自测：`YCODE_SELFTEST_SHOW=1`，只在手动跑一条时用，不能写进脚本。
+
 ## 自测的等待和登记（第 1 批，2026-11-30）
 
 - **等待超时就是失败**（T1）：步骤里“等某件事，等不到也往下走”一律写成 `if (STILL_WAITING(还没发生, 起点, 秒)) break;`（`selftest.c`）。超时时打印 `selftest: gave up waiting for <条件> (selftest.c:<行>, N s)`，同一处只报一次，整次运行最后是 `selftest: FAILED`。只是让画面稳定的短暂停顿（1 秒以下的 `yb_now() - at < 0.6`）不算等待。新场景只用 `STILL_WAITING`。
@@ -241,9 +252,15 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 
 ### 偶发的失败（macOS）
 
+- 发布前收尾（清单第 5 项）的全量（2026-12-31，分支 `ycode/ycode-iphone-629`，`JOBS=4`，约 27 分钟）：最后一遍 654 过、0 败、0 跳过，`ycode_winwatch` 看了 29708 次，屏幕上什么也没出现。在它之前的几遍每次败一到三个场景，每次不一样，逐条查过：
+  - 两个是产品的错，忙的时候才碰得到：几个仓库同时提交，少提交一个文件（`strtok`，见下面第 1b 步那条）；bot 搬回来，它的页面先打开，随后恢复的窗口状态把它盖住（`botmove.c` 现在等 `ui_session_held` 过去再打开；同样的负载下改前 12 遍败 5 遍，改后 12 遍都过）。
+  - 测试判断得太早：ASKLONG（量尺寸前固定等 1 秒）、TREEDND（文件已在盘上，窗口还没收到回复）、BOTSKILL（三条提示不在同一帧）、BOTMOVE（文件比名册晚到）。都改成等到了再看。
+  - “经平台重连”要求 libnpf 自己的下次重试至少还有 1 秒，而它是随机的。改成比：重连用的时间短于它还剩的时间。
+  - 服务器的 “the core's memory does not grow with it”：涨的是 ASan 留着没还的。发布构建传 800 MB，前后 45 → 35 MB。这一部分的 core 现在让 ASan 及时还（`exec-check.sh`），200 MB 涨 30 MB 左右，原来 70–140 MB，上限 120 MB 没动。
+  - LOOKLATER、BOTASK、“主机的构建下载”各败过一次，都在另一个会话也跑全量、还在录视频的那两分钟里；单独重跑都过，前两个的上限放宽到 40 秒。
 - 第 30 批第 1b 步（清单和它的界面）的全量（2026-12-28，分支 `ycode/lead-list-30-496`，约 18 分钟）：633 过、2 跳过（没有 `yremote-lab`）、4 败。后半段别的会话在跑模拟器和编译，负载到 199；`ONLY=12,16,19,35` 重跑全过，`ONLY=37,39`（清单的两组）用补完最后几处的程序也全过。逐条查过：
   - PARKFULL（`parkfull missing i=0 dirty=0`，12-10、12-13 也是它）：不是负载的偶发，是一个真的漏口，忙的时候才碰得到。让 core 慢 0.3 秒回 `RK_BACKUP` 就每次都败。12-28 修了（`park.c` 的 `evict_doc` 写完备份就忘掉旧的回答），场景从此一直带着 `YCODE_TEST_BACKUP_SLOW_MS=300` 跑，旧代码 3 次全败。
-  - “a project group's changes committed at once”（`made=0`）：第一次点提交，一个仓库没提交成，再点一次就成了。单独跑 24 次（负载最高 343）没再出现，原因不知道；现在没成时会打印 git 的原话，再出现时看那一行。
+  - “a project group's changes committed at once”（`made=0`）：第一次点提交，一个仓库没提交成，再点一次就成了。单独跑 24 次（负载最高 343）没再出现，当时原因不知道；12-31 找到了：`yc_git_commit` 用 `strtok` 拆文件列表，它的位置整个进程只有一份，几个仓库在线程池里同时提交时互相拿走对方的文件名，少提交一个文件。换成 `core/parts.h` 的 `yc_next_part`（位置归调用的人），`tools/check-deps.sh` 不让 `src/core` 再用 `strtok`。
   - RESTARTAUTO（socket 的 automations' runs cut off by a killed core）：两个运行 30 秒里没都等到审批，和以前几次一样。
   - 服务器的 “the core's memory does not grow with it”：量的是常驻内存，传 200 MB 前后 59 → 201 MB；安静时重跑是 107 → 192 MB。结尾一样，是系统内存紧、把 core 的页压缩掉了，起点被压低。
   - 同一天的基准（Release，和 12-25 的构建 `t489-27` 轮着量了五遍，机器忙）：长对话滚动 p95 0.5–2.4 ms（那个构建 0.6–2.4）、打开 1 万条的会话 35 ms、会话列表 0.35–1.6 ms（0.35–1.5）、工具调用 0.2–0.3 ms，分不出差别，都在预算内。体积超：安装包 13.3 MB，预算 12，12-25 是 12.9（用户 12-28 把预算调到 14）。

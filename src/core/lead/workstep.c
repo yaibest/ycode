@@ -154,7 +154,7 @@ static void let_go(yc_lead *l, const yc_work *of, bool gone) {
 
 static void unknown(yc_work *w) { w->land = 0; free(w->unmerged); w->unmerged = NULL; }   /* whether it can be merged: to be found out */
 
-static void now_is(yc_work *w, int state) { w->state = state; w->making = w->permit = false; w->until = 0; unknown(w); ask_anew(w); }
+static void now_is(yc_work *w, int state) { w->state = state; w->making = w->permit = w->crowd = false; w->until = 0; unknown(w); ask_anew(w); }
 
 static void not_landing(yc_work *w) { w->flags &= ~(unsigned)(YC_WORKF_LAND | YC_WORKF_CATCH); w->force = false; w->moved = 0; unknown(w); }
 static void not_to_land(yc_work *w) { not_landing(w); yb_replace(&w->then, NULL); }   /* ... and what was to follow does not */

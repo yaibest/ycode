@@ -643,7 +643,8 @@ enum { YC_WORKCMD_SET = 0, YC_WORKCMD_YES /* an idea: wanted */, YC_WORKCMD_LATE
 enum { YC_LEADNO_OK = 0, YC_LEADNO_NOW, YC_LEADNO_GONE, YC_LEADNO_FULL, YC_LEADNO_BAD, YC_LEADNO_WHO, YC_LEADNO_KEEPER, YC_LEADNO_DIRTY, YC_LEADNO_MAYBE, YC_LEADNO_HELD };
 enum { YC_HAND_SURE = 1 /* though the answer was MAYBE */, YC_HAND_NOW = 2 /* it was HELD: begin now */, YC_HAND_LATER = 4 /* ... or not yet: it waits for their word */ };   /* HAND's i2, added up */
 #define YC_LEAD_UNSAVED 20          /* of those files, named; the others are counted */
-#define YC_LEAD_TOGETHER 3          /* items of a list done at once, at most */
+#define YC_LEAD_TOGETHER 32         /* items of a list done at once, at most (as many as agents.startedAtOnce lets be) */
+#define YC_LEAD_TOGETHER_NEW 3      /* ... a new list's */
 #define YC_LEAD_PAGE 50             /* rows of a page of RK_LEADDONE, RK_LEADLOG */
 #define YC_LEAD_MOST (64u << 10)    /* RK_LEAD's bytes: past them the reports are left out, then the last items */
 /* What happened to an item, kept (work_log: when, whose doing, `n` and a text besides; "" none): RK_LEADLOG, RK_WORK. A number is added
@@ -673,7 +674,8 @@ enum { YC_WAIT_NOTHING = 0, YC_WAIT_TAKEN, YC_WAIT_PERMIT, YC_WAIT_STOPPED, YC_W
        YC_WAIT_JUDGE, YC_WAIT_STUCK, YC_WAIT_LOOK, YC_WAIT_MERGE, YC_WAIT_HELD /* they had told its conversation to wait: YC_WORKF_WAITS */,
        YC_WAIT_PAUSE /* the list starts nothing new for now: YC_LEAD_PAUSED, _BROKEN */, YC_WAIT_NET /* its connection was lost: goes on by itself */,
        YC_WAIT_LAND /* being merged */, YC_WAIT_BUSY /* to be merged once the turn that runs in the project's folder is over */, YC_WAIT_UNMERGED /* it could not be: YC_LAND_* */,
-       YC_WAIT_LANDS /* another one of its project is merged first */, YC_WAIT_CATCH /* YC_WORKF_CATCH */, YC_WAITS };
+       YC_WAIT_LANDS /* another one of its project is merged first */, YC_WAIT_CATCH /* YC_WORKF_CATCH */,
+       YC_WAIT_CROWD /* a place among all the agents (agents.startedAtOnce): not begun, or its conversation waits */, YC_WAITS };
 
 /* batch 23: CMD_SPACE's i1; EV_SPACE_DONE's i1. The names: characters of UTF-8, trimmed, no control ones, none twice (ASCII
  * case aside); past YC_SPACES_MAX a new one is refused */

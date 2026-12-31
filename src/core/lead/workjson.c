@@ -139,7 +139,7 @@ char *yc_lead_json(const yc_lead *l) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
-    if (l->together > 1) yyjson_mut_obj_add_int(d, o, "together", l->together);
+    if (l->together > 0) yyjson_mut_obj_add_int(d, o, "together", l->together);   /* (none kept: a list of before 2026-12-31 that nobody set, one at a time) */
     if (l->lands) yyjson_mut_obj_add_bool(d, o, "lands", true);
     put_json(d, o, "who", l->who);
     ids(d, o, "stuck", l->stuck, l->nstuck);

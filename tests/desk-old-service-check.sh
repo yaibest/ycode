@@ -7,6 +7,7 @@
 # SHOTS=dir: the settings' page in a window too, in both languages and a small window (desk-old-<lang>.png).
 # Usage: tests/desk-old-service-check.sh [ycode build dir]
 set -u
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B=${1:-$ROOT/build}; BIN="$B/ycode"
 W=$(mktemp -d /tmp/ycdold.XXXXXX)   # (short: a socket's path has 103 bytes)

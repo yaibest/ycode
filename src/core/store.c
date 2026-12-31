@@ -1504,7 +1504,7 @@ void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u)
                             col(st, 21), col(st, 22), sqlite3_column_int64(st, 23), sqlite3_column_int(st, 31), col(st, 24), col(st, 30), col(st, 25),
                             sqlite3_column_int64(st, 26), col(st, 27), sqlite3_column_int64(st, 28), sqlite3_column_int(st, 29), col(st, 32), sqlite3_column_int64(st, 33), col(st, 34),
                             sqlite3_column_int(st, 35), sqlite3_column_int(st, 36) != 0, sqlite3_column_int(st, 37) != 0, sqlite3_column_int(st, 38),
-                            sqlite3_column_int(st, 39) != 0, col(st, 40), sqlite3_column_int(st, 41) };
+                            sqlite3_column_int(st, 39), col(st, 40), sqlite3_column_int(st, 41) };
         r.seen_turn = sqlite3_column_int(st, 42);
         r.auto_approve = sqlite3_column_int(st, 43) != 0;
         r.bot_low = sqlite3_column_int(st, 44) != 0;
@@ -1953,7 +1953,7 @@ void yc_store_set_turn_open(int64_t thread, int turn) {   /* J50: a small write 
     step_kept(st);
 }
 
-void yc_store_set_chain(int64_t thread, bool held, bool quiet, int driven_turns, bool cap_wait) {   /* J56 */
+void yc_store_set_chain(int64_t thread, bool held, bool quiet, int driven_turns, int cap_wait) {   /* J56 */
     sqlite3_stmt *st = prep_kept("UPDATE threads SET queue_held = ?, report_quiet = ?, driven_turns = ?, cap_wait = ? WHERE id = ?");
     sqlite3_bind_int(st, 1, held); sqlite3_bind_int(st, 2, quiet); sqlite3_bind_int(st, 3, driven_turns); sqlite3_bind_int(st, 4, cap_wait);
     sqlite3_bind_int64(st, 5, thread);

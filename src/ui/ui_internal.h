@@ -274,6 +274,11 @@ void ui_platform_test_lookup(const char *id, const char *addr);   /* (self test)
 int ui_login_callback_port(const char *url);    /* batch 9: a sign-in's way back to localhost: its port (0 none) */
 int ui_qr_size(const char *text);                /* views/qr.c: the code's modules a side, its margin with them; 0: too long */
 bool ui_qr(cui_ctx *ui, const char *id, const char *text, float side);
+/* The tests do not disturb whoever uses this computer (docs/testing.md "不打扰人"): with YCODE_HIDDEN, and in a self test (but with YCODE_SELFTEST_SHOW, to look at one by hand), the window is
+ * never on the screen, and what would leave it is only counted: it is not brought to the front, no page, file or dialog of the system's opens, no notification is posted. what: said in the
+ * log (YCODE_HIDDEN a path: in that file too, with the self test it was); true: it was kept back, and is not to be done */
+bool ui_off_screen(void);
+bool ui_kept_back(const char *what);
 void ui_open_url(const char *url);               /* batch 9: a link followed; a remote machine's localhost said, not opened */
 void ui_add_project_path(const char *path);      /* actions.c: a folder chosen: its trust asked, then added */
 void ui_env_test_menu_home(void);   /* views/envview.c, self test: the menu's "This computer" as clicked, mid-frame */
@@ -290,6 +295,7 @@ void ui_env_banner_text(char *out, size_t cap);  /* the connecting strip's words
 typedef struct { char title[200], labels[3][64], detail[120]; int step; float frac; } ui_env_card;
 bool ui_env_install_card(ui_env_card *c);   /* false: no build on its way (the plain strip) */
 void ui_session_unhold(void);                    /* batch 9: the new environment's state restored, or it had none: saving again */
+bool ui_session_held(void);                      /* ... not restored yet: what is opened now is covered by what comes back */
 void ui_session_reset(void);                     /* batch 9: another environment current: tabs closed, the next state restored */
 void ui_session_prefetch(void);                  /* main.c, before the window: the restored window's first data asked for */
 int64_t ui_session_root(void);                   /* the root whose tabs and panes are live (model_current_root's, as of the last frame) */
@@ -1143,6 +1149,7 @@ int ui_lead_test_asks(void);                         /* the handing over's dialo
 void ui_lead_test_hand(int sure);                    /* ... answered (YC_HAND_*), 0 closed */
 bool ui_lead_test_swap(int64_t item, const char *agent);
 void ui_lead_test_ask(int what, int64_t item);
+cui_rect ui_lead_test_number(int *note);              /* the settings' field of how many at once, h 0 not built; what is said under it: 0 nothing, 1 no number, 2 the most there may be, 3 all projects' raised, 4 all projects' are fewer */
 void ui_lead_test_type(const char *text);            /* at the panel's foot, and Enter */
 void ui_lead_test_lost(const char *text);            /* ... as if it had been, and no answer will come */
 const char *ui_lead_test_typed(void);                /* ... what is in it */

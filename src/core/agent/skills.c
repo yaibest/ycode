@@ -11,6 +11,7 @@
 #include "core/core_internal.h"
 #include "core/agent/skills.h"
 #include "core/res.h"
+#include "core/parts.h"
 #include "base/util.h"
 #include "os/env.h"
 #include <stdio.h>
@@ -155,7 +156,7 @@ typedef struct { char name[96], desc[600], path[1024], target[1024]; char dirs[5
 static void join(char *list, size_t cap, const char *add) {   /* "a,b" + "b,c" -> "a,b,c" */
     char copy[256];
     yb_snprintf(copy, sizeof copy, "%s", add);
-    for (char *tok = strtok(copy, ","); tok; tok = strtok(NULL, ",")) {
+    for (char *rest = copy, *tok; (tok = yc_next_part(&rest, ',')); ) {
         bool have = false;
         size_t tl = strlen(tok);
         for (const char *p = list; (p = strstr(p, tok)); p += tl) if ((p == list || p[-1] == ',') && (p[tl] == ',' || !p[tl])) { have = true; break; }

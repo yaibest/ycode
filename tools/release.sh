@@ -34,6 +34,13 @@ V=${1:-}; QUICK=0
 [[ "$V" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-([0-9A-Za-z.-]+))?$ ]] || die "usage: $0 X.Y.Z[-beta.N] [--quick] | --pull X.Y.Z"
 NUM=${BASH_REMATCH[1]}; PRE=${BASH_REMATCH[3]:-}
 
+# ---- the libraries (a preview too): ours at releases of theirs, the forks' commits pushed; all that are not, said at once ----
+echo "== the shared libraries"
+LIBS=0
+tools/check-lib-tags.sh || LIBS=1
+tools/sub.sh check >&2 || LIBS=1
+[ $LIBS = 0 ] || die "the libraries above are not at a release of theirs, or not pushed: nothing was built or changed"
+
 [ -x "$(git rev-parse --git-path hooks)/pre-push" ] || echo "release: note: the pre-push hook is not installed (make hooks)" >&2
 
 # ---- where we are ----

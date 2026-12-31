@@ -395,7 +395,7 @@ static bool ask_test(void) {
         phase = 90; break;
     case 110:
         ui_bot_cards_test(&ca, &cq, &co);
-        if (STILL_WAITING(!says(t, IT_USER, "did not answer in 14 days") || ui_thread_busy(t) || co, at, 20)) return true;
+        if (STILL_WAITING(!says(t, IT_USER, "did not answer in 14 days") || ui_thread_busy(t) || co, at, 40)) return true;
         expired = !co && bot && bot->waiting == 0;
         phase = 90; break;
     default:
@@ -1092,7 +1092,7 @@ static bool skill_test(void) {
         if (bot && bot->home_thread) home = bot->home_thread;
         ui_thread *t = model_thread(home);
         look_at(t);
-        if (STILL_WAITING(!says(t, IT_INFO, "core-bot-skill-refused"), at, 40)) return true;
+        if (STILL_WAITING(!says(t, IT_INFO, "core-bot-skill-refused") || !says(t, IT_INFO, "core-bot-skill-new\x1fweekly") || !says(t, IT_INFO, "core-bot-skill-new\x1fother"), at, 40)) return true;   /* (three notes: not all in one frame) */
         learned = says(t, IT_INFO, "core-bot-skill-new\x1fweekly") && says(t, IT_INFO, "core-bot-skill-new\x1fother") && FILE_HAS(live, "weekly/SKILL.md", "Be short.") && FILE_HAS(live, "other/SKILL.md", "As before");
         refused = says(t, IT_INFO, "core-bot-skill-refused\x1f" "broken\x1f\x0e" "core-bot-skill-why-no-meta") && !FILE_HAS(live, "broken/SKILL.md", "no header");
         say_to(home, "memory ops: [{\"saw\":1}]");

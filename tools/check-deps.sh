@@ -126,6 +126,11 @@ while IFS= read -r hit; do
     echo "check-deps: $hit: bare snprintf (use yb_snprintf: it does not leave half a UTF-8 character)"
     status=1
 done < <(grep -rnE '(^|[^_a-z])snprintf\(' src --include='*.c' --include='*.m' --include='*.h' | grep -v '^src/base/util\.[ch]:')
+# strtok keeps its place in one variable of the process: core's pool threads took parts of each other's lists (2026-12-31)
+while IFS= read -r hit; do
+    echo "check-deps: $hit: strtok (use core/parts.h yc_next_part: its place is the caller's)"
+    status=1
+done < <(grep -rnE '(^|[^_a-z])strtok\(' src/core --include='*.c' --include='*.h' --include='*.m')
 # TRF / TRS with no variables: an empty compound literal ((yc_targ[]){ }), not C99; MSVC's Release compiler crashed on
 # its zero sizeof (2026-12-15). A message with no variables is TR(id), copied with yb_snprintf if it must be in a buffer
 while IFS= read -r hit; do

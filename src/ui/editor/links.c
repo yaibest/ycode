@@ -247,7 +247,7 @@ void ui_open_link(cui_ctx *ui, int64_t root, const char *from, int style, bool b
     bool url = (strstr(target, "://") != NULL && strncmp(target, "file://", 7)) || !strncmp(target, "mailto:", 7);
     if (url) {
         yb_snprintf(last_url, sizeof last_url, "%s", target);
-        if (!getenv("YCODE_SELFTEST")) ui_open_url(target);
+        ui_open_url(target);
         followed++;
         return;
     }

@@ -455,7 +455,7 @@ static void test_loop(void) {
 
 bool ui_tray_wanted(void) {
     if (getenv("YCODE_TRAY_TEST") && *getenv("YCODE_TRAY_TEST")) return true;
-    return kit_tray_available() && !getenv("YCODE_NO_TRAY");
+    return kit_tray_available() && !getenv("YCODE_NO_TRAY") && !getenv("YCODE_HIDDEN");
 }
 
 int ui_tray_resident(void) {

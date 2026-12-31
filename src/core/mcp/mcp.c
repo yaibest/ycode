@@ -1169,11 +1169,15 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         if (!t || t->driven != caller->id) { send_tool(c, id, "That is not a thread you drive (start it with start_thread; one the person took over is theirs).", true); return; }
         const yc_work *item = yc_lead_work_of(t, NULL);   /* plan 30: it does an item of the list */
         if (!strcmp(name, "stop_thread")) {
-            const bool waited = t->cap_wait && !item;   /* G46: no turn of it to stop, and no report to come */
+            const bool waited = t->cap_wait;   /* G46: no turn of it to stop, and no report to come */
+            const long long number = item ? (long long)item->id : 0;
             yc_lead_stop(t);
             yc_driven_stop(t);
-            char *text = item ? yb_printf("Thread %lld is being stopped: #%lld, which it does, is held up then. With set_work: judge it with return and how to go on, start it again (another "
-                                          "conversation, in the same worktree), or drop it.", (long long)t->id, (long long)item->id)
+            char *text = number && waited ? yb_printf("Thread %lld was not at work: it waited for a place among the agents at work. It does not begin by itself now, no report comes, and #%lld, which it does, "
+                                                      "is held up. With set_work: judge it with return and how to go on (it is told that after what it was sent before), start it again (another conversation), "
+                                                      "or drop it.", (long long)t->id, number)
+                              : number ? yb_printf("Thread %lld is being stopped: #%lld, which it does, is held up then. With set_work: judge it with return and how to go on, start it again (another "
+                                          "conversation, in the same worktree), or drop it.", (long long)t->id, number)
                               : waited ? yb_printf("Thread %lld was not at work: it waited for a place among the agents at work. It does not go on by itself now, and no report comes. What it was sent is kept "
                                                    "in its queue: if you send it something, that goes first and what is kept goes after it.", (long long)t->id)
                               : yb_printf("Thread %lld is being stopped; its report comes to you.", (long long)t->id);
@@ -1197,7 +1201,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
             }
             a->answer = yb_printf("The answer from thread %lld, which drives you:\n\n%s", (long long)caller->id, msg);
             yc_chain_answered();
-            if (yc_agents_room()) { answer_ask(a, t, a->answer, false); drain(a); }
+            if (yc_agents_room(t)) { answer_ask(a, t, a->answer, false); drain(a); }
             /* else (G46) it waits for a place: the tick gives it then */
             char *ok = yb_printf("Answered: thread %lld goes on with it in its running turn%s.", (long long)t->id,
                                  a->held == 5 ? " (once an agent at work ends: as many work at once as the settings allow)" : "");
@@ -1317,7 +1321,7 @@ static void on_tick(uv_timer_t *h) {
         } else if (c->held == 6) {   /* BT5: a first look too slow for a client's own limit */
             if (now > c->held_until) { char *late = yc_auto_tool_late(c->held_auto); answer_auto(c, late); free(late); }
         } else if (c->held == 5) {   /* J57: an ask: its answer when there is a place (G46), its turn gone, or its time up */
-            if (c->answer) { if (yc_agents_room()) answer_ask(c, t, c->answer, false); }
+            if (c->answer) { if (yc_agents_room(t)) answer_ask(c, t, c->answer, false); }
             else if (t->status != TH_RUNNING && t->status != TH_STARTING) answer_ask(c, t, "Your turn ended before an answer came.", true);
             else if (now > c->held_until)
                 answer_ask(c, t, "No one answered in time: go on with your own judgment, and say in your reply what you assumed.", false);

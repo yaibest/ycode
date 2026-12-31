@@ -294,8 +294,10 @@ yc_lead *yc_lead_made(int64_t project) {
     yc_lead *l = yc_lead_of(project);
     if (l || !yc_project_get(project) || yc_bot_of_project(project)) return l;
     yc_store_lead_add(project);
-    yc_leads_load(project);   /* (a new list is as one that is read: by itself, one item at a time) */
-    return yc_lead_of(project);
+    yc_leads_load(project);   /* (a new list is as one that is read: by itself) */
+    l = yc_lead_of(project);
+    if (l) { l->together = YC_LEAD_TOGETHER_NEW; l->changed = true; }   /* (one of before that nobody set stays as it was: one item at a time) */
+    return l;
 }
 
 static void drop(yc_lead *l) {

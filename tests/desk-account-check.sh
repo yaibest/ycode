@@ -9,9 +9,12 @@
 # On a real platform instead (after it was updated; the user agrees first; an account of its own, removed by hand after):
 #   DESK_PLATFORM=ycc.yai.best DESK_LOGIN=... DESK_PASSWORD=... DESK_STATE="a command that prints its state.json"
 set -u
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B=${1:-$ROOT/build}; BIN="$B/ycode"
 PBIN=${YCODE_PLATFORM_BIN:-$ROOT/../ycode-platform/bin/ycode-platform}
+[ -x "$PBIN" ] || [ -n "${YCODE_PLATFORM_BIN:-}" ] || PBIN=$ROOT/../../../ycode-platform/bin/ycode-platform   # (from a worktree: beside the main checkout)
+export YCP_PROBE_UDP=127.0.0.1:0   # (the platform's second probe port, a free one: its default, 3479, is one port for all, and it does not start without it)
 REAL=${DESK_PLATFORM:-}
 [ -n "$REAL" ] || [ -x "$PBIN" ] || { echo "skip  desk-account: no platform binary ($PBIN)"; exit 0; }
 W=$(mktemp -d "${TMPDIR:-/tmp}/ycdacc.XXXXXX")
@@ -47,10 +50,9 @@ cleanup() {   # the host's core, then its helper and its desk agent (they end wh
 trap cleanup EXIT
 if [ -n "$REAL" ]; then curl -fsS -m 15 "https://$REAL/.well-known/ycode-platform.json" > "$W/config.json" || { bad "no config from $REAL"; exit 1; }
 else
-    sleep 1
-    "$PBIN" config --data "$W/pd" > "$W/config.json" 2>/dev/null
-    # (the core would fetch it from the platform's https address: a dev certificate this system does not trust)
-    "$PBIN" config --data "$W/pd" --model yremote > "$W/host/desk/platform.json" 2>/dev/null
+    # (the core would fetch the yremote model's from the platform's https address: a dev certificate this system does not trust. The first serve makes that part: asked until it is there)
+    configs() { "$PBIN" config --data "$W/pd" > "$W/config.json" 2>/dev/null && "$PBIN" config --data "$W/pd" --model yremote > "$W/host/desk/platform.json" 2>/dev/null && [ -s "$W/config.json" ] && [ -s "$W/host/desk/platform.json" ]; }
+    wait_for 30 configs || { bad "its platform is not up"; tail -n 5 "$W/serve.log"; exit 1; }
 fi
 state() { if [ -n "$REAL" ]; then sleep 1; eval "$DESK_STATE" > "$W/pd/state.json"; fi; }   # (the platform's state.json here)
 for p in "$W/proj" "$W/hproj"; do (cd "$p" && echo "# demo" > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init); done

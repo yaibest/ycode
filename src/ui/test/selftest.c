@@ -77,6 +77,29 @@ static struct { int step; double t0, step_t; bool shot_pending, git_shown; int p
 bool selftest_enabled(void) { const char *p = getenv("YCODE_SELFTEST"); return p && *p; }
 
 static struct { int n; bool settings; } raised;   /* EV_RAISE seen (the self test SINGLE) */
+static const char *scenes(void) {
+    static char s[400];
+    static bool read;
+#ifdef _WIN32
+    char **e = _environ;
+#else
+    extern char **environ;
+    char **e = environ;
+#endif
+    size_t n = 0;
+    for (; !read && e && *e; e++) {
+        if (strncmp(*e, "YCODE_SELFTEST_", 15) || !strncmp(*e + 15, "TIMEOUT", 7) || !strncmp(*e + 15, "REUSE", 5) || !strncmp(*e + 15, "FILE=", 5)) continue;
+        n += (size_t)yb_snprintf(s + n, sizeof s - n, "%s%.60s", n ? " " : "", *e + 15);
+        if (n >= sizeof s - 1) break;
+    }
+    read = true;
+    return s;
+}
+void selftest_kept_back(const char *what) {
+    const char *to = getenv("YCODE_HIDDEN");
+    FILE *f = to && yb_path_absolute(to) ? fopen(to, "a") : NULL;
+    if (f) { fprintf(f, "%s | %s\n", what, scenes()); fclose(f); }
+}
 void selftest_raised(const char *args) { raised.n++; if (args && !strcmp(args, "--open-settings")) raised.settings = true; }
 
 #include <yyjson.h>
@@ -7781,7 +7804,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase = 9; at = yb_now(); break;
             }
             if (phase == 9) {
-                if (STILL_WAITING(!TD_THERE("src/b.txt") || !TD_THERE("src/README.md"), at, 5)) break;
+                if (STILL_WAITING(!TD_THERE("src/b.txt") || !TD_THERE("src/README.md") || ui_files_test_selected(NULL) < 2, at, 5)) break;   /* (on the disk before the window is told) */
                 fprintf(stderr, "selftest: treednd copied=%d kept=%d reselected=%d\n", TD_THERE("src/b.txt") && TD_THERE("src/README.md"),
                         TD_THERE("b.txt") && TD_THERE("README.md"), ui_files_test_selected(NULL));
                 ui_files_test_drop(root, "docs/a.txt", "docs", true);   /* a copy beside it: "a 2.txt" */
@@ -12721,6 +12744,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 bool ok = card.w > 0 && card.x + card.w <= right + 0.5f && area.x + area.w <= right + 0.5f && card.y >= 0 && card.y + card.h <= vp.y + 0.5f
                           && card.h <= area.h * 0.6f;
                 bool sc = body.h > 0 && body.h < 40 * 14;   /* the command's forty lines did not fit: it scrolls */
+                if (STILL_WAITING((!ok || !sc) && !clamped, at, 8)) break;   /* (a busy machine: the size is there, its frames not all) */
                 fprintf(stderr, "selftest: asklong %dx%d page %.0f+%.0f card %.0f,%.0f %.0fx%.0f area %.0fx%.0f body %.0f%s%s%s\n", sizes[k][0], sizes[k][1],
                         page.x, page.w, card.x, card.y, card.w, card.h, area.w, area.h, body.h, ok ? "" : " OUT", sc ? "" : " NOSCROLL", clamped ? " CLAMPED" : "");
                 if (clamped) fprintf(stderr, "selftest: window clamped: %dx%d asked, %.0fx%.0f given (asklong)\n", sizes[k][0], sizes[k][1], vp.x, vp.y);

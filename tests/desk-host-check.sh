@@ -5,10 +5,12 @@
 # views with it; the window shows it in the status bar, its menu, and "disconnect all" ends it. Temporary folders only.
 # Usage: tests/desk-host-check.sh [ycode build dir] [shots dir] [yremote-lab]
 set -u
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B=${1:-$ROOT/build}
 BIN="$B/ycode"
 LAB=${3:-$ROOT/../yremote/build-rel/yremote-lab}
+[ -x "$LAB" ] || [ -n "${3:-}" ] || LAB=$ROOT/../../../yremote/build-rel/yremote-lab   # (from a worktree: beside the main checkout)
 [ -x "$LAB" ] || { echo "skip  desk-host: no yremote-lab"; exit 0; }
 W=$(mktemp -d "${TMPDIR:-/tmp}/ycdh.XXXXXX")
 SHOTS=${2:-$W/shots}

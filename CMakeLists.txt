@@ -447,6 +447,13 @@ if(YCODE_HEADLESS)
     endforeach()
 endif()
 
+# tests/winwatch.m: what of the tests is seen on this computer's screen while they run (tests/run.sh, tests/offscreen.sh)
+if(APPLE AND NOT IOS)
+    add_executable(ycode_winwatch tests/winwatch.m)
+    set_source_files_properties(tests/winwatch.m PROPERTIES COMPILE_FLAGS -fobjc-arc)
+    target_link_libraries(ycode_winwatch PRIVATE "-framework AppKit")
+endif()
+
 # tests/wireclient.c: a client that speaks frames, with no window (plan 09 step 0; tests/run.sh's remote scenarios)
 if(NOT WIN32)
     add_executable(ycode_wireclient tests/wireclient.c ${YC_PROTO})

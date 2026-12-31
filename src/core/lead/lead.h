@@ -25,7 +25,7 @@
 #define YC_WORK_BACKS 2                /* times one is returned to the same conversation; once more: another one takes it over ... */
 #define YC_WORK_BACKS_MOST 5           /* ... and is told so often too: then it is the person's to say */
 #define YC_WORK_FAILS 3                /* times one was held up: after them it is started again only when the person says so */
-#define YC_WORK_PILE 3                 /* this many to judge: none is started */
+#define YC_WORK_PILE 3                 /* this many to judge (or as many as are done at once, where that is more): none is started */
 
 typedef struct { char *text; int64_t thread; int seq; } yc_said;   /* the person's words; the message they are in (thread 0: typed into the list) */
 
@@ -59,6 +59,7 @@ typedef struct yc_work {
     /* as it is now, not kept */
     bool changed;                      /* to be written */
     bool permit;                       /* its conversation stopped at something only the person can answer */
+    bool crowd;                        /* ... waits for a place among all the agents */
     bool making;                       /* its worktree is being made */
     bool stopping;                     /* the main conversation stopped its turn, not the person */
     unsigned job;                      /* what is being looked at for it, on the pool, before it goes on (push.c); 0 nothing. An answer of an older one is dropped */
@@ -93,7 +94,7 @@ typedef struct yc_lead {
     int nworks;
     /* as it is now, not kept */
     bool changed;                      /* what is its own, not its items', is to be written */
-    bool crowded;                      /* as many agents work, in all projects, as may at once */
+    bool crowded;                      /* as many agents work that agents started, in all projects, as may at once */
     struct yc_lead_now *now;           /* the core's of it (leads.h); the rules know nothing of it */
     struct yc_lead *next;
 } yc_lead;
@@ -121,6 +122,7 @@ int yc_lead_paused(const yc_lead *l);                  /* YC_LEAD_GOES, _PAUSED,
 bool yc_lead_by_hand(const yc_lead *l);                /* nothing new starts unless it is told to, by either */
 yc_wait yc_work_waits(const yc_lead *l, const yc_work *w);
 yc_work *yc_lead_next(const yc_lead *l);               /* the one to start now, NULL none: the first that says YC_WAIT_NOW */
+int yc_lead_together(const yc_lead *l);                /* how many items of it are done at once */
 int yc_lead_running(const yc_lead *l);                 /* those being done; one that waits for the person is not */
 bool yc_work_asks(const yc_lead *l, const yc_work *w); /* it goes no further without the person */
 int yc_lead_for_person(const yc_lead *l);              /* how many do and call them from outside the list; and that it stopped by itself, one more */

@@ -1280,7 +1280,7 @@ static void preview(cui_ctx *ui, int64_t root) {
         } else if (!M.core.remote && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(files_open_system))) {
             char *path = yb_printf("%s/%s", model_root_path(root), F->path);
             char *full = yb_file_url(path);
-            cui_app_open_url(full);
+            if (!ui_kept_back("a file in its app")) cui_app_open_url(full);
             free(full); free(path);
         }
     }

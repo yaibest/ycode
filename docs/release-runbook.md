@@ -52,8 +52,9 @@ git fetch -q && git status -sb | head -1   # 和 origin 一致
 
 **完成条件**：工作区干净、分支对、和 origin 一致，并且用户明确说了“发”（推送就是公开发布）。
 
-还要看两样（2026-12-23，0.10.0 发版前三个都坏着，推了 tag 就会发版失败）：
+还要看三样（后两样是 2026-12-23 加的：0.10.0 发版前三个都坏着，推了 tag 就会发版失败）：
 
+- **共享库都在自己的版本上**：`tools/check-lib-tags.sh && tools/sub.sh check`（`tools/release.sh` 一开始也查，不过就停）。没有 tag 的，把它打出来的命令给用户看过再执行：打 tag 和推送是公开的。头文件里的版本已经有 tag、但不是钉的这个提交时，先在库里升版本号、写 CHANGELOG、提交，再打 tag。
 - **master 最新提交的 CI 是绿的**：`gh run list -R yaibest/ycode -L 4`。红的先看原因，不当成“一直这样”。
 - **动过 submodule 或构建脚本时，先在本机打一遍 Windows 和 Linux 的包**：`tools/package-windows.sh`、`tools/package-linux.sh --arch arm64`（真机上的 MSVC 构建和 `check-cross.sh` 查不出 MinGW 的头文件差别）。
 

@@ -5,9 +5,11 @@
 # grade's grant sees only; "allow" off ends the agent and refuses asks. POSIX only.
 # Usage: tests/desk-check.sh [ycode build dir] [the lab: yremote-lab's path]
 set -u
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B=${1:-$ROOT/build}
 LAB=${2:-$ROOT/../yremote/build-rel/yremote-lab}
+[ -x "$LAB" ] || [ -n "${2:-}" ] || LAB=$ROOT/../../../yremote/build-rel/yremote-lab   # (from a worktree: beside the main checkout)
 [ -x "$LAB" ] || { echo "skip  desk: no yremote-lab ($LAB)"; exit 0; }
 W=$(mktemp -d "${TMPDIR:-/tmp}/ycdesk.XXXXXX")
 D=$W/data
@@ -46,7 +48,11 @@ view --grant "$tok"; ! decoded; check "the same grant again is refused" $?
 view; ! decoded; check "no grant is refused" $?
 g=$(ask full); tok=$(field token "$g")   # (a file goes through `ycode --user-host`, started by the agent)
 head -c 300000 /dev/urandom > "$W/up.bin"
-view --grant "$tok" --send "$W/up.bin"; cmp -s "$W/up.bin" "$W/recv/up.bin"; check "a file sent to it arrives (the user's process)" $?
+view --grant "$tok" --send "$W/up.bin"
+# (while this computer's screen is locked nobody is there for it, and it is refused: that is looked for then. macOS: the session's own word for it)
+locked() { ioreg -n Root -d1 -a 2>/dev/null | grep -A1 CGSSessionScreenIsLocked | grep -q "<true/>"; }
+if locked && grep -q "file out FAILED up.bin .*: locked" "$W/v.log"; then [ ! -e "$W/recv/up.bin" ]; check "a file sent to it is refused: this computer's screen is locked" $?
+else cmp -s "$W/up.bin" "$W/recv/up.bin"; check "a file sent to it arrives (the user's process)" $?; fi
 g=$(ask view); [ "$(field perms "$g")" = 1 ]; check "a view client's grant sees only" $?
 # the tray (in the core's process; its menu as text, YCODE_TRAY_TEST): the mark while viewed, "disconnect them all" from it
 for i in $(seq 100); do ! grep -q "being viewed\|正被" "$W/tray.txt" 2>/dev/null && break; sleep 0.1; done   # (the last viewer's mark gone first: else the click comes before the new one is in)
@@ -55,9 +61,10 @@ g=$(ask full); tok=$(field token "$g")
 VP=$!
 for i in $(seq 60); do grep -q "being viewed\|正被" "$W/tray.txt" 2>/dev/null && break; sleep 0.1; done
 grep -q "being viewed\|正被" "$W/tray.txt"; check "the tray's mark while viewed" $?
-echo "9" > "$W/tray.txt.click"   # (ID_DESK_DROP: the label is the system language's)
-for i in $(seq 60); do ! grep -q "being viewed\|正被" "$W/tray.txt" && break; sleep 0.1; done
-! grep -q "being viewed\|正被" "$W/tray.txt" && grep -q "gone" "$D/desk/desk-agent.log"; check "the tray's disconnect ended it" $?
+# (ID_DESK_DROP: the label is the system language's. Put there whole: the tray looks every 50 ms and takes the file away, and one it finds empty, not written yet, is a click lost)
+echo "9" > "$W/click" && mv "$W/click" "$W/tray.txt.click"
+for i in $(seq 200); do ! grep -q "being viewed\|正被" "$W/tray.txt" && break; sleep 0.1; done
+! grep -q "being viewed\|正被" "$W/tray.txt" && grep -q "gone: this computer's person ended it" "$D/desk/desk-agent.log"; check "the tray's disconnect ended it" $?   # (not its own 10 s)
 wait $VP 2>/dev/null
 # a device revoked: the desk's key made anew, the sessions going on end, the old key gets nobody in; "allow" as it was
 g=$(ask full); tok=$(field token "$g")

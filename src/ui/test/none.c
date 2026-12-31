@@ -8,6 +8,7 @@ bool selftest_enabled(void) { return false; }
 void selftest_frame(cui_ctx *ui, cui_app *app) { (void)ui; (void)app; }
 void selftest_after(cui_ctx *ui, cui_app *app) { (void)ui; (void)app; }
 void selftest_raised(const char *args) { (void)args; }
+void selftest_kept_back(const char *what) { (void)what; }
 
 void ui_bench_frame_done(double seconds) { (void)seconds; }
 bool ui_bench_restore(cui_ctx *ui, double started) { (void)ui; (void)started; return true; }

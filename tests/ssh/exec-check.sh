@@ -50,8 +50,11 @@ json.dump(dict(version=1, servers=[
 P
 start_core() {
 rm -f "$D/run/core.sock" "$D/run/core.token"
+ASAN=quarantine_size_mb=8
+# (6 looks at the core's memory: what ASan keeps of the freed is given back at once, else it is that which is measured. 200 MB each way: 30 MB more, not 70 to 140)
+[ "${PART:-}" = 6 ] && ASAN=quarantine_size_mb=1:thread_local_quarantine_size_kb=64:allocator_release_to_os_interval_ms=100
 env YCODE_DATA_DIR="$D" YCODE_TRASH_DIR="$W/trash" YCODE_WORKTREES_DIR="$W/wt" YCODE_SSH_CONFIG="$W/ssh/config" YCODE_CORE_LINGER=60 \
-    ASAN_OPTIONS="${ASAN_OPTIONS:-quarantine_size_mb=8}" YCODE_SSH_FOREGROUND="${FG:-3}" "$B/ycoded" --core >> "$W/core.out" 2>&1 &
+    ASAN_OPTIONS="${ASAN_OPTIONS:-$ASAN}" YCODE_SSH_FOREGROUND="${FG:-3}" "$B/ycoded" --core >> "$W/core.out" 2>&1 &
 CORE=$!
 for i in $(seq 100); do [ -S "$D/run/core.sock" ] && [ -s "$D/run/core.token" ] && break; sleep 0.1; done
 }

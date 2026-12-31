@@ -140,7 +140,8 @@ void ui_bot_move_frame(void) {   /* each frame, before the dialogs */
     double now = yb_now();
     lives_frame();
     if (OPEN.bot) {
-        const ui_bot *b = !strcmp(M.env, OPEN.env) && ui_env_ready() ? model_bot(OPEN.bot) : NULL;
+        /* (after that environment's window state came back: before, the page it had would be put over this one) */
+        const ui_bot *b = !strcmp(M.env, OPEN.env) && ui_env_ready() && !ui_session_held() ? model_bot(OPEN.bot) : NULL;
         if (b && b->project > 0 && model_project(b->project)) { ui_bot_automations(b->id); OPEN.bot = 0; }
         else if (now - OPEN.at > OPEN_WAIT) OPEN.bot = 0;
     }

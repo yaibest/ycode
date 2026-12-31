@@ -629,6 +629,7 @@ static void look_at(yc_lead *l, yc_work *w, double now, bool anew) {   /* anew: 
         return;
     }
     w->permit = t->pending > 0;
+    w->crowd = t->cap_wait && !runs(t);
     if (w->flags & YC_WORKF_HALT) yc_limit_off(t);   /* it goes on when the person says so, not when that resets */
     w->until = t->limit_until;
     w->net = yc_limit_net(t);
@@ -685,12 +686,26 @@ static void left_to_it(yc_lead *l, double now) {
     free(text);
 }
 
+/* No place is left for one more item: those at work that agents started, in every project, and the items that are about to be (looked for a folder, or their message waits) */
+static bool crowded(void) {
+    const int most = yc_agents_most();
+    if (most <= 0) return false;
+    int n = yc_agents_started();
+    for (const yc_lead *l = yc_leads_all(); l; l = l->next)
+        for (int i = 0; i < l->nworks; i++) {
+            const yc_work *w = l->works[i];
+            const yc_thread *t = w->thread ? yc_thread_get(w->thread) : NULL;
+            n += w->state == YC_WORK_DOING && (w->making || (t && t->cap_wait)) && !(t && runs(t));
+        }
+    return n >= most;
+}
+
 static void pass(yc_lead *l) {
     const double now = yb_now();
     yc_leads_count.passes++;
     const bool anew = l->now->find;
     l->now->due = false;
-    l->crowded = !yc_agents_room();
+    l->crowded = crowded();
     yc_lead_land(l, anew);
     for (int i = 0; i < l->nworks; i++) look_at(l, l->works[i], now, anew);   /* (none is freed before the save) */
     left_to_it(l, now);
@@ -698,9 +713,12 @@ static void pass(yc_lead *l) {
     for (yc_work *w; !CORE.quitting && (w = yc_lead_next(l)) && yc_work_on(l, w, YC_WE_OPEN);) {
         yc_lead_save(l);   /* written first: killed now, the next start finds that it was being started */
         open_it(l, w);
+        l->crowded = crowded();
     }
     yc_lead_save(l);
 }
+
+void yc_leads_places(void) { for (yc_lead *l = yc_leads_all(); l; l = l->next) yc_lead_due(l); }
 
 void yc_leads_run(void) {
     if (CORE.quitting) return;
@@ -822,14 +840,34 @@ void yc_lead_turn_ended(yc_thread *t) {
 bool yc_lead_stop(yc_thread *t) {
     yc_work *w = yc_lead_work_of(t, NULL);
     if (!w) return false;
-    if (w->state == YC_WORK_DOING && !w->making && runs(t)) w->stopping = true;
+    if (w->state == YC_WORK_DOING && !w->making && (runs(t) || t->cap_wait)) w->stopping = true;
     return true;
+}
+
+void yc_lead_not_begun(yc_thread *t) {
+    yc_lead *l = NULL;
+    yc_work *w = yc_lead_work_of(t, &l);
+    if (!w || w->state != YC_WORK_DOING || w->making) return;
+    if (w->stopping) held_up(l, w, t, YC_T("core-work-stopped"), NULL, false);
+    else if (yc_work_on(l, w, YC_WE_HALT)) spent(l, w, YC_WL_STOPPED, YC_BY_PERSON, NULL);
+    w->job = 0;
+    yc_lead_save(l);
+    yc_lead_due(l);
+}
+
+void yc_lead_resumed(const yc_thread *t) {
+    yc_lead *l = NULL;
+    yc_work *w = yc_lead_work_of(t, &l);
+    if (!w || !(w->flags & YC_WORKF_HALT) || !yc_work_on(l, w, YC_WE_TURN)) return;
+    yc_lead_log(l, w, YC_WL_GO, YC_BY_PERSON, 0, NULL);
+    yc_lead_save(l);
+    yc_lead_due(l);
 }
 
 void yc_lead_changed(const yc_thread *t) {
     yc_lead *l = NULL;
     const yc_work *w = yc_leads_all() ? yc_lead_work_of(t, &l) : NULL;
-    if (w && w->state == YC_WORK_DOING && !w->making && (w->permit != (t->pending > 0) || w->until != t->limit_until)) yc_lead_due(l);
+    if (w && w->state == YC_WORK_DOING && !w->making && (w->permit != (t->pending > 0) || w->until != t->limit_until || w->crowd != (t->cap_wait && !runs(t)))) yc_lead_due(l);
 }
 
 void yc_lead_settled(const yc_thread *t) {

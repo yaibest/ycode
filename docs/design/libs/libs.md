@@ -139,7 +139,7 @@ libyremote（远程桌面，12-22 起）在应用和上面这几个库之间：
 - **库里不嵌套依赖的 submodule。** YKit 里不放 CUI，YAgent 里不放 ybase。依赖由应用平铺放在 `third_party/` 下；库的 CMake 用 `if(NOT TARGET …) message(FATAL_ERROR …)` 检查（cui-kit 现在就是这么做的）。这样不会出现同一个库两份拷贝，也不会出现库钉的版本和应用钉的版本不一样。
 - **库自己的 CI 和单独开发**：仓库里放一个 `deps.lock`（依赖的名字、URL、tag、提交），由 `tools/fetch-deps.sh` 拉到 `build/deps/`，这个目录不进版本管理。
 - **版本**：每个库在头文件里导出 `X_VERSION_MAJOR/MINOR/PATCH`，接口的变化写进 `CHANGELOG.md`。版本从 0.x 起步，0.x 期间 minor 版本升级允许不兼容，但必须写进变更记录。库的 CMake 检查依赖的最低版本，不满足在配置阶段报错。
-- **钉版本**：应用平时可以钉在开发中的提交上，发版前必须钉在 tag 上（写进 `docs/release-runbook.md`）。
+- **钉版本**：应用平时可以钉在开发中的提交上，发版前必须钉在 tag 上：annotated tag `vX.Y.Z`，等于库头文件里的版本，库的 origin 上也有。两个应用的 `tools/release.sh` 都先跑 `tools/check-lib-tags.sh`，不满足就停（`docs/releasing.md`）。
 - **分支**：fork 上的 `ycode` 分支改名为 `yaibest`，YRemote 也用它。新的三个库用 `main`。
 - **工具**（`tools/sub.sh`）：
   - `status`：每个 submodule 的分支、有没有改动、有没有没推的提交、和另一个应用钉的版本是否一致；

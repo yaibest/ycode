@@ -38,6 +38,33 @@ final class YCodeUITests: XCTestCase {
         }
     }
 
+    /// With the keyboard up: the composer's keys stand over it, none on another, and one of them takes its tap (since iOS 26
+    /// the keyboard's own bar floats over what is under it: "put it away" lay on "send", and "model" did not answer)
+    func keysFree(_ app: XCUIApplication, _ page: String) {
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), page + ": the keyboard up")
+        XCTAssertTrue(app.buttons["hide-keyboard"].waitForExistence(timeout: 5), page + ": the key to put it away")
+        sleep(1)   // (it has come to rest)
+        let words = app.otherElements["SystemInputAssistantView"].firstMatch   // (the row of suggestions, over its keys)
+        let top = min(app.keyboards.firstMatch.frame.minY, words.exists ? words.frame.minY : .infinity)
+        let keys = ["attach", "model", "send", "hide-keyboard"]
+        for (i, k) in keys.enumerated() {
+            let at = app.buttons[k].firstMatch
+            XCTAssertTrue(at.exists && (k == "attach" || at.isHittable), page + ": " + k + " can be tapped")   // (a menu's button is said to be none on iOS 18: it is tapped below)
+            XCTAssertLessThanOrEqual(at.frame.maxY, top, page + ": " + k + " is over the keyboard")
+            for other in keys[(i + 1)...] { XCTAssertFalse(at.frame.intersects(app.buttons[other].firstMatch.frame), page + ": " + k + " and " + other + " apart") }
+        }
+        app.buttons["model"].tap()
+        XCTAssertTrue(app.buttons["Agent"].waitForExistence(timeout: 5), page + ": the model's sheet")
+        (app.buttons["完成"].exists ? app.buttons["完成"] : app.buttons["Done"]).tap()
+        XCTAssertTrue(app.buttons["Agent"].waitForNonExistence(timeout: 5), page + ": the sheet gone")
+        if !app.keyboards.firstMatch.exists { (app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]).tap(); sleep(1) }
+        app.buttons["attach"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let photo = app.buttons.matching(NSPredicate(format: "label IN %@", ["相册", "Photo"])).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 5), page + ": the menu of what can be added")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        XCTAssertTrue(photo.waitForNonExistence(timeout: 5), page + ": the menu gone")
+    }
+
     func shot(_ app: XCUIApplication, _ name: String) {
         let a = XCTAttachment(screenshot: app.screenshot())
         a.name = name
@@ -919,6 +946,9 @@ final class YCodeUITests: XCTestCase {
         let hide = app.buttons["hide-keyboard"]
         XCTAssertTrue(hide.waitForExistence(timeout: 5), "the key to put it away")
         shot(app, "kb-composer")
+        keysFree(app, "a conversation")
+        if !hide.exists { composer.tap() }   // (the sheet may have taken the keyboard with it)
+        XCTAssertTrue(hide.waitForExistence(timeout: 5), "the key again")
         hide.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "put away by its key")
         composer.tap()
@@ -942,6 +972,12 @@ final class YCodeUITests: XCTestCase {
         shot(app, "kb-terminal-down")
         key.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "up again by its key")
+        // a new thread: its keyboard comes up by itself
+        app.terminate()
+        let draft = launch(open: "draft")
+        XCTAssertTrue(draft.buttons["model"].waitForExistence(timeout: 20), "the draft")
+        keysFree(draft, "a draft")
+        shot(draft, "kb-draft")
     }
 
     func testDraftPermissionAnswer() throws {

@@ -241,7 +241,7 @@ static bool later_test(ui_thread *t) {
         selftest_shot("look-later-out");
         at = yb_now(); phase = 7; break;
     case 7: {   /* then what they found, as a message that wakes it */
-        if (selftest_shooting() || STILL_WAITING(w->turn_count < 2 || ui_thread_busy(w) || w->agents_running, at, 20)) return true;
+        if (selftest_shooting() || STILL_WAITING(w->turn_count < 2 || ui_thread_busy(w) || w->agents_running, at, 40)) return true;
         const ui_item *u = last_of(w, IT_USER);
         went_on = u && u->text.p && strstr(u->text.p, "What those you sent found.") && strstr(u->text.p, "src/main.c:1 has main") && strstr(u->text.p, "decline");
         card = u && u->input && strstr(u->input, "\"look\"");

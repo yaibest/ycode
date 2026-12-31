@@ -79,6 +79,9 @@ void yc_lead_order_with(yc_lead *l, yc_work *w, struct ya_conv *t, const char *t
 bool yc_lead_still(const struct ya_conv *t);    /* its turn is over, and none of its messages is under way. (One cut off by the end of the app that has not gone on is still) */
 unsigned yc_lead_job(yc_work *w);               /* something about it is looked at on the pool from now on, by this number (yc_work.job) */
 yyjson_val *yc_lead_option(yyjson_val *options, const char *part);   /* of an agent's options (configOptions) the one for "model" and the like: its category, or its id; NULL none */
+void yc_leads_places(void);                      /* agents.startedAtOnce is another number: every list looked at */
+void yc_lead_not_begun(struct ya_conv *t);     /* it waited for a place among the agents, and was stopped: its item is held up when its main conversation did it, else the person's to go on with */
+void yc_lead_resumed(const struct ya_conv *t); /* the person has what waits in its queue go on: its item, that they had stopped, does */
 bool yc_lead_stop(struct ya_conv *t);           /* the main conversation is to stop its turn (the caller does): its item is held up then, not halted by the person. false: it does none */
 
 /* ---- commit.c: what an item's conversation changed, committed for it (WL7); on the pool ---- */

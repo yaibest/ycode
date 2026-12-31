@@ -10,6 +10,7 @@
 # Needs minisign (brew install minisign), openssl and python3. Nothing of yours is touched: its own data folder, its
 # own copy of the app, a server on 127.0.0.1 that ends with it.
 set -euo pipefail
+export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${1:-$ROOT/build-release-test/dist/YCode.app}
 [ "$(uname)" = Darwin ] || { echo "macOS only" >&2; exit 2; }

@@ -134,6 +134,7 @@ static void set_state(yc_thread *t, int state, const char *err) {
     t->wt_state = state;
     yb_replace(&t->wt_error, err);
     yc_emit_worktree(t);
+    yc_res_invalidate((yc_rkey){ RK_WTSUMMARY, t->id, 0, NULL });   /* (it cannot be deleted while it is made: asked then, it said so still when it was there) */
 }
 
 /* the default place (<project>/.worktrees) kept out of git: ".worktrees/" in the repository's info/exclude (the shared

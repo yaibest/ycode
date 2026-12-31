@@ -207,7 +207,7 @@ static void lead_notes(bool away, const ui_thread *shown, bool on_wait, bool on_
 
 static void notifications(cui_ctx *ui) {
     static bool inited;
-    if (!inited) { inited = true; yb_notify_init(TR(notify_allow), TR(notify_reject)); }
+    if (!inited) { inited = true; if (!ui_off_screen()) yb_notify_init(TR(notify_allow), TR(notify_reject)); }
     char aid[128];
     int action;
     while (yb_notify_take(aid, sizeof aid, &action)) notify_answer(aid, action);

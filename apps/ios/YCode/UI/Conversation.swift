@@ -1189,11 +1189,23 @@ struct Composer: View {
             } else if let m = Mention.query(text), root != 0 {
                 MentionList(root: root, query: m.q) { path in text = String(text[..<m.at]) + "@" + path + " " }
             }
-            TextField(placeholder, text: $text, axis: .vertical)
-                .font(.callout)
-                .lineLimit(1...8)
-                .focused($focused)
-                .accessibilityIdentifier("composer")
+            HStack(alignment: .top, spacing: 8) {
+                TextField(placeholder, text: $text, axis: .vertical)
+                    .font(.callout)
+                    .lineLimit(1...8)
+                    .focused($focused)
+                    .accessibilityIdentifier("composer")
+                // (in here, not in the keyboard's own bar: since iOS 26 that one floats, over the row of buttons below, and takes their taps)
+                if focused {
+                    Button { focused = false } label: {
+                        Image(systemName: "keyboard.chevron.compact.down").font(.system(size: 16)).foregroundStyle(Theme.dim)
+                            .frame(width: 30, height: 30).contentShape(Rectangle())
+                    }
+                    .padding(.vertical, -5)   // (no higher than a line of text)
+                    .accessibilityLabel(L("mobile-a11y-hide-keyboard"))
+                    .accessibilityIdentifier("hide-keyboard")
+                }
+            }
             HStack(spacing: 10) {
                 Menu {
                     Button(L("mobile-attach-photo"), systemImage: "photo") { picking = true }
@@ -1260,16 +1272,6 @@ struct Composer: View {
             if text.isEmpty { text = Drafts.text(Drafts.key(thread: thread, project: project)) }   // (what was written and not sent)
             if let q = nav.quote { text += (text.isEmpty ? "" : " ") + "@" + q + " "; nav.quote = nil }
             if autofocus { focused = true }
-        }
-        .toolbar {
-            if focused {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button { focused = false } label: { Image(systemName: "keyboard.chevron.compact.down") }
-                        .accessibilityLabel(L("mobile-a11y-hide-keyboard"))
-                        .accessibilityIdentifier("hide-keyboard")
-                }
-            }
         }
         .onChange(of: running) { _, r in if !r { steer = false } }
         .onChange(of: nav.refill) { _, r in if let r { text = r; nav.refill = nil; focused = true } }

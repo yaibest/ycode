@@ -154,7 +154,7 @@ static void waiting(void) {
     CHECK(waits(l, b, YC_FOR_ITEM, YC_WAIT_CLASH, 3));                     /* no worktree of its own: one at a time */
     c->plain = false;
     l->crowded = true;
-    CHECK(waits(l, b, YC_FOR_ITEM, YC_WAIT_ROOM, 0));
+    CHECK(waits(l, b, YC_FOR_APP, YC_WAIT_CROWD, 0) && !yc_lead_next(l) && !yc_work_asks(l, b) && !yc_lead_rests(l));   /* the list has a place, the agents of all projects have none */
     l->crowded = false;
     yc_work *back[YC_WORK_PILE];
     for (int i = 0; i < YC_WORK_PILE; i++) back[i] = put(l, 10 + i, YC_WORK_BACK, "back");
@@ -216,6 +216,29 @@ static void waiting(void) {
     CHECK(waits(l, b, YC_FOR_ITEM, YC_WAIT_CLASH, 1) && yc_lead_next(l) == c && waits(l, d, YC_FOR_ITEM, YC_WAIT_ROOM, 0));
     b->state = c->state = YC_WORK_DOING;                                       /* (more than there is room for) */
     CHECK(waits(l, d, YC_FOR_ITEM, YC_WAIT_ROOM, 0) && !yc_lead_next(l));
+    /* begun, and its conversation waits for a place among all the agents: said, and it keeps its place in the list */
+    c->crowd = true;
+    CHECK(waits(l, c, YC_FOR_APP, YC_WAIT_CROWD, 0) && yc_lead_running(l) == 3 && !yc_work_asks(l, c));
+    yc_lead_free(l);
+    /* as many as the person says, up to YC_LEAD_TOGETHER; what waits to be judged stops it once it is as many */
+    l = list_new(YC_LEAD_AUTO, 7);
+    for (int i = 0; i < YC_LEAD_TOGETHER + 2; i++) {
+        yc_work *w = put(l, i + 1, YC_WORK_QUEUED, "one of many");
+        char path[16];
+        snprintf(path, sizeof path, "d%d", i);
+        w->touches = yb_strdup(path);
+    }
+    for (int most = 1; most <= YC_LEAD_TOGETHER + 1; most += most < 8 ? 1 : 8) {
+        l->together = most;
+        int now = 0;
+        for (int i = 0; i < l->nworks; i++) now += yc_work_waits(l, l->works[i]).why == YC_WAIT_NOW;
+        CHECK(now == (most > YC_LEAD_TOGETHER ? YC_LEAD_TOGETHER : most) && yc_lead_together(l) == now);
+    }
+    l->together = 8;
+    for (int i = 0; i < 7; i++) l->works[i]->state = YC_WORK_BACK;
+    CHECK(waits(l, l->works[7], YC_FOR_APP, YC_WAIT_NOW, 0));
+    l->works[7]->state = YC_WORK_BACK;
+    CHECK(waits(l, l->works[8], YC_FOR_LEAD, YC_WAIT_PILE, 0));
     yc_lead_free(l);
 }
 
@@ -423,7 +446,7 @@ static void going(void) {
     char *json = yc_lead_json(l);
     yc_lead *r = list_new(YC_LEAD_AUTO, 7);
     yc_lead_from_json(r, json);
-    CHECK(json && !strcmp(json, "{\"stuck\":[3,5,6]}") && r->nstuck == 3 && r->stuck[2] == 6 && yc_lead_paused(r) == YC_LEAD_BROKEN);
+    CHECK(json && !strcmp(json, "{\"together\":1,\"stuck\":[3,5,6]}") && r->nstuck == 3 && r->stuck[2] == 6 && yc_lead_paused(r) == YC_LEAD_BROKEN);
     yc_lead_from_json(r, "{\"stuck\":[1,2,3,4,\"5\",-1]}");
     CHECK(r->nstuck == YC_LEAD_ROW && r->stuck[2] == 3);
     yc_lead_from_json(r, "{\"stuck\":7}");
@@ -1884,7 +1907,7 @@ static void truth(world *x, long step) {
         HOLDS(!(w->flags & (YC_WORKF_NUDGED | YC_WORKF_SILENT)) || w->state == YC_WORK_BACK || w->state == YC_WORK_STUCK || w->gone);   /* only what is to be decided is left lying */
         HOLDS(!(w->flags & YC_WORKF_SILENT) || (q.whom != YC_FOR_LEAD && !(w->flags & YC_WORKF_NUDGED)));
         if (q.why == YC_WAIT_ROOM) HOLDS(yc_lead_running(l) >= l->together);
-        if (q.why == YC_WAIT_PILE) { int back = 0; for (int k = 0; k < l->nworks; k++) back += l->works[k]->state == YC_WORK_BACK; HOLDS(back >= YC_WORK_PILE); }
+        if (q.why == YC_WAIT_PILE) { int back = 0; for (int k = 0; k < l->nworks; k++) back += l->works[k]->state == YC_WORK_BACK; HOLDS(back >= YC_WORK_PILE && back >= yc_lead_together(l)); }
         /* what it waits for is there, and following it comes to somebody */
         const yc_work *at = w;
         for (int hops = 0; at; hops++) {
