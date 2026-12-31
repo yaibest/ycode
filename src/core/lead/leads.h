@@ -41,6 +41,7 @@ yc_lead *yc_lead_by_id(int64_t id);
 yc_lead *yc_lead_made(int64_t project);         /* made when it has none; NULL: no such project, a bot's folder, not written */
 yc_lead *yc_lead_kept_by(const struct ya_conv *t);              /* the one whose main conversation it is; NULL none */
 yc_work *yc_lead_work_of(const struct ya_conv *t, yc_lead **l);   /* the item it does, and whose list that is in; NULL none */
+int64_t yc_lead_undone(int64_t item);     /* the project whose list has the item, not over; 0 none has */
 bool yc_lead_tells(const struct ya_conv *t);    /* what comes of its turns is its item's to tell of: it does one, and the person did not take it over */
 int64_t *yc_works_last(void);                   /* the highest number an item was given (yc_changes_do) */
 void yc_lead_log(yc_lead *l, const yc_work *w, int kind, int whose, int64_t n, const char *text);   /* it happened: YC_WL_*, YC_BY_*; w NULL the list itself */

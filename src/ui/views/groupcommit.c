@@ -9,7 +9,7 @@
 #include <string.h>
 
 #define ROW KIT_TREE_ROW
-#define BOX_X 26.0f         /* a member's check box, from the left; a file's is 16 further in */
+#define BOX_X (KIT_LEVEL_PAD(0) + 7)   /* a member's check box, from the left (its middle); a file's is a level further in */
 #define ROWS_WHOLE 8        /* a member's files shown all; past it, so many rows that scroll */
 #define PICKS_MAX 2000      /* files ticked or unticked by hand, a member; past it no more by hand (the box over them still does) */
 #define SAID_LINES 8        /* of a hook's output shown; the agent gets it whole */
@@ -264,7 +264,7 @@ static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
     const row_paint *d = user;
     const kit_palette *p = kit_pal();
     kit_item_band(ui, r, false, false, d->hovered);
-    float cy = r.y + r.h / 2, x = r.x + BOX_X + 16, right = r.x + r.w - 10;
+    float cy = r.y + r.h / 2, x = r.x + BOX_X + KIT_CHILD_INDENT, right = r.x + r.w - 10;
     kit_icon_checkbox(ui, x, cy, d->on ? 1 : -1, kit_c(p->accent_fill), kit_c(p->text_dim), kit_c(p->text_on_accent));
     x += 15;
     ui_icon_file(ui, x + 1.5f, cy, d->name, p->dark);
@@ -335,14 +335,14 @@ static void member(cui_ctx *ui, section *s, const ui_diff_file *f, const section
         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(ROW + 4), .gap = 8, .align = CUI_ALIGN_CENTER, .pad_left = BOX_X - 7) {
             cui_icon(ui, CUI_ICON_CHECK, 14, kit_c(kit_pal()->git[KIT_GIT_ADDED]));
             kit_text(ui, name, .nowrap = true);
-            kit_text(ui, yc_tr_core_rot(s->said ? s->said : ""), .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
+            kit_text(ui, yc_tr_core_rot(s->said ? s->said : ""), .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
         }
         return;
     }
     char count[48] = "";
     if (f) yb_snprintf(count, sizeof count, "%d / %d", s->on, s->n);
     float fold = 0;
-    int hit = kit_group(ui, "commit-member", s->open, &fold, .title = name, .count = count, .chevron_x = 9, .box_x = BOX_X, .box = !f || !s->n ? KIT_NO_BOX : s->on == s->n ? 1 : s->on ? 0 : -1);
+    int hit = kit_group(ui, "commit-member", s->open, &fold, .title = name, .count = count, .flush = true, .box = !f || !s->n ? KIT_NO_BOX : s->on == s->n ? 1 : s->on ? 0 : -1);
     if (hit == KIT_HIT_BOX && s->state != ASKED) { pick_all(s, s->on < s->n); if (s->on < s->n) s->open = s->folded_by_hand = true; }
     else if (hit == KIT_HIT_ROW) { s->open = !s->open; s->folded_by_hand = true; }
     int shown = s->n < ROWS_WHOLE ? s->n : ROWS_WHOLE;
@@ -351,7 +351,7 @@ static void member(cui_ctx *ui, section *s, const ui_diff_file *f, const section
     if (!f) {
         static double since;
         if (!since || cui_time(ui) - since > 5) since = cui_time(ui);
-        kit_skeleton(ui, "commit-wait", 3, ROW, BOX_X + 16, KIT_AT_ONCE(since));
+        kit_skeleton(ui, "commit-wait", 3, ROW, BOX_X - 7 + KIT_CHILD_INDENT, KIT_AT_ONCE(since));
     } else {
         rows_of(ui, s, f, list);
         cui_column(ui, .width = CUI_FILL, .gap = 6, .pad_left = BOX_X + 9, .pad_top = 6, .pad_bottom = 8) if (s->on) {
@@ -374,7 +374,7 @@ static void member(cui_ctx *ui, section *s, const ui_diff_file *f, const section
 
 void ui_group_commit_dialog(cui_ctx *ui) {
     if (C.open && !model_project(C.group)) C.open = false;   /* (deleted meanwhile) */
-    kit_dialog(ui, TR(group_commit_title), &C.open, .width = 620, .description = C.thread ? TR(group_commit_desc) : TR(group_commit_desc_new)) {
+    kit_dialog(ui, TR(group_commit_title), &C.open, .size = KIT_DIALOG_PICK, .description = C.thread ? TR(group_commit_desc) : TR(group_commit_desc_new)) {
         const ui_thread *t = C.thread ? model_thread(C.thread) : NULL;
         if (t && ui_thread_busy(t)) kit_text(ui, TR(group_commit_busy), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
         int repos = 0, files = 0, unwritten = 0, writing = 0, shown = 0;
@@ -394,7 +394,7 @@ void ui_group_commit_dialog(cui_ctx *ui) {
             member(ui, s, f[i], from);
             cui_pop_id(ui);
         }
-        if (!shown) kit_text(ui, TR(group_commit_nothing), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        if (!shown) kit_text(ui, TR(group_commit_nothing), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         int made, failed, going;
         tally(&made, &failed, &going);
         bool can = known && repos && from && !going && !writing;
@@ -403,7 +403,7 @@ void ui_group_commit_dialog(cui_ctx *ui) {
             if (repos && !from && !writing) yb_snprintf(say, sizeof say, "%s", TR(group_commit_need));
             else if (repos) TRF(say, sizeof say, group_commit_count, TN("repos", repos), TN("files", files));
             else if (shown && known && !made) yb_snprintf(say, sizeof say, "%s", TR(group_commit_none));
-            kit_text(ui, say, .small = true, .tone = KIT_TONE_DIM, .fill = true);
+            kit_text(ui, say, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
             if (repos > 1 && kit_button(ui, "commit-write-all", TR(group_commit_write_all), KIT_BUTTON_GHOST, unwritten > 0 && !going && !writing))
                 for (int i = 0; i < C.n; i++) if (blank(C.s[i].msg)) write_message(&C.s[i]);
             if (kit_button(ui, "commit-close", made ? TR(git_dismiss) : TR(common_cancel), KIT_BUTTON_GHOST, true)) C.open = false;

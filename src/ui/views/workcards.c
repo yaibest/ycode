@@ -54,7 +54,7 @@ void lead_card(cui_ctx *ui, const lead_view *v, const ui_work *w) {
         switch (w->why) {
         case YC_WAIT_COMMAND:
             asks(ui, TR(lead_command));
-            cui_box(ui, .width = CUI_FILL, .pad_x = 8, .pad_y = 6, .radius = 6, .bg = kit_c(kit_pal()->editor_bg)) { kit_text(ui, w->command, .small = true, .mono = true, .fill = true, .anywhere = true); }
+            kit_well(ui) { kit_text(ui, w->command, .small = true, .mono = true, .fill = true, .anywhere = true); }
             BUTTONS(ui) {
                 if (button(ui, "allow", TR(lead_allow), KIT_BUTTON_PRIMARY, !wait)) ui_work_send(p, YC_WORKCMD_AGREE, w->id, w->command);
                 drop(ui, v, w, TR(lead_drop), wait);

@@ -352,7 +352,7 @@ const char *ui_msgcard_test_queued(void) { return queued_said; }
 
 int ui_msgcard_queued(cui_ctx *ui, ui_thread *t, const yc_card_view *cards, int n) {
     int act = -1;
-    cui_box(ui, .width = CUI_FILL, .radius = 8, .pad_x = 12, .pad_y = 8, .gap = 6, .border = 1, .border_color = kit_c(kit_pal()->border)) {
+    kit_card_box(ui, .gap = 6) {
         for (int k = 0; k < n; k++) {
             const yc_card_view *c = &cards[k];
             char worker[96], name[160], took[48] = "";
@@ -376,10 +376,10 @@ int ui_msgcard_queued(cui_ctx *ui, ui_thread *t, const yc_card_view *cards, int 
             cui_pop_id(ui);
             yb_snprintf(queued_said, sizeof queued_said, "%s|%s|%s", name, end ? end : kind_label(c), worker);
         }
-        cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .wrap = true) {
+        cui_row(ui, .width = CUI_FILL, .gap = 2, .align = CUI_ALIGN_CENTER, .wrap = true) {
             kit_text(ui, TR(chat_queued_report), .small = true, .tone = KIT_TONE_DIM);
-            if (kit_link(ui, "q-remove", TR(chat_queue_remove))) act = YC_QUEUE_REMOVE;
-            if (kit_link(ui, "q-now", TR(chat_queue_send_now))) act = YC_QUEUE_SEND_NOW;
+            if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(chat_queue_remove))) act = YC_QUEUE_REMOVE;
+            if (kit_icon_button(ui, CUI_ICON_ARROW_UP, TR(chat_queue_send_now))) act = YC_QUEUE_SEND_NOW;
         }
     }
     return act;
@@ -410,7 +410,7 @@ bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {
                 n -= skip;
             }
             cards_legacy++;
-            cui_box(ui, .width = CUI_FILL, .bg = kit_c(kit_pal()->group_bg), .radius = 8, .pad = 12, .gap = 8) {
+            kit_card_box(ui) {
                 kit_text(ui, TR(chat_report_from), .small = true, .tone = KIT_TONE_DIM);
                 if (card_body(ui, t->root, "body-old", body, n, open_key(t, it, 0, 0))) cui_row(ui, .width = CUI_FILL) { fold_link(ui, open_key(t, it, 0, 0)); }
             }

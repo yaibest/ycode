@@ -50,6 +50,7 @@ void ui_panel_toggle(void) {
 
 void ui_panel_show_view(int view) {   /* the drawer, beside whatever the panel shows */
     M.sidebar_view = view;
+    if (!ui_lay()->views_in_panel) { M.sidebar_shown = true; return; }   /* (the workbench: they are its sidebar's) */
     M.panel_open = M.panel_view = true;
 }
 
@@ -212,6 +213,10 @@ void ui_threadpage_test_fit(cui_rect *close, cui_rect *card) { *close = test_clo
 static cui_rect test_page;   /* self test: the page beside the panel, as last laid out */
 cui_rect ui_threadpage_test_page(void) { return test_page; }
 
+static cui_rect plus;   /* self test: its "+" */
+static int64_t blank;   /* "+" was pressed in this folder's panel: the launcher, in the workbench too, until something is opened or the panel is closed */
+bool ui_panel_blank(void) { return blank && ui_lay()->thread_page && blank == model_current_root(); }
+
 #define PANEL_BAR_RIGHT 12   /* the bar's right padding: close clear of the window's rounded corner */
 
 static void panel_bar(cui_ctx *ui, float w) {
@@ -249,14 +254,15 @@ static void panel_bar(cui_ctx *ui, float w) {
             }
             for (int k = 0; k < n; k++) ui_tabs_strip(ui, leaves[k], room * shares[k]);
             /* right after the tabs, as A's top bar has it */
-            if (ui_icon_button(ui, "panel-new", ICON_PLUS, KIT_BUTTON, TR(panel_new_tab))) { M.panel_term = false; M.active_tab = -1; }
+            plus = cui_get_rect(ui, cui_make_id(ui, "panel-new"));
+            if (ui_icon_button(ui, "panel-new", ICON_PLUS, KIT_BUTTON, TR(panel_new_tab))) { M.panel_term = false; M.active_tab = -1; blank = model_current_root(); }
             ui_drag_area(ui, "drag-panel", CUI_FILL);   /* the rest: moves the window */
         }
         cui_row(ui, .id = "panel-bar-end", .gap = KIT_TAB_GAP, .align = CUI_ALIGN_CENTER) {   /* measured: the tabs get the rest */
             if (!M.panel_term) ui_preview_modes(ui);   /* a Markdown file's source / split / preview */
             if (ui_icon_button(ui, "panel-max", M.panel_max ? ICON_RESTORE : ICON_MAXIMIZE, KIT_BUTTON, M.panel_max ? TR(term_restore) : TR(term_maximize)))
                 M.panel_max = !M.panel_max;
-            if (ui_icon_button(ui, "panel-close", ICON_CLOSE, KIT_BUTTON, TR(panel_close))) { M.panel_open = false; M.panel_max = false; }
+            if (ui_icon_button(ui, "panel-close", ICON_CLOSE, KIT_BUTTON, TR(panel_close))) { blank = 0; M.panel_open = false; M.panel_max = false; }
             test_close = cui_last_rect(ui);
         }
     }
@@ -273,8 +279,9 @@ static void panel_content(cui_ctx *ui, float height) {
         M.active_tab = k;
         if (k >= 0) ui_pane_show(k);
     }
-    if (panel_tab() < 0) {   /* nothing to show: C's launcher; the workbench's panel closes (opened again with the next file) */
-        if (ui_lay()->launcher) launcher(ui);
+    if (panel_tab() >= 0) blank = 0;
+    if (panel_tab() < 0) {   /* nothing to show: C's launcher; the workbench's panel closes (opened again with the next file), unless a new tab was asked for */
+        if (ui_lay()->launcher || ui_panel_blank()) launcher(ui);
         else if (ui_lay()->panel_auto) M.panel_open = false;
         return;
     }
@@ -285,6 +292,7 @@ static bool drawer_drawn, drawer_settled;   /* self test: drawn, and fully open 
 bool ui_threadpage_test_drawer_open(void) { return drawer_settled; }
 
 static char drew[8];   /* self test: "p" the page, "P" the panel, "M" maximized or covering, "d" the drawer */
+cui_rect ui_threadpage_test_plus(void) { return plus; }
 const char *ui_threadpage_test_drew(bool *launcher_shown) { *launcher_shown = launched; return drew; }
 int ui_threadpage_test_squeezed(void) { return kit_split_test_squeezed("c-panel"); }
 float ui_threadpage_test_squeeze_span(void) { return kit_split_test_span("c-panel"); }

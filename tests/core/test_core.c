@@ -2897,6 +2897,86 @@ static void test_places(const char *dir) {
     yc_store_close();
 }
 
+/* whose list a conversation is in (projsum.c): where it was started, once; found where it works when that is gone */
+static int64_t told_home(const yc_thread *t) {   /* what EV_THREAD says of it, 0 nothing: its own project's, or none */
+    int64_t home = -1;
+    yc_emit_thread((yc_thread *)t);
+    for (yc_msg *m = yc_queue_take_all(yc_core_out), *n; m; m = n) {
+        n = m->next;
+        if (m->kind == EV_THREAD && m->thread == t->id && m->blob) {
+            const char *at = m->blob;
+            int i = 0;
+            for (; i < 4 && (at = strchr(at, 0x1f)); i++) at++;
+            home = at && i == 4 ? atoll(at) : -1;
+        }
+        yc_msg_free(m);
+    }
+    return home;
+}
+static void test_homes(const char *dir) {
+    char path[1100], at[4][1200];
+    snprintf(path, sizeof path, "%s/homes.db", dir);
+    stage(dir);
+    start_over();
+    CHECK(yc_store_open(path));
+    yc_project *p[4];   /* a group, two of its projects, another one */
+    static const char *const NAMES[] = { "shop", "web", "api", "docs" };
+    for (int i = 0; i < 4; i++) {
+        snprintf(at[i], sizeof at[i], "%s/homes-%s", dir, NAMES[i]);
+        CHECK(yb_fs_mkdirs(at[i], YB_FS_SHARED, NULL));
+        p[i] = yc_add_project_named(at[i], NAMES[i]);
+        CHECK(p[i] != NULL);
+        if (!p[i]) return;
+    }
+    p[0]->group = true;
+    yc_leads_init(&CORE.loop);
+    const int64_t shop = p[0]->id, web = p[1]->id, api = p[2]->id, docs = p[3]->id;
+    yc_thread *main_one = a_thread(shop, "main"), *own = a_thread(web, "own"), *sent = a_thread(web, "sent"), *near_by = a_thread(web, "helper"), *far = a_thread(docs, "far"), *handed = a_thread(api, "handed over");
+    sent->driven = sent->origin = main_one->id;
+    near_by->driven = near_by->origin = own->id;
+    far->driven = far->origin = own->id;
+    CHECK(yc_thread_home(main_one) == shop && yc_thread_home(own) == web);
+    CHECK(yc_thread_home(sent) == shop && told_home(sent) == shop);
+    CHECK(!yc_thread_home(near_by) && told_home(near_by) == 0);   /* (its driver's row counts it) */
+    CHECK(yc_thread_home(far) == web);
+    sent->driven = 0; sent->taken = true;   /* taken over: still the group's */
+    CHECK(yc_thread_home(sent) == shop);
+    sent->driven = main_one->id; sent->taken = false;
+    handed->driven = main_one->id;   /* the person's own, given to the list: it stays in theirs */
+    CHECK(yc_thread_home(handed) == api && told_home(handed) == -1);
+
+    /* its item: listed while that is not over, then with the list's own ones */
+    lp = shop;
+    p[0]->group = false;   /* (its members are not in this store: the item is made as a plain project's) */
+    CHECK(WORK(YC_WORKCMD_SET, 0, "{\"add\":[{\"title\":\"The cart\"}]}") == YC_LEADNO_OK);
+    p[0]->group = true;
+    const int64_t item = heard.item;
+    sent->work = item;
+    CHECK(yc_lead_undone(item) == shop && yc_thread_home(sent) == shop);
+    yc_lead *l = yc_lead_of(shop);
+    CHECK(l && l->nworks == 1);
+    if (!l || !l->nworks) return;
+    l->works[0]->state = YC_WORK_DROPPED;
+    l->works[0]->changed = true;
+    yc_lead_save(l);
+    CHECK(!yc_lead_undone(item));
+    CHECK(!yc_thread_home(sent));
+    sent->pending = 1;   /* it asks something: seen, whatever its item is */
+    CHECK(yc_thread_home(sent) == shop);
+    sent->pending = 0;
+
+    /* whoever sent it is gone */
+    far->origin = far->driven = 999;
+    CHECK(yc_thread_home(far) == docs);
+    sent->work = 0;
+    sent->origin = sent->driven = 999;
+    CHECK(yc_thread_home(sent) == web);
+    yc_leads_close();
+    yc_leads_free();   /* (the next one's projects have these numbers again) */
+    uv_run(&CORE.loop, UV_RUN_NOWAIT);
+    yc_store_close();
+}
+
 /* the background tasks (test_tasks.c) */
 void test_tasks(const char *dir, int *checks, int *failed);
 static void with_tasks(const char *dir) {
@@ -2920,7 +3000,7 @@ int main(void) {
     const char *only = getenv("YCODE_CORE_ONLY");   /* the names of those to be run, all without it */
     static const struct { const char *name; void (*run)(const char *dir); } EACH[] = {
         { "output", test_tool_output }, { "spaces", test_spaces }, { "picture", test_picture }, { "lanes", test_lanes }, { "unload", test_unload }, { "leads", test_leads }, { "keeper", test_keeper },
-        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "landing", test_landing }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose }, { "room", test_room }, { "places", test_places }, { "tasks", with_tasks },
+        { "handover", test_handover }, { "reminder", test_reminder }, { "uncommitted", test_uncommitted }, { "landing", test_landing }, { "waits", test_waits }, { "silent", test_silent }, { "going", test_going }, { "knows", test_knows }, { "stopped", test_stopped }, { "words", test_search_words }, { "whose", test_whose }, { "homes", test_homes }, { "room", test_room }, { "places", test_places }, { "tasks", with_tasks },
     };
     for (size_t i = 0; i < sizeof EACH / sizeof *EACH; i++)   /* (the lanes always: the loop of the others is made there) */
         if (!only || strstr(only, EACH[i].name) || EACH[i].run == test_lanes) EACH[i].run(dir);

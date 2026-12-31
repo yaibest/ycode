@@ -1492,7 +1492,7 @@ void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u)
     }
     sqlite3_finalize(st);
     st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until, handoff, handoff_from, parked, want_config, worktree_id, refs_ns, agent_next, origin, resume_at, limit_until, limit_item, (SELECT base_oid FROM worktrees WHERE worktrees.id = threads.worktree_id),"
-              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken, seen_turn, auto_approve, bot_low, at_worktree, account_ok, part_told, work FROM threads WHERE deleted = 0"
+              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken, seen_turn, auto_approve, bot_low, at_worktree, account_ok, part_told, work, (SELECT l.project_id FROM works w JOIN leads l ON l.id = w.lead_id WHERE w.id = threads.work) FROM threads WHERE deleted = 0"
               " AND project_id IN (SELECT id FROM projects WHERE deleted = 0) AND (?1 = 0 OR project_id = ?1)"   /* (not a set-aside project's) */
               " ORDER BY updated DESC, id DESC");
     if (st) sqlite3_bind_int64(st, 1, project);
@@ -1512,6 +1512,7 @@ void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u)
         r.account_ok = sqlite3_column_int(st, 46) != 0;
         r.part_told = sqlite3_column_int(st, 47);
         r.work = sqlite3_column_int64(st, 48);
+        r.work_of = sqlite3_column_int64(st, 49);
         cb->thread(u, &r);
     }
     sqlite3_finalize(st);

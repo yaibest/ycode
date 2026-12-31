@@ -44,10 +44,10 @@ void ui_ownbot_card(cui_ctx *ui, ui_thread *t, ui_item *it, const yc_own *o, kit
     rp->angle = ui_chat_chevron(ui, key, open);
     rp->hovered = kit_hovering(ui, "row");
     if (rp->mark == 1) kit_wake_anim(ui, 0);
-    cui_column(ui, .width = CUI_FILL, .radius = 8, .pad_x = 6, .pad_y = 6, .gap = 2, .border = 1, .border_color = kit_c(kit_pal()->border)) {
+    kit_card_box(ui, .rows = true) {
         if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, rp, sizeof *rp).clicked && rp->chevron) ui_chat_item_toggle(key, open, cui_time(ui));
         if (open && rp->chevron) ui_chat_tool_body(ui, t, it);
-        cui_column(ui, .width = CUI_FILL, .pad_left = 26, .pad_right = 6, .pad_bottom = 6, .gap = 8) {
+        cui_column(ui, .width = CUI_FILL, .pad_left = UI_UNDER_ROW, .pad_right = 6, .pad_bottom = 6, .gap = 8) {
             ui_bot_card_body(ui, b, o->ask ? 0 : o->automation, o->ask, o->name[0] ? o->name : o->line, cui_time(ui) - ui_chat_first_shown(-key - 3000000019LL, cui_time(ui)));
         }
     }

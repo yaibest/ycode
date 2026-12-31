@@ -134,14 +134,15 @@ static void works(void) {
 
     /* what a background task printed, out of its fence; its last lines */
     size_t n;
+    const char *out;
     yc_card_line l[3];
-#define OUT(s) yc_card_output(s, sizeof s - 1, &n)
-    CHECK(!strncmp(OUT("```\na\nb\n```"), "a\nb", n) && n == 3);
-    CHECK(!strncmp(OUT("````\n```\nx\n```\n````"), "```\nx\n```", n) && n == 9);
-    CHECK(OUT("```\n\n```") && n == 0);
-    CHECK(OUT("plain\n```") && n == 9);
-    CHECK(OUT("```\n```") && n == 7);   /* (no line between: not one) */
-    CHECK(OUT("") && n == 0);
+#define OUT(s, want) (out = yc_card_output(s, sizeof s - 1, &n), n == sizeof want - 1 && !memcmp(out, want, n))   /* (n read once it is written: which of a call's arguments comes first is the compiler's) */
+    CHECK(OUT("```\na\nb\n```", "a\nb"));
+    CHECK(OUT("````\n```\nx\n```\n````", "```\nx\n```"));
+    CHECK(OUT("```\n\n```", ""));
+    CHECK(OUT("plain\n```", "plain\n```"));
+    CHECK(OUT("```\n```", "```\n```"));   /* (no line between: not one) */
+    CHECK(OUT("", ""));
 #undef OUT
 #define TAIL(s) yc_card_tail(s, sizeof s - 1, l, 3)
     static const char five[] = "one\ntwo\n\n  \nthree\nfour\r\n\n";

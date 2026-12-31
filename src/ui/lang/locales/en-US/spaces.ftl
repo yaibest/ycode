@@ -111,3 +111,20 @@ group-commit-done = Committed in { $n ->
    *[other] { $n } repositories
 }
 group-commit-partly = Committed in { $ok }, failed in { $bad }. Open Commit… to see why
+
+# choosing projects (views/projpick.c)
+projpick-search = Search by name, folder or space
+projpick-all = All
+projpick-only = Chosen { $n }
+projpick-none = None chosen yet
+projpick-clear = Clear
+projpick-full = { $n } at most
+projpick-here = { $n } of them here
+projpick-no-match = No project called “{ $q }”
+projpick-other = Other folders
+projpick-projects = Projects
+projpick-gone = Members not on the list
+projpick-recent = Recent
+projpick-go-search = Switch to a project
+projpick-one = Choose a project…
+projpick-done = Done

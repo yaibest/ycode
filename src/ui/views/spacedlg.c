@@ -3,14 +3,11 @@
  * projects grouped by the folder they are in, looked over first. What is ticked is by project id: the list changing under
  * an open dialog moves nothing. */
 #include "ui/ui_internal.h"
+#include "ui/views/projpick.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define ROW_H 30.0f
-#define LIST_MOST 330.0f       /* the projects' list, then it scrolls */
-#define DLG_REST 330.0f        /* the dialog without it, the window's edges and the footer's room among them */
-#define CHIPS 12               /* folders to tick at once; past them by hand */
 #define TIDY_LINE 24           /* projects named in a group's line; past them "+N" */
 
 /* a name as typed, its ends trimmed; what is wrong with it, NULL nothing */
@@ -125,28 +122,20 @@ void ui_space_field(cui_ctx *ui, const char *id, int64_t *space) {
 
 /* ---- a space made, its projects chosen ---- */
 
-typedef struct { char name[YCS_NAME_CAP]; int64_t *ids; int n; } folder_chip;
-
 static struct {
     bool open, rename_open;
     int64_t space;             /* 0: a new one */
-    char name[4 * YC_SPACE_NAME + 32], filter[80];
+    char name[4 * YC_SPACE_NAME + 32];
     int64_t ids[YC_SPACE_IDS]; /* ticked; past them no more are */
-    int n;
+    ui_projpick_state pick;    /* over them */
     int wait;                  /* asked: its answer's number, 0 none */
     char why[120];             /* the core's refusal */
 } N;
 
-static int ticked(int64_t id) { for (int i = 0; i < N.n; i++) if (N.ids[i] == id) return i; return -1; }
-static void tick(int64_t id, bool on) {
-    int at = ticked(id);
-    if (on && at < 0 && N.n < YC_SPACE_IDS) N.ids[N.n++] = id;
-    if (!on && at >= 0) N.ids[at] = N.ids[--N.n];
-}
-
 void ui_space_new_open(int64_t project) {
     memset(&N, 0, sizeof N);
-    if (project) tick(project, true);
+    ui_projpick_init(&N.pick, N.ids, YC_SPACE_IDS);
+    if (project) ui_projpick_tick(&N.pick, project, true);
     N.open = true;
 }
 
@@ -155,7 +144,9 @@ void ui_space_choose_open(int64_t space) {
     if (!s) return;
     memset(&N, 0, sizeof N);
     N.space = space;
-    for (int i = 0; i < M.nprojects; i++) if (ui_project_plain(&M.projects[i]) && M.projects[i].space == space) tick(M.projects[i].id, true);
+    ui_projpick_init(&N.pick, N.ids, YC_SPACE_IDS);
+    N.pick.focus = true;
+    for (int i = 0; i < M.nprojects; i++) if (ui_project_plain(&M.projects[i]) && M.projects[i].space == space) ui_projpick_tick(&N.pick, M.projects[i].id, true);
     N.open = true;
 }
 
@@ -166,44 +157,6 @@ void ui_space_rename_open(int64_t space) {
     N.space = space;
     yb_snprintf(N.name, sizeof N.name, "%s", s->name);
     N.rename_open = true;
-}
-
-typedef struct { char name[160], right[YCS_NAME_CAP + 160]; bool on, hovered; int color; } pick_row;
-static void paint_pick_row(cui_ctx *ui, cui_rect r, void *user) {
-    const pick_row *d = user;
-    const kit_palette *p = kit_pal();
-    kit_item_band(ui, r, false, false, d->hovered);
-    float cy = r.y + r.h / 2, bs = 14;
-    cui_rect box = { r.x + 8, roundf(cy - bs / 2), bs, bs };
-    if (d->on) { cui_draw_rect(ui, box, CUI_CORNERS(4), kit_c(p->accent)); cui_draw_icon(ui, CUI_ICON_CHECK, box, 11, kit_c(p->popup_bg)); }
-    else cui_draw_rect_border(ui, box, CUI_CORNERS(4), (cui_color){ 0 }, kit_c(p->text_dim), 1);
-    float x = box.x + bs + 10, w = r.x + r.w - 10 - x;
-    char fit[256];
-    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, d->name, w * 0.62f, false, fit, sizeof fit);
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, kit_c(p->text), fit, -1);
-    float nw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, fit, -1).width + 14;
-    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, d->right, w - nw, true, fit, sizeof fit);
-    float rw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, fit, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + r.w - 10 - rw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), fit, -1);
-}
-
-/* the projects in the Dock's order grouped by the folder they are in, for the chips: every one, in a space or not */
-static int folders(cui_ctx *ui, folder_chip *out, int cap) {
-    int n = 0;
-    const char **paths = cui_frame_alloc(ui, sizeof *paths * (size_t)(M.nprojects + 1));
-    int64_t *ids = cui_frame_alloc(ui, sizeof *ids * (size_t)(M.nprojects + 1));
-    int *of = cui_frame_alloc(ui, sizeof *of * (size_t)(M.nprojects + 1));
-    bool *in = cui_frame_alloc(ui, sizeof *in * (size_t)(M.nprojects + 1));
-    for (int i = 0; i < M.nprojects; i++) if (ui_project_plain(&M.projects[i])) { ids[n] = M.projects[i].id; in[n] = false; paths[n++] = M.projects[i].path; }
-    ycs_group g[CHIPS];
-    int k = ycs_tidy(paths, in, n, NULL, 0, of, g, cap < CHIPS ? cap : CHIPS);
-    for (int c = 0; c < k; c++) {
-        yb_snprintf(out[c].name, sizeof out[c].name, "%s", g[c].name);
-        out[c].ids = cui_frame_alloc(ui, sizeof(int64_t) * (size_t)(g[c].count + 1));
-        out[c].n = 0;
-        for (int i = 0; i < n; i++) if (of[i] == c) out[c].ids[out[c].n++] = ids[i];
-    }
-    return k;
 }
 
 bool ui_holds(const char *s, const char *q) {   /* (ASCII case aside) */
@@ -223,76 +176,51 @@ static void answered(void) {   /* the core's word on what was asked */
     N.open = N.rename_open = false;
 }
 
+static void name_by_folder(void) {   /* no name typed, those ticked all of one folder: its name */
+    char first[YCS_NAME_CAP] = "", name[YCS_NAME_CAP];
+    for (int i = 0; i < N.pick.n; i++) {
+        const ui_project *p = model_project(N.ids[i]);
+        if (!p || !p->path) return;
+        ycs_parent_name(p->path, name);
+        if (i && strcmp(name, first)) return;
+        yb_snprintf(first, sizeof first, "%s", name);
+    }
+    if (N.pick.n > 1) yb_snprintf(N.name, sizeof N.name, "%s", first);
+}
+
 static void projects_dialog(cui_ctx *ui) {
-    char named[YCS_NAME_CAP] = "", title[YCS_NAME_CAP + 80], ok[64];
+    char named[YCS_NAME_CAP] = "", title[YCS_NAME_CAP + 80];
     const ui_space *s = N.space ? ui_space_get(N.space) : NULL;
     if (N.open && N.space && !s) N.open = false;   /* (gone meanwhile) */
     if (s) TRF(title, sizeof title, space_choose_title, TS("name", s->name)); else yb_snprintf(title, sizeof title, "%s", TR(space_new_title));
-    kit_dialog(ui, title, &N.open, .width = 460, .description = s ? NULL : TR(space_new_desc)) {
+    if (N.open) ui_projpick_escape(ui, &N.pick);
+    kit_dialog(ui, title, &N.open, .size = KIT_DIALOG_PICK, .fill = true, .description = s ? NULL : TR(space_new_desc)) {
         const char *why = NULL;
-        if (!s) {
-            int f = kit_input(ui, "space-name", N.name, sizeof N.name, .framed = true, .autofocus = true, .placeholder = TR(space_name_hint));
-            if (f & CUI_CHANGED) N.why[0] = 0;
-            why = name_problem(N.name, 0, named);
-        }
-        folder_chip chips[CHIPS];
-        int nc = folders(ui, chips, CHIPS);
-        if (nc) cui_row(ui, .width = CUI_FILL, .wrap = true, .gap = 6, .align = CUI_ALIGN_CENTER) {   /* a folder's all at once */
-            for (int c = 0; c < nc; c++) {
-                bool all = true;
-                for (int i = 0; i < chips[c].n; i++) all &= ticked(chips[c].ids[i]) >= 0;
-                char label[YCS_NAME_CAP + 16];
-                yb_snprintf(label, sizeof label, "%s  %d", chips[c].name, chips[c].n);
-                cui_push_id_int(ui, c);
-                if (kit_checkbox(ui, "space-folder", label, &all)) {
-                    for (int i = 0; i < chips[c].n; i++) tick(chips[c].ids[i], all);
-                    if (!s && !N.name[0] && all) yb_snprintf(N.name, sizeof N.name, "%s", chips[c].name);   /* (no name typed: the folder's) */
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
+            if (!s || N.why[0]) cui_column(ui, .width = CUI_FILL, .pad_x = KIT_DIALOG_PAD, .pad_top = 14, .gap = 6) {
+                if (!s) {
+                    if (kit_input(ui, "space-name", N.name, sizeof N.name, .framed = true, .autofocus = true, .placeholder = TR(space_name_hint)) & CUI_CHANGED) N.why[0] = 0;
+                    why = name_problem(N.name, 0, named);
                 }
-                cui_pop_id(ui);
+                const char *say = N.why[0] ? N.why : why && N.name[0] ? why : NULL;
+                if (say) kit_form_hint(ui, say, KIT_TONE_ERROR);
             }
+            /* by the folder they are in: a space is mostly a folder's; the title of one ticks it whole */
+            if (ui_projpick(ui, "space-projects", &N.pick, .folders = true, .space = N.space) && !s && !N.name[0]) name_by_folder();
         }
-        kit_search_field(ui, "space-filter", N.filter, sizeof N.filter, TR(space_filter), s != NULL, NULL);
-        const ui_project **rows = cui_frame_alloc(ui, sizeof *rows * (size_t)(M.nprojects + 1));
-        int n = 0, first = 0, last = 0;
-        for (int i = 0; i < M.nprojects; i++) {
-            const ui_project *p = &M.projects[i];
-            if (ui_project_plain(p) && (ui_holds(p->name, N.filter) || ui_holds(p->path, N.filter))) rows[n++] = p;
-        }
-        float room = fmaxf(3 * ROW_H, fminf(LIST_MOST, cui_viewport_size(ui).y - DLG_REST - (nc > 4 ? 28 : 0)));
-        if (!n) cui_box(ui, .width = CUI_FILL, .pad_y = 12) { kit_text(ui, TR(space_no_match), .small = true, .tone = KIT_TONE_DIM); }
-        else cui_virtual_list(ui, "space-projects", n, ROW_H, CUI_PX(fminf(room, n * ROW_H)), &first, &last) {
-            for (int i = first; i < last; i++) {
-                const ui_project *p = rows[i];
-                pick_row d;
-                memset(&d, 0, sizeof d);
-                yb_snprintf(d.name, sizeof d.name, "%s", p->name ? p->name : "");
-                const ui_space *in = ui_space_get(ui_space_of(p));
-                if (in && in->id != N.space) TRF(d.right, sizeof d.right, space_now_in, TS("name", in->name));   /* (ticked: it moves) */
-                else ui_home_path(p->path, d.right, sizeof d.right);
-                d.on = ticked(p->id) >= 0;
-                cui_push_id_int(ui, (int)p->id);
-                d.hovered = kit_hovering(ui, "space-project");
-                if (kit_painted(ui, "space-project", CUI_FILL, CUI_PX(ROW_H), paint_pick_row, &d, sizeof d).clicked) { tick(p->id, !d.on); }
-                if (d.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
-                cui_pop_id(ui);
-            }
-        }
-        const char *say = N.why[0] ? N.why : why && N.name[0] ? why : NULL;
-        if (say) kit_text(ui, say, .small = true, .tone = KIT_TONE_ERROR, .fill = true);
-        TRF(ok, sizeof ok, space_chosen, TN("n", N.n));
         kit_dialog_footer(ui) {
-            kit_text(ui, ok, .small = true, .tone = KIT_TONE_DIM, .fill = true);
+            ui_projpick_count(ui, &N.pick);
             if (kit_button(ui, "space-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) N.open = false;
             if (kit_button(ui, "space-ok", s ? TR(space_save) : TR(space_make), KIT_BUTTON_PRIMARY, !why && !N.wait)) {
                 N.why[0] = 0;
-                N.wait = s ? ui_space_set(N.space, N.ids, N.n) : ui_space_new(named, N.ids, N.n, 0, UI_SPACE_QUIET);
+                N.wait = s ? ui_space_set(N.space, N.ids, N.pick.n) : ui_space_new(named, N.ids, N.pick.n, 0, UI_SPACE_QUIET);
             }
         }
     }
 }
 
 static void rename_dialog(cui_ctx *ui) {
-    kit_dialog(ui, TR(space_rename_title), &N.rename_open, .width = 360) {
+    kit_dialog(ui, TR(space_rename_title), &N.rename_open) {
         char named[YCS_NAME_CAP];
         int f = kit_input(ui, "space-rename", N.name, sizeof N.name, .framed = true, .autofocus = true);
         if (f & CUI_CHANGED) N.why[0] = 0;
@@ -381,7 +309,7 @@ static void tidy_make(void) {   /* the groups ticked, each a space (their names 
 void ui_space_test_tidy_ok(void) { tidy_make(); }
 
 static void tidy_dialog(cui_ctx *ui) {
-    kit_dialog(ui, TR(space_tidy_title), &T.open, .width = 520, .description = TR(space_tidy_desc)) {
+    kit_dialog(ui, TR(space_tidy_title), &T.open, .size = KIT_DIALOG_PICK, .description = TR(space_tidy_desc)) {
         bool bad = false;
         int on = 0;
         char line[1600];
@@ -400,7 +328,7 @@ static void tidy_dialog(cui_ctx *ui) {
                     cui_box(ui, .width = CUI_FILL) { kit_input(ui, "tidy-name", T.g[g].name, sizeof T.g[g].name, .framed = true, .disabled = !T.g[g].on); }
                 }
                 tidy_names(g, line, sizeof line);
-                kit_text(ui, line, .small = true, .tone = T.g[g].on ? KIT_TONE_MUTED : KIT_TONE_DIM, .fill = true, .anywhere = true);
+                kit_text(ui, line, .small = true, .tone = T.g[g].on ? KIT_TONE_MUTED : KIT_TONE_MUTED, .fill = true, .anywhere = true);
                 if (why) kit_text(ui, why, .small = true, .tone = KIT_TONE_ERROR, .fill = true);
             }
             cui_pop_id(ui);
@@ -410,8 +338,8 @@ static void tidy_dialog(cui_ctx *ui) {
             char head[96];
             TRF(head, sizeof head, space_tidy_rest, TN("n", rest));
             kit_separator(ui);
-            kit_text(ui, head, .small = true, .tone = KIT_TONE_DIM, .fill = true);
-            kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .fill = true, .anywhere = true);
+            kit_text(ui, head, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+            kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
         }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "tidy-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) T.open = false;
@@ -435,7 +363,7 @@ void ui_space_dialogs(cui_ctx *ui) {
 
 /* self test: the dialog open: 1 a new space's or its projects', 2 a name's, 3 by folder; how many ticked, or groups */
 int ui_space_test_dialog(int *n) {
-    if (n) *n = T.open ? T.ng : N.n;
+    if (n) *n = T.open ? T.ng : N.pick.n;
     return N.open ? 1 : N.rename_open ? 2 : T.open ? 3 : 0;
 }
 void ui_space_test_name(const char *name) { yb_snprintf(N.name, sizeof N.name, "%s", name); }

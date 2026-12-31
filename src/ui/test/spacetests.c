@@ -6,6 +6,7 @@
 #include "os/fs.h"
 #include "proto/link.h"
 #include "ui/views/dockdrop.h"
+#include "ui/views/projpick.h"
 #include "ui/views/threadlist_internal.h"
 #include <math.h>
 #include <stdio.h>
@@ -211,20 +212,20 @@ static bool dock_test(cui_ctx *ui) {
         selftest_shot("spacedock-more");
         phase = 5; break;
     case 5: ui_dock_fold(big, false); at = yb_now(); phase = 6; break;
-    case 6:   /* folded by its name, the one after it moves up, the panel as high as it was */
+    case 6:   /* folded by its name: its icons side by side, the names gone; the one after it moves up, the panel as high as it was */
         if (press_at(ui, TILE(DT_HEAD, big), 0.5f)) return true;
         at = yb_now(); phase = 7; break;
     case 7:
-        if (STILL_WAITING(!ui_dock_folded(big) || TILE(DT_CELL, nth_in(big, 0)).w > 0, at, 3)) return true;
+        if (STILL_WAITING(!ui_dock_folded(big) || TILE(DT_CELL, nth_in(big, BIG - 1)).w <= 0, at, 3)) return true;
         if (yb_now() - at < 0.4) break;
-        fold = up && TILE(DT_CELL, nth_in(few, 0)).w > 0;
+        fold = up && TILE(DT_CELL, nth_in(few, 0)).w > 100 && TILE(DT_CELL, nth_in(big, 0)).w == 36 && TILE(DT_CELL, nth_in(big, 0)).h == TILE(DT_CELL, nth_in(few, 0)).h;
         selftest_shot("spacedock-folded");
         phase = 8; break;
     case 8:
-        if (press_at(ui, TILE(DT_ROW, big), 0.6f)) return true;   /* (its icons: they unfold it too) */
+        if (press_at(ui, TILE(DT_HEAD, big), 0.5f)) return true;
         at = yb_now(); phase = 9; break;
     case 9:
-        if (STILL_WAITING(ui_dock_folded(big) || TILE(DT_CELL, nth_in(big, 1)).w <= 0, at, 3)) return true;
+        if (STILL_WAITING(ui_dock_folded(big) || TILE(DT_CELL, nth_in(big, 1)).w < 100, at, 3)) return true;
         if (yb_now() - at < 0.4) break;
         phase = 10; break;
     case 10:   /* a cell: there, the Dock gone */
@@ -964,8 +965,8 @@ static void at_work(int64_t project, const char *kinds, int minutes) {
  * under them where they are with nothing going on; many: the rest behind the last chip, whose list shuts by Esc alone; a
  * chip goes to its thread, seen then, and the row goes. One strip: the group's dot in the handle, the row over the strip */
 static bool live_test(cui_ctx *ui) {
-    static int phase, quiet, counted, green, asked, order, still, many, list, went, gone, dot, over, strip_went;
-    static int64_t big, few, a, b, c, g, th;
+    static int phase, quiet, counted, green, asked, order, still, many, wrapped, list, went, gone, dot, over, strip_went, nmore;
+    static int64_t big, few, a, b, c, g, th, more_of[32];
     static double at;
     static float cell_y;
     int tiles, rings, pinged, count[5], group = -1, rest = 0, st = 0, kinds = ui_dock_test_handle(count, &group);
@@ -1038,17 +1039,32 @@ static bool live_test(cui_ctx *ui) {
         if (!still) fprintf(stderr, "selftest: docklive a cell at %.1f, was %.1f\n", CELL(c).y, cell_y);
         selftest_shot("docklive-two");
         phase = 11; break;
-    case 11: {   /* many at once */
+    case 11: {   /* many at once: more than a line of them, all there */
         static const char *const kinds_of[] = { "e", "ur", "r", "uu", "w", "r", "u", "ewurr", "u", "u" };
         for (int i = 0; i < 10; i++) at_work(nth_in(big, i + 1), kinds_of[i], 1 + i * 7);
-        at = yb_now(); phase = 12; break;
+        at = yb_now(); phase = 111; break;
     }
+    case 111:
+        if (STILL_WAITING(chips + rest != 12, at, 5)) return true;
+        SOON(0.6);
+        ui_dock_test_live(nth_in(big, 8), &r2, NULL, NULL);
+        ui_dock_test_live(nth_in(big, 3), &r, NULL, NULL);
+        wrapped = chips >= 10 && r.y > r2.y + 20 && fabsf(CELL(c).y - cell_y) < 0.6f;
+        if (!wrapped) fprintf(stderr, "selftest: docklive wrapped rest=%d %.1f %.1f cell %.1f was %.1f\n", rest, r.y, r2.y, CELL(c).y, cell_y);
+        selftest_shot("docklive-wrapped");
+        phase = 112; break;
+    case 112:
+        for (int i = 0; i < M.nprojects; i++) {   /* more than its lines hold */
+            ui_project *p = &M.projects[i];
+            if (!p->group && !p->bot && !p->sum_list) { at_work(p->id, "u", 100 + i); more_of[nmore++ % 32] = p->id; }
+        }
+        at = yb_now(); phase = 12; break;
     case 12:
         if (STILL_WAITING(rest < 1, at, 5)) return true;
         SOON(0.6);
         ui_dock_test_live(-1, &r, NULL, NULL);
         ui_dock_test_live(nth_in(big, 8), &r2, NULL, &tiles);
-        many = chips >= 1 && chips + rest == 12 && r2.w > 0 && tiles == TILE_ERROR && r.x + r.w <= panel.x + panel.w && fabsf(CELL(c).y - cell_y) < 0.6f && in_window(ui, panel);
+        many = chips >= 1 && chips + rest == 12 + nmore && r2.w > 0 && tiles == TILE_ERROR && r.x + r.w <= panel.x + panel.w && fabsf(CELL(c).y - cell_y) < 0.6f && in_window(ui, panel);
         selftest_shot("docklive-many");
         phase = 13; break;
     case 13: ui_pref_set(PREF_THEME, 0); at = yb_now(); phase = 14; break;
@@ -1070,6 +1086,7 @@ static bool live_test(cui_ctx *ui) {
         SOON(0.3);
         list = up;
         for (int i = 0; i < 10; i++) at_work(nth_in(big, i + 1), "", 0);
+        for (int i = 0; i < nmore && i < 32; i++) at_work(more_of[i], "", 0);
         ui_dock_fold(big, true);
         at_work(nth_in(big, 3), "uur", 2);
         at = yb_now(); phase = 21; break;
@@ -1127,13 +1144,77 @@ static bool live_test(cui_ctx *ui) {
         if (STILL_WAITING(up || !th || M.selected != th, at, 5)) return true;
         strip_went = 1; phase = 100; break;
     default:
-        fprintf(stderr, "selftest: docklive quiet=%d counted=%d green=%d asked=%d order=%d still=%d many=%d list=%d went=%d gone=%d dot=%d over=%d strip=%d\n",
-                quiet, counted, green, asked, order, still, many, list, went, gone, dot, over, strip_went);
+        fprintf(stderr, "selftest: docklive quiet=%d counted=%d green=%d asked=%d order=%d still=%d wrapped=%d many=%d list=%d went=%d gone=%d dot=%d over=%d strip=%d\n",
+                quiet, counted, green, asked, order, still, wrapped, many, list, went, gone, dot, over, strip_went);
         fprintf(stderr, "selftest: docklive build_ms=%.3f\n", ui_dock_test_build_ms());
         selftest_done("YCODE_SELFTEST_DOCKLIVE");
     }
     #undef CELL
     #undef SOON
+    return true;
+}
+
+/* PICKPROJ (docs/design/ui/surfaces.md): 49 projects in two spaces, chosen for a project group and gone to from the
+ * project menu, by the pointer and the keyboard: only the rows in view built, a name typed found, a whole section ticked by
+ * its title, one of them taken out, Escape clears the search and leaves the dialog, one space alone at the left (where it is
+ * wide enough), more than a group takes said; in the menu the project shown is ticked once. Shots pickproj-many, -found, -full, -one */
+static bool pick_test(cui_ctx *ui) {
+    static int phase, few, found, group, some, esc, side, full, once, went;
+    static double at;
+    static int64_t to;
+    const char *dir = getenv("YCODE_SELFTEST_PICKPROJ");
+    const ui_project *p = project_at("/school/six-03");
+    int built = 0, ticks = 0, rows = ui_projpick_test(&built, &ticks), n = ui_group_test_dialog(NULL);
+    switch (phase) {
+    case 0:
+        add_projects(dir, "apps/app-%02d", 40);
+        add_projects(dir, "school/six-%02d", 6);
+        add_projects(dir, "alone-%d/one", 2);
+        at = yb_now(); phase = 1; break;
+    case 1: if (STILL_WAITING(M.nprojects < 49, at, 30)) return true; ui_space_tidy_open(); at = yb_now(); phase = 2; break;
+    case 2: if (yb_now() - at < 0.5) break; ui_space_test_tidy_ok(); at = yb_now(); phase = 3; break;
+    case 3:
+        if (STILL_WAITING(M.nspaces != 2 || in_space(space_named("school")) != 6, at, 5)) return true;
+        if (yb_now() - at < 0.6) break;
+        ui_group_new_open(0); at = yb_now(); phase = 4; break;
+    case 4:
+        if (yb_now() - at < 0.8) break;
+        few = rows == 52 && built > 4 && built < 32 && n == 0;   /* (49 and three titles) */
+        selftest_shot("pickproj-many");
+        phase = 5; break;
+    case 5: if (press_at(ui, ui_projpick_test_at(UI_PROJPICK_FIELD, 0), 0.4f)) return true; at = yb_now(); phase = 22; break;   /* (from the name to the search) */
+    case 22: if (yb_now() - at < 0.3) break; cui_input_text(ui, "six"); at = yb_now(); phase = 6; break;
+    case 6: if (STILL_WAITING(rows != 7, at, 5)) return true; found = 1; ui_projpick_test_at(UI_PROJPICK_HEAD, space_named("school")); phase = 7; break;
+    case 7: if (press_at(ui, ui_projpick_test_at(UI_PROJPICK_HEAD, space_named("school")), 0.4f)) return true; at = yb_now(); phase = 8; break;
+    case 8: if (STILL_WAITING(n != 6, at, 5)) return true; group = 1; ui_projpick_test_at(UI_PROJPICK_ROW, p ? p->id : 0); at = yb_now(); phase = 9; break;
+    case 9: if (yb_now() - at < 0.1 || press_at(ui, ui_projpick_test_at(UI_PROJPICK_ROW, p ? p->id : 0), 0.4f)) return true; at = yb_now(); phase = 10; break;
+    case 10: if (STILL_WAITING(n != 5, at, 5)) return true; some = 1; selftest_shot("pickproj-found"); phase = 11; break;
+    case 11: esc_key(ui); at = yb_now(); phase = 12; break;
+    case 12: if (STILL_WAITING(rows != 52, at, 5)) return true; if (yb_now() - at < 0.4) break; esc = ui_group_test_dialog(NULL) == 5; ui_projpick_test_at(UI_PROJPICK_SIDE, space_named("apps")); at = yb_now(); phase = 13; break;
+    case 13: {
+        if (yb_now() - at < 0.2) break;
+        cui_rect r = ui_projpick_test_at(UI_PROJPICK_SIDE, space_named("apps"));
+        if (r.w > 0 && press_at(ui, r, 0.4f)) return true;
+        at = yb_now(); phase = 14; break;
+    }
+    case 14:
+        if (STILL_WAITING(rows != 41, at, 5)) return true;
+        side = 1; ui_projpick_test_at(UI_PROJPICK_HEAD, space_named("apps")); at = yb_now(); phase = 15; break;
+    case 15: if (yb_now() - at < 0.1 || press_at(ui, ui_projpick_test_at(UI_PROJPICK_HEAD, space_named("apps")), 0.4f)) return true; at = yb_now(); phase = 16; break;
+    case 16: if (STILL_WAITING(n != YC_GROUP_MEMBERS, at, 5)) return true; if (yb_now() - at < 0.3) break; full = 1; selftest_shot("pickproj-full"); phase = 17; break;
+    case 17: ui_group_test_close(); at = yb_now(); phase = 18; break;
+    case 18: if (yb_now() - at < 0.5) break; ui_sidebar_test_project_menu(); at = yb_now(); phase = 19; break;
+    case 19: if (yb_now() - at < 0.8) break; once = ticks == 1; selftest_shot("pickproj-one"); phase = 23; break;
+    case 23: cui_input_text(ui, "six-03"); at = yb_now(); phase = 20; break;   /* (the shot is taken first) */
+    case 20: if (STILL_WAITING(rows != 2, at, 5)) return true; to = p ? p->id : 0; cui_input_key(ui, CUI_KEY_ENTER, true, 0); cui_input_key(ui, CUI_KEY_ENTER, false, 0); at = yb_now(); phase = 21; break;
+    case 21: {
+        const ui_project *cur = model_current_project();
+        if (STILL_WAITING(!to || !cur || cur->id != to, at, 5)) return true;
+        went = 1;
+        fprintf(stderr, "selftest: pickproj few=%d found=%d group=%d some=%d esc=%d side=%d full=%d once=%d went=%d\n", few, found, group, some, esc, side, full, once, went);
+        selftest_done("YCODE_SELFTEST_PICKPROJ");
+    }
+    }
     return true;
 }
 
@@ -1147,5 +1228,6 @@ bool selftest_spaces(cui_ctx *ui) {
     if (getenv("YCODE_SELFTEST_SPACELIST")) return list_test(ui);
     if (getenv("YCODE_SELFTEST_SPACEMENU")) return menu_test(ui);
     if (getenv("YCODE_SELFTEST_PANEDRAG")) return pane_test(ui);
+    if (getenv("YCODE_SELFTEST_PICKPROJ")) return pick_test(ui);
     return false;
 }

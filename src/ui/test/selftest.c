@@ -10,6 +10,7 @@
 #include "os/proc.h"
 #include "media/image.h"
 #include "ui/ui_internal.h"
+#include "ui/views/threadlist_internal.h"
 #include "ui/desk/desk.h"
 #include <ykit/tilefx.h>
 #include "client/msgcard.h"
@@ -3389,6 +3390,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (yb_now() - S.step_t > 1.5 && selftest_knows()) break;   /* knowtests.c */
         if (yb_now() - S.step_t > 1.5 && selftest_group(ui)) break;   /* batch 26: grouptests.c */
         if (yb_now() - S.step_t > 1.5 && selftest_own()) break;   /* batch 25: owntests.c */
+        if (yb_now() - S.step_t > 1.5 && selftest_lists(ui)) break;   /* listtests.c */
         if (yb_now() - S.step_t > 1.5 && selftest_leadpanel(ui)) break;   /* plan 30: leadpaneltests.c */
         if (getenv("YCODE_SELFTEST_BOTTG") && yb_now() - S.step_t > 1.5) {
             /* a channel (docs/bots.md), against tests/mock_telegram.py (YCODE_NET_TEST_MAP): a Telegram channel set with
@@ -10436,7 +10438,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 12 J55 (YCODE_SELFTEST_CROSSPROJECT: a second repository's folder): a bot on mock Claude; its home's thread
              * is refused another project, allowed once the person lists it (CMD_BOT_PROJECTS: list_projects names it, the
              * child starts there, list_threads of it has the child), refused again once taken off (the same token: judged at
-             * each call). In that project the child is listed under "sent by" the bot; its report names the project (shot
+             * each call). That project does not list the child (its bot's overview does); its report names the project (shot
              * cross-project) */
             static int phase, tool, refused, listed, started, threads, sent, named, again;
             static int64_t home, far_id, p, kid;
@@ -10495,12 +10497,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (said && strstr(said, "cross2:")) sscanf(strstr(said, "cross2:"), "cross2: listed=%d started=%d threads=%d", &listed, &started, &threads);
                 for (int i = 0; i < M.nthreads && !kid; i++) if (M.threads[i]->driven == p && M.threads[i]->project == far_id) kid = M.threads[i]->id;
                 if (STILL_WAITING(!kid, at, 30)) break;
-                ui_select_thread(kid);   /* (its project's list drawn: "sent by" the bot there) */
+                ui_select_thread(kid);   /* (its project's list drawn: without it) */
                 at = yb_now(); phase = 5; break;
             }
             if (phase == 5) {
-                if (STILL_WAITING(ui_thread_list_test_sent() == 0, at, 10)) break;
-                sent = ui_thread_list_test_sent() > 0;
+                const ui_thread *k = model_thread(kid);
+                if (STILL_WAITING(!k || k->home != 0 || ui_thread_list_test_listed(k), at, 10)) break;
+                sent = k && k->home == 0 && !ui_thread_list_test_listed(k);   /* (its bot's overview has it, and not that project's list) */
                 shot("cross-project");
                 phase = 6; break;
             }
@@ -10527,7 +10530,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 9) {
                 if (STILL_WAITING(!(said && strstr(said, "cross3:")), at, 30)) break;
                 if (said && strstr(said, "cross3:")) sscanf(strstr(said, "cross3:"), "cross3: again=%d", &again);
-                if (bot) ui_bot_settings_open(bot->id);   /* its settings: the projects it works in (shot cross-dialog) */
+                if (bot) { ui_bot_settings_open(bot->id); ui_bot_settings_test(false, false, false); ui_bot_settings_test_bottom(); }   /* its settings: the projects it works in (shot cross-dialog) */
                 at = yb_now(); phase = 10; break;
             }
             if (phase == 10) { if (yb_now() - at < 0.5) break; at = yb_now(); phase = 11; break; }
@@ -12710,7 +12713,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * page, then in a window too low for it, the card stays inside the page and the window, its command scrolls
              * in it (the buttons stay seen) */
             static const int sizes[][2] = { { 1400, 800 }, { 1400, 600 }, { 1400, 600 }, { 1100, 600 }, { 900, 700 } };   /* the third: the page at its least; the last two: no panel */
-            static int phase, k, inside = 1, scrolls = 1;
+            static int phase, k, inside = 1, scrolls = 1, stuck_out;
             static int64_t th;
             static double at;
             ui_thread *w = th > 0 ? model_thread(th) : NULL;
@@ -12734,10 +12737,20 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 k = 0; cui_app_set_size(app, sizes[0][0], sizes[0][1]); at = yb_now(); phase = 3; break;
             }
             if (phase == 3) {
-                if (yb_now() - at < 1.0) break;
                 cui_rect card, area, body, page = ui_threadpage_test_page();
-                ui_chat_test_card_fit(&card, &area, &body);
+                ui_chat_test_card_fit(&card, &area, &body);   /* (all three of one frame) */
                 cui_vec2 vp = cui_viewport_size(ui);
+                /* measured once the window has the size asked for and nothing has moved for a while (a busy machine: the size
+                 * came after more than a second); in no frame on the way may the card stand out of the page's foot */
+                static cui_rect was[3];
+                static double still;
+                if (card.h > 0 && card.y + card.h > area.y + area.h + 0.5f) {
+                    if (!stuck_out++) fprintf(stderr, "selftest: asklong %dx%d stands out for a frame: card to %.0f, page to %.0f\n", sizes[k][0], sizes[k][1], card.y + card.h, area.y + area.h);
+                }
+                cui_rect now3[3] = { card, area, body };
+                if (memcmp(was, now3, sizeof was)) { memcpy(was, now3, sizeof was); still = yb_now(); }
+                bool sized = fabsf(vp.x - (float)sizes[k][0]) < 1 && fabsf(vp.y - (float)sizes[k][1]) < 1;
+                if (yb_now() - at < 1.0 || ((!sized || yb_now() - still < 0.4) && yb_now() - at < 8)) break;   /* (8 s: a screen too small for it, or one that never settles: judged as it is) */
                 bool clamped = window_clamped(ui, sizes[k][0], sizes[k][1]);   /* (a screen smaller than the size: not judged) */
                 bool beside = page.w > 0 && page.x + page.w < vp.x - 50;   /* the panel beside the page, not over it */
                 float right = beside ? page.x + page.w : vp.x;
@@ -12766,7 +12779,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 5 && STILL_WAITING(w && (w->pending || ui_thread_busy(w)), at, 15)) break;
             ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
             M.panel_open = false;
-            fprintf(stderr, "selftest: asklong inside=%d scrolls=%d\n", inside, scrolls);
+            fprintf(stderr, "selftest: asklong inside=%d scrolls=%d out=%d\n", inside, scrolls, stuck_out);
             clear_env("YCODE_SELFTEST_ASKLONG");
             S.step_t = yb_now() - 1.0;
             break;
@@ -16234,34 +16247,46 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.0;
             break;
         }
-        if (getenv("YCODE_SELFTEST_SENTMANY") && yb_now() - S.step_t > 1.5) {   /* SC17: 40 threads sent here by one of another project (tests/run.sh made them): 5 rows, the rest in the popover */
-            static int phase, rows, listed;
+        if (getenv("YCODE_SELFTEST_SENTMANY") && yb_now() - S.step_t > 1.5) {   /* SC17: 40 conversations that one of another project sent to work here (tests/run.sh made them): in the list of the project they were sent from, once, saying where they work; not in the one they work in */
+            static int phase, rows, more, listed, here;
+            static int64_t driver;
             static double at;
-            int64_t driver = 0, here = 0;
-            for (int i = 0; i < M.nthreads && !driver; i++) if (M.threads[i]->driven) { driver = M.threads[i]->driven; here = M.threads[i]->project; }
             if (!at) at = yb_now();
-            if (phase == 0 && (!t || t->project != here)) {   /* the list shows the project of the thread selected */
-                for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == here && !M.threads[i]->driven) { ui_select_thread(M.threads[i]->id); break; }
-                if (!STILL_WAITING(true, at, 10)) phase = 2;
-                break;
-            }
             if (phase == 0) {
-                if (STILL_WAITING(!driver || !ui_thread_list_test_sent(), at, 10)) break;
-                rows = ui_thread_list_test_sent_rows();
-                ui_thread_list_test_more_driver(driver);
-                ui_thread_list_test_more(here, NULL);
+                for (int i = 0; i < M.nthreads && !driver; i++) driver = M.threads[i]->driven;
+                const ui_thread *d = driver ? model_thread(driver) : NULL;
+                if (STILL_WAITING(!d, at, 10)) break;
+                if (!d) { phase = 3; break; }
+                ui_select_thread(driver);
                 at = yb_now(); phase = 1; break;
             }
+            const ui_thread *d = model_thread(driver);
+            const int64_t from = d ? d->project : 0;
             if (phase == 1) {
+                if (yb_now() - at > 1) {   /* (the list drawn with it in front) */
+                    rows = here = 0;
+                    for (int i = 0; i < M.nthreads; i++) {
+                        const ui_thread *k = M.threads[i];
+                        if (k->driven != driver) continue;
+                        rows += k->home == from && ui_thread_list_test_row(k->id, UI_ROW_LIST).w > 0;
+                        here += k->home == k->project;
+                    }
+                    shot("sent-rows");
+                    phase = 2; at = 0;
+                }
+                break;
+            }
+            if (phase == 2) {
+                if (S.shot_pending) break;
+                if (more == 0) { ui_thread_list_test_more(from, NULL); more = 1; break; }
                 if (STILL_WAITING(ui_thread_list_test_more_listed() < 0, at, 5) || yb_now() - at < 0.4) break;
                 listed = ui_thread_list_test_more_listed();
                 shot("sent-many");
-                phase = 2; break;
+                phase = 3; break;
             }
             if (S.shot_pending) break;
             ui_thread_list_test_more(-1, NULL);
-            ui_thread_list_test_more_driver(0);
-            fprintf(stderr, "selftest: sentmany rows=%d listed=%d\n", rows, listed);
+            fprintf(stderr, "selftest: sentmany rows=%d listed=%d here=%d all=%d\n", rows, listed, here, rows + listed);   /* (how many rows fit is the window's: with the rest they are the forty) */
             clear_env("YCODE_SELFTEST_SENTMANY");
             S.step_t = yb_now() - 1.0;
             break;

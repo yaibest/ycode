@@ -58,8 +58,7 @@ void ui_srvask_head(cui_ctx *ui, const ui_thread *t) {
 }
 
 static void block(cui_ctx *ui, const char *id, const char *text, int tone) {
-    const kit_palette *p = kit_pal();
-    cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .radius = 6, .bg = kit_over(p->popup_bg, p->hover)) {
+    kit_well(ui) {
         cui_selectable(ui, id) { kit_text(ui, text, .small = true, .mono = true, .tone = tone, .fill = true, .anywhere = true); }
     }
 }
@@ -85,10 +84,9 @@ void ui_srvask_body(cui_ctx *ui, const ui_thread *t) {
         bool up = yyjson_get_int(yyjson_obj_get(o, "kind")) == YC_SRVLOG_UPLOAD;
         if (yyjson_get_bool(yyjson_obj_get(o, "over"))) kit_text(ui, up ? TR(srvask_over) : TR(srvask_over_here), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
         char size[24];
-        const kit_palette *p = kit_pal();
         ui_srvfile_size(size, sizeof size, yyjson_get_num(yyjson_obj_get(o, "size")));
         /* both in one block, so that where it goes is seen without scrolling the card */
-        cui_column(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .gap = 6, .radius = 6, .bg = kit_over(p->popup_bg, p->hover)) {
+        kit_well(ui) {
             path(ui, "srvask-from", TR(srvask_from), str(o, up ? "local" : "remote"), up ? size : NULL);
             path(ui, "srvask-command", TR(srvask_to), str(o, up ? "remote" : "local"), NULL);
         }

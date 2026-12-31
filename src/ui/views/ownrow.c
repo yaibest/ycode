@@ -262,9 +262,9 @@ static void opened(cui_ctx *ui, ui_thread *t, ui_item *it, const slot *s) {
     if (!row || !n) { ui_chat_tool_body(ui, t, it); if (yc_own_is_server(o->tool)) ui_ownsrv_links(ui, o); return; }
     int64_t raw = -ui_chat_item_key(t, it) - 2000000011LL;
     bool open = ui_chat_item_open(raw, false);
-    cui_column(ui, .width = CUI_FILL, .pad_left = 26, .gap = 6) {
+    cui_column(ui, .width = CUI_FILL, .pad_left = UI_UNDER_ROW - 12, .gap = 6) {   /* (12: a listed row's icon in its row) */
         rows(ui, "own-list", t, s, it, n, LIST_SHOWN, row);
-        cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {
+        cui_row(ui, .width = CUI_FILL, .pad_left = 12, .gap = 10, .align = CUI_ALIGN_CENTER) {
             if (o->more > 0) {
                 char more[64];
                 TRF(more, sizeof more, chat_own_more, TN("n", o->more));
@@ -309,7 +309,7 @@ static void sent_card(cui_ctx *ui, ui_thread *t, ui_item *it, const yc_own *o, u
     rp.angle = host->sub_view == x->id ? 1.5707963f : 0;
     rp.hovered = goes && kit_hovering(ui, "row");
     if (busy) { kit_wake_anim(ui, 0); cui_request_wakeup(ui, 1); }   /* (its sweep; its time counts) */
-    cui_box(ui, .width = CUI_FILL, .radius = 8, .pad_x = 6, .pad_y = 6, .gap = 2, .border = 1, .border_color = kit_c(kit_pal()->border)) {
+    kit_card_box(ui, .rows = true) {
         if ((kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked || tested(t, it, false)) && goes) ui_chat_beside(t, x->id);
         if (rp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, host->sub_view == x->id ? TR(chat_own_close) : TR(chat_agent_open), 0); }
         if (o->line[0] && strcmp(o->line, rp.verb)) cui_row(ui, .width = CUI_FILL, .pad_left = 40, .pad_right = 8) { kit_text(ui, o->line, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true); }
@@ -322,8 +322,8 @@ static void sent_card(cui_ctx *ui, ui_thread *t, ui_item *it, const yc_own *o, u
                 if (branch) kit_text(ui, branch, .small = true, .mono = true, .tone = KIT_TONE_DIM, .nowrap = true);
                 if (files[0]) kit_text(ui, files, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
                 cui_spacer(ui);
-                if (changes && kit_link(ui, "changes", TR(chat_own_changes))) { ui_show_changes(x, x->turns); ui_tab_open_diff(x->id, x->root); }
-                if (busy && kit_link(ui, "stop", TR(chat_own_stop))) ui_stop_thread(x);
+                if (changes && ui_icon_button(ui, "changes", ICON_GIT, KIT_BUTTON_SMALL, TR(chat_own_changes))) { ui_show_changes(x, x->turns); ui_tab_open_diff(x->id, x->root); }
+                if (busy && kit_icon_button(ui, CUI_ICON_SQUARE, TR(chat_own_stop))) ui_stop_thread(x);
             }
     }
     T.cards++;
@@ -385,9 +385,9 @@ static void look_card(cui_ctx *ui, ui_thread *t, ui_item *it, const slot *s) {
     rp.angle = ui_chat_chevron(ui, key, open);
     rp.hovered = rp.chevron && kit_hovering(ui, "row");
     if (rp.mark == 1) { kit_wake_anim(ui, 0); cui_request_wakeup(ui, 1); }
-    cui_box(ui, .width = CUI_FILL, .radius = 8, .pad_x = 6, .pad_y = 6, .gap = 2, .border = 1, .border_color = kit_c(kit_pal()->border)) {
+    kit_card_box(ui, .rows = true) {
         if ((kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked || tested(t, it, true)) && rp.chevron) ui_chat_item_toggle(key, open, cui_time(ui));
-        cui_column(ui, .width = CUI_FILL, .pad_left = 14) {
+        cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT) {
             for (int k = 0; k < o->nthreads && k < YC_OWN_ASKS; k++) { cui_push_id_int(ui, k); look_row(ui, t, o, k); cui_pop_id(ui); }
         }
         if (open && rp.chevron) ui_chat_tool_output(ui, t, it);   /* (what was asked is above) */
@@ -410,13 +410,13 @@ static void work_card(cui_ctx *ui, ui_thread *t, ui_item *it, const slot *s) {
     rp.chevron = (it->input && *it->input) || (it->output && *it->output);
     rp.angle = ui_chat_chevron(ui, key, open);
     rp.hovered = kit_hovering(ui, "row");
-    cui_box(ui, .width = CUI_FILL, .radius = 8, .pad_x = 6, .pad_y = 6, .gap = 2, .border = 1, .border_color = kit_c(kit_pal()->border)) {
+    kit_card_box(ui, .rows = true) {
         const cui_canvas_result r = kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
         const bool on_chevron = r.mouse.x < r.rect.x + 20, a = tested(t, it, false), b = tested(t, it, true);
         if (goes && ((r.clicked && !on_chevron) || a)) ui_ownwork_go(t, o);
         else if ((r.clicked || b) && rp.chevron) ui_chat_item_toggle(key, open, cui_time(ui));
         if (r.hovered && goes && !on_chevron) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, tip, 0); }
-        cui_column(ui, .width = CUI_FILL, .pad_left = 14) { ui_ownwork_rows(ui, t, o); }
+        cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT) { ui_ownwork_rows(ui, t, o); }
         if (open && rp.chevron) ui_chat_tool_body(ui, t, it);
     }
     T.cards++;
@@ -437,9 +437,9 @@ void ui_own_sent_many(cui_ctx *ui, ui_thread *t, int head, int n) {
     rp.icon = KIT_TK_AGENT;
     rp.mark = running ? 1 : 2;
     if (running) cui_request_wakeup(ui, 1);
-    cui_box(ui, .width = CUI_FILL, .radius = 8, .pad_x = 6, .pad_y = 6, .gap = 2, .border = 1, .border_color = kit_c(kit_pal()->border)) {
+    kit_card_box(ui, .rows = true) {
         kit_painted(ui, "many", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
-        cui_column(ui, .width = CUI_FILL, .pad_left = 14) {
+        cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT) {
             rows(ui, "sent-list", t, NULL, &t->items[head], n, SENT_SHOWN, sent_row);
         }
     }
@@ -533,23 +533,24 @@ bool ui_own_row(cui_ctx *ui, ui_thread *t, ui_item *it) {
     bool on_buttons = buttons && hot.key == key && m.x >= hot.r.x && m.x < hot.r.x + hot.r.w && m.y >= hot.r.y && m.y < hot.r.y + hot.r.h;
     if (test_hover.thread == t->id && test_hover.seq == it->seq) on_buttons = buttons > 0;
     rp.hovered |= on_buttons;
+    if (buttons) rp.keep = (float)buttons * (KIT_BUTTON_SMALL + 2);   /* (hovered or not: the time does not move for them) */
     cui_canvas_result r;
-    if (buttons && rp.hovered) {
-        cui_row(ui, .id = "with-buttons", .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .gap = 2) {
-            r = kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
-            ui_ownsrv_buttons_draw(ui, o);
+    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW)) {
+        r = kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
+        if (buttons && rp.hovered) {   /* over the row's end, inside what is lit */
+            cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = 4, .gap = 2) { ui_ownsrv_buttons_draw(ui, o); }
+            hot.key = key;
+            hot.r = r.rect;
+            T.buttons = buttons;
         }
-        hot.key = key;
-        hot.r = cui_get_rect(ui, cui_make_id(ui, "with-buttons"));
-        T.buttons = buttons;
-    } else r = kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
+    }
     bool on_chevron = r.mouse.x < r.rect.x + 20, a = tested(t, it, false), b = tested(t, it, true);
     if (away && goes && ((r.clicked && !on_chevron) || a)) { if (srv) ui_ownsrv_go(t, o); else if (bot) ui_ownbot_go(t, o); else ui_ownwork_go(t, o); }
     else if ((r.clicked && goes && !on_chevron) || (a && goes)) ui_chat_beside(t, x->id);
     else if ((r.clicked || a || b) && rp.chevron) ui_chat_item_toggle(key, open, cui_time(ui));
     if (r.hovered && !on_chevron) {   /* its words whole when they do not fit; else where a click goes */
         float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, rp.verb, -1).width + 6 + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, rp.arg, -1).width;
-        float room = r.rect.w - 48 - (rp.meta[0] ? cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, rp.meta, -1).width + 12 : 0);
+        float room = r.rect.w - 48 - rp.keep - (rp.meta[0] ? cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, rp.meta, -1).width + 12 : 0);
         if (goes) cui_set_cursor(ui, CUI_CURSOR_HAND);
         if (about && !x) kit_tooltip(ui, TR(chat_own_gone), 0);
         else if (w > room) kit_tooltip(ui, x && x->title && o->tool != YC_OWN_LOOK && o->tool != YC_OWN_SEND && o->tool != YC_OWN_TELL ? x->title : rp.arg, 0);

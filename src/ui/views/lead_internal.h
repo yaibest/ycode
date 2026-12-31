@@ -68,8 +68,7 @@ bool lead_asks(const ui_work *w);                                    /* it goes 
 void lead_card(cui_ctx *ui, const lead_view *v, const ui_work *w);
 void lead_broken_card(cui_ctx *ui, const lead_view *v);
 bool lead_sent(cui_ctx *ui, const lead_view *v, int64_t item);       /* something was asked for it, the list does not show it yet (two seconds at most): its buttons wait */
-#define LEAD_CARD(ui) cui_column((ui), .width = CUI_FILL, .pad_x = 12, .pad_y = 11, .gap = 7, .bg = kit_c(kit_pal()->group_bg), .border = 1, \
-                                 .border_color = kit_over(kit_pal()->group_bg, kit_pal()->popup_border), .radius = 8)
+#define LEAD_CARD(ui) kit_card_box(ui)
 
 /* workview.c, leadlog.c, leadset.c */
 void lead_item(cui_ctx *ui, const lead_view *v, int64_t item);

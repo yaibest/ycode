@@ -57,6 +57,7 @@ typedef struct {
     int64_t at_worktree;          /* the attached worktree its agent works in, 0 its own folder (schema 40) */
     int part_told;                /* what its agent was told last of keeping the project's list: YC_PART_* (lead/leads.h; schema 49) */
     int64_t work;                 /* the item of a list it does, or did (schema 49), 0 none */
+    int64_t work_of;              /* ... the project whose list that is in, 0 not known (an old one, not kept) */
 } yc_thread_row;
 
 typedef struct {

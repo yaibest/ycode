@@ -163,7 +163,11 @@
 - **视图只用 kit**（YKit：`third_party/ykit`，submodule `yaibest/ykit`，2026-12-19 从 ycode 拆出；接口和例外清单在 `ykit/kit.h`，配色、图标、动画时钟、尺寸在 `ykit/look.h`、`metrics.h`；ycode 交给它的文字、标志、语法配色在 `look/kithost.c`。改它照 CUI 的流程：在 submodule 里提交、推送，再提交 ycode 的指针；YKit 有自己的 `CLAUDE.md`，推送前跑它的 `tools/check.sh`；YKit 内部的纯重构要它自己的 `tools/shot-diff.sh`（gallery 的截图）逐字节一致，改到 ycode 的绑定层再加 ycode 的 `tools/shot-diff.sh`）；直接用 CUI 的只有布局、canvas、markdown、输入区、代码编辑器、selectable。`tests/run.sh` 会检查。条目的颜色用 `kit_item_color`，行的底色用 `kit_row_band` / `kit_item_band`，不自己挑颜色。
 - **界面上不写英文字面量**：文案在 `src/ui/lang/locales/<语言>/*.ftl`（en-US 是源语言），代码里用 `TR` / `TRF` / `TRS`；改了 `.ftl` 就用 `tools/gen-i18n.py` 重新生成。
 - **数据没到时不出空白帧，也不用转圈或 “Loading…”**：有旧内容就先保留 150 ms，超过才出骨架（`kit_skeleton`）；原来就是空的从第一帧出骨架；内容到了淡入。新的“第一眼看得到、要等数据”的地方都这样做。
-- 对话框用 `kit_dialog`；浮层、列表、宽度的要求见上面的“可视区域与尺寸”。
+- 对话框用 `kit_dialog`，大小从五种里选（`.size`，不写 `.width`）；浮层、列表、宽度的要求见上面的“可视区域与尺寸”。
+- **浮着的东西和卡片一套样子**（2026-12-30，`docs/design/ui/surfaces.md`）：颜色、圆角、留白、影都在 YKit，视图里不写数字；卡片用 `kit_card_box`（嵌在页面里的，或 `.floating`），凹下去的一块用 `kit_well`，表单的一项用 `kit_form`，说明文字用 `MUTED`。
+- **“现在是哪个”的勾放在行尾**，前面不留空位；多选才用前面的勾选框；同一个东西在一个弹层里只打一个勾。
+- **选项目一律用 `views/projpick.h`**，不自己拼列表。
+- 弹窗、设置页、弹层里，看图标就懂的小操作用 `kit_icon_button`（悬停说明就是它的名字）；主要操作、确认危险操作、图标猜不出来的用文字。
 - 删了找不回来的，先问一句：`kit_confirm`（按钮下面的小弹层）；要列内容、有选项、或从菜单里点的用 `kit_dialog`。
 - **开合和切换一律有动画**（2026-12-03 用户要求）：面板、抽屉、侧栏的栏、折叠区的打开和关闭用 `kit_fold_progress`（160 ms，按完整尺寸排版、边长边露出）；最大化和还原用 `kit_ease_progress`（220 ms）；被挤走或被盖住的部分同时淡出（`kit_squeeze_opacity`）；标签和分段的切换，选中的块滑过去（`kit_segmented`），下面换掉的内容淡入。不允许瞬间出现或消失。细节和例子见 `docs/ui.md` 的“动画”。
 - 带展开项的列表，子行比组标题缩进一级（`KIT_CHILD_INDENT`）。
@@ -215,6 +219,7 @@
 | `docs/bots.md` | bot：记录和文件夹、会话、权限、自动化、问主人、bot 页、记忆、搜以前的对话、它自己的技能、渠道、常驻和托盘、搬家、看一看、自测 |
 | `docs/roles.md` | 角色：字段和 `roles.json`、派活（被驱动的会话、报告、名册、节流）、技能、跨项目派活 |
 | `docs/chat-review.md` | diff 批注、AI 写提交信息、会话的置顶 / 归档 / 稍后、回退；输入框的历史、引用、暂存、大段粘贴、工具调用密度 |
+| `docs/design/ui/surfaces.md` | 改菜单、弹窗、下拉、提示、卡片的样子，加弹窗，选项目 |
 | `docs/ui.md` | 过渡和骨架、长对话的虚拟化、窗格、项目 / root / 草稿、A 和 C 布局、会话列表、审批卡片、工具行、命令面板、粘贴图片、设置窗口、kit、动画、清单的界面 |
 | `docs/editor.md` | 编辑器、大文件、停放的文档和备份、书签、格式化、差异标签、Markdown 预览和 Mermaid、词法器的怪癖 |
 | `docs/language-files.md` | 用户的语言文件（`syntaxes/*.json`）：写法、每个字段的效果、上限、排查；加字段时的步骤 |

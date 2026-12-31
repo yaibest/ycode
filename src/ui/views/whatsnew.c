@@ -166,26 +166,25 @@ static void entry(cui_ctx *ui, const yb_changelog_entry *e) {
     }
 }
 
+#define WN_MEASURE 720.0f   /* its text no wider: lines that can be read */
+
 static void panel(cui_ctx *ui) {
     pick();
-    kit_modal(ui, "whatsnew", &W.open, .width = 640, .height = 600) {
-        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 16, .gap = 10) {
-            cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER) {
-                kit_text(ui, TR(whatsnew_title), .medium = true, .fill = true);
-                if (kit_tool(ui, "whatsnew-close", KIT_TOOL_CLOSE, false, true, 0, TR(settings_close), KIT_BUTTON, KIT_BUTTON)) W.open = false;
-            }
-            if (!W.n) kit_empty(ui, TR(whatsnew_none), NULL, NULL, NULL);
-            else cui_scroll(ui, .id = "whatsnew-scroll", .width = CUI_FILL, .height = CUI_FILL, .gap = 22) {
-                for (int i = 0; i < W.n; i++) {
+    kit_dialog(ui, TR(whatsnew_title), &W.open, .size = KIT_DIALOG_WIDE, .fill = true) {
+        if (!W.n) kit_empty(ui, TR(whatsnew_none), NULL, NULL, NULL);
+        else cui_scroll(ui, .id = "whatsnew-scroll", .width = CUI_FILL, .height = CUI_FILL, .fade_edges = true) {
+            cui_column(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_x = KIT_DIALOG_PAD, .pad_y = 20)
+                cui_column(ui, .width = CUI_FILL, .max_width = WN_MEASURE, .gap = 22) for (int i = 0; i < W.n; i++) {
                     cui_push_id_int(ui, i);
                     entry(ui, &W.e[i]);
                     cui_pop_id(ui);
                 }
-            }
-            cui_row(ui, .width = CUI_FILL) {   /* outside the scroll area: always there */
-                if (kit_link(ui, "whatsnew-all", TR(whatsnew_all)))
-                    ui_open_link(ui, 0, NULL, 0, true, W.lang == YC_TR_ZH_CN ? WN_SITE "/zh/changelog/" : WN_SITE "/changelog/");
-            }
+        }
+        kit_dialog_footer(ui) {
+            if (kit_link(ui, "whatsnew-all", TR(whatsnew_all)))
+                ui_open_link(ui, 0, NULL, 0, true, W.lang == YC_TR_ZH_CN ? WN_SITE "/zh/changelog/" : WN_SITE "/changelog/");
+            cui_spacer(ui);
+            if (kit_button(ui, "whatsnew-close", TR(settings_close), KIT_BUTTON_NEUTRAL, true)) W.open = false;
         }
     }
 }

@@ -37,6 +37,11 @@ yc_work *yc_lead_work_of(const yc_thread *t, yc_lead **of) {
     return NULL;
 }
 
+int64_t yc_lead_undone(int64_t item) {
+    for (const yc_lead *l = all; l; l = l->next) if (yc_lead_work(l, item)) return l->project;
+    return 0;
+}
+
 bool yc_lead_tells(const yc_thread *t) {
     const yc_work *w = all ? yc_lead_work_of(t, NULL) : NULL;
     return w && !(w->flags & YC_WORKF_TAKEN);
@@ -213,9 +218,7 @@ static void announce(yc_lead *l, bool written) {   /* (Windows has a tell of its
 static void back_to_them(void) {
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->work <= 0 || t->origin > 0 || (t->driven <= 0 && !t->taken)) continue;   /* (one the list began: not one of theirs) */
-        bool open = false;
-        for (const yc_lead *l = all; l && !open; l = l->next) open = yc_lead_work(l, t->work) != NULL;
-        if (!open) yc_thread_theirs(t);
+        if (!yc_lead_undone(t->work)) yc_thread_theirs(t);
     }
 }
 

@@ -28,6 +28,7 @@
  * The terminals themselves are term.c's, by slot (core/term/termhost.c runs their programs). */
 #include "client/res.h"
 #include "ui/ui_internal.h"
+#include "ui/views/projpick.h"
 #include "proto/link.h"
 #include "ui/term/term.h"
 #include "ui/servers.h"
@@ -677,12 +678,12 @@ static void new_menu(cui_ctx *ui, panel_state *s, bool room) {
                 const ui_project *p = model_project(g->members[i].id);
                 cui_push_id(ui, "member");
                 cui_push_id_int(ui, (int)g->members[i].id);
-                if (kit_menu_item(ui, p ? p->name : g->members[i].name, .checked = p && p == at, .disabled = !p || !room)) ui_term_open_at(s->root, p->root, NULL);
+                if (ui_project_item(ui, p, g->members[i].name, p && p == at, !room, NULL)) ui_term_open_at(s->root, p->root, NULL);
                 if (i < MENU_TEST) test_item[i] = cui_get_rect(ui, cui_make_id(ui, p ? p->name : g->members[i].name));
                 cui_pop_id(ui);
                 cui_pop_id(ui);
             }
-            if (kit_menu_item(ui, TR(group_own_folder), .checked = !at, .disabled = !room)) ui_term_open_at(s->root, 0, NULL);
+            if (kit_menu_item(ui, TR(group_own_folder), .icon = CUI_ICON_FOLDER, .checked = !at, .disabled = !room)) ui_term_open_at(s->root, 0, NULL);
         }
         if (!n) continue;
         if (g) { kit_menu_separator(ui); kit_menu_label(ui, TR(term_servers)); }
@@ -862,7 +863,7 @@ float ui_term_panel_height(float available) {   /* available: the content column
 
 static void approval_dialog(cui_ctx *ui) {
     if (!ASK.open) return;
-    kit_dialog(ui, TR(term_ask_title), &ASK.open, .width = 520, .description = TR(term_ask_desc)) {
+    kit_dialog(ui, TR(term_ask_title), &ASK.open, .description = TR(term_ask_desc)) {
         char where[300];
         TRF(where, sizeof where, term_in, TS("dir", strcmp(ASK.run.cwd, ".") ? ASK.run.cwd : TR(term_project_folder)));
         kit_text(ui, ASK.run.command, .small = true, .mono = true, .fill = true);

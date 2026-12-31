@@ -108,9 +108,45 @@ static void builtin_themes(void) {
     CHECK(dark == 12);   /* and 8 light */
 }
 
+/* What floats in any theme (docs/design/ui/surfaces.md): it stands off the card under it by its line, its text reads on it,
+ * and what is set in it, its fields and a row under the pointer are each to be told from it */
+static void floats_stand_off(const kit_theme_tokens *t) {
+    kit_palette p;
+    kit_palette_build(t, &p);
+    uint32_t pop = kit_argb(p.popup_bg);
+    double line = contrast(p.popup_border, p.popup_bg), text = contrast(p.text, p.popup_bg), muted = contrast(p.text_muted, p.popup_bg), field = contrast(p.text, p.field_bg);
+    float up = kit_lightness(p.popup_bg) - kit_lightness(t->card);
+    bool ok = p.popup_bg.a == 1.0f && p.popup_border.a == 1.0f && line >= 1.3 && contrast(p.popup_border, t->card) >= 1.3 && text >= 4.0 && muted >= 2.9 && field >= 4.0 &&
+              up > -0.6f && (!t->dark || up >= 1.5f) && kit_argb_over(pop, p.popup_hover) != pop && kit_argb_over(pop, p.popup_rule) != pop && kit_argb(p.field_border) != kit_argb(p.field_bg) &&
+              kit_argb(p.button_border) != kit_argb(p.button_bg) && contrast(kit_rgb_hex(0xFFFFFF), p.error_fill) >= 3.0;
+    if (!ok) fprintf(stderr, "theme %s: line %.2f (card %.2f) text %.2f muted %.2f field %.2f up %.1f white on red %.2f\n", t->id, line, contrast(p.popup_border, t->card), text, muted, field, up, contrast(kit_rgb_hex(0xFFFFFF), p.error_fill));
+    CHECK(ok);
+}
+
+static void floats_in_every_theme(void) {
+    const kit_theme_tokens *more;
+    int n = yc_themes_more(&more);
+    floats_stand_off(kit_theme_default(true));
+    floats_stand_off(kit_theme_default(false));
+    for (int i = 0; i < n; i++) floats_stand_off(&more[i]);
+    /* two themes as people write them into themes/: Rosé Pine and Everforest Light, their published palettes */
+    static const char *const files[2] = {
+        "{\"id\":\"rose-pine\",\"name\":\"Rose Pine\",\"base\":\"night\",\"frame\":\"#191724\",\"card\":\"#1f1d2e\",\"popup\":\"#26233a\",\"text\":\"#e0def4\",\"text_muted\":\"#908caa\",\"text_dim\":\"#6e6a86\",\"accent\":\"#c4a7e7\"}",
+        "{\"id\":\"everforest\",\"name\":\"Everforest Light\",\"base\":\"day\",\"frame\":\"#f4f0d9\",\"card\":\"#fdf6e3\",\"popup\":\"#efebd4\",\"text\":\"#5c6a72\",\"text_muted\":\"#829181\",\"text_dim\":\"#a6b0a0\",\"accent\":\"#8da101\"}" };
+    for (int i = 0; i < 2; i++) {
+        kit_theme_tokens t;
+        char why[200] = "";
+        bool read = yc_theme_parse(files[i], strlen(files[i]), &t, why, sizeof why);
+        if (!read) fprintf(stderr, "theme file %d: %s\n", i, why);
+        CHECK(read);
+        if (read) floats_stand_off(&t);
+    }
+}
+
 void test_theme(void) {
     kit_themes_more_set(yc_themes_more);   /* (as ycode's start does: kithost.c) */
     builtin_themes();
+    floats_in_every_theme();
     palette_matches_winc_pixels();
     blending();
     theme_files();

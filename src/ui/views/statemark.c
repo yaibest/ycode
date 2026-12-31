@@ -38,15 +38,17 @@ static float number(cui_ctx *ui, int n, char out[16]) {
     return cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, out, -1).width;
 }
 
-float ui_paint_counts(cui_ctx *ui, cui_rect row, float right, const ui_space_sum *s) {
+float ui_paint_counts(cui_ctx *ui, cui_rect row, float right, const ui_space_sum *s, float alpha) {
+    cui_color c = kit_c(kit_pal()->text_muted);
+    c.a = (uint8_t)(c.a * alpha);
     for (int i = UI_STATES - 1; i >= 0; i--) {
         int n = ui_sum_state(s, ui_state_order[i]);
         if (!n) continue;
         char t[16];
         right -= number(ui, n, t);
-        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) }, kit_c(kit_pal()->text_muted), t, -1);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) }, c, t, -1);
         right -= MARK_TEXT + MARK;
-        ui_state_icon(ui, ui_state_order[i], (cui_vec2){ right + MARK / 2, row.y + row.h / 2 }, MARK, 1);
+        ui_state_icon(ui, ui_state_order[i], (cui_vec2){ right + MARK / 2, row.y + row.h / 2 }, MARK, alpha);
         right -= MARK_NEXT;
     }
     return right;

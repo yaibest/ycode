@@ -299,7 +299,7 @@ void ui_spaces_frame(cui_ctx *ui) {
     if (p && !p->bot) {
         const ui_thread *t = model_thread(M.selected);
         if (!t || t->project == p->id) {   /* (another's still selected while the switch goes on: the next frame) */
-            bool own = t && !t->parent && !t->driven;
+            bool own = t && !t->parent && t->home == p->id;
             int64_t th = own ? t->id : t && W.nrecent && W.recent[0].project == p->id ? W.recent[0].thread : 0;
             if (!W.nrecent || W.recent[0].project != p->id) used(p->id, th);
             else W.recent[0].thread = th;

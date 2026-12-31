@@ -139,33 +139,24 @@ static void dialog_open(const char *id) {
 void ui_role_dialog(cui_ctx *ui) {
     if (!DL.open) return;
     rf_form *f = &DL.f;
-    kit_dialog(ui, yc_tr(DL.editing ? TR_role_edit_title : TR_role_new_title), &DL.open, .width = 560, .description = TR(role_new_desc)) {
-        rf_label(ui, TR_role_name);
-        int ev = rf_name(ui, f, DL.focus, TR(role_name_hint));
-        DL.focus = false;
-        rf_label(ui, TR_role_skill);
-        kit_input(ui, "role-skill", f->skill, sizeof f->skill, .framed = true, .placeholder = TR(role_skill_hint));
-        rf_label(ui, TR_role_background);
-        kit_textarea(ui, "role-bg", f->bg, sizeof f->bg, .framed = true, .height = 140, .placeholder = TR(role_background_hint));
-        rf_label(ui, TR_role_runs_on);
-        rf_runs_on(ui, f, true, false);
-        kit_text(ui, TR(role_runs_on_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
-        rf_label(ui, TR_role_mode);
-        rf_mode(ui, "role-mode", f->agent, f->mode, sizeof f->mode, TR(role_mode_same), false);
-        kit_text(ui, TR(role_mode_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            if (kit_switch(ui, "role-callable", f->callable)) f->callable = !f->callable;
-            kit_text(ui, TR(role_callable), .fill = true);
+    kit_dialog(ui, yc_tr(DL.editing ? TR_role_edit_title : TR_role_new_title), &DL.open, .size = KIT_DIALOG_LONG, .description = TR(role_new_desc)) {
+        int ev = 0;
+        kit_dialog_main(ui) {   /* what is written */
+            kit_form(ui, TR(role_name), NULL) ev = rf_name(ui, f, DL.focus, TR(role_name_hint));
+            DL.focus = false;
+            kit_form(ui, TR(role_skill), NULL) kit_input(ui, "role-skill", f->skill, sizeof f->skill, .framed = true, .placeholder = TR(role_skill_hint));
+            kit_form(ui, TR(role_background), NULL)
+                kit_textarea(ui, "role-bg", f->bg, sizeof f->bg, .framed = true, .height = kit_dialog_spare(ui, "role-bg-high", 140), .placeholder = TR(role_background_hint));
         }
-        if (rf_more(ui, "role-more", &DL.more)) {
-            cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-                if (kit_switch(ui, "role-wt", f->worktree)) f->worktree = !f->worktree;
-                kit_text(ui, TR(role_worktree), .fill = true);
-            }
+        kit_dialog_side(ui) {   /* what is chosen */
+            kit_form(ui, TR(role_runs_on), TR(role_runs_on_note)) rf_runs_on(ui, f, true, true);
+            kit_form(ui, TR(role_mode), TR(role_mode_note)) rf_mode(ui, "role-mode", f->agent, f->mode, sizeof f->mode, TR(role_mode_same), false);
+            kit_separator(ui);
+            if (kit_form_switch(ui, "role-callable", TR(role_callable), NULL, f->callable)) f->callable = !f->callable;
+            if (kit_form_switch(ui, "role-wt", TR(role_worktree), NULL, f->worktree)) f->worktree = !f->worktree;
             rf_lists(ui, f, model_current_root());
-            rf_more_end(ui);
         }
-        if (DL.test_bottom) { cui_scroll_jump(ui, "kit-dialog-body", 1e7f); DL.test_bottom = false; }
+        if (DL.test_bottom) { cui_scroll_jump(ui, "kit-dialog-body", 1e7f); cui_scroll_jump(ui, "kit-dialog-side", 1e7f); DL.test_bottom = false; }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) DL.open = false;
             bool can = rf_name_ok(f->name);
@@ -243,8 +234,8 @@ void ui_roles_page(cui_ctx *ui) {
         ui_role_kit_avatar(r, &av);
         kit_setting_begin_ex(ui, "role", r->name, &(kit_setting_opts){ .description = desc, .avatar = &av });
         cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
-            if (kit_link(ui, "edit", TR(role_edit))) dialog_open(r->id);
-            if (kit_link(ui, "delete", TR(role_delete))) cui_popover_open(ui, "delete-ask");
+            if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(role_edit))) dialog_open(r->id);
+            if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(role_delete))) cui_popover_open(ui, "delete-ask");
             if (kit_confirm(ui, "delete-ask", .title = TRS(role_remove_title, TS("name", r->name)), .description = TR(role_remove_desc), .action = TR(role_delete))) delete_role(r->id);
         }
         kit_setting_end(ui);
@@ -278,7 +269,7 @@ void ui_roles_page(cui_ctx *ui) {
         bool changed = false, flip = false;
         kit_setting_begin_ex(ui, "agent", a->name ? a->name : a->id, &(kit_setting_opts){ .description = a->detail });
         cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
-            if (kit_link(ui, "copy", TR(role_copy_agent))) {
+            if (kit_icon_button(ui, CUI_ICON_COPY, TR(role_copy_agent))) {
                 dialog_open(NULL);
                 yb_snprintf(DL.f.agent, sizeof DL.f.agent, "%s", a->id);
                 yb_snprintf(DL.f.skill, sizeof DL.f.skill, "%s", agent_words[i]);

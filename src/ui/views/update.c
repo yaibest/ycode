@@ -103,7 +103,7 @@ static void available_dialog(cui_ctx *ui, const upd *u) {
     if (*managed) yb_snprintf(desc, sizeof desc, "%s", managed);
     else TRF(desc, sizeof desc, update_available_desc, TS("current", u->current));
     bool open = true;
-    kit_dialog(ui, title, &open, .width = 460, .description = desc) {
+    kit_dialog(ui, title, &open, .description = desc) {
         if (u->critical) kit_text(ui, TR(update_critical), .tone = KIT_TONE_ERROR);
         if (u->summary[0]) kit_text(ui, u->summary);
         notes_link(ui, u, "update-notes");
@@ -133,7 +133,7 @@ static void ready_dialog(cui_ctx *ui, const upd *u) {
     char title[160];
     TRF(title, sizeof title, update_ready, TS("version", u->version));
     bool open = true;
-    kit_dialog(ui, title, &open, .width = 440, .description = TR(update_ready_desc)) {
+    kit_dialog(ui, title, &open, .description = TR(update_ready_desc)) {
         notes_link(ui, u, "update-ready-notes");
         kit_dialog_footer(ui) {
             if (kit_button(ui, "update-ready-later", TR(update_later), KIT_BUTTON_NEUTRAL, true)) open = false;

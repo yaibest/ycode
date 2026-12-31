@@ -79,7 +79,7 @@ static bool has_terminal(const yc_own *o) {
 static void to_log(const yc_own *o) { ui_srvlog_show_row(o->log); went.logs++; }
 static void to_terminal(const yc_own *o) { ui_server_terminal(o->srv); went.terms++; }
 
-/* at a hovered row's end; under an opened one, the same in words */
+/* at a hovered row's end; under an opened one, the same */
 int ui_ownsrv_buttons(const yc_own *o) { return o->tool == YC_OWN_SSH_HOSTS ? 0 : (o->log > 0) + has_terminal(o); }
 void ui_ownsrv_buttons_draw(cui_ctx *ui, const yc_own *o) {
     if (o->log > 0 && kit_icon_button(ui, CUI_ICON_HISTORY, TR(chat_own_ssh_log))) to_log(o);
@@ -87,10 +87,7 @@ void ui_ownsrv_buttons_draw(cui_ctx *ui, const yc_own *o) {
 }
 void ui_ownsrv_links(cui_ctx *ui, const yc_own *o) {
     if (!ui_ownsrv_buttons(o)) return;
-    cui_row(ui, .width = CUI_FILL, .pad_left = 26, .pad_top = 4, .gap = 14, .align = CUI_ALIGN_CENTER) {
-        if (o->log > 0 && kit_link(ui, "own-log", TR(chat_own_ssh_log))) to_log(o);
-        if (has_terminal(o) && kit_link(ui, "own-term", TR(srv_open_terminal))) to_terminal(o);
-    }
+    cui_row(ui, .width = CUI_FILL, .pad_left = UI_UNDER_ROW - 5, .pad_top = 2, .gap = 2, .align = CUI_ALIGN_CENTER) { ui_ownsrv_buttons_draw(ui, o); }
 }
 
 void ui_ownsrv_host_row(cui_ctx *ui, const yc_own *o, int k) {   /* ssh_hosts': a server, to its page */

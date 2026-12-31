@@ -80,15 +80,13 @@ void ui_bot_dialog(cui_ctx *ui) {
         if (a && (!a->available || a->disabled)) a = NULL;
         yb_snprintf(B.agent, sizeof B.agent, "%s", a ? a->id : "");
     }
-    kit_dialog(ui, TR(bot_new_title), &B.open, .width = 480, .description = TR(bot_new_desc)) {
-        kit_text(ui, TR(bot_name), .small = true, .tone = KIT_TONE_MUTED);
-        int f = kit_input(ui, "bot-name", B.name, sizeof B.name, .framed = true, .autofocus = B.focus, .placeholder = TR(bot_name_hint));
+    kit_dialog(ui, TR(bot_new_title), &B.open, .size = KIT_DIALOG_FORM, .description = TR(bot_new_desc)) {
+        int f = 0;
+        kit_form(ui, TR(bot_name), NULL) f = kit_input(ui, "bot-name", B.name, sizeof B.name, .framed = true, .autofocus = B.focus, .placeholder = TR(bot_name_hint));
         B.focus = false;
-        kit_text(ui, TR(bot_does), .small = true, .tone = KIT_TONE_MUTED);
-        kit_textarea(ui, "bot-soul", B.soul, sizeof B.soul, .framed = true, .height = 72, .placeholder = TR(bot_does_hint));
-        if (a) cui_row(ui, .width = CUI_FILL, .gap = 2, .align = CUI_ALIGN_CENTER) {
-            kit_text(ui, TR(bot_runs_on), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-            kit_dropdown(ui, "bot-agent", .label = a->name ? a->name : a->id, .width = 240) {
+        kit_form(ui, TR(bot_does), NULL) kit_textarea(ui, "bot-soul", B.soul, sizeof B.soul, .framed = true, .height = 72, .placeholder = TR(bot_does_hint));
+        if (a) kit_form(ui, TR(bot_runs_on), NULL) {
+            kit_select_field(ui, "bot-agent", a->name ? a->name : a->id) {
                 for (int i = 0; i < M.nagents && i < AGENT_CHOICES; i++) {
                     const ui_agent *o = &M.agents[i];
                     if (o->disabled || !o->available) continue;
@@ -98,7 +96,7 @@ void ui_bot_dialog(cui_ctx *ui) {
                 }
             }
         }
-        else kit_text(ui, TR(bot_no_agents), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        else kit_text(ui, TR(bot_no_agents), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         if (ui_bot_lives_row(ui)) B.open = false;
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) B.open = false;
@@ -371,7 +369,7 @@ static void next_runs(cui_ctx *ui) {
         kit_text(ui, says, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     }
     yb_snprintf(test_next, sizeof test_next, "%s", line);
-    kit_text(ui, line, .small = true, .tone = n ? KIT_TONE_DIM : KIT_TONE_WARNING, .fill = true);
+    kit_text(ui, line, .small = true, .tone = n ? KIT_TONE_MUTED : KIT_TONE_WARNING, .fill = true);
 }
 
 static void form(cui_ctx *ui) {   /* what, when, its check; the rest under "Advanced", open when some of it is said */
@@ -398,19 +396,19 @@ static void form(cui_ctx *ui) {   /* what, when, its check; the rest under "Adva
         if (A.preset == PRESET_CUSTOM)
             cui_box(ui, .width = CUI_FILL) { kit_input(ui, "auto-cron", A.cron, sizeof A.cron, .framed = true, .placeholder = "0 9 * * 1-5"); }
     }
-    if (A.preset == PRESET_CUSTOM) kit_text(ui, TR(bot_cron_help), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    if (A.preset == PRESET_CUSTOM) kit_text(ui, TR(bot_cron_help), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     next_runs(ui);
     if (A.preset == PRESET_WATCH) {
         kit_input(ui, "auto-watch", A.watch, sizeof A.watch, .framed = true, .placeholder = "tail -n 0 -F app.log");
-        kit_text(ui, TR(bot_watch_help), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        kit_text(ui, TR(bot_watch_help), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         kit_text(ui, TR(bot_watch_match), .small = true, .tone = KIT_TONE_MUTED);
         kit_input(ui, "auto-match", A.match, sizeof A.match, .framed = true, .placeholder = "ERROR");
     } else if (A.preset == PRESET_HOOK) {   /* its command, once it is made (its address is in a file only the command reads) */
         if (A.hook_cmd[0]) {
             cui_selectable(ui, "hook") { kit_text(ui, A.hook_cmd, .small = true, .mono = true, .fill = true); }
             cui_row(ui, .width = CUI_FILL, .gap = 12) {
-                if (kit_link(ui, "hook-copy", TR(bot_hook_copy))) cui_set_clipboard_text(ui, A.hook_cmd);
-                if (kit_link(ui, "hook-new", TR(bot_hook_renew))) {
+                if (kit_icon_button(ui, CUI_ICON_COPY, TR(bot_hook_copy))) cui_set_clipboard_text(ui, A.hook_cmd);
+                if (kit_icon_button(ui, CUI_ICON_REFRESH_CW, TR(bot_hook_renew))) {
                     yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
                     m->ver = (uint64_t)A.edit_id;
                     m->s1 = yb_strdup("{\"hook\":\"new\"}");
@@ -418,7 +416,7 @@ static void form(cui_ctx *ui) {   /* what, when, its check; the rest under "Adva
                 }
             }
         }
-        kit_text(ui, A.hook_cmd[0] ? TR(bot_hook_help) : TR(bot_hook_first), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        kit_text(ui, A.hook_cmd[0] ? TR(bot_hook_help) : TR(bot_hook_first), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     } else {
         kit_text(ui, TR(bot_auto_check), .small = true, .tone = KIT_TONE_MUTED);
         kit_input(ui, "auto-check", A.check, sizeof A.check, .framed = true, .placeholder = TR(bot_auto_check_hint));
@@ -497,8 +495,8 @@ void ui_bot_automation_view(cui_ctx *ui, const ui_bot *b) {
         cui_column(ui, .width = CUI_FILL, .pad = 14, .gap = 10) {
             form(ui);
             if (A.edit_id) cui_row(ui, .width = CUI_FILL, .gap = 12) {
-                if (kit_link(ui, "auto-run", TR(bot_run_now))) command(CMD_AUTOMATION_RUN);
-                if (kit_link(ui, "auto-delete", TR(bot_auto_delete))) cui_popover_open(ui, "auto-ask");
+                if (kit_icon_button(ui, CUI_ICON_PLAY, TR(bot_run_now))) command(CMD_AUTOMATION_RUN);
+                if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(bot_auto_delete))) cui_popover_open(ui, "auto-ask");
                 if (kit_confirm(ui, "auto-ask", .title = TRS(bot_auto_delete_title, TS("name", text_of(a, "name"))), .description = TR(bot_auto_delete_desc), .action = TR(role_delete))) {
                     command(CMD_AUTOMATION_DELETE);
                     ui_bot_page_show(b->id, BOT_VIEW_HOME);

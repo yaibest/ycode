@@ -92,17 +92,17 @@ static void paint_head(cui_ctx *ui, cui_rect r, void *user) {
     cui_draw_rect(ui, (cui_rect){ r.x, r.y, r.w, 1 }, CUI_CORNERS(0), kit_c(h->lit ? p->accent : p->separator));
     cui_rect row = { r.x, r.y + 3, r.w, KIT_TREE_ROW };
     kit_row_band(ui, row, false, false, h->hovered);
-    kit_icon_chevron(ui, row.x + 18, row.y + row.h / 2, 6, h->turn * 1.57079633f, kit_c(p->text_dim));
+    const float x = kit_level_chevron(ui, kit_band_of(row), 0, h->turn);
     float ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h);
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ row.x + 30, ty }, kit_c(p->text_muted), h->title, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x, ty }, kit_c(p->text_muted), h->title, -1);
     float right = row.x + row.w - 16;
     if (h->none[0]) {
         float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, h->none, -1).width;
         cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - w, ty }, kit_c(p->text_dim), h->none, -1);
-    } else ui_paint_counts(ui, row, right, &h->sum);
+    } else ui_paint_counts(ui, row, right, &h->sum, 1);
 }
 
-static const char *place_of(int64_t project) {
+static const char *place_of(int64_t project) {   /* (a row's: where it works, whoever's list it is in) */
     const ui_project *p = model_project(project);
     const ui_bot *b = p && p->bot ? model_bot(p->bot) : NULL;
     return b && b->name ? b->name : p && p->name ? p->name : "";
@@ -170,7 +170,7 @@ void ui_activity(cui_ctx *ui, bool *closed, float most, float roof, time_t now) 
                 if (y + rh < top || y > end) gap += rh;
                 else {
                     GAP_DONE();
-                    ui_thread_row(ui, t, ui_thread_waits(t) ? UI_ROW_ACT_WAIT : UI_ROW_ACT, place_of(rows[i].project), now);
+                    ui_thread_row(ui, t, ui_thread_waits(t) ? UI_ROW_ACT_WAIT : UI_ROW_ACT, place_of(t->project), now);
                     drawn++;
                 }
                 y += rh;

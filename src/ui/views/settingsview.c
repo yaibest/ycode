@@ -31,8 +31,6 @@
 #define YCODE_VERSION_TEXT "dev"
 #endif
 
-#define CARD_W 1040.0f
-#define CARD_H 720.0f
 #define NAV_W 240.0f            /* SETTINGS_NAV_W */
 #define HEADER_H 52.0f          /* SETTINGS_HEADER */
 #define BODY_PAD 20.0f          /* SETTINGS_PAD */
@@ -305,7 +303,7 @@ static int theme_value(int slot) { return slot == 0 ? 2 : slot - 1; }
 
 #define FONT_FIELD_W 260.0f
 #define FONT_ROWS 12         /* the list's height in rows; more scroll */
-#define FONT_MENU_ROW 24.0f  /* the menu look's row (look.c) */
+#define FONT_MENU_ROW KIT_MENU_ROW
 
 static struct { char query[64]; int open_pref; double since; } FP = { "", -1, 0 };
 static struct { int pref; char family[128]; bool pick; int menu_pref; int menu; char query[64]; int rows; } font_test = { .menu_pref = -1 };   /* self test */
@@ -391,7 +389,6 @@ static void font_menu(cui_ctx *ui, int pref, bool opened) {
     if (nr == 0) { kit_menu_item(ui, TR(settings_font_none), .disabled = true); return; }
     int shown = nr < FONT_ROWS ? nr : FONT_ROWS, first = 0, last = 0;
     if (opened && at >= shown) cui_scroll_jump(ui, "font-list", (float)(at - shown / 2) * FONT_MENU_ROW);   /* the chosen one in view */
-    kit_menu_keep_check_column(ui);
     cui_virtual_list(ui, "font-list", nr, FONT_MENU_ROW, CUI_PX((float)shown * FONT_MENU_ROW), &first, &last) {
         font_test.rows = last - first;
         for (int r = first; r < last; r++) {
@@ -502,9 +499,9 @@ static void theme_row(cui_ctx *ui, const row_def *r, bool dark) {
 
 static void theme_files_row(cui_ctx *ui, const row_def *r) {
     kit_setting_begin_ex(ui, "set-theme-files", yc_tr(r->label), &(kit_setting_opts){ .description = yc_tr(r->desc) });
-    cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
-        if (kit_link(ui, "themes-open", TR(settings_look_open))) ui_cmd(CMD_THEMES_REVEAL, 0, 0, NULL, NULL, 0, 0);
-        if (kit_link(ui, "themes-new", TR(settings_look_new))) ui_cmd(CMD_THEME_NEW, 0, 0, NULL, NULL, 0, 0);
+    cui_row(ui, .gap = 4, .align = CUI_ALIGN_CENTER) {
+        if (kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(settings_look_open))) ui_cmd(CMD_THEMES_REVEAL, 0, 0, NULL, NULL, 0, 0);
+        if (kit_icon_button(ui, CUI_ICON_PLUS, TR(settings_look_new))) ui_cmd(CMD_THEME_NEW, 0, 0, NULL, NULL, 0, 0);
     }
     kit_setting_end(ui);
     const char *name, *why;
@@ -519,7 +516,7 @@ static void theme_files_row(cui_ctx *ui, const row_def *r) {
         }
         cui_pop_id(ui);
     }
-    if (ui_themes_more()) cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 2) { kit_text(ui, TRS(settings_look_more, TN("n", ui_themes_more())), .small = true, .tone = KIT_TONE_DIM, .fill = true); }
+    if (ui_themes_more()) cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 2) { kit_text(ui, TRS(settings_look_more, TN("n", ui_themes_more())), .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
 }
 
 /* Y4: what became of a language file, in the person's language */
@@ -548,9 +545,9 @@ static void syntax_file_says(const yb_syn_file_result *f, char *out, size_t cap)
 
 static void syntax_files_row(cui_ctx *ui, const row_def *r) {
     kit_setting_begin_ex(ui, "set-syntax-files", yc_tr(r->label), &(kit_setting_opts){ .description = yc_tr(r->desc) });
-    cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
-        if (kit_link(ui, "syntax-open", TR(settings_look_open))) ui_cmd(CMD_SYNTAX, 0, 0, NULL, NULL, YC_SYNTAX_REVEAL, 0);
-        if (kit_link(ui, "syntax-new", TR(settings_syntax_new))) ui_cmd(CMD_SYNTAX, 0, 0, NULL, NULL, YC_SYNTAX_NEW, 0);
+    cui_row(ui, .gap = 4, .align = CUI_ALIGN_CENTER) {
+        if (kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(settings_look_open))) ui_cmd(CMD_SYNTAX, 0, 0, NULL, NULL, YC_SYNTAX_REVEAL, 0);
+        if (kit_icon_button(ui, CUI_ICON_PLUS, TR(settings_syntax_new))) ui_cmd(CMD_SYNTAX, 0, 0, NULL, NULL, YC_SYNTAX_NEW, 0);
     }
     kit_setting_end(ui);
     const yb_syn_file_result *files;
@@ -561,11 +558,11 @@ static void syntax_files_row(cui_ctx *ui, const row_def *r) {
             char says[300], line[420];
             syntax_file_says(&files[i], says, sizeof says);
             yb_snprintf(line, sizeof line, "%s: %s", files[i].file, says);
-            kit_text(ui, line, .small = true, .tone = files[i].code == YB_SYNF_OK ? KIT_TONE_DIM : KIT_TONE_WARNING, .fill = true);
+            kit_text(ui, line, .small = true, .tone = files[i].code == YB_SYNF_OK ? KIT_TONE_MUTED : KIT_TONE_WARNING, .fill = true);
         }
         cui_pop_id(ui);
     }
-    if (ui_syntax_more()) cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 2) { kit_text(ui, TRS(settings_syntax_more, TN("n", ui_syntax_more())), .small = true, .tone = KIT_TONE_DIM, .fill = true); }
+    if (ui_syntax_more()) cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 2) { kit_text(ui, TRS(settings_syntax_more, TN("n", ui_syntax_more())), .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
 }
 
 static void build_row(cui_ctx *ui, int i) {
@@ -968,7 +965,7 @@ void ui_settings_test_account(bool open) {   /* self test: the dialog as "Add Ac
 }
 
 static void account_dialog(cui_ctx *ui) {
-    kit_dialog(ui, TR(settings_account_title), &ACC.open, .width = 480, .description = TR(settings_account_desc)) {
+    kit_dialog(ui, TR(settings_account_title), &ACC.open, .size = KIT_DIALOG_FORM, .description = TR(settings_account_desc)) {
         const char *names[UI_ACCOUNT_CLIS];
         int which[UI_ACCOUNT_CLIS], nc = 0, at = 0;
         for (int c = 0; c < UI_ACCOUNT_CLIS; c++) {
@@ -980,20 +977,17 @@ static void account_dialog(cui_ctx *ui) {
         }
         if (kit_segmented(ui, "account-cli", names, nc, &at)) { ACC.cli = which[at]; account_folder_default(); ACC.how = 0; }
         int f = 0, g = 0;
-        cui_column(ui, .width = CUI_FILL, .gap = 4) {   /* each label with its field */
-            kit_text(ui, TR(settings_account_name), .small = true, .tone = KIT_TONE_DIM);
+        kit_form(ui, TR(settings_account_name), NULL) {   /* each label with its field */
             char was[64];
             yb_snprintf(was, sizeof was, "%s", ACC.name);
             f = kit_input(ui, "account-name", ACC.name, sizeof ACC.name, .framed = true, .autofocus = true);
             if (strcmp(was, ACC.name)) account_folder_default();   /* the folder follows the name until it is typed in */
         }
-        cui_column(ui, .width = CUI_FILL, .gap = 4) {
-            kit_text(ui, TR(settings_account_folder), .small = true, .tone = KIT_TONE_DIM);
+        kit_form(ui, TR(settings_account_folder), NULL) {
             g = kit_input(ui, "account-folder", ACC.folder, sizeof ACC.folder, .framed = true);
         }
         /* how it logs in (the CLI's own ways: core/agent/login.c), started as soon as it is added */
-        if (ACC.cli < 2) cui_column(ui, .width = CUI_FILL, .gap = 4) {
-            kit_text(ui, TR(settings_account_how), .small = true, .tone = KIT_TONE_DIM);
+        if (ACC.cli < 2) kit_form(ui, TR(settings_account_how), NULL) {
             const char *hows[2][3] = { { TR(settings_account_how_claudeai), TR(settings_account_how_console), TR(settings_account_how_sso) },
                                        { TR(settings_account_how_chatgpt), TR(settings_account_how_device), TR(settings_account_how_apikey) } };
             kit_segmented(ui, "account-how", hows[ACC.cli], 3, &ACC.how);
@@ -1001,7 +995,7 @@ static void account_dialog(cui_ctx *ui) {
         if (!ACC.cli) kit_checkbox(ui, "account-instructions", TR(settings_account_instructions), &ACC.instructions);
         bool by_key = ACC.cli == 1 && ACC.how == 2;
         if (by_key) kit_input(ui, "account-key", ACC.key, sizeof ACC.key, .framed = true, .password = true, .placeholder = TR(accounts_apikey));
-        kit_text(ui, by_key ? TR(settings_account_after_key) : ACC.cli < 2 ? TR(settings_account_after) : TR(settings_account_after_here), .small = true, .tone = KIT_TONE_DIM);
+        kit_text(ui, by_key ? TR(settings_account_after_key) : ACC.cli < 2 ? TR(settings_account_after) : TR(settings_account_after_here), .small = true, .tone = KIT_TONE_MUTED);
         kit_dialog_footer(ui) {
             if (kit_button(ui, "account-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) ACC.open = false;
             bool ok = ACC.name[0] && ACC.folder[0] && (!by_key || ACC.key[0]);
@@ -1128,45 +1122,39 @@ static bool pairs_any(const kit_pair_list *l) { for (int i = 0; i < l->n; i++) i
 static void agent_dialog(cui_ctx *ui) {
     if (!AG.open) return;
     const char *title = !AG.id[0] ? TR(settings_agent_add_title) : AG.name;
-    kit_dialog(ui, title, &AG.open, .width = 520, .description = !AG.id[0] ? TR(settings_agent_add_desc) : AG.builtin ? TR(settings_agent_edit_builtin) : TR(settings_agent_edit_custom)) {
+    kit_dialog(ui, title, &AG.open, .size = KIT_DIALOG_FORM, .description = !AG.id[0] ? TR(settings_agent_add_desc) : AG.builtin ? TR(settings_agent_edit_builtin) : TR(settings_agent_edit_custom)) {
         int f = 0;
         if (!AG.builtin) {
-            cui_column(ui, .width = CUI_FILL, .gap = 4) {
-                kit_text(ui, TR(settings_account_name), .small = true, .tone = KIT_TONE_DIM);
+            kit_form(ui, TR(settings_account_name), NULL) {
                 f |= kit_input(ui, "agent-name", AG.name, sizeof AG.name, .framed = true, .autofocus = !AG.id[0], .placeholder = "Kimi CLI");
             }
-            cui_column(ui, .width = CUI_FILL, .gap = 4) {
-                kit_text(ui, TR(settings_agent_protocol), .small = true, .tone = KIT_TONE_DIM);
+            kit_form(ui, TR(settings_agent_protocol), NULL) {
                 const char *protos[] = { TR(settings_agent_proto_acp), TR(settings_agent_proto_claude), TR(settings_agent_proto_codex) };
                 int was = AG.proto;
                 if (kit_segmented(ui, "agent-proto", protos, 3, &AG.proto) && AG.proto != was && !strcmp(AG.args, PROTO_ARGS[was]))
                     yb_snprintf(AG.args, sizeof AG.args, "%s", PROTO_ARGS[AG.proto]);   /* the arguments it needs, unless changed */
             }
-            cui_column(ui, .width = CUI_FILL, .gap = 4) {
-                kit_text(ui, TR(settings_agent_command), .small = true, .tone = KIT_TONE_DIM);
+            kit_form(ui, TR(settings_agent_command), NULL) {
                 cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
                     f |= kit_input(ui, "agent-command", AG.command, sizeof AG.command, .framed = true, .placeholder = PROTO_CMD[AG.proto]);
-                    if (kit_button(ui, "agent-browse", TR(settings_agent_browse), KIT_BUTTON_NEUTRAL, true)) {
+                    if (kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(settings_agent_browse))) {
                         ui_pick(&(ui_pick_opts){ .kind = UI_PICK_OPEN, .title = TR(settings_agent_command) }, agent_command_picked);
                     }
                 }
-                kit_text(ui, TR(settings_agent_command_desc), .small = true, .tone = KIT_TONE_DIM);
+                kit_text(ui, TR(settings_agent_command_desc), .small = true, .tone = KIT_TONE_MUTED);
             }
         } else {
-            cui_column(ui, .width = CUI_FILL, .gap = 4) {
-                kit_text(ui, TR(settings_agent_command), .small = true, .tone = KIT_TONE_DIM);
+            kit_form(ui, TR(settings_agent_command), NULL) {
                 const ui_agent *a = model_agent(AG.id);
                 kit_text(ui, a && a->detail ? a->detail : AG.command, .mono = true, .nowrap = true);
             }
         }
-        cui_column(ui, .width = CUI_FILL, .gap = 4) {
-            kit_text(ui, AG.builtin ? TR(settings_agent_args_more) : TR(settings_agent_args), .small = true, .tone = KIT_TONE_DIM);
+        kit_form(ui, AG.builtin ? TR(settings_agent_args_more) : TR(settings_agent_args), NULL) {
             f |= kit_input(ui, "agent-args", AG.args, sizeof AG.args, .framed = true, .placeholder = AG.builtin ? "--model …" : PROTO_ARGS_HINT[AG.proto]);
         }
-        cui_column(ui, .width = CUI_FILL, .gap = 4) {
-            kit_text(ui, TR(settings_agent_env), .small = true, .tone = KIT_TONE_DIM);
+        kit_form(ui, TR(settings_agent_env), NULL) {
             kit_pairs(ui, "agent-env", &AG.env, .hints = env_hint(AG.id), .valid = yc_env_name_ok, .secret = ui_pair_secret, .most = YC_AGENT_ENV, .wrong = &AG.env_wrong);
-            kit_text(ui, TR(settings_agent_env_desc), .small = true, .tone = KIT_TONE_DIM);
+            kit_text(ui, TR(settings_agent_env_desc), .small = true, .tone = KIT_TONE_MUTED);
         }
         kit_dialog_footer(ui) {
             if (AG.builtin && kit_button(ui, "agent-reset", TR(settings_agent_reset), KIT_BUTTON_GHOST, AG.args[0] || pairs_any(&AG.env))) { AG.args[0] = 0; kit_pairs_clear(&AG.env); }
@@ -1216,7 +1204,7 @@ static void agent_row(cui_ctx *ui, int i) {
     }
     const char *state = a->disabled ? TR(settings_agent_off) : a->available ? TR(settings_agent_available)
                       : a->missing ? TRS(settings_agent_needs, TS("name", a->missing)) : TR(settings_agent_missing);
-    kit_text(ui, state, .small = true, .tone = !a->disabled && a->available ? KIT_TONE_ADDED : KIT_TONE_DIM, .nowrap = true);
+    kit_text(ui, state, .small = true, .tone = !a->disabled && a->available ? KIT_TONE_ADDED : KIT_TONE_MUTED, .nowrap = true);
     /* the settings in a column of their own (the same place on every row; the native ones have theirs on the Accounts page) */
     if (native) cui_box(ui, .width = CUI_PX(AGENT_ICON_W), .height = CUI_PX(1)) {}
     else if (kit_icon_button(ui, CUI_ICON_SLIDERS_HORIZONTAL, TR(settings_agent_settings))) agent_edit(a);
@@ -1244,7 +1232,7 @@ static void agents_page(cui_ctx *ui) {
         if (kit_button(ui, "agents-scan", TR(settings_agents_scan), KIT_BUTTON_GHOST, true)) ui_cmd(CMD_REFRESH_AGENTS, 0, 0, NULL, NULL, 0, 0);
     }
     cui_gap(ui, 6);
-    kit_text(ui, TR(settings_agents_native_note), .small = true, .tone = KIT_TONE_DIM);
+    kit_text(ui, TR(settings_agents_native_note), .small = true, .tone = KIT_TONE_MUTED);
     agent_dialog(ui);
 }
 
@@ -1297,7 +1285,7 @@ static void keys_page(cui_ctx *ui, const char *q) {
         cui_row(ui, .gap = 8, .align = CUI_ALIGN_CENTER) {
             if (recording_k == k) kit_text(ui, TR(settings_key_press), .small = true, .tone = KIT_TONE_ACCENT, .nowrap = true);
             else if (keys) kit_keycap(ui, keys);
-            else kit_text(ui, TR(settings_key_none), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+            else kit_text(ui, TR(settings_key_none), .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
             if (other) kit_text(ui, "\xe2\x9a\xa0", .small = true, .tone = KIT_TONE_WARNING);
             if (kit_link(ui, "change", recording_k == k ? TR(common_cancel) : TR(settings_key_change)))
                 recording_k = recording_k == k ? UI_K_NONE : k;
@@ -1485,7 +1473,7 @@ static void nav(cui_ctx *ui, bool searching) {
 
 void ui_settings_window(cui_ctx *ui) {
     V.rows_built = 0;
-    kit_modal(ui, "settings", &V.open, .width = CARD_W, .height = CARD_H) {
+    kit_modal(ui, "settings", &V.open, .size = KIT_DIALOG_WIDE) {
         bool searching = V.query[strspn(V.query, " ")] != 0;
         const char *q = V.query + strspn(V.query, " ");
         cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH) {

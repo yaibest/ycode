@@ -149,7 +149,7 @@ static const char *kind_text(int kind) {
 
 static void fact_line(cui_ctx *ui, int idx) {
     fact_row *f = &BM.f[idx];
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(FACT_ROW), .gap = 10, .align = CUI_ALIGN_CENTER) {
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(FACT_ROW), .gap = 6, .align = CUI_ALIGN_CENTER) {
         cui_box(ui, .width = CUI_PX(56)) { kit_text(ui, kind_text(f->kind), .small = true, .tone = f->owner ? KIT_TONE_ACCENT : KIT_TONE_DIM, .nowrap = true); }
         if (BM.editing == idx) {
             cui_box(ui, .width = CUI_FILL) {
@@ -157,13 +157,13 @@ static void fact_line(cui_ctx *ui, int idx) {
                 BM.focus = false;
                 if (ev & CUI_SUBMITTED) { send(YC_MEMCMD_EDIT, 0, f->line, BM.edit); BM.editing = -1; }
             }
-            if (kit_link(ui, "save", TR(botmem_save))) { send(YC_MEMCMD_EDIT, 0, f->line, BM.edit); BM.editing = -1; }
-            if (kit_link(ui, "cancel", TR(common_cancel))) BM.editing = -1;
+            if (kit_icon_button(ui, CUI_ICON_CHECK, TR(botmem_save))) { send(YC_MEMCMD_EDIT, 0, f->line, BM.edit); BM.editing = -1; }
+            if (kit_icon_button(ui, CUI_ICON_X, TR(common_cancel))) BM.editing = -1;
         } else {
             kit_text(ui, f->text, .nowrap = true, .fill = true);
             if (f->from[0]) { char from[160]; TRF(from, sizeof from, botmem_from, TS("from", f->from)); kit_text(ui, from, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
-            if (kit_link(ui, "edit", TR(botmem_edit))) { BM.editing = idx; BM.focus = true; yb_snprintf(BM.edit, sizeof BM.edit, "%s", f->line); }
-            if (kit_link(ui, "forget", TR(botmem_forget))) send(YC_MEMCMD_FORGET, 0, f->line, NULL);
+            if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(botmem_edit))) { BM.editing = idx; BM.focus = true; yb_snprintf(BM.edit, sizeof BM.edit, "%s", f->line); }
+            if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(botmem_forget))) send(YC_MEMCMD_FORGET, 0, f->line, NULL);
         }
     }
 }
@@ -195,8 +195,8 @@ static void memory_body(cui_ctx *ui, const ui_res *r) {
                         kit_text(ui, p->text[0] ? p->text : p->line, .fill = true);
                         if (p->label[0]) { char from[160]; TRF(from, sizeof from, botmem_from, TS("from", p->label)); kit_text(ui, from, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
                     }
-                    if (kit_link(ui, "take", TR(botmem_take))) send(YC_MEMCMD_ACCEPT, p->id, NULL, NULL);
-                    if (kit_link(ui, "drop", TR(botmem_drop))) send(YC_MEMCMD_DROP, p->id, NULL, NULL);
+                    if (kit_icon_button(ui, CUI_ICON_CHECK, TR(botmem_take))) send(YC_MEMCMD_ACCEPT, p->id, NULL, NULL);
+                    if (kit_icon_button(ui, CUI_ICON_X, TR(botmem_drop))) send(YC_MEMCMD_DROP, p->id, NULL, NULL);
                 }
                 cui_pop_id(ui);
             }

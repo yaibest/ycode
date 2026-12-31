@@ -126,6 +126,7 @@ typedef struct {
     bool pinned, archived;        /* the list's (EV_MARKS) */
     char *agent_next;             /* G20 (EV_AGENT_NEXT): the agent its next message goes to, chosen, NULL none */
     char *role;                   /* batch 8: the role it runs as (EV_THREAD's blob; a draft's: chosen), NULL the agent's own */
+    int64_t home;                 /* the project whose list it is in: where it was started, not where it works (the core's: EV_THREAD); 0 no row of its own */
     int64_t driven;               /* J15: the thread that drives it ("take over"; J53: the person may talk to it too), 0 none */
     int64_t taken_from;           /* J53: taken over by the person from this thread ("give it back"), 0 none */
     int64_t work;                 /* plan 30: the item of a list it does or did, 0 none: the list shows it, not what its driver has under way besides */
@@ -469,6 +470,9 @@ typedef struct {
     float bench_threads_height;   /* the workbench's threads over its files, as dragged by the edge between, 0 the default */
     float bots_height;            /* the Bots' list as dragged (every layout's), 0 as high as its rows */
     float groups_height;          /* the project groups' list, the same way */
+    float lead_width, bot_width;  /* the panel beside the conversation as dragged (views/sidepage.c): a list of work's page, a bot's; 0 the default */
+    float sub_width;              /* a sub-agent's conversation beside its thread's, 0 a share of the room */
+    float preview_share;          /* a file's preview beside its source: its part of the two, 0 a half */
     float outline_height;         /* the outline's rows under the files, as dragged, 0 ten rows */
     float activity_height;        /* C: the activity's list as dragged: it is as high as its rows, up to this; 0 a share of the sidebar */
     bool sidebar_shown;
@@ -550,6 +554,7 @@ ui_thread *model_sub_thread(int64_t parent, int seq);
 void model_commands(ui_thread *t, const char *json);   /* EV_COMMANDS' list (or the agent's kept one) into t */
 const ui_command *model_command(const ui_thread *t, const char *name, size_t n);   /* the one of that name, NULL none */   /* the sub-agent conversation under that row, NULL none */
 ui_project *model_current_project(void);
+ui_project *ui_list_project(void);       /* the project whose list has the conversation shown: the current one, or the one that sent it there */
 ui_project *model_project(int64_t id);
 int64_t model_view_root(void);                 /* the file, search and Git views' folder: model_current_root's; with a project group in front, the member chosen (groups.c) */
 int64_t model_current_root(void);              /* the folder the window is on: the selected thread's, else the current project's */

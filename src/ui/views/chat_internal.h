@@ -22,7 +22,9 @@ typedef struct {
     int status;
     bool selected, hovered, waiting;
     bool folder, server, dim;    /* a folder's (a server's) icon in the mark's place; the title dim (nothing to go to) */
+    int level;       /* under a group's head: how deep (kit_level_x); 0 in a tool's row or a card */
 } ui_list_row;
+#define UI_UNDER_ROW (KIT_LEVEL_PAD(0) + KIT_LEVEL_ICON)   /* what a tool's row opens (words, code) is under the row's words; rows of its own are a level in (KIT_CHILD_INDENT) */
 void ui_list_row_of(ui_list_row *r, const ui_thread *x);   /* filled from a thread */
 cui_canvas_result ui_list_row_draw(cui_ctx *ui, const char *id, ui_list_row *r);   /* KIT_TREE_ROW high, a hand over it */
 

@@ -30,7 +30,7 @@ static void make(int k) {
 static void press(int k) {
     int skip = 0;   /* (the mock agents' rows come before it) */
     for (int i = 0; k == ASK_AGENT && i < M.nagents && strcmp(M.agents[i].name, "Asked agent"); i++) skip += M.agents[i].user && !M.agents[i].builtin;
-    kit_test_press(k == ASK_ROLE || k == ASK_MCP ? "delete" : k == ASK_PROVIDER ? TR(settings_provider_remove) : TR(settings_agent_delete), skip);
+    kit_test_press(k == ASK_ROLE || k == ASK_MCP ? TR(role_delete) : k == ASK_PROVIDER ? TR(settings_provider_remove) : TR(settings_agent_delete), skip);
 }
 
 /* AUTOWHEN: an automation on several days of a week at a time: when it runs next is said, by the core; a cron text that is not
@@ -94,7 +94,7 @@ static bool when_test(void) {
         kept = preset == UI_AUTO_WEEKLY && days == 0x2a && minute == 9 * 60 + 5;
         selftest_shot("auto-again");
         phase = 9; break;
-    case 9: kit_test_press("auto-delete", 0); at = now; phase = 10; break;
+    case 9: kit_test_press(TR(bot_auto_delete), 0); at = now; phase = 10; break;
     case 10: if (now - at < 0.6) break; selftest_shot("auto-delete"); phase = 11; break;
     case 11: kit_test_press("kit-yes", 0); at = now; phase = 12; break;
     case 12:
@@ -155,7 +155,7 @@ static bool pairs_test(void) {
         if (STILL_WAITING(!in_file("mcp.json", "Bearer pair-secret-1"), at, 5)) break;
         colon = in_file("mcp.json", "\"Authorization\"") && in_file("mcp.json", "Bearer pair-secret-1") && in_file("mcp.json", "X-Trace");
         at = now; phase = 10; break;
-    case 10: if (STILL_WAITING(ui_mcp_test(&claude) < 1, at, 5) || now - at < 0.8) break; kit_test_press("edit", 0); at = now; phase = 11; break;
+    case 10: if (STILL_WAITING(ui_mcp_test(&claude) < 1, at, 5) || now - at < 0.8) break; kit_test_press(TR(role_edit), 0); at = now; phase = 11; break;
     case 11:
         if (now - at < 0.6) break;
         l = ui_mcp_test_form(NULL, NULL, &wrong);
@@ -167,7 +167,7 @@ static bool pairs_test(void) {
         if (STILL_WAITING(!in_file("mcp.json", "second"), at, 5)) break;
         kept = kept && in_file("mcp.json", "second") && in_file("mcp.json", "Bearer pair-secret-1") && in_file("mcp.json", "${HOME}");
         at = now; phase = 14; break;
-    case 14: if (now - at < 0.8) break; kit_test_press("edit", 0); at = now; phase = 15; break;
+    case 14: if (now - at < 0.8) break; kit_test_press(TR(role_edit), 0); at = now; phase = 15; break;
     case 15:
         if (now - at < 0.6) break;
         l = ui_mcp_test_form(NULL, NULL, &wrong);

@@ -109,7 +109,6 @@ void ui_bot_page_test_menu(bool open) { test_menu = open; }
 static void chats_menu(cui_ctx *ui, const ui_bot *b, const char *label) {
     if (test_menu != test_menu_was) { if (test_menu) cui_popover_open(ui, "bp-chats-menu"); else cui_popover_close(ui, "bp-chats-menu"); test_menu_was = test_menu; }
     kit_dropdown(ui, "bp-chats", .label = label, .tip = TR(botpage_chats_tip), .placement = CUI_PLACE_BOTTOM_START, .width = 300) {
-        kit_menu_keep_check_column(ui);
         if (kit_menu_item(ui, TR(botpage_new_topic), .icon = CUI_ICON_PLUS)) ui_new_thread(b->project, false);
         ui_thread *home = b->home_thread ? model_thread(b->home_thread) : NULL;
         if (home && kit_menu_item(ui, TR(botpage_new_main_item), .icon = CUI_ICON_MESSAGE_SQUARE, .disabled = ui_thread_busy(home))) BP.ask_new = b->id;
@@ -275,7 +274,7 @@ static void ask_new(cui_ctx *ui) {   /* "start a new main conversation?" */
     bool open = true;
     char title[160];
     TRF(title, sizeof title, botpage_new_main_title, TS("name", b->name ? b->name : ""));
-    kit_dialog(ui, title, &open, .width = 460, .description = TR(botpage_new_main_desc)) {
+    kit_dialog(ui, title, &open, .description = TR(botpage_new_main_desc)) {
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) open = false;
             if (kit_button(ui, "New", TR(botpage_new_main), KIT_BUTTON_PRIMARY, true)) {
@@ -306,5 +305,5 @@ static void its_panel(cui_ctx *ui, void *user) { panel(ui, ((const shown *)user)
 
 void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
     if (ui_side_come(ui, &BP.side, b->id) && !BP.side.want) BP.view = BOT_VIEW_HOME;   /* (another bot's: its overview) */
-    ui_side_page(ui, &BP.side, "bot-page", its_conversation, its_panel, &(shown){ t, b });
+    ui_side_page(ui, &BP.side, "bot-page", &M.bot_width, its_conversation, its_panel, &(shown){ t, b });
 }

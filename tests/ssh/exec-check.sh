@@ -48,6 +48,7 @@ json.dump(dict(version=1, servers=[
     s("lvwrite1", "write", "ops", 3, write_ask=False), s("lvnoisy1", "noisy", "s_bash", 3, write_ask=False), s("lvprod01", "prod", "ops", 2, tag=2), s("lvoff001", "off", "ops", 0), s("lvother1", "other", "ops", 3, projects=[99]),
     s("lvown001", "own", "ops", 1, own_ssh=1, host="own.example.com")]), open(sys.argv[1], "w"))
 P
+[ "${PART:-}" = 1 ] && FG=${FG:-9}   # (none of 1 looks at a command that goes on as a job: the first connections of five parts at once may take more than 3 s)
 start_core() {
 rm -f "$D/run/core.sock" "$D/run/core.token"
 ASAN=quarantine_size_mb=8

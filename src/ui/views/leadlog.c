@@ -184,7 +184,7 @@ static void note_row(cui_ctx *ui, const lead_view *v, const line *l) {
     note_paint n;
     note_of(v, r, &n);
     n.hovered = r->work && (kit_hovering(ui, "note") || on);
-    if (decided) n.room = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, TR(lead_change), -1).width + 24 + 8;
+    if (decided) n.room = KIT_BUTTON_SMALL + 8;
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(l->h)) {
         const cui_canvas_result c = kit_painted(ui, "note", CUI_FILL, CUI_PX(l->h), paint_note, &n, sizeof n);
         if (n.hovered) { hot_next.id = r->id; hot_next.r = c.rect; }
@@ -198,7 +198,7 @@ static void note_row(cui_ctx *ui, const lead_view *v, const line *l) {
         if (decided)
             cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = LEAD_PAD) {
                 const ui_work *w = ui_work_in(v->list, r->work);
-                if (kit_button(ui, "change", TR(lead_change), KIT_BUTTON_NEUTRAL, true)) lead_ask_change(v, r->work, w ? w->project : 0, r->title, r->what, r->undo);
+                if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(lead_change))) lead_ask_change(v, r->work, w ? w->project : 0, r->title, r->what, r->undo);
             }
     }
 }

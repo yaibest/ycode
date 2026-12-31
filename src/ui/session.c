@@ -247,6 +247,10 @@ static char *state_json(void) {
     yyjson_mut_obj_add_real(d, root, "groups_height", M.groups_height);
     yyjson_mut_obj_add_real(d, root, "activity_height", M.activity_height);
     yyjson_mut_obj_add_real(d, root, "outline_height", M.outline_height);
+    yyjson_mut_obj_add_real(d, root, "lead_width", M.lead_width);
+    yyjson_mut_obj_add_real(d, root, "bot_width", M.bot_width);
+    yyjson_mut_obj_add_real(d, root, "sub_width", M.sub_width);
+    yyjson_mut_obj_add_real(d, root, "preview_share", M.preview_share);
     yyjson_mut_obj_add_real(d, root, "page_width", M.page_width);
     yyjson_mut_obj_add_real(d, root, "drawer_width", M.drawer_width);
     ui_project *p = model_root_project(S.root);
@@ -576,7 +580,7 @@ static void note_shown(void) {
     int64_t v = 0;
     if (M.selected) {
         const ui_thread *t = model_thread(M.selected);
-        if (!t || t->project != cur->id || t->parent || t->driven) return;
+        if (!t || t->project != cur->id || t->parent || t->home != cur->id) return;
         v = t->id;
     }
     cur->last_shown = v;
@@ -665,6 +669,10 @@ void ui_session_restore(const char *json) {
     if ((v = yyjson_obj_get(root, "groups_height")) && yyjson_is_num(v)) M.groups_height = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "activity_height")) && yyjson_is_num(v)) M.activity_height = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "outline_height")) && yyjson_is_num(v)) M.outline_height = (float)yyjson_get_num(v);
+    if ((v = yyjson_obj_get(root, "lead_width")) && yyjson_is_num(v)) M.lead_width = (float)yyjson_get_num(v);
+    if ((v = yyjson_obj_get(root, "bot_width")) && yyjson_is_num(v)) M.bot_width = (float)yyjson_get_num(v);
+    if ((v = yyjson_obj_get(root, "sub_width")) && yyjson_is_num(v)) M.sub_width = (float)yyjson_get_num(v);
+    if ((v = yyjson_obj_get(root, "preview_share")) && yyjson_is_num(v)) M.preview_share = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "page_width")) && yyjson_is_num(v)) M.page_width = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "drawer_width")) && yyjson_is_num(v)) M.drawer_width = (float)yyjson_get_num(v);
     ui_term_approvals_load(yyjson_get_str(yyjson_obj_get(root, "run_approved")));

@@ -469,8 +469,7 @@ static void paint_install_card(cui_ctx *ui, cui_rect r, void *user) {
     const kit_palette *p = kit_pal();
     float w = r.w - 32 < CARD_W ? r.w - 32 : CARD_W;
     cui_rect card = { r.x + (r.w - w) / 2, r.y + 8, w, CARD_H };
-    cui_draw_shadow(ui, card, CUI_CORNERS(10), 16, 0, (cui_vec2){ 0, 4 }, kit_c(p->shadow));
-    cui_draw_rect_border(ui, card, CUI_CORNERS(10), kit_c(p->popup_bg), kit_c(p->popup_border), 1);
+    kit_card(ui, card, KIT_RADIUS_POPUP, 1);
     float x0 = card.x + 18, x1 = card.x + card.w - 18;
     /* the title, cut to fit */
     cui_draw_text(ui, CUI_FONT_MEDIUM, KIT_FONT, (cui_vec2){ x0, kit_text_top(ui, CUI_FONT_MEDIUM, KIT_FONT, card.y + 12, 20) }, kit_c(p->text),

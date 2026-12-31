@@ -353,7 +353,7 @@ void ui_send_draft(ui_thread *d, const char *files_json) {
 }
 
 void ui_setup_dialog(cui_ctx *ui) {
-    kit_dialog(ui, TR(dialog_setup_title), &SETUP.open, .width = 520, .description = TR(dialog_setup_desc)) {
+    kit_dialog(ui, TR(dialog_setup_title), &SETUP.open, .description = TR(dialog_setup_desc)) {
         kit_text(ui, SETUP.cmd, .small = true, .mono = true, .fill = true);
         kit_dialog_footer(ui) {
             ui_thread *d = model_draft(SETUP.project, false);
@@ -399,7 +399,7 @@ static void send_draft_with(ui_thread *d, const char *files_json, const char *se
  * not stopped on an error, not waiting. Looking at it ends it (changes are accepted by default; a turn can be reverted).
  * The core's bit (EV_SUMMARY's YC_SUMMARY_UNSEEN); the core counts the same for the project (projsum.c) */
 bool ui_thread_to_review(const ui_thread *t) {
-    return t && t->unseen && !ui_thread_waits(t) && !ui_thread_busy(t) && t->status != TH_ERROR;
+    return t && t->unseen && !t->listed && !ui_thread_waits(t) && !ui_thread_busy(t) && t->status != TH_ERROR;   /* (one that does an item: that is what there is to look at) */
 }
 
 bool ui_thread_waits(const ui_thread *t) { return t->pending > 0 || t->sent_waiting > 0 || ui_lead_waiting(ui_lead_kept_by(t->id)) > 0; }   /* (the core's counts: EV_SUMMARY, EV_LEAD) */
@@ -411,7 +411,7 @@ bool ui_thread_error_new(const ui_thread *t) {
 
 /* the threads a switch to a project may go to: not a sub-agent's conversation, not one another drives, not archived */
 static bool focusable(const ui_thread *t, int64_t project) {
-    return t->project == project && t->id > 0 && !t->parent && !t->driven && !t->archived;
+    return t->home == project && t->id > 0 && !t->parent && !t->archived;
 }
 
 /* the workbench (ui_layout.focus_last, 12-11): an error not seen, then the one waiting longest, then one to review, then one
@@ -494,8 +494,10 @@ void ui_go_to_root(int64_t root) {
 
 void ui_open_project(int64_t project) {
     int64_t th = ui_project_focus(project);
-    if (th) { ui_select_thread(th); return; }
     const ui_project *g = model_project(project);
+    const ui_lead *l = g && g->group ? ui_lead_of(project) : NULL;
+    if (th && l && l->keeper == th) { ui_lead_open(project); return; }   /* a project group: its main conversation with its list open beside it */
+    if (th) { ui_select_thread(th); return; }
     ui_thread *d = ui_lay()->focus_last || (g && g->group) ? model_draft(project, false) : NULL;
     if (d) { ui_show_draft(project); d->want_focus = true; return; }   /* the workbench: its blank page as it was left */
     ui_new_thread(project, false);
@@ -807,7 +809,7 @@ void ui_dialogs(cui_ctx *ui) {
     /* Agents run hooks, MCP servers and commands from the project's own config
      * (for example .claude/settings.json) without asking, so a folder is
      * trusted once, when it is added. */
-    kit_dialog(ui, TR(dialog_trust_title), &D.trust_open, .width = 480, .description = TR(dialog_trust_desc)) {
+    kit_dialog(ui, TR(dialog_trust_title), &D.trust_open, .description = TR(dialog_trust_desc)) {
         kit_text(ui, D.trust_path, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         if (ui_spaces_on()) ui_space_field(ui, "trust-space", &D.trust_space);   /* batch 23: into which space; the one most beside it are in */
         kit_dialog_footer(ui) {
@@ -829,7 +831,7 @@ void ui_dialogs(cui_ctx *ui) {
             }
         }
     }
-    kit_dialog(ui, D.discard_untracked ? TR(dialog_trash_title) : TR(dialog_discard_title), &D.discard_open, .width = 440,
+    kit_dialog(ui, D.discard_untracked ? TR(dialog_trash_title) : TR(dialog_discard_title), &D.discard_open,
                .description = D.discard_untracked ? TR(dialog_trash_desc) : TR(dialog_discard_desc)) {
         kit_text(ui, D.discard_path, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         kit_dialog_footer(ui) {
@@ -851,7 +853,7 @@ void ui_dialogs(cui_ctx *ui) {
             }
         }
     }
-    kit_dialog(ui, TR(dock_label_title), &D.label_open, .width = 360, .description = TR(dock_label_desc)) {
+    kit_dialog(ui, TR(dock_label_title), &D.label_open, .description = TR(dock_label_desc)) {
         int f = kit_input(ui, "tile-label", D.label_buf, sizeof D.label_buf, .framed = true, .autofocus = true);
         int chars = utf8_chars(D.label_buf);
         bool ok = chars > 0 && chars <= YC_TILE_LABEL;
@@ -878,7 +880,7 @@ void ui_dialogs(cui_ctx *ui) {
             if (kit_button(ui, "Quit", TR(dialog_quit_all_ok), KIT_BUTTON_DANGER, true)) { D.quit_open = false; M.quit_all = true; }
         }
     }
-    kit_dialog(ui, TR(dialog_stop_title), &D.stop_open, .width = 440, .description = TR(dialog_stop_desc)) {
+    kit_dialog(ui, TR(dialog_stop_title), &D.stop_open, .description = TR(dialog_stop_desc)) {
         ui_thread *st = model_thread(D.stop_thread);
         if (!st || !ui_started_running(st, NULL, 0)) {   /* they ended meanwhile: the stop as asked */
             if (st) ui_cmd(CMD_CANCEL, 0, st->id, NULL, NULL, 0, 0);

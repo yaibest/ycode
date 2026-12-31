@@ -234,7 +234,7 @@ void ui_tree_delete_dialog(cui_ctx *ui) {
     bool known = ui_wt_takes_read(r->blob, &k);
     char title[200];
     TRF(title, sizeof title, tree_delete_title, TS("name", DEL.name));
-    kit_dialog(ui, title, &DEL.open, .width = 460, .description = TR(tree_delete_desc)) {
+    kit_dialog(ui, title, &DEL.open, .description = TR(tree_delete_desc)) {
         if (!known && r->state != RS_ERROR) kit_skeleton(ui, "tree-del-loading", 3, 18, 0, r->loading_since);
         else if (!known) kit_text(ui, r->error ? r->error : "", .small = true, .tone = KIT_TONE_ERROR, .fill = true);
         else if (!k.deletable) kit_text(ui, TR(threads_delete_wt_shared), .small = true, .tone = KIT_TONE_MUTED, .fill = true);

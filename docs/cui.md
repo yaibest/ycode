@@ -43,7 +43,10 @@
 - 调试构建里同一帧两个可交互部件 id 相同时，CUI 在 stderr 报一次（`cui: two interactive parts share id ...`，带两个矩形）：它们共用悬停和点击，一次点击会被两个都收到（侧栏的收起、展开按钮曾经同名，点收起又被展开）。同一帧里可能同时出现的按钮要用不同的 id 或 `cui_push_id`。
 - 一帧之内，按键之后才到的修饰键变化留到下一帧生效（`late_mods`）：快速按 ⌘, 时 ⌘ 的抬起常和按键落在同一批事件里，原来这一帧看到的修饰键是 0，快捷键丢失（帧越慢越常见）。
 - `cui_hovered_id`：这一帧鼠标下的可交互部件（按上一帧布局、裁剪和浮层命中），构建之前就知道；`kit_hovering` 用它，所以被滚动区裁掉或被标题、菜单盖住的行不再算悬停。
-- `cui_theme.menu`（`cui_menu_look`）：菜单的行高、留白、宽度、分隔线、圆角、高亮色，以及 `instant`（开合和高亮不做动画）。ycode 用 Winc 的尺寸：行 24、上下 5、分隔线 9、无动画；高亮和列表行的悬停一样（2026-11-27 起不再是强调色底）。所有条目的颜色由 kit 的 `kit_item_color` 统一：悬停（以及菜单里指针和键盘共用的当前项）用 hover，选中或当前的一项用 selected（列表没有键盘时用 selected_unfocused），按下或打开着的按钮才用 selected_inactive；行画底色用 `kit_row_band`（卡片里，左右缩 8）或 `kit_item_band`（弹层里），不要自己挑颜色。菜单往下移时上一项多亮一帧的问题已修（`cui__menu_nav_lit`）。
+- `cui_theme.over`（`cui_float_look`）、`cui_theme.field`（`cui_field_look`）、`cui_theme.shadow_dialog`（2026-12-30）：浮着的东西的边线、分隔线、要不要顶上那道亮边、提示是不是同一种小面板；输入框的底、三种状态的边、有键盘时外面那一圈；弹窗单独的影。都不设就是 CUI 原来的样子。`cui_menu_look.check` / `.quiet`：勾和次要文字的颜色。
+- `cui_key_take`（2026-12-30）：和 `cui_key_pressed` 一样，但同一帧后面的部件看不到这一下。搜索框里的 Esc 先清搜索、不关弹窗靠它。
+- `cui_modal_opts.height` 小于 0：高随内容，到窗口减去边距为止；没有标题的 `cui_modal` 开合和对话框一样快（原来用的是侧边抽屉的时长）。
+- `cui_theme.menu`（`cui_menu_look`）：菜单的行高、留白、宽度、分隔线、圆角、高亮色，以及 `instant`（开合和高亮不做动画）。ycode 的尺寸：行 28（`KIT_MENU_ROW`，2026-12-30 前是 24）、四边 5、分隔线 9、无动画；高亮和列表行的悬停一样（2026-11-27 起不再是强调色底）。所有条目的颜色由 kit 的 `kit_item_color` 统一：悬停（以及菜单里指针和键盘共用的当前项）用 hover，选中或当前的一项用 selected（列表没有键盘时用 selected_unfocused），按下或打开着的按钮才用 selected_inactive；行画底色用 `kit_row_band`（卡片里，左右缩 8）或 `kit_item_band`（弹层里），不要自己挑颜色。菜单往下移时上一项多亮一帧的问题已修（`cui__menu_nav_lit`）。
 - `cui_theme.code`（`cui_code_look`，2026-12-13）：代码所在的底色。没设时 CUI 用自己的算法（深色是 `SURFACE` 往 `BACKGROUND` 混 40%，浅色是 `SURFACE_MUTED`），换了带色相的主题（One Dark 这类）diff 和代码块的底色就和编辑器对不上。ycode 在 `look.c` 的 builder 里给：`editor_bg` = 调色板的 `editor_bg`（代码编辑器、diff、十六进制视图），`block_bg` = `group_bg`（代码块、JSON 视图，和对话里 `codeblock.c` 的代码块一样），`inline_bg` = `selected_inactive`（Markdown 的行内代码；原来对话里是文字色 14%、预览里是 `ACTIVE`，两处不一样）。切换主题时跟着别的颜色一起过渡。diff 增删行的底色仍是 `SUCCESS` / `DANGER`（即主题的 git 新增色和错误色）的透明叠色。
 - `cui_strings.unchanged_line` / `unchanged_lines`：diff 折叠行的文字（“15 行未改动”），YKit 的 `kit_tr_cui_strings` 从它的 `kit.ftl` 取（2026-12-22 前是 ycode 的 `kit_cui_strings`，从 `git.ftl` 取）；`%d` 是 CUI 唯一替换的东西，不当 printf 格式。`kit_cui_strings` 改成在 `main.c` 的帧循环里每帧调用（语言没变时只比较一个整数），原来只在日期选择器和 Markdown 预览里调用，别处的 CUI 文字在没打开过它们之前是英文。
 - `cui_composer_opts.focus`：这一帧把键盘交给对话输入框（待验收栏的“继续”）。
@@ -54,7 +57,7 @@
 - `cui_box.scale`：绕中心缩放绘制（命中跟着缩放，布局不变），命令面板放大进场用它。
 - `cui_popover_anchor`：弹层按一个矩形定位，用于画在画布里的部件（状态栏的分支项）。
 - 在鼠标处弹出的右键菜单按内容定宽，不再至少和被点的那一行一样宽。
-- `cui_menu_look.check_left`：勾选标记放在菜单项左侧的一列（桌面菜单的做法）；用指针打开的菜单一开始没有高亮项（修复：原来第一项看起来像已选中）。
+- `cui_menu_look.check_left`：勾选标记放在菜单项左侧的一列（桌面菜单的做法；2026-12-30 起 ycode 不用它，勾在行尾）；用指针打开的菜单一开始没有高亮项（修复：原来第一项看起来像已选中）。
 - 弹层裁掉放不下的内容，按锚点上下两侧的空间定高（修复：内容画到卡片外面）；右键菜单在被右键的部件上按下时关闭（修复：编辑器的菜单点编辑器不关）；`cui_popover_opts.menu` 让应用自己的按钮打开菜单样式的弹层；勾选列只在有勾选项的菜单里出现。
 - 窗口失去焦点时菜单和弹层关闭（和在外面按下一样）；`cui_popover_keep_open` 让某个弹层保持打开。
 - `cui_composer_opts.button_size`、`.round_buttons`：输入框的附件和发送按钮的大小，以及画成圆形。

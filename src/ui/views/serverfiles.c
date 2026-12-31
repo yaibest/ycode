@@ -329,7 +329,7 @@ static void xfer_row(cui_ctx *ui, const xfer *x, bool first) {
         cui_canvas_result r = kit_painted(ui, "row", CUI_FILL, CUI_PX(XFER_ROW), paint_xfer, &g, sizeof g);
         if (r.hovered && g.bad) kit_tooltip(ui, g.says, UI_K_NONE);
         cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END, .pad_right = 10) {
-            if (x->state <= YC_SRVX_RUNNING) { if (kit_button(ui, "stop", TR(srvf_stop), KIT_BUTTON_NEUTRAL, true)) command(YC_SRVF_STOP, F.id, NULL, NULL, x->id); }
+            if (x->state <= YC_SRVX_RUNNING) { if (kit_icon_button(ui, CUI_ICON_X, TR(srvf_stop))) command(YC_SRVF_STOP, F.id, NULL, NULL, x->id); }
             else if (x->exists && !x->thread) {
                 if (kit_button(ui, "replace", TR(srvf_replace), KIT_BUTTON_NEUTRAL, true)) {
                     command(x->up ? YC_SRVF_UPLOAD : YC_SRVF_DOWNLOAD, x->server, x->remote, x->local, 1);
@@ -381,7 +381,7 @@ static void dialogs(cui_ctx *ui) {
     else TRF(title, sizeof title, srvf_over_title, TN("n", F.nthere), TS("name", F.what));
     bool open = false, taken = naming && F.field[0] && strcmp(F.field, F.what) && find(F.field).found;
     bool can = !naming || (name_ok(F.field) && !taken && (F.dlg == D_MKDIR || strcmp(F.field, F.what)));
-    kit_dialog(ui, title, &F.dlg_open, .width = 440, .description = F.dlg == D_DELETE ? TR(srvf_delete_desc) : F.dlg == D_REPLACE ? TRS(srvf_over_desc, TS("path", F.path)) : NULL) {
+    kit_dialog(ui, title, &F.dlg_open, .description = F.dlg == D_DELETE ? TR(srvf_delete_desc) : F.dlg == D_REPLACE ? TRS(srvf_over_desc, TS("path", F.path)) : NULL) {
         open = true;
         cui_column(ui, .width = CUI_FILL, .gap = 8) {
             if (naming) {
@@ -452,9 +452,9 @@ void ui_srvfiles_frame(cui_ctx *ui) {
         }
     }
     const kit_palette *p = kit_pal();
-    kit_modal(ui, "server-files", &F.open, .width = 1000, .height = 680) {
-        float room = cui_viewport_size(ui).y - 64;
-        if (room > 680) room = 680;
+    kit_modal(ui, "server-files", &F.open, .size = KIT_DIALOG_WIDE) {
+        float room = cui_viewport_size(ui).y - 2 * KIT_DIALOG_MARGIN;
+        if (room > 720) room = 720;
         cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 16, .gap = 10) {
             cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
                 kit_text(ui, F.name, .medium = true, .nowrap = true);
@@ -466,11 +466,11 @@ void ui_srvfiles_frame(cui_ctx *ui) {
             cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
                 if (kit_button(ui, "upload", TR(srvf_upload), KIT_BUTTON_PRIMARY, ready))
                     ui_pick(&(ui_pick_opts){ .kind = UI_PICK_OPEN, .title = TR(srvf_upload_title), .action = TR(srvf_upload_do) }, upload_picked);
-                if (kit_button(ui, "mkdir", TR(srvf_mkdir), KIT_BUTTON_NEUTRAL, ready)) dialog(D_MKDIR);
+                if (kit_icon_button_on(ui, CUI_ICON_FOLDER, TR(srvf_mkdir), ready)) dialog(D_MKDIR);
                 cui_box(ui, .width = CUI_PX(4)) {}
-                if (kit_button(ui, "download", TR(srvf_download_do), KIT_BUTTON_NEUTRAL, some && !F.sel_dir)) download(F.sel);
-                if (kit_button(ui, "rename", TR(srvf_rename_do), KIT_BUTTON_NEUTRAL, some)) dialog(D_RENAME);
-                if (kit_button(ui, "delete", TR(srvf_delete_do), KIT_BUTTON_NEUTRAL, some)) dialog(D_DELETE);
+                if (kit_icon_button_on(ui, CUI_ICON_DOWNLOAD, TR(srvf_download_do), some && !F.sel_dir)) download(F.sel);
+                if (kit_icon_button_on(ui, CUI_ICON_PENCIL, TR(srvf_rename_do), some)) dialog(D_RENAME);
+                if (kit_icon_button_on(ui, CUI_ICON_TRASH_2, TR(srvf_delete_do), some)) dialog(D_DELETE);
                 cui_box(ui, .width = CUI_FILL) {}
                 kit_text(ui, TR(pick_hidden), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
                 if (kit_switch(ui, "hidden", F.hidden)) F.hidden = !F.hidden;

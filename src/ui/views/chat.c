@@ -1,5 +1,6 @@
 /* The conversation: the header, the items of the selected thread (built only
  * near the view, so long threads stay fast), the composer, and the terminal. */
+#include "ui/views/projpick.h"
 #include "ui/term/term.h"
 #include "client/res.h"
 #include "client/owntool.h"
@@ -304,13 +305,13 @@ static void tool_output(cui_ctx *ui, ui_thread *t, ui_item *it) {
 }
 
 void ui_chat_tool_output(cui_ctx *ui, ui_thread *t, ui_item *it) {
-    cui_column(ui, .width = CUI_FILL, .pad_left = 26) { tool_output(ui, t, it); }
+    cui_column(ui, .width = CUI_FILL, .pad_left = UI_UNDER_ROW) { tool_output(ui, t, it); }
 }
 
 void ui_chat_tool_body(cui_ctx *ui, ui_thread *t, ui_item *it) {
     const char *steps = NULL;
     tool_steps(it, &steps);
-    cui_column(ui, .width = CUI_FILL, .pad_left = 26, .gap = 6) {
+    cui_column(ui, .width = CUI_FILL, .pad_left = UI_UNDER_ROW, .gap = 6) {
         bool output_too = true;   /* its detail drawn (a command whole, an edit's diffs), else its raw input */
         if (steps) ui_code_view(ui, "steps", "text", steps, (int)(it->text.p + it->text.len - steps), 12);   /* a sub-agent's, then its report */
         else if (ui_tool_body(ui, t, it, &output_too)) {}
@@ -444,14 +445,14 @@ static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
     }
     if (!open || !rp.chevron) return;
     cards_open++;
-    cui_column(ui, .width = CUI_FILL, .pad_left = 26, .gap = 0) {
+    cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT, .gap = 0) {   /* its steps: rows, a level in */
         int64_t all_key = -key - 1000000007LL;   /* its earlier steps shown */
         bool all = item_open(all_key, false);
         int skip = !all && nsteps > AGENT_STEPS_SHOWN ? nsteps - AGENT_STEPS_SHOWN : 0;
         if (skip > 0) {
             char more[64];
             TRF(more, sizeof more, chat_agent_earlier, TN("n", skip));
-            cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 20) {
+            cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = UI_UNDER_ROW) {
                 if (kit_link(ui, "earlier", more)) item_toggle(all_key, false, now);
             }
         }
@@ -475,7 +476,7 @@ static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
             size_t n = 0;
             const char *whole = model_tool_output(t, it, &n);
             if (!whole) whole = it->output;
-            cui_column(ui, .width = CUI_FILL, .pad_left = 20, .pad_top = 6, .pad_bottom = 4, .gap = 4) {
+            cui_column(ui, .width = CUI_FILL, .pad_left = UI_UNDER_ROW - KIT_CHILD_INDENT, .pad_top = 6, .pad_bottom = 4, .gap = 4) {   /* its words under the card's */
                 kit_text(ui, TR(chat_agent_report), .small = true, .tone = KIT_TONE_DIM);
                 ui_markdown_text(ui, "report", whole, t->root, false);
             }
@@ -639,7 +640,7 @@ static void thought_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool thinking) 
     if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked && rp.chevron) item_toggle(key, open, now);
     if (now - (open_slot(key) >= 0 ? opened[open_slot(key)].since : 0) < 0.16) cui_request_wakeup(ui, 1.0f / 60);
     if (open && it->text.len)
-        cui_box(ui, .width = CUI_FILL, .pad_left = 26) {
+        cui_box(ui, .width = CUI_FILL, .pad_left = KIT_LEVEL_PAD(0)) {   /* (its row has no icon: under its word) */
             kit_text(ui, it->text.p, .tone = KIT_TONE_MUTED, .fill = true);
         }
 }
@@ -681,9 +682,8 @@ double ui_chat_first_shown(int64_t key, double now) {
 
 #define first_shown ui_chat_first_shown
 
-/* a floating card (popup_bg, popup_border, the shadow, radius 8) while it waits; a row once answered */
+/* a floating card while it waits; a row once answered */
 static void permission_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
-    const kit_palette *p = kit_pal();
     if (it->resolved) {
         kit_tool_row rp;
         memset(&rp, 0, sizeof rp);
@@ -715,8 +715,7 @@ static void permission_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
     double now = cui_time(ui), since = now - first_shown(item_key(t, it), now);
     float in = since >= 0.22 ? 1 : (float)(since / 0.22);
     if (in < 1) cui_request_wakeup(ui, 1.0f / 60);
-    cui_column(ui, .width = CUI_FILL, .pad = 14, .gap = 10, .bg = kit_c(p->popup_bg), .border = 1, .border_color = kit_over(p->popup_bg, p->popup_border),
-               .radius = KIT_RADIUS_POPUP, .elevation = CUI_ELEVATION_FLOATING, .opacity = in < 0.02f ? 0.02f : in) {
+    kit_card_box(ui, .floating = true, .gap = 10, .opacity = in < 0.02f ? 0.02f : in) {
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
             kit_text(ui, TR(chat_allow_to), .nowrap = true);
             kit_text(ui, it->title ? yc_tr_core_rot(it->title) : "", .small = true, .tone = KIT_TONE_MUTED, .mono = true, .fill = true, .nowrap = true);
@@ -911,7 +910,7 @@ static void bg_command(cui_ctx *ui, ui_thread *t, const char *id, const char *wh
     cui_scroll_info si = cui_scroll_get(ui, "bg-cmd");
     float h = si.content_h > 0 && si.content_h < BG_CMD_H ? si.content_h : BG_CMD_H;
     const kit_palette *p = kit_pal();   /* inset in the tray (its group_bg): the conversation's own background, a line around */
-    cui_box(ui, .width = CUI_FILL, .pad_x = 24, .pad_bottom = 6) {
+    cui_box(ui, .width = CUI_FILL, .pad_left = UI_UNDER_ROW, .pad_right = 8, .pad_bottom = 6) {
         cui_box(ui, .width = CUI_FILL, .radius = 8, .bg = kit_c(p->editor_bg), .border = 1, .border_color = kit_over(p->editor_bg, p->border)) {
             cui_scroll(ui, .id = "bg-cmd", .width = CUI_FILL, .height = CUI_PX(h), .fade_edges = true) {
                 cui_box(ui, .width = CUI_FILL, .pad_x = 12, .pad_y = 8) {
@@ -933,7 +932,7 @@ static void bg_output(cui_ctx *ui, ui_thread *t, const char *id) {
     const char *text = r->blob && *r->blob ? r->blob : TR(chat_background_no_output);
     cui_scroll_info si = cui_scroll_get(ui, "bg-out");
     float h = si.content_h > 0 && si.content_h < BG_OUT_H ? si.content_h : BG_OUT_H;
-    cui_box(ui, .width = CUI_FILL, .pad_x = 24, .pad_bottom = 4) {
+    cui_box(ui, .width = CUI_FILL, .pad_left = UI_UNDER_ROW, .pad_right = 8, .pad_bottom = 4) {
         cui_scroll(ui, .id = "bg-out", .width = CUI_FILL, .height = CUI_PX(h), .fade_edges = true) {   /* (at its end: the earlier lines fade above) */
             cui_selectable(ui, "bg-sel") { kit_text(ui, text, .small = true, .mono = true, .fill = true, .tone = r->blob && *r->blob ? KIT_TONE_TEXT : KIT_TONE_DIM); }
         }
@@ -1013,7 +1012,8 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
         float had = cui_scroll_get(ui, "tray-rows").content_h;
         float est = (float)(t->nagents + nkids + t->nbg + ended_shown) * KIT_TREE_ROW;
         float tall = had > 0 ? had : est;
-        cui_scroll(ui, .id = "tray-rows", .width = CUI_FILL, .height = CUI_PX(tall < most ? tall : most)) {
+        cui_scroll(ui, .id = "tray-rows", .width = CUI_FILL, .height = CUI_PX(tall < most ? tall : most))
+        cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT) {   /* (a level in from the head) */
         for (int k = 0; k < t->nagents; k++) {
             const ui_subagent *a = &t->agents[k];
             bool running = a->ended <= 0, waits = running && a->started <= 0;   /* (an errand whose turn has not come) */
@@ -1180,7 +1180,6 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
 }
 
 static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
-    const kit_palette *p = kit_pal();
     card_frames++;
     ui_ask_option o[UI_ASK_OPTIONS];
     int n = ui_ask_options(t, o, UI_ASK_OPTIONS);
@@ -1220,7 +1219,7 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
             if (srv || own) {}
             else if (summed && ui_tool_ask_body(ui, t, v.tool)) {}   /* the command whole, or the diffs to allow */
             else if (v.object[0])
-                cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .radius = 6, .bg = kit_over(p->popup_bg, p->hover)) {
+                kit_well(ui) {
                     kit_text(ui, v.object, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
                     if (v.args) kit_text(ui, v.args, .small = true, .mono = true, .fill = true, .anywhere = true);
                 }
@@ -1605,15 +1604,15 @@ static void queued_messages(cui_ctx *ui, ui_thread *t) {
                 continue;
             }
             cui_column(ui, .width = CUI_FILL, .align = CUI_ALIGN_END, .gap = 3) {
-                cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
+                cui_row(ui, .gap = 2, .align = CUI_ALIGN_CENTER) {
                     kit_text(ui, TR(chat_queued), .small = true, .tone = KIT_TONE_DIM);
-                    if (kit_link(ui, "q-edit", TR(chat_queue_edit))) {   /* (J53: a driven thread's queue the person's too) */   /* back into the composer (when it is empty), out of the queue */
+                    if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(chat_queue_edit))) {   /* (J53: a driven thread's queue the person's too) */   /* back into the composer (when it is empty), out of the queue */
                         if (!ui_draft(t)[0]) yb_snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", q->text);
                         t->want_focus = true;
                         ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id);
                     }
-                    if (kit_link(ui, "q-remove", TR(chat_queue_remove))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id);
-                    if (kit_link(ui, "q-now", TR(chat_queue_send_now))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_SEND_NOW, q->id);
+                    if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(chat_queue_remove))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id);
+                    if (kit_icon_button(ui, CUI_ICON_ARROW_UP, TR(chat_queue_send_now))) ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_SEND_NOW, q->id);
                 }
                 cui_box(ui, .radius = 8, .pad_x = 12, .pad_y = 8, .border = 1, .border_color = kit_c(p->border), .max_width = UI_CONTENT_WIDTH * 0.8f) {
                     kit_text(ui, q->text, .tone = KIT_TONE_MUTED);
@@ -1972,9 +1971,9 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
         else if (it->fold == FOLD_NONE) tool_item(ui, t, it);
         else   /* in an open run: under its row, a level in, its line beside */
             cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
-                cui_box(ui, .width = CUI_PX(26)) {}
+                cui_box(ui, .width = CUI_PX(KIT_LEVEL_CHEVRON)) {}   /* (the line under the chevron) */
                 cui_canvas_ex(ui, "guide", CUI_PX(1), CUI_FILL, paint_guide, NULL, 0, &(cui_canvas_opts){ .unclipped = true });   /* past its box: the gap */
-                cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT - 10) { tool_item(ui, t, it); }
+                cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT - KIT_LEVEL_CHEVRON - 1) { tool_item(ui, t, it); }
             }
         break;
     case IT_PLAN: plan_item(ui, it); break;
@@ -2207,11 +2206,16 @@ static void empty_state(cui_ctx *ui) {
             continue;
         }
         kit_empty(ui, TR(chat_start), CUI_ICON_MESSAGE_SQUARE, TR(chat_start_desc), NULL);
-        cui_row(ui, .gap = 8, .wrap = true, .justify = CUI_JUSTIFY_CENTER) {
-            for (int i = 0; i < M.nprojects; i++) {
-                cui_push_id_int(ui, (int)M.projects[i].id);
-                if (kit_button(ui, M.projects[i].name, M.projects[i].name, KIT_BUTTON_NEUTRAL, true)) ui_new_thread(M.projects[i].id, false);
-                cui_pop_id(ui);
+        cui_box(ui, .width = CUI_PX(320)) {
+            static ui_projpick_state pick = { .section = UI_PROJPICK_ALL, .at = -1 };
+            static bool was;
+            bool open = cui_popover_is_open(ui, "start-in-menu");
+            if (open && !was) { ui_projpick_init(&pick, NULL, 0); pick.focus = true; }
+            was = open;
+            if (open) ui_projpick_escape(ui, &pick);
+            kit_select_field(ui, "start-in", TR(projpick_one)) {
+                int64_t in = ui_projpick_one(ui, "start-projects", &pick, .bots = ui_bots_on(), .groups = true);
+                if (in) { cui_popover_close(ui, "start-in-menu"); ui_new_thread(in, false); }
             }
         }
     }
@@ -2538,9 +2542,9 @@ static void items(cui_ctx *ui, ui_thread *t) {
                 if (it->fold == FOLD_WOKE) {}
                 else if (it->woken)   /* under that row, a level in, its line beside */
                     cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
-                        cui_box(ui, .width = CUI_PX(26)) {}
+                        cui_box(ui, .width = CUI_PX(KIT_LEVEL_CHEVRON)) {}   /* (the line under the chevron) */
                         cui_canvas_ex(ui, "woke-guide", CUI_PX(1), CUI_FILL, paint_guide, NULL, 0, &(cui_canvas_opts){ .unclipped = true });
-                        cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT - 10, .gap = 4) { render_item(ui, t, it, last, running, turn, turn == users, ended); }
+                        cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT - KIT_LEVEL_CHEVRON - 1, .gap = 4) { render_item(ui, t, it, last, running, turn, turn == users, ended); }
                     }
                 else render_item(ui, t, it, last, running, turn, turn == users, ended);
             }
@@ -2657,7 +2661,7 @@ static void paint_list_row(cui_ctx *ui, cui_rect r, void *user) {
     const ui_list_row *p = user;
     const kit_palette *pal = kit_pal();
     kit_row_band(ui, r, p->selected, false, p->hovered);
-    float cy = r.y + r.h / 2, x = r.x + 12;
+    float cy = r.y + r.h / 2, x = p->level ? kit_level_x(kit_band_of(r), p->level) : r.x + 12;
     if (p->role.id[0]) ui_role_avatar(ui, &p->role, x + 7, cy, 14);
     else if (p->folder) kit_icon_folder_line(ui, x + 7, cy, kit_c(pal->text_dim));
     else if (p->server) cui_draw_icon(ui, CUI_ICON_SERVER, (cui_rect){ x, cy - 7, 14, 14 }, 14, kit_c(pal->text_dim));
@@ -2740,7 +2744,7 @@ static void sub_list(cui_ctx *ui, ui_thread *parent) {
     float fold = 0;
     sub_list_heads = 1;
     cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_right = 8) {
-        if (kit_group(ui, "sub-list-head", parent->sub_list_open, &fold, .title = TR(chat_sub_list), .count = count, .box = KIT_NO_BOX, .chevron_x = 14))
+        if (kit_group(ui, "sub-list-head", parent->sub_list_open, &fold, .title = TR(chat_sub_list), .count = count, .box = KIT_NO_BOX))
             parent->sub_list_open = !parent->sub_list_open;
         if (parent->sub_list_open && ended && kit_link(ui, "sub-clear", TR(chat_sub_clear)))
             for (int i = 0; i < n; i++)
@@ -2763,6 +2767,7 @@ static void sub_list(cui_ctx *ui, ui_thread *parent) {
                     memset(&rp, 0, sizeof rp);
                     ui_list_row_of(&rp, c);
                     rp.selected = parent->sub_view == c->id;
+                    rp.level = 1;   /* under "Conversations" (the group's head) */
                     bool busy = ui_thread_busy(c);
                     if (c->used > 0) driven_tokens_shown = true;
                     if (busy) cui_request_wakeup(ui, 1);
@@ -2786,6 +2791,7 @@ void ui_chat_test_sub_remove(ui_thread *parent, ui_thread *c) { if (parent && c)
 #define SUB_SIDE_MIN 820.0f   /* J19: the conversation's area narrower than this: the panel over it (its close goes back), not beside */
 #define SUB_SIDE_SHARE 0.46f  /* beside: this much of the area, at least SUB_SIDE_W */
 #define SUB_SIDE_W 360.0f
+#define SUB_SIDE_REST 400.0f  /* the conversation keeps this much as the edge between them is dragged */
 
 static ui_thread *panel_host;   /* while the panel beside a conversation is built: that conversation */
 ui_thread *ui_chat_host(ui_thread *t) { return panel_host ? panel_host : t; }
@@ -2891,6 +2897,9 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
         float area_w = area.w > 0 ? area.w : ui_main_width(ui);
         if (focused) card_area = area;   /* (self test) */
         self->pane_h = area.h;   /* the composer's and the tray's room are parts of it, not of the conversation they squeeze */
+        static cui_vec2 seen;   /* the window has another size: what is measured by the pane (the request card's most) is the last frame's yet, so one more */
+        const cui_vec2 vp = cui_viewport_size(ui);
+        if (vp.x != seen.x || vp.y != seen.y) { seen = vp; cui_request_redraw(ui); }
         /* its sub-agent's conversation (or a thread it drives) beside it, over it when narrow (ui/layout/split.c): opens and
          * closes in 160 ms, laid out at its full width and revealed as it grows; closing, the one it showed stays drawn
          * (sub_was). Per thread: coming to a thread whose panel is open shows it at once (a spring starts where it is asked). */
@@ -2902,10 +2911,11 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
         if (!subw) k = 0;
         else if (k > 0.002f && k < 0.998f) cui_request_wakeup(ui, 1.0f / 60);
         if (focused && k <= 0.002f) sub_items_built = 0;   /* (self test: nothing of it built) */
-        float side_w = roundf(area_w * SUB_SIDE_SHARE);
-        if (side_w < SUB_SIDE_W) side_w = SUB_SIDE_W;
+        float side_w = M.sub_width > 0 ? M.sub_width : roundf(area_w * SUB_SIDE_SHARE), side_most = area_w - SUB_SIDE_REST;
+        side_w = fmaxf(SUB_SIDE_W, fminf(side_w, side_most));
         kit_split_begin(ui, &(kit_split_opts){ .box = { .id = "chat-area" }, .total = area_w, .size = side_w, .k = k, .over = area_w < SUB_SIDE_MIN,
-                                             .div = KIT_DIV_LINE, .other = { .clip = true } }, NULL);
+                                             .div = KIT_DIV_GRIP, .div_id = "sub-edge", .drag = &M.sub_width, .drag_from = side_w, .drag_min = SUB_SIDE_W,
+                                             .drag_max = side_most, .drag_back = true, .drag_round = true, .other = { .clip = true } }, NULL);
         {
             if (kit_split_part(ui, 0)) { cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
                 /* the scroll state and the items' ids are the thread's own: one "chat" for all of them carried the last

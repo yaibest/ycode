@@ -373,11 +373,7 @@ static void paint_toc(cui_ctx *ui, cui_rect r, void *user) {
     if (!t->pinned) {
         cui_rect seed = { t->x0 - 8, t->y0 - 8, TOC_CURRENT + 16, (float)(t->shown > 0 ? t->shown - 1 : 0) * t->step + TOC_BAR + 16 };
         cui_rect g = { seed.x + (c.x - seed.x) * k, seed.y + (c.y - seed.y) * k, seed.w + (c.w - seed.w) * k, seed.h + (c.h - seed.h) * k };
-        for (int s = 1; s <= 4; s++)
-            cui_draw_rect(ui, (cui_rect){ g.x - (float)s, g.y - (float)s + 2, g.w + 2 * (float)s, g.h + 2 * (float)s }, CUI_CORNERS(KIT_RADIUS_POPUP + (float)s),
-                          kit_c(kit_alpha(p->shadow, p->shadow.a * 0.10f * k)));
-        cui_draw_rect(ui, (cui_rect){ g.x - 1, g.y - 1, g.w + 2, g.h + 2 }, CUI_CORNERS(KIT_RADIUS_POPUP + 1), kit_c(kit_alpha(p->popup_border, p->popup_border.a * k)));
-        cui_draw_rect(ui, g, CUI_CORNERS(KIT_RADIUS_POPUP), kit_c(kit_alpha(p->popup_bg, k)));
+        kit_card(ui, g, KIT_RADIUS_POPUP, k);
         cui_push_clip(ui, g);
     }
     float text_x = c.x + TOC_PAD + 8 + TOC_DASH + 10;

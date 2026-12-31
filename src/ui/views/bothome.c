@@ -148,7 +148,7 @@ static struct { int64_t bot; int shown; } W;
 #define ACTED_SECONDS 2.0   /* one answered: its buttons wait for the core's word */
 
 /* a thing that waits, in a box of its own (as its card in the conversation) */
-#define CARD(ui) cui_column((ui), .width = CUI_FILL, .pad = 12, .gap = 8, .bg = kit_c(kit_pal()->group_bg), .border = 1, .border_color = kit_over(kit_pal()->group_bg, kit_pal()->popup_border), .radius = 8)
+#define CARD(ui) kit_card_box(ui)
 
 static void request_card(cui_ctx *ui, const ui_bot *b, ui_thread *t) {   /* a thread stopped on a request */
     ui_ask_option one;
@@ -197,9 +197,9 @@ static void stopped_card(cui_ctx *ui, const ui_bot *b, yyjson_val *a) {
         kit_text(ui, str(a, "name"), .medium = true, .fill = true, .nowrap = true);
         kit_text(ui, *str(a, "watch") ? TR(bot_card_stopped_watch) : TR(bot_card_stopped), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
         if (*str(a, "last_note")) kit_text(ui, yc_tr_core_rot(str(a, "last_note")), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
-        cui_row(ui, .width = CUI_FILL, .gap = 8) {
-            if (kit_button(ui, "again", TR(bot_card_resume), KIT_BUTTON_NEUTRAL, true)) enable(num(a, "id"), true);
-            if (kit_button(ui, "edit", TR(bot_auto_edit), KIT_BUTTON_GHOST, true)) ui_bot_automation_edit(b->id, num(a, "id"));
+        cui_row(ui, .width = CUI_FILL, .gap = 2) {
+            if (kit_icon_button(ui, CUI_ICON_PLAY, TR(bot_card_resume))) enable(num(a, "id"), true);
+            if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(bot_auto_edit))) ui_bot_automation_edit(b->id, num(a, "id"));
         }
     }
 }
@@ -400,7 +400,7 @@ static void automations(cui_ctx *ui, const ui_bot *b, home_doc *h) {
         head(ui, TR(bothome_autos), 0, KIT_TONE_MUTED);
         if (b->paused) kit_text(ui, TR(bot_card_bot_paused), .small = true, .tone = KIT_TONE_WARNING, .nowrap = true);
         cui_box(ui, .width = CUI_FILL) {}
-        if (h->nautos && kit_link(ui, "pause-all", b->paused ? TR(bothome_resume_all) : TR(bothome_pause_all))) {
+        if (h->nautos && kit_icon_button(ui, b->paused ? CUI_ICON_PLAY : CUI_ICON_PAUSE, b->paused ? TR(bothome_resume_all) : TR(bothome_pause_all))) {
             yc_msg *m = yc_msg_new(CMD_BOT_PAUSE);
             m->ver = (uint64_t)b->id;
             m->i1 = !b->paused;

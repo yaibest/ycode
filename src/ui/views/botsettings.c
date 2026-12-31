@@ -5,6 +5,7 @@
  * and what is still asked. Save, outside the scroll, sends its record (CMD_ROLE, "bot:<n>"), its limits (CMD_BOT_LIMITS) and
  * its projects (CMD_BOT_PROJECTS). Changed elsewhere meanwhile (its agent in the header, itself): taken again unless edited. */
 #include "ui/ui_internal.h"
+#include "ui/views/projpick.h"
 #include "ui/views/roleform.h"
 #include "client/res.h"
 #include "proto/link.h"
@@ -33,7 +34,7 @@ static struct {
     edits e, base;             /* as edited; as last taken or sent (compared: anything to save) */
     char *base_text;           /* the same said as it would be sent (a version of the core's come: edited, or to be taken again) */
     bool more, auto_ask, token_set, del_ask;
-    char pj_query[64];
+    ui_projpick_state pj;      /* over e.pj_ids */
     double wait_since;         /* placeholders since, 0 none: the roles are here, this bot's own not yet */
     int test_scroll;           /* self test: frames its body is kept at its end */
 } BS;
@@ -121,7 +122,7 @@ static bool take(const ui_bot *b) {   /* the core's into the fields; false: its 
 static bool sync(const ui_bot *b) {
     const ui_res *r = ui_res_use((yc_rkey){ RK_ROLES, 0, 0, NULL }, YC_PRIO_VISIBLE);
     bool other = BS.bot != b->id;
-    if (other) { bool more = BS.more; BS.bot = 0; BS.more = more; BS.auto_ask = BS.del_ask = BS.token_set = false; BS.pj_query[0] = 0; }
+    if (other) { bool more = BS.more; BS.bot = 0; BS.more = more; BS.auto_ask = BS.del_ask = BS.token_set = false; ui_projpick_init(&BS.pj, NULL, PJ_MAX); }
     const char *lim = b->limits ? b->limits : "";
     if (!other && r->ver == BS.ver && BS.limits && !strcmp(BS.limits, lim)) return true;
     if (!other) {   /* something of the core's changed: taken, unless there are edits here */
@@ -151,32 +152,7 @@ static void save(void) {
 }
 
 /* ---- the projects it works in (J55): all, or those ticked (added and trusted here; not a bot's own folder) ---- */
-#define PJ_ROW 30.0f
-#define PJ_HIGH 240.0f   /* the list's height at most: past it it scrolls */
-
-static bool pj_on(int64_t id) { for (int i = 0; i < BS.e.pj_n; i++) if (BS.e.pj_ids[i] == id) return true; return false; }
-static void pj_flip(int64_t id) {
-    edits *e = &BS.e;
-    for (int i = 0; i < e->pj_n; i++) if (e->pj_ids[i] == id) { e->pj_ids[i] = e->pj_ids[--e->pj_n]; return; }
-    if (e->pj_n < PJ_MAX) e->pj_ids[e->pj_n++] = id;
-}
-
-static bool holds(const char *s, const char *q) {
-    size_t n = strlen(q);
-    for (; s && *s; s++) if (!strncasecmp(s, q, n)) return true;
-    return false;
-}
-
-static void home_short(const char *path, char *out, size_t cap) {   /* "~/..." for the home folder, the middle cut past 60 */
-    const char *home = yb_home_dir();
-    size_t hn = home ? strlen(home) : 0;
-    char full[1200];
-    if (hn && !strncmp(path, home, hn) && path[hn] == '/') yb_snprintf(full, sizeof full, "~%s", path + hn);
-    else yb_snprintf(full, sizeof full, "%s", path);
-    size_t n = strlen(full);
-    if (n <= 60) yb_snprintf(out, cap, "%s", full);
-    else yb_snprintf(out, cap, "%.*s\xe2\x80\xa6%s", (int)yb_utf8_cut(full, n, 24), full, full + yb_utf8_ceil(full, n, n - 32));
-}
+#define PJ_HIGH 300.0f   /* the list's height at most: past it it scrolls */
 
 static void projects_field(cui_ctx *ui) {
     rf_label(ui, TR_role_projects);
@@ -184,32 +160,13 @@ static void projects_field(cui_ctx *ui) {
         if (kit_switch(ui, "bs-pj-all", BS.e.pj_all)) BS.e.pj_all = !BS.e.pj_all;
         kit_text(ui, TR(role_projects_all), .fill = true);
     }
-    kit_text(ui, TR(role_projects_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    kit_text(ui, TR(role_projects_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     if (BS.e.pj_all) return;
-    kit_search_field(ui, "bs-pj-search", BS.pj_query, sizeof BS.pj_query, TR(role_projects_search), false, NULL);
-    static int order[1024];   /* the projects shown, M.projects' indexes (as many as the list holds: past it left out) */
-    int n = 0;
-    for (int i = 0; i < M.nprojects && n < (int)(sizeof order / sizeof order[0]); i++)
-        if (!M.projects[i].bot && (!BS.pj_query[0] || holds(M.projects[i].name, BS.pj_query) || holds(M.projects[i].path, BS.pj_query))) order[n++] = i;
-    if (!n) { kit_text(ui, TR(role_projects_none), .small = true, .tone = KIT_TONE_DIM, .fill = true); return; }
-    float h = (float)n * PJ_ROW;
-    if (h > PJ_HIGH) h = PJ_HIGH;
-    int first = 0, last = 0;
-    cui_virtual_list(ui, "bs-pj", n, PJ_ROW, CUI_PX(h), &first, &last) {
-        for (int k = first; k < last; k++) {
-            const ui_project *p = &M.projects[order[k]];
-            cui_push_id_int(ui, (int)p->id);
-            cui_row(ui, .width = CUI_FILL, .height = CUI_PX(PJ_ROW), .gap = 8, .align = CUI_ALIGN_CENTER) {
-                bool on = pj_on(p->id), was = on;
-                kit_checkbox(ui, "pj", p->name ? p->name : "", &on);
-                if (on != was) pj_flip(p->id);
-                char where[200];
-                home_short(p->path ? p->path : "", where, sizeof where);
-                kit_text(ui, where, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
-            }
-            cui_pop_id(ui);
-        }
-    }
+    BS.pj.ids = BS.e.pj_ids;
+    BS.pj.cap = PJ_MAX;
+    BS.pj.n = BS.e.pj_n;
+    ui_projpick(ui, "bs-pj", &BS.pj, .groups = true, .height = PJ_HIGH);
+    BS.e.pj_n = BS.pj.n;   /* (its "Clear" too) */
 }
 
 /* ---- more ---- */
@@ -230,7 +187,7 @@ static void more(cui_ctx *ui, const ui_bot *b) {
             kit_text(ui, yc_tr(caps[i].label), .fill = true);
             kit_stepper(ui, caps[i].id, caps[i].v, 0, caps[i].max, caps[i].step);
         }
-    kit_text(ui, TR(role_caps_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+    kit_text(ui, TR(role_caps_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     switch_row(ui, "bs-resume", TR_role_resume, &e->resume);
     if (e->mode[0]) {   /* J51: not full access: what its mode asks, YCode may answer when nobody is there */
         kit_separator(ui);
@@ -245,23 +202,23 @@ static void more(cui_ctx *ui, const ui_bot *b) {
         }
         rf_label(ui, TR_role_still_ask);
         kit_textarea(ui, "bs-still-ask", e->ask, sizeof e->ask, .framed = true, .placeholder = TR(role_still_ask_hint));
-        kit_text(ui, TR(role_still_ask_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        kit_text(ui, TR(role_still_ask_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     }
     kit_separator(ui);
     const ui_project *p = model_project(b->project);
     rf_lists(ui, &e->f, p ? p->root : model_current_root());
     kit_separator(ui);
     char where[200];
-    home_short(b->folder ? b->folder : "", where, sizeof where);
-    kit_text(ui, where, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
+    ui_home_short(b->folder ? b->folder : "", where, sizeof where);
+    kit_text(ui, where, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
     cui_row(ui, .width = CUI_FILL, .gap = 12, .align = CUI_ALIGN_CENTER) {
-        if (!M.core.remote && kit_link(ui, "bs-reveal", TR(bot_reveal))) {   /* its files, Git: the folder in the file manager */
+        if (!M.core.remote && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(bot_reveal))) {   /* its files, Git: the folder in the file manager */
             yc_msg *m = yc_msg_new(CMD_REVEAL);
             m->s1 = yb_strdup(b->folder ? b->folder : "");
             yc_core_send(m);
         }
         if (kit_link(ui, "bs-move", TR(bot_move))) ui_bot_move_ask(b->id);
-        if (kit_link(ui, "bs-delete", TR(bot_delete))) BS.del_ask = true;
+        if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(bot_delete))) BS.del_ask = true;
     }
 }
 
@@ -288,20 +245,20 @@ void ui_bot_settings(cui_ctx *ui, const ui_bot *b) {
             rf_runs_on(ui, &e->f, false, true);
             rf_label(ui, TR_bot_permission);
             rf_mode(ui, "bs-mode", e->f.agent, e->mode, sizeof e->mode, TR(bot_full_access), true);
-            kit_text(ui, yc_tr(e->mode[0] ? TR_bot_permission_asks : TR_bot_permission_full), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+            kit_text(ui, yc_tr(e->mode[0] ? TR_bot_permission_asks : TR_bot_permission_full), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
             projects_field(ui);
             ui_bot_channels_section(ui, b->id);
             ui_bot_skills_section(ui, b);
             rf_label(ui, TR_botlook_title);
             switch_row(ui, "bs-look", TR_botlook_switch, &e->look);
-            kit_text(ui, TR(botlook_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+            kit_text(ui, TR(botlook_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
             if (rf_more(ui, "bs-more", &BS.more)) { more(ui, b); rf_more_end(ui); }
         }
     }
     kit_separator(ui);
     cui_row(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 8, .align = CUI_ALIGN_CENTER) {   /* (outside the scroll: always in view) */
         bool can = rf_name_ok(e->f.name) && e->f.agent[0], edited = memcmp(e, &BS.base, sizeof *e) != 0;
-        cui_box(ui, .width = CUI_FILL) { if (edited) kit_text(ui, TR(bot_settings_edited), .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
+        cui_box(ui, .width = CUI_FILL) { if (edited) kit_text(ui, TR(bot_settings_edited), .small = true, .tone = KIT_TONE_MUTED, .nowrap = true); }
         if ((kit_button(ui, "bs-save", TR(role_save), KIT_BUTTON_PRIMARY, can && edited) || (ev & CUI_SUBMITTED)) && can && edited) save();
     }
 }
@@ -313,7 +270,7 @@ void ui_bot_settings_dialogs(cui_ctx *ui) {
     char title[200];
     if (BS.auto_ask) {
         TRF(title, sizeof title, role_auto_title, TS("name", b->name ? b->name : ""));
-        kit_dialog(ui, title, &BS.auto_ask, .width = 480, .description = TR(role_auto_desc)) {
+        kit_dialog(ui, title, &BS.auto_ask, .description = TR(role_auto_desc)) {
             kit_dialog_footer(ui) {
                 if (kit_button(ui, "auto-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) BS.auto_ask = false;
                 if (kit_button(ui, "auto-on", TR(role_auto_on), KIT_BUTTON_PRIMARY, true)) {
@@ -326,7 +283,7 @@ void ui_bot_settings_dialogs(cui_ctx *ui) {
     }
     if (BS.del_ask) {
         TRF(title, sizeof title, role_delete_title, TS("name", b->name ? b->name : ""));
-        kit_dialog(ui, title, &BS.del_ask, .width = 460, .description = TR(bot_delete_desc)) {
+        kit_dialog(ui, title, &BS.del_ask, .description = TR(bot_delete_desc)) {
             kit_dialog_footer(ui) {
                 if (kit_button(ui, "del-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) BS.del_ask = false;
                 if (kit_button(ui, "del-go", TR(role_delete), KIT_BUTTON_DANGER, true)) {

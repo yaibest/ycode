@@ -10,7 +10,7 @@
 #include <time.h>
 #include <yyjson.h>
 
-#define FIELD_W 488.0f         /* a field's text, in the dialog of 560 */
+#define FIELD_W 456.0f         /* a field's text, in a dialog of 520 (KIT_DIALOG_FORM) */
 #define FIELD_PAD 18.0f
 #define ROW_H 20.0f
 #define ROW_LOSS 0.08f
@@ -115,7 +115,7 @@ static void one_line(cui_ctx *ui, int k) {
         if (l->mine && l->fresh[0]) {
             char say[YC_INTRO_LINE_MAX + 80];
             TRF(say, sizeof say, intro_fresh, TS("text", l->fresh));
-            kit_text(ui, say, .small = true, .tone = KIT_TONE_DIM, .fill = true, .anywhere = true);
+            kit_text(ui, say, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
         }
     }
     cui_pop_id(ui);
@@ -127,10 +127,10 @@ static void how_it_stands(cui_ctx *ui) {   /* a line under the title: being writ
     char say[900], ago[32];
     if (at_work()) { kit_shimmer(ui, !strcmp(V.state, "waiting") ? TR(intro_waiting) : !strcmp(V.state, "reading") ? TR(intro_reading) : TR(intro_asking)); return; }
     if (V.error[0]) { TRF(say, sizeof say, intro_failed, TS("why", yc_tr_core_rot(V.error))); kit_text(ui, say, .small = true, .tone = KIT_TONE_ERROR, .fill = true, .anywhere = true); }
-    if (!V.written) { if (!V.error[0]) kit_text(ui, TR(intro_none), .small = true, .tone = KIT_TONE_DIM, .fill = true); return; }
+    if (!V.written) { if (!V.error[0]) kit_text(ui, TR(intro_none), .small = true, .tone = KIT_TONE_MUTED, .fill = true); return; }
     ui_ago(V.written, (int64_t)time(NULL), ago, sizeof ago);
     TRF(say, sizeof say, intro_from, TS("files", V.from), TS("who", V.by), TS("when", ago));
-    kit_text(ui, say, .small = true, .tone = KIT_TONE_DIM, .fill = true, .anywhere = true);
+    kit_text(ui, say, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
     if (V.stale) kit_text(ui, TR(intro_stale), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
 }
 
@@ -139,7 +139,7 @@ void ui_intro_dialog(cui_ctx *ui) {
     if (V.open && !p) V.open = false;   /* (gone meanwhile) */
     char title[200];
     TRF(title, sizeof title, intro_title, TS("name", p && p->name ? p->name : ""));
-    kit_dialog(ui, title, &V.open, .width = 560, .description = TR(intro_desc)) {
+    kit_dialog(ui, title, &V.open, .size = KIT_DIALOG_FORM, .description = TR(intro_desc)) {
         const ui_res *r = ui_res_use((yc_rkey){ RK_INTRO, V.project, 0, NULL }, YC_PRIO_VISIBLE);
         if (r->state == RS_READY && r->blob && (!V.have || r->ver != V.ver)) { V.ver = r->ver; take(r); }
         if (!V.since) V.since = cui_time(ui);

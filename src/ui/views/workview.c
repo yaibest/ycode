@@ -274,7 +274,7 @@ static void decided(cui_ctx *ui, const lead_view *v, const ui_work_whole *w) {
                     if (*r->reason) kit_text(ui, r->reason, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
                     if (*r->undo) { TRF(undo, sizeof undo, lead_undo_how, TS("how", r->undo)); kit_text(ui, undo, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true); }
                 }
-                if (kit_button(ui, "change", TR(lead_change), KIT_BUTTON_NEUTRAL, true)) lead_ask_change(v, w->w.id, w->w.project, w->w.title, r->what, r->undo);
+                if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(lead_change))) lead_ask_change(v, w->w.id, w->w.project, w->w.title, r->what, r->undo);
             }
             cui_pop_id(ui);
         }
@@ -325,7 +325,7 @@ static void foot(cui_ctx *ui, const lead_view *v, const ui_work *w) {
                 if (kit_button(ui, "later", TR(lead_not_now), KIT_BUTTON_NEUTRAL, !wait)) ui_work_send(p, YC_WORKCMD_LATER, w->id, NULL);
             }
             cui_box(ui, .width = CUI_FILL) {}
-            if (kit_button(ui, "drop", TR(lead_drop), KIT_BUTTON_GHOST, !wait)) ui_work_drop(p, w->id);
+            if (kit_icon_button_on(ui, CUI_ICON_X, TR(lead_drop), !wait)) ui_work_drop(p, w->id);
         }
         if (idea) {
             if (kit_button(ui, "yes", TR(lead_yes), KIT_BUTTON_PRIMARY, !wait)) ui_work_send(p, YC_WORKCMD_YES, w->id, NULL);

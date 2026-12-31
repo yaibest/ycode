@@ -321,6 +321,7 @@ typedef struct ya_conv {
     int revert_turn;                       /* G8: a rollback asked of the agent, applied when it answers; -1 none */
     bool revert_keep;
     int64_t origin;                        /* G40: the thread that started it (MCP start_thread), 0 the person (schema 14) */
+    int64_t home;                          /* the project whose list it is in, 0 no row of its own (projsum.c yc_thread_home) */
     bool report_quiet;                     /* G41: start_thread's notify false: its turns' ends not reported to its origin (not kept) */
     int cap_wait;                          /* G46: its message waits in its queue for an agent to end (agents.startedAtOnce): its number among those that wait, the lowest has waited longest; 0 it does not */
     int last_end;                          /* G43: how its last turn ended: YC_END_* (mcp.c's reports) */
@@ -365,6 +366,7 @@ typedef struct ya_conv {
     bool no_push;                          /* plan 30: its agent began with what it pushes going nowhere (yc_lead_no_push) */
     int turn_from;                         /* YC_FROM_*: who started its current (or last) turn (bot memory M1) */
     int64_t driven;                        /* J15: the thread that drives it (sent out by start_thread): no prompt of the person's */
+    int64_t work_of;                       /* ... the project whose list it is in, or was (projsum.c), 0 not known */
     int64_t work;                          /* plan 30: the item of a list it does or did, 0 none: what tells it from the others its driver sent out (the one it does
                                             * now: yc_lead_work_of) */
     int driven_turns;                      /* J17: turns that thread sent it since the person last spoke there (in memory) */
@@ -845,6 +847,7 @@ void yc_emit_summary(yc_thread *t);                         /* EV_SUMMARY */
 /* projsum.c (batch 14 D1): EV_PROJECT_SUMMARY, counted again for a project at the end of the loop's turn when one of its
  * threads changed */
 void yc_projsum_init(uv_loop_t *loop);
+int64_t yc_thread_home(yc_thread *t);                       /* the project whose list it is in, as it is now (t->home: as it was told last); 0 none */
 void yc_project_dirty(int64_t project);                     /* one of its threads changed: counted again soon */
 void yc_projsum_all(void);                                  /* every project's, counted and sent (start, a client come) */
 void yc_projsum_forget(yc_project *p);                      /* what it holds, freed (the project goes) */

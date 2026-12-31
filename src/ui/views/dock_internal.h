@@ -54,10 +54,11 @@ bool dock_sum_line(const char *s, size_t len, long long *thread, char *kind, lon
 void dock_time(int state, long long when, time_t now, char *out, size_t cap);   /* running: 03:25, 1:02:07; else how long ago */
 
 /* ---- the live row (docklive.c): over the panel's rows, or in a card over the strip ---- */
-#define DOCKLIVE_ROW 34.0f
+#define DOCKLIVE_ROW 34.0f                                 /* one line of it */
 #define DOCKLIVE_SEP 9.0f                                  /* the line under it, in the panel */
 float docklive_shown(cui_ctx *ui);                         /* 0..1: something goes on (first in a frame) */
-float docklive_layout(cui_ctx *ui, float room);            /* its chips in a line `room` wide at most; how wide they are */
+float docklive_layout(cui_ctx *ui, float room);            /* its chips in lines `room` wide at most; how wide they are */
+float docklive_high(cui_ctx *ui);                          /* and how high (after docklive_layout) */
 bool docklive_build(cui_ctx *ui, float w, float title_x, float chips_x, bool line);   /* true: gone to a thread */
 bool docklive_list(cui_ctx *ui);                           /* the list behind "+N", in the window's scope; true: gone to a thread */
 bool docklive_busy(void);                                  /* that list is open: the Dock stays */

@@ -23,7 +23,7 @@ void lead_ask_swap(const lead_view *v, const ui_work *w) {
 static void swap_dialog(cui_ctx *ui) {
     char says[400];
     TRF(says, sizeof says, lead_swap_says, TS("title", SW.title));
-    kit_dialog(ui, TR(lead_swap_title), &SW.open, .width = 420, .description = says) {
+    kit_dialog(ui, TR(lead_swap_title), &SW.open, .description = says) {
         lead_who_field(ui, &SW.w, NULL);
         kit_dialog_footer(ui) {
             if (kit_button(ui, "swap-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) SW.open = false;
@@ -53,7 +53,7 @@ void lead_ask_change(const lead_view *v, int64_t item, int64_t in, const char *t
 }
 
 static void change_dialog(cui_ctx *ui) {
-    kit_dialog(ui, TR(lead_change_title), &CH.open, .width = 460, .description = CH.title[0] ? CH.title : NULL) {
+    kit_dialog(ui, TR(lead_change_title), &CH.open, .size = KIT_DIALOG_FORM, .description = CH.title[0] ? CH.title : NULL) {
         cui_column(ui, .width = CUI_FILL, .gap = 12) {
             cui_column(ui, .width = CUI_FILL, .gap = 2) {
                 kit_text(ui, CH.what, .fill = true, .anywhere = true);
@@ -66,7 +66,7 @@ static void change_dialog(cui_ctx *ui) {
             cui_column(ui, .width = CUI_FILL, .gap = 5) {
                 LEAD_HEAD(ui, TR(lead_change_want));
                 kit_textarea(ui, "change-want", CH.want, sizeof CH.want, .framed = true, .autofocus = true, .placeholder = TR(lead_change_hint), .height = 64);
-                kit_text(ui, TR(lead_change_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
+                kit_text(ui, TR(lead_change_note), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
             }
         }
         kit_dialog_footer(ui) {
@@ -136,7 +136,7 @@ static void hand_dialog(cui_ctx *ui) {
     char title[300], s[80];
     TRF(title, sizeof title, lead_hand_title, TS("title", HD.title));
     const bool held = HD.ask == YC_LEADNO_HELD, dirty = HD.ask == YC_LEADNO_DIRTY;
-    kit_dialog(ui, title, &HD.open, .width = 460, .description = held ? TR(lead_hand_held) : dirty ? TR(lead_hand_dirty) : TR(lead_hand_maybe)) {
+    kit_dialog(ui, title, &HD.open, .description = held ? TR(lead_hand_held) : dirty ? TR(lead_hand_dirty) : TR(lead_hand_maybe)) {
         if (held) {
             cui_column(ui, .width = CUI_FILL, .gap = 10) {
                 cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL) {
@@ -162,7 +162,7 @@ static void hand_dialog(cui_ctx *ui) {
                     }
                     if (HD.more) {
                         TRF(s, sizeof s, lead_hand_files_more, TN("n", HD.more));
-                        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(FILES_ROW), .align = CUI_ALIGN_CENTER) { kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
+                        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(FILES_ROW), .align = CUI_ALIGN_CENTER) { kit_text(ui, s, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true); }
                     }
                 }
             }

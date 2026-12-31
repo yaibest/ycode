@@ -77,7 +77,7 @@ else echo "FAIL  KIT_AT_ONCE(cui_time(ui)) each frame"; head -5 <<<"$bad"; keep_
 # the ones only for looking by hand are listed with why
 manual="NPFBENCH CLAIM DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET BOTLEARN BOTLOOKREAL OWNREAL WTREAL LOOKREAL TASKREAL INTROREAL GROUPREAL LEADREAL KNOWSREAL"   # KNOWSREAL: a role changed while a real agent's session sleeps, costs four turns (docs/testing.md); LEADREAL: a real agent keeps the project's list of work, and does its items (docs/testing.md); GROUPREAL: a real agent works across a project group; INTROREAL: a real agent writes the introductions of the folders in YCODE_INTRO_DIRS (docs/testing.md); OWNREAL, WTREAL, LOOKREAL: a real agent calls ycode's own tools, makes a worktree with one, costs turns (docs/testing.md); BOTREAL, BOTWATCH, BOTMEET, BOTLEARN: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
 unrun=""
-for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" "$ROOT/src/ui/test/owntests.c" "$ROOT/src/ui/test/treetests.c" "$ROOT/src/ui/test/looktests.c" "$ROOT/src/ui/test/introtests.c" "$ROOT/src/ui/test/leadtests.c" "$ROOT/src/ui/test/leadpaneltests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
+for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" "$ROOT/src/ui/test/owntests.c" "$ROOT/src/ui/test/treetests.c" "$ROOT/src/ui/test/looktests.c" "$ROOT/src/ui/test/introtests.c" "$ROOT/src/ui/test/leadtests.c" "$ROOT/src/ui/test/leadpaneltests.c" "$ROOT/src/ui/test/listtests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n |^ *spaces $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
 done
 if [ -z "$unrun" ]; then echo "ok    every self-test option is run here"
@@ -219,12 +219,14 @@ spaces PROJJUMP 1100x600 "selftest: projjump found=1 went=1 back=1 again=1 after
 # DOCKLIVE (SP9): what goes on, said by the handle and the live row: a project group's threads counted, a done one's ring
 # SPACELIST (SP7): the thread list with spaces and the activity at its foot
 # SPACEMENU (SP7): the IDE's project button: by space, a search
+# PICKPROJ: the one part projects are chosen with (projpick.h), several for a group and one to go to
 # SPACEDRAG (SP5): each row of the table by the pointer; SPACETIDY (SP6): the hint, by folder, a new one's space
 for size in 1100x600 900x700; do
     spaces SPACEDOCK $size "selftest: spacedock bottom=1 more=1 fold=1 cell=1 key=1 found=1 esc=1 off=1 rail=1 wide=1 narrow=1 dialogs=1 undone=1"
-    spaces DOCKLIVE $size "selftest: docklive quiet=1 counted=1 green=1 asked=1 order=1 still=1 many=1 list=1 went=1 gone=1 dot=1 over=1 strip=1"
+    spaces DOCKLIVE $size "selftest: docklive quiet=1 counted=1 green=1 asked=1 order=1 still=1 wrapped=1 many=1 list=1 went=1 gone=1 dot=1 over=1 strip=1"
     spaces SPACELIST $size "selftest: spacelist acts=1 once=1 see=1 least=1 in=1 lower=1 stays=1 named=1 held=1 still=1 fold=1 alone=1 more=1 found=1 chosen=1 answered=1"
     spaces SPACEMENU $size "selftest: spacemenu listed=1 some=1 found=1 went=1"
+    spaces PICKPROJ $size "selftest: pickproj few=1 found=1 group=1 some=1 esc=1 side=1 full=1 once=1 went=1"
     spaces SPACEDRAG $size "selftest: spacedrag into=1 placed=1 out=1 made=1 named=1 unmade=1 spaces=1 esc=1 box=1 rail=1 strip=1"
 done
 spaces SPACETIDY 1100x600 "selftest: spacetidy hint=1 groups=1 made=1 gone=1 beside=1 in=1"
@@ -345,6 +347,29 @@ panels bare C 1100x700 "selftest: leadpanel bare page=1 number=1111 passed=1 beg
 panels stood C 900x500 "selftest: leadpanel stood shown=1 small=1 went=1 now=1 active=1"
 # none yet: its first item, its first main conversation, a project group's
 panels empty A 900x700 "selftest: leadpanel empty none=1 first=1 draft=1 keeper=1 member=1 group=1"
+#@ group 41
+# what is in which list, and what stays put (listtests.c, 12-30), in the three layouts, the last in a small window; on the projects, the group and its list
+# tests/seed_lists.py makes. Then started again: the panels are as wide as they were dragged. Shots lists-*
+lists_seen() {   # lists_seen <layout> <window> <what it says when it is started again>
+    local lay=$1 win=$2 again=$3 how want
+    fresh
+    run "the lists seen, $lay: the folder's first run"
+    rm -rf "$WORK/listed" && mkdir -p "$WORK/listed"
+    if ! "$PY" -I "$ROOT/tests/seed_lists.py" "$WORK/data" "$WORK/listed" > "$WORK/seed.out" 2>&1
+    then echo "FAIL  the lists seen, $lay: their data"; tail -3 "$WORK/seed.out"; fail=1; return; fi
+    for how in 1 again; do
+        want="selftest: lists listed=1 where=1 member=1 orphan=1 over=1 main=1 stays=1 lead=1 preview=1 bot=1 plus=1 file=1"
+        [ $how = again ] && want=$again
+        out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_CORE_LINGER=0 \
+              YCODE_SELFTEST_TIMEOUT=300 YCODE_SELFTEST_FILE=README.md YCODE_WINDOW="$win" YCODE_LISTS_LAYOUT="$lay" YCODE_SELFTEST_LISTS="$how" "$BIN" 2>&1)
+        if grep -q "$want" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|share id" <<<"$out"
+        then echo "ok    the lists seen, $lay ($how)"
+        else echo "FAIL  the lists seen, $lay ($how)"; grep "selftest: lists\|gave up\|share id\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out "${BASH_LINENO[0]}"; fail=1; fi
+    done
+}
+lists_seen C 1280x760 "selftest: lists again lead=1 bot=1 preview=1"
+lists_seen B 1280x760 "selftest: lists again lead=1 bot=1 preview=1"
+lists_seen A 900x700 "selftest: lists again lead=0 bot=0 preview=1"   # (too narrow for two: the panel covers the conversation, and has no edge)
 #@ group 1
 fresh
 run "turn, permission, plan, diff"
@@ -1453,11 +1478,11 @@ then echo "ok    request card in the composer's place; tool calls folded"
 else echo "FAIL  request card in the composer's place; tool calls folded"; grep "selftest: askcard\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a request whose command is long (forty lines, paths with no break in them), its tool's row found and not (the card shows
 # the title's command): in C beside the panel, at the page's least, in low windows, the card stays inside the page and
-# the window, at most half the pane, its command scrolling in it. Shots ask-long-0, ask-long-2, ask-long-4
+# the window, at most half the pane, its command scrolling in it; and stands out in no frame while the window changes size (out). Shots ask-long-0, ask-long-2, ask-long-4
 for v in 1 2; do
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ASKLONG=$v "$BIN" 2>&1)
-if grep -q "selftest: asklong inside=1 scrolls=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: asklong inside=1 scrolls=1 out=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a long request's card fits, its command scrolls ($v)"
 else echo "FAIL  a long request's card fits ($v)"; grep "selftest: asklong\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
 done
@@ -2087,8 +2112,8 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: telldriver ring=1 other=1 queued=1 bad=1 answered=1 child=1 progress=1 asked=1 git=1 throttled=1 capfree=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a driven thread tells and asks its driver; its report's git facts, held a little"
 else echo "FAIL  a driven thread tells and asks its driver"; grep "selftest: telldriver\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
-# batch 12 J55: a bot's home works in another project once the person lists it (judged at each call); listed there under
-# "sent by" the bot
+# batch 12 J55: a bot's home works in another project once the person lists it (judged at each call); it is on the bot's page
+# and not in that project's list (12-30)
 far="$WORK/far"; rm -rf "$far"; mkdir -p "$far"
 (cd "$far" && printf 'far\n' > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -2107,10 +2132,10 @@ sock "a core ended under the window: its tabs not doubled" RELINK "selftest: rel
 sock "a pasted picture" PASTE "selftest: paste kept=1 attached=1 sent=1 thumb=1 preview=1 token=1 label=1"
 sock "thread marks" MARKS "selftest: marks pinned=1 archived=1 undone=1 snoozed=1 back=1 found=1 none=1"
 sock "a project's other threads in a popover" MORE "selftest: more listed=1 built=1 none=1 found=1 closed=1 on_top=1"
-# SC17: 40 threads of this project sent by a thread of another one: 5 under its head, the rest in the popover
+# SC17, 12-30: 40 threads at work here that a thread of another project sent: they are in that one's list, as many as it shows and the rest in the popover, and none here
 rm -rf "$WORK/data-sent" "$WORK/far" && cp -R "$WORK/data" "$WORK/data-sent" && mkdir -p "$WORK/far"
 "$PY" -I "$ROOT/tests/inflate_history.py" "$WORK/data-sent/state.sqlite" 40 10 && "$PY" -I "$ROOT/tests/sent_threads.py" "$WORK/data-sent/state.sqlite" 40 "$WORK/far"
-sock "threads sent from another project: five, the rest in the popover" SENTMANY "selftest: sentmany rows=5 listed=35" YCODE_DATA_DIR="$WORK/data-sent"
+sock "threads sent into another project: in the list of the one that sent them, the rest in the popover" SENTMANY "selftest: sentmany rows=[1-9][0-9]* listed=[1-9][0-9]* here=0 all=40" YCODE_DATA_DIR="$WORK/data-sent"
 rm -rf "$WORK/data-sent" "$WORK/far"
 sock "review notes" NOTES "selftest: notes noted=1 sent=1 cleared=1" YCODE_SELFTEST_TURN=1   # (as before 12-16: without the turn first its own one is left waiting and the core with it)
 [ "$(grep -c ' pid ' "$WORK/data/core.log" 2>/dev/null)" -ge 6 ] && echo "ok    socket: a core process per window" || { echo "FAIL  socket: no core processes started"; fail=1; }

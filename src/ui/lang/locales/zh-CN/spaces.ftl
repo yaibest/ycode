@@ -96,3 +96,20 @@ group-commit-nothing = 成员里没有要提交的改动
 group-commit-go = 提交
 group-commit-done = 已在 { $n } 个仓库里提交
 group-commit-partly = { $ok } 个仓库提交了，{ $bad } 个没有。点“提交…”看原因
+
+# 选项目（views/projpick.c）
+projpick-search = 搜项目名、文件夹或空间
+projpick-all = 全部
+projpick-only = 已选 { $n }
+projpick-none = 还没有选
+projpick-clear = 清空
+projpick-full = 最多选 { $n } 个
+projpick-here = 这里的 { $n } 个
+projpick-no-match = 没有叫“{ $q }”的项目
+projpick-other = 其他文件夹
+projpick-projects = 项目
+projpick-gone = 不在列表里的成员
+projpick-recent = 最近
+projpick-go-search = 换到哪个项目
+projpick-one = 选一个项目…
+projpick-done = 完成

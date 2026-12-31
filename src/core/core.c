@@ -222,6 +222,7 @@ static void delete_thread(yc_thread *t) {
     g->thread = t->id;
     g->project = t->project;   /* (its project's summary counted again) */
     yc_emit(g);
+    yc_project_dirty(t->home);
     yc_thread_free(t);
     yc_queue_room();   /* (was it at work: its place is free) */
 }
@@ -3344,6 +3345,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->at_tree = r->at_worktree;
     t->account_ok = r->account_ok;
     t->work = r->work;
+    t->work_of = r->work_of;
     t->part_told = r->part_told && r->turn_open ? YC_PART_LOST : r->part_told;   /* (cut off when the app went: the message with it may never have got there) */
     t->cut_off = r->turn_open;
     if (r->want_config && *r->want_config == '{' && strlen(r->want_config) < 4096) t->want_config = yb_strdup(r->want_config);
