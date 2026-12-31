@@ -117,7 +117,7 @@ look({k: (v.get(sys.argv[2], {}) if isinstance(v, dict) and sys.argv[2] in v els
 }
 wait_for 15 billed > "$W/billed" && ok "its relayed bytes are the account's, under yremote ($(tail -1 "$W/billed"))" || bad "nothing billed to the account under yremote"
 # the settings page on the host itself: the state row's words (a shot to look at)
-env YCODE_LINK=socket YCODE_AGENT=mock YCODE_SELFTEST="$W/hproj" YCODE_DATA_DIR="$W/host" YCODE_SHOT_DIR="$SHOTS" YCODE_NO_TRAY=1 YCODE_SELFTEST_REMOTEPAGE=desk "$BIN" 2>&1 | grep -q "selftest: passed" \
+env YCODE_LINK=socket YCODE_CORE_WAIT=60 YCODE_AGENT=mock YCODE_SELFTEST="$W/hproj" YCODE_DATA_DIR="$W/host" YCODE_SHOT_DIR="$SHOTS" YCODE_NO_TRAY=1 YCODE_SELFTEST_REMOTEPAGE=desk "$BIN" 2>&1 | grep -q "selftest: passed" \
     && ok "the settings page (shot remote-page-desk)" || bad "the settings page"
 [ $status = 0 ] && echo "desk-account-check ok ($SHOTS)" || echo "desk-account-check FAILED ($W)"
 exit $status

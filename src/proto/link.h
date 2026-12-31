@@ -15,8 +15,9 @@ enum { YC_LINK_DOWN = 0, YC_LINK_UP, YC_LINK_CONNECTING, YC_LINK_LOCAL, YC_LINK_
 
 typedef struct {
     bool (*start)(yc_wake_fn wake);              /* false: it could not (a socket's core not reached): use another */
-    /* the window made: true once connected (waits for it, to a deadline); false: never connected, stopped, and *held
-     * the commands sent meanwhile, in order, for another link. NULL: nothing to wait for */
+    /* the window made: true once connected (waits for it, to a deadline), or when a core has the data folder and is
+     * tried on; false: never connected, stopped, and *held the commands sent meanwhile, in order, for another link (the
+     * data folder's lock is this process's then: no second core on it). NULL: nothing to wait for */
     bool (*settle)(yc_msg **held);
     void (*stop)(void);
     void (*send)(yc_msg *cmd);

@@ -65,7 +65,7 @@ if [ -n "${SHOTS:-}" ]; then
     for l in zh-CN en-US; do
         mkdir -p "$W/shots-$l"
         env YCODE_LANG=$l YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$W/proj" YCODE_DATA_DIR="$D" YCODE_SHOT_DIR="$W/shots-$l" YCODE_NO_TRAY=1 \
-            YCODE_LINK=socket YCODE_DESK_TEST_SERVICE="$S" YCODE_SELFTEST_DESKHOST=old "$BIN" > "$W/win-$l" 2>&1 & WIN=$!
+            YCODE_LINK=socket YCODE_CORE_WAIT=60 YCODE_DESK_TEST_SERVICE="$S" YCODE_SELFTEST_DESKHOST=old "$BIN" > "$W/win-$l" 2>&1 & WIN=$!
         wait_for 30 grep -q "deskhost waiting" "$W/win-$l"; check "the settings' page ($l)" $?
         kill $WIN; wait $WIN 2>/dev/null; WIN=
         kill "$(cat "$D/run/core.pid")" 2>/dev/null; sleep 1

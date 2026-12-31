@@ -102,14 +102,33 @@ fake_home() {   # the CLIs' and ycode's skills looked for in HOME (never the per
 }
 TRUE_EXE=/usr/bin/true; [ -n "${MSYSTEM:-}" ] && TRUE_EXE=$(cygpath -m /usr/bin/true.exe)   # (native programs start it; "command -v true" is the builtin)
 
+# A window that a test needs on a core of its own process gets this long for it to answer: on a busy computer one takes longer
+# than the 2 s after which the window runs the core itself (ui/link_socket.c CONNECT_WAIT), and what the test then kills,
+# counts or looks for is not the window's. The two tests of that fallback leave it out (group 9).
+CORE_WAIT_ENV=YCODE_CORE_WAIT=60
+own_core() {   # own_core <output> <name>: false, with the reason said, when the window ran the core itself
+    ! grep -q "the core runs in this one" <<<"$1" && return 0
+    echo "FAIL  $2: not on a core of its own: $(grep "the core runs in this one" <<<"$1" | head -1)"; return 1
+}
+# The core of the window before stays while it has work (a turn, a report still to give), LINGER=0 or not, and the next window
+# connects to it: what that one is started with for its core (YCODE_BOT_TICK, YCODE_CORE_EXE, YCODE_BUILD_ID) is then not that
+# core's. Before a test that needs its own variables in the core: until it is gone (up to 60 s, then ended).
+core_gone() {
+    local p; p=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
+    [ -n "$p" ] || return 0
+    for _ in $(seq 1 300); do pid_alive "$p" || return 0; sleep 0.2; done
+    [ -z "${MSYSTEM:-}" ] && [[ "$(ps -p "$p" -o command=)" != *"--core"* ]] && return 0   # (the file outlives its core: another program's by now)
+    echo "note  the core before (pid $p) still works after 60 s: ended"; pid_kill "$p"; sleep 0.5
+}
 sock() {   # sock <name> <scenario> <its result line, a grep -E pattern> [VAR=value ...]
     local name=$1 sc=$2 want=$3; shift 3
     local out
-    out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
+    out=$(env YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=0 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
           YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md "YCODE_SELFTEST_$sc=1" "$@" "$BIN" 2>&1)
-    if grep -Eq "$want" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|no core process" <<<"$out"
+    if ! own_core "$out" "socket: $name"; then keep_out $LINENO; fail=1
+    elif grep -Eq "$want" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer" <<<"$out"
     then echo "ok    socket: $name"
-    else echo "FAIL  socket: $name"; grep "selftest: \|Sanitizer\|ERROR\|timeout at step\|no core process" <<<"$out" | grep -v "selftest: \(thread\|tabs\|fonts\|queues\|wrote\) " | head -5; keep_out $LINENO; fail=1; fi
+    else echo "FAIL  socket: $name"; grep "selftest: \|Sanitizer\|ERROR\|timeout at step" <<<"$out" | grep -v "selftest: \(thread\|tabs\|fonts\|queues\|wrote\) " | head -5; keep_out $LINENO; fail=1; fi
 }
 
 # T3: the groups below ("#@ group <number> [serial]"), each from a "fresh" data folder of its own, JOBS (6) at a time,
@@ -2124,8 +2143,8 @@ else echo "FAIL  a bot sends work to another project"; grep "selftest: crossproj
 # the same scenarios over a socket: each window starts `ycode --core` (it ends with the window: YCODE_CORE_LINGER=0)
 #@ group 9
 fresh
-run "socket: a first turn" YCODE_LINK=socket YCODE_CORE_LINGER=0
-grep -q "no core process" <<<"$LAST" && { echo "FAIL  socket: it ran in process"; fail=1; }
+run "socket: a first turn" YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=0
+own_core "$LAST" "socket: a first turn" || fail=1
 sock "terminal attach" TERMATTACH "selftest: termattach before=1 quiet=1 replayed=1"
 sock "queued messages" QUEUE "selftest: queue queued=1 rows=2 removed=1 auto=1 held=1 resumed=1 glow=1"
 sock "a core ended under the window: its tabs not doubled" RELINK "selftest: relink same=1 reconnected=1" YCODE_SELFTEST_FILE=README.md
@@ -2144,8 +2163,8 @@ sock "review notes" NOTES "selftest: notes noted=1 sent=1 cleared=1" YCODE_SELFT
 # (the commit message writer's stand-in among it): the core of the windows before gone first (one still finishing a turn
 # they sent would be joined instead, without that environment)
 for i in $(seq 1 100); do pid_alive "$(cat "$WORK/data/run/core.pid" 2>/dev/null)" || break; sleep 0.2; done
-rm -f "$WORK/peer-ready"
-( env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_TEXT_CMD="printf 'Add a greeting line\n\nThe mock agent wrote it.'" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SELFTEST_REUSE=1 \
+rm -f "$WORK/peer-ready"; core_gone
+( env YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=0 YCODE_TEXT_CMD="printf 'Add a greeting line\n\nThe mock agent wrote it.'" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TURN=1 YCODE_SELFTEST_PEER=1 YCODE_SELFTEST_PEER_SECONDS=60 YCODE_SELFTEST_PEER_READY="$WORK/peer-ready" "$BIN" > "$WORK/peer.out" 2>&1 ) &
 for i in $(seq 1 150); do [ -f "$WORK/peer-ready" ] && break; sleep 0.2; done
 sock "the other window's marks" MARKS "selftest: marks pinned=1"
@@ -2155,28 +2174,49 @@ if grep -Eq "selftest: peer marks=[1-9][0-9]* git_done=0 toasts=0 link=1" "$WORK
 then echo "ok    socket: two windows, state to both, results to the one that asked"
 else echo "FAIL  socket: two windows"; grep "selftest: peer\|Sanitizer\|timeout" "$WORK/peer.out" | head -3; keep_out $LINENO; fail=1; fi
 # one core per data folder: a second one exits 3 (the lock); a window whose core cannot start runs it in process
+core_gone
 ( env YCODE_DATA_DIR="$WORK/data" YCODE_CORE_LINGER=20 "$BIN" --core > /dev/null 2>&1 ) &
 for i in $(seq 1 50); do [ -s "$WORK/data/run/core.pid" ] && [ "$(cat "$WORK/data/run/core.pid")" -gt 0 ] 2>/dev/null && pid_alive "$(cat "$WORK/data/run/core.pid")" && break; sleep 0.1; done
 env YCODE_DATA_DIR="$WORK/data" "$BIN" --core > /dev/null 2>&1; second=$?
 pid_kill "$(cat "$WORK/data/run/core.pid")"; wait
 [ "$second" = 3 ] && echo "ok    socket: one core per data folder" || { echo "FAIL  socket: a second core ran ($second)"; fail=1; }
+core_gone
 run "socket: no core, in process instead" YCODE_LINK=socket YCODE_CORE_EXE=/nonexistent/ycode
 grep -q "the core runs in this one" <<<"$LAST" && echo "ok    socket: the fallback said so" || { echo "FAIL  socket: no fallback"; fail=1; }
 # a core that starts but never answers (it exits at once here; a real one could hang starting): in process after 2 s
+core_gone
 run "socket: a core that never answers, in process instead" YCODE_LINK=socket YCODE_CORE_EXE="$TRUE_EXE"
 grep -q "the core process did not answer" <<<"$LAST" && echo "ok    socket: the late fallback said so" || { echo "FAIL  socket: no late fallback"; fail=1; }
+if [ -z "${MSYSTEM:-}" ]; then   # (a sh script as the core: Windows starts only programs)
+# a core slower to begin than the window waits (here: it begins when the window has said so): the window runs the core itself
+# and holds the folder's lock, so the late one finds it taken and ends; never two cores on one folder
+printf '#!/bin/sh\nfor _ in $(seq 1 600); do grep -q "the core runs in this one" "%s/late.out" && break; sleep 0.1; done\n"%s" "$@"; echo $? > "%s/late.rc"\n' "$WORK" "$BIN" "$WORK" > "$WORK/late.sh"
+chmod +x "$WORK/late.sh"; rm -f "$WORK/late.rc"; core_gone
+env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_CORE_EXE="$WORK/late.sh" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
+    YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUEUE=1 "$BIN" > "$WORK/late.out" 2>&1
+for _ in $(seq 1 60); do [ -s "$WORK/late.rc" ] && break; sleep 0.5; done
+if [ "$(cat "$WORK/late.rc" 2>/dev/null)" = 3 ] && grep -q "selftest: passed" "$WORK/late.out" && ! grep -q Sanitizer "$WORK/late.out"
+then echo "ok    socket: a core that comes late finds the folder taken by the window's own and ends"
+else echo "FAIL  socket: a late core beside the window's own (exit '$(cat "$WORK/late.rc" 2>/dev/null)')"; out=$(cat "$WORK/late.out"); grep "the core \|Sanitizer\|gave up\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+fi
+# one that has the folder's lock and is slow to listen: the window waits for it, past its 2 s, and does not run a second core;
+# after LINK_STUCK_AFTER (15 s) it says so, and it works with the first connection
+core_gone
+run "socket: a core that has the folder and listens after 20 s" YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_TEST_CORE_SLOW_MS=20000
+grep -q "a core has the data folder and does not answer yet" <<<"$LAST" && ! grep -q "the core runs in this one" <<<"$LAST" && echo "ok    socket: the slow core waited for" ||
+    { echo "FAIL  socket: the slow core not waited for"; grep "the core \|a core " <<<"$LAST" | head -3; fail=1; }
 # the core works on with the window closed: a turn started, the window goes, the core stays (it is busy); the next
 # window finds the turn done and says so once; "Quit completely" ends the core too
 #@ group 10
 fresh
-run "socket: base for the background" YCODE_LINK=socket YCODE_CORE_LINGER=0
+run "socket: base for the background" YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=0
 sock "a turn left running" BGSTART "selftest: bgstart running=1 link=1" YCODE_CORE_LINGER=30
 bg_pid=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
 pid_alive "$bg_pid" && echo "ok    socket: the core stayed for the turn" || { echo "FAIL  socket: the core went with the window"; fail=1; }
 sleep 3
 sock "the turn done meanwhile" BGCHECK "selftest: bgcheck done=1 told=1" YCODE_CORE_LINGER=30
 # (it closes the window at once: no "passed" line after it)
-out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=30 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SELFTEST_REUSE=1 \
+out=$(env YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=30 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_QUITALL=1 "$BIN" 2>&1)
 grep -q "selftest: quitall link=1" <<<"$out" && ! grep -q Sanitizer <<<"$out" && echo "ok    socket: quit completely" || { echo "FAIL  socket: quit completely"; fail=1; }
 sleep 1
@@ -2189,22 +2229,26 @@ sock "the core killed and back" COREDIE "selftest: coredie down=1 back=1 works=1
 # shows it was cut off (Continue), the driver is told, Continue resumes the session, the child's end is reported (shot interrupted-note)
 sock "turns cut off by a killed core: said, told, gone on with" RESTARTCHAIN "selftest: restartchain noted=1 own_noted=1 expired=1 told=1 resumed=1 reported=1"
 # batch 12 J50 (automations): runs cut off by a killed core: the bot that goes on after a restart goes on (done), the other's is cut off
-sock "automations' runs cut off by a killed core" RESTARTAUTO "selftest: restartauto went=1 done=1 stopped=1" YCODE_BOT_TICK=1 YCODE_TRASH_DIR="$WORK/trash"
+core_gone
+sock "automations' runs cut off by a killed core" RESTARTAUTO "selftest: restartauto went=1 done=1 stopped=1" YCODE_BOT_TICK=1 YCODE_TRASH_DIR="$WORK/trash" YCODE_SELFTEST_TIMEOUT=300   # (its waits together, on a busy computer)
 sock "options kept through a killed core and a lost session" KEEPOPTS "selftest: keepopts claude=1 lost=1 codex=1 acp_order=1 acp_model=1"
 # the core killed, and the window's next one ends at once (it lost the lock to a core still ending, as a retiring
 # one does): the window starts another, and is back
 printf '#!/bin/bash\nn=$(cat "%s/corewrap.n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "%s/corewrap.n"\n[ $n = 2 ] && exit 3\nexec "%s" "$@"\n' "$WORK" "$WORK" "$BIN" > "$WORK/corewrap.sh"
 chmod +x "$WORK/corewrap.sh"; rm -f "$WORK/corewrap.n"
 if [ -z "${MSYSTEM:-}" ]; then   # (a bash script as the core: Windows starts only programs)
+core_gone
 sock "a core that loses the lock, started again" COREDIE "selftest: coredie down=1 back=1 works=1" YCODE_CORE_EXE="$WORK/corewrap.sh"
 [ "$(cat "$WORK/corewrap.n" 2>/dev/null)" -ge 3 ] 2>/dev/null && echo "ok    socket: started again after a lost lock" || { echo "FAIL  socket: not started again ($(cat "$WORK/corewrap.n" 2>/dev/null))"; fail=1; }
 fi
 # a core of an older build (YCODE_BUILD_ID stands for it) retires when a window of this build comes: at once when idle,
 # after its turn when busy; the window goes on with a new core
+core_gone
 sock "an old idle core" QUEUE "selftest: queue queued=1" YCODE_BUILD_ID=old YCODE_CORE_LINGER=60
 old_pid=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
 sock "a new window, the old core retired" MARKS "selftest: marks pinned=1"
 pid_alive "$old_pid" && { echo "FAIL  socket: the old core did not retire"; pid_kill "$old_pid"; fail=1; } || echo "ok    socket: the old idle core retired"
+core_gone
 sock "an old busy core" BGSTART "selftest: bgstart running=1" YCODE_BUILD_ID=old YCODE_CORE_LINGER=60
 old_pid=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
 sock "a new window, after the old core's turn" BGCHECK "selftest: bgcheck done=1"
@@ -2484,13 +2528,33 @@ run "switched and back, nothing sent"    YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_F
 grep -q "selftest: switchback chosen=1 plain=1 revert=1" <<<"$LAST" && echo "ok    switch agent: a choice taken back costs nothing" \
   || { echo "FAIL  switch agent and back"; grep "switchback\|gave up" <<<"$LAST"; fail=1; }
 git -C "$WORK/proj" for-each-ref refs/ycode | grep -q "/checkpoints/" && echo "ok    checkpoints" || { echo "FAIL  checkpoints were not written"; fail=1; }
-# T8: a core with no client and nothing to do ends after YCODE_CORE_LINGER (2 s here)
+# T8: a core with nothing to do and no client ends by itself: one that no client has come to yet not before 10 s (core.c
+# FIRST_CLIENT_WAIT: the window that started it may be slow to come), however short YCODE_CORE_LINGER (2 s here); one whose
+# client went after those 2 s. Both timed, side by side, each on a data folder of its own; 6 s more allowed, for a busy computer
 #@ group 20
 fresh
-env YCODE_DATA_DIR="$WORK/data" YCODE_CORE_LINGER=2 "$BIN" --core >/dev/null 2>&1 &
+mkdir -p "$WORK/data-idle"
+env YCODE_DATA_DIR="$WORK/data-idle" YCODE_CORE_LINGER=2 "$BIN" --core > "$WORK/idle.out" 2>&1 &
 cpid=$!
-for i in $(seq 1 40); do kill -0 $cpid 2>/dev/null || break; sleep 0.25; done
-if kill -0 $cpid 2>/dev/null; then echo "FAIL  an idle core with no client did not end"; kill $cpid; fail=1; else echo "ok    an idle core with no client ends by itself"; fi
+( for _ in $(seq 1 240); do grep -q "^ycode core: pid" "$WORK/idle.out" && break; sleep 0.25; done
+  t0=$(date +%s)   # (it listens: its time runs from here)
+  for _ in $(seq 1 160); do kill -0 $cpid 2>/dev/null || break; sleep 0.25; done
+  echo $(($(date +%s) - t0)) > "$WORK/idle.took" ) &
+timer=$!
+run "a base for a core left alone" YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=2
+t0=$(date +%s)
+own_core "$LAST" "a base for a core left alone" || fail=1
+left=$(cat "$WORK/data/run/core.pid" 2>/dev/null)
+for _ in $(seq 1 80); do pid_alive "$left" || break; sleep 0.25; done
+took=$(($(date +%s) - t0))
+if [ -n "$left" ] && ! pid_alive "$left" && [ $took -le 8 ] && grep -q "no client and nothing to do for 2 s: ending" "$WORK/data/core.log"
+then echo "ok    a core whose window went ends by itself after its 2 s (gone in $took s)"
+else echo "FAIL  a core whose window went did not end after its 2 s ($took s)"; tail -3 "$WORK/data/core.log"; pid_alive "$left" && pid_kill "$left"; fail=1; fi
+wait $timer
+took=$(cat "$WORK/idle.took")
+if ! kill -0 $cpid 2>/dev/null && [ "$took" -ge 9 ] && [ "$took" -le 16 ] && grep -q "no client and nothing to do for 10 s: ending" "$WORK/idle.out"   # (9: whole seconds)
+then echo "ok    a core no client came to waits 10 s for one, then ends by itself (after $took s)"
+else echo "FAIL  a core no client came to: not ended after its 10 s, or before ($took s)"; tail -3 "$WORK/idle.out"; kill $cpid 2>/dev/null; fail=1; fi
 #@ group 24
 fresh
 run "a base for this group"
@@ -2808,7 +2872,7 @@ else echo "FAIL  bot's caps"; grep "selftest: botcap\|Sanitizer\|ERROR\|timeout 
 # too when it crashes; one that will not stay turned off (shots bot-card-watch, bot-auto-watch, bot-home-watch, a small window)
 WORK_BT="$WORK/bottail"; rm -rf "$WORK_BT"; mkdir -p "$WORK_BT/data" "$WORK_BT/trash"; cp -R "$WORK/proj" "$WORK_BT/proj"; cp "$WORK/data/agents.json" "$WORK_BT/data/"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BT/proj" YCODE_DATA_DIR="$WORK_BT/data" YCODE_TRASH_DIR="$WORK_BT/trash" YCODE_SHOT_DIR="$WORK/shots" \
-      YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_BOT_TICK=1 YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTTAIL=1 "$BIN" 2>&1)
+      YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=0 YCODE_BOT_TICK=1 YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTTAIL=1 "$BIN" 2>&1)
 if grep -q "selftest: bottail built=1 matched=1 flood_runs=1 grown_kb=[-0-9]* small=1 gone=1 gave_up=1 told=1 itself=1 crash=1 again=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot's watched commands: gathered, bounded, ended whole, given up when they will not stay"
 else echo "FAIL  bot's watched commands"; grep "selftest: bottail\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
@@ -2898,7 +2962,7 @@ else echo "FAIL  bots from before split from the roles"; grep "botsplit\|Sanitiz
 # one); its menu: the background idle, the bot and its next time, a thread waiting with the icon's dot, what waits of a list of work (plan 30; a
 # click starts the window at that list), the bot paused; "quit" asks first while a bot has an automation (answered no)
 WORK_TR="$WORK/tray"; rm -rf "$WORK_TR"; mkdir -p "$WORK_TR/data" "$WORK_TR/trash"; cp -R "$WORK/proj" "$WORK_TR/proj"; cp "$WORK/data/agents.json" "$WORK_TR/data/"
-out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TR/proj" YCODE_DATA_DIR="$WORK_TR/data" YCODE_TRASH_DIR="$WORK_TR/trash" \
+out=$(env YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=0 YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TR/proj" YCODE_DATA_DIR="$WORK_TR/data" YCODE_TRASH_DIR="$WORK_TR/trash" \
       YCODE_SHOT_DIR="$WORK/shots" YCODE_TRAY_TEST="$WORK_TR/menu.txt" YCODE_TRAY_TEST_CONFIRM=no YCODE_LANG=en-US \
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TRAY=1 "$BIN" 2>&1)
 if grep -q "selftest: tray started=1 idle=1 listed=1 waiting=1 dot=1 list=1 paused=1 asked=1 alive=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" \
@@ -2911,7 +2975,7 @@ for p in $(lsof -t "$WORK_TR/data/run/core.lock" 2>/dev/null); do kill "$p" 2>/d
 # plan 11: the window killed while a turn runs (no goodbye): the tray's warning, its row, a notification, the window
 # opened again once; "Reopen" opens it; a window's complete quit then ends the resident process (core and tray)
 WORK_TL="$WORK/traylost"; rm -rf "$WORK_TL"; mkdir -p "$WORK_TL/data"; cp -R "$WORK/proj" "$WORK_TL/proj"; cp "$WORK/data/agents.json" "$WORK_TL/data/"
-TL_ENV=(YCODE_LINK=socket YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TL/proj" YCODE_DATA_DIR="$WORK_TL/data" YCODE_SHOT_DIR="$WORK/shots"
+TL_ENV=(YCODE_LINK=socket $CORE_WAIT_ENV YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TL/proj" YCODE_DATA_DIR="$WORK_TL/data" YCODE_SHOT_DIR="$WORK/shots"
         YCODE_TRAY_TEST="$WORK_TL/menu.txt" YCODE_LANG=en-US YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md)
 out=$(env "${TL_ENV[@]}" YCODE_SELFTEST_TRAYLOST=1 "$BIN" 2>&1)
 for _ in $(seq 1 50); do grep -q "warn" "$WORK_TL/menu.txt" 2>/dev/null && break; sleep 0.1; done
@@ -2932,7 +2996,7 @@ else echo "FAIL  tray: complete quit from the window"; pid_kill "$tl_pid"; keep_
 # plan 11 step 7: a window whose thread is held while the core sends it something: the tray says it does not answer,
 # then that it does again (thresholds shortened)
 WORK_TH="$WORK/trayhang"; rm -rf "$WORK_TH"; mkdir -p "$WORK_TH/data"; cp -R "$WORK/proj" "$WORK_TH/proj"; cp "$WORK/data/agents.json" "$WORK_TH/data/"
-out=$(env YCODE_LINK=socket YCODE_CLIENT_STUCK=2 YCODE_LINK_PING_MS=500 YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TH/proj" YCODE_DATA_DIR="$WORK_TH/data" \
+out=$(env YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CLIENT_STUCK=2 YCODE_LINK_PING_MS=500 YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TH/proj" YCODE_DATA_DIR="$WORK_TH/data" \
       YCODE_SHOT_DIR="$WORK/shots" YCODE_TRAY_TEST="$WORK_TH/menu.txt" YCODE_LANG=en-US YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TRAYHANG=1 "$BIN" 2>&1)
 if grep -q "selftest: trayhang stuck=1 back=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    tray: a window that does not answer is said, and when it answers again"
@@ -2942,10 +3006,10 @@ else echo "FAIL  tray: a window that does not answer"; grep "selftest: trayhang\
 # and ends at once
 WORK_SI="$WORK/single"; rm -rf "$WORK_SI"; mkdir -p "$WORK_SI/data"; cp -R "$WORK/proj" "$WORK_SI/proj"; cp "$WORK/data/agents.json" "$WORK_SI/data/"
 rm -f "$WORK_SI/ready"
-( env YCODE_LINK=socket YCODE_SINGLE_INSTANCE=1 YCODE_AGENT=mock YCODE_SELFTEST="$WORK_SI/proj" YCODE_DATA_DIR="$WORK_SI/data" YCODE_SHOT_DIR="$WORK/shots" \
+( env YCODE_LINK=socket $CORE_WAIT_ENV YCODE_SINGLE_INSTANCE=1 YCODE_AGENT=mock YCODE_SELFTEST="$WORK_SI/proj" YCODE_DATA_DIR="$WORK_SI/data" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SINGLE=1 YCODE_SELFTEST_SINGLE_READY="$WORK_SI/ready" "$BIN" > "$WORK_SI/first.out" 2>&1 ) &
 for _ in $(seq 1 150); do [ -f "$WORK_SI/ready" ] && break; sleep 0.2; done
-second=$(env YCODE_LINK=socket YCODE_SINGLE_INSTANCE=1 YCODE_DATA_DIR="$WORK_SI/data" "$BIN" --open-settings 2>&1); second_rc=$?
+second=$(env YCODE_LINK=socket $CORE_WAIT_ENV YCODE_SINGLE_INSTANCE=1 YCODE_DATA_DIR="$WORK_SI/data" "$BIN" --open-settings 2>&1); second_rc=$?
 wait
 if [ $second_rc = 0 ] && grep -q "brought to the front" <<<"$second" && grep -q "selftest: single raised=1 settings=1" "$WORK_SI/first.out" && grep -q "selftest: passed" "$WORK_SI/first.out"
 then echo "ok    single instance: a second launch brings the window to the front"
@@ -3559,7 +3623,7 @@ else
     mkdir -p "$RD/proj" && (cd "$RD/proj" && echo hi > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
     mkdir -p "$WORK/shots"
     printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOTW" > "$RD/data/agents.json"
-    out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$RD/proj" YCODE_DATA_DIR="$RD/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REMOTEPAGE=1 "$BIN" 2>&1)
+    out=$(env YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$RD/proj" YCODE_DATA_DIR="$RD/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REMOTEPAGE=1 "$BIN" 2>&1)
     if grep -q "selftest: passed" <<<"$out" && [ -f "$WORK/shots/remote-page.png" ] && ! grep -q Sanitizer <<<"$out"
     then echo "ok    remote: the settings page \"Devices & remote\""
     else echo "FAIL  remote: the settings page"; grep "selftest\|Sanitizer" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
@@ -3577,7 +3641,7 @@ else
     ( cd "$PW" && exec "$PY" -m http.server "$WP" --bind 127.0.0.1 >/dev/null 2>&1 ) &
     WPID=$!
     sleep 0.5
-    out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$RD/proj" YCODE_DATA_DIR="$RD/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_WINDOW=1100x900 YCODE_SELFTEST_REMOTEPAGE=1 YCODE_SELFTEST_PLATFIELD="http://127.0.0.1:$WP" "$BIN" 2>&1)
+    out=$(env YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$RD/proj" YCODE_DATA_DIR="$RD/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_WINDOW=1100x900 YCODE_SELFTEST_REMOTEPAGE=1 YCODE_SELFTEST_PLATFIELD="http://127.0.0.1:$WP" "$BIN" 2>&1)
     kill $WPID 2>/dev/null; rm -f "$RD/data/remote/platforms/0000000000000000.json"
     if grep -q "selftest: passed" <<<"$out" && grep -q "selftest: platfield config=1 changed=1" <<<"$out" && grep -q '"name":"Test platform"' <<<"$out" && [ -f "$WORK/shots/remote-page-platform.png" ] && ! grep -q Sanitizer <<<"$out"
     then echo "ok    remote: a platform by its address: looked up, its name and fingerprint, another root there before warned of"
@@ -3796,7 +3860,7 @@ else
         # the settings page's share code on that host (owned, online): its link, and the same link as a QR code (decoded
         # from the shot when python has OpenCV)
         printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOTW" > "$PL/data/agents.json"
-        out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$PL/proj" YCODE_DATA_DIR="$PL/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_WINDOW=1100x1400 YCODE_SELFTEST_REMOTEPAGE=share "$BIN" 2>&1)
+        out=$(env YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$PL/proj" YCODE_DATA_DIR="$PL/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_WINDOW=1100x1400 YCODE_SELFTEST_REMOTEPAGE=share "$BIN" 2>&1)
         QLINK=$(grep -o 'remote share link=ycode://pair/[^ ]*' <<<"$out" | sed 's/.*link=//')
         QDEC=$("$PY" -I "$ROOTW/tests/qr_decode.py" "$WORK/shots/remote-page-share.png" 2>/dev/null || echo "-")
         if grep -q "selftest: passed" <<<"$out" && [ -n "$QLINK" ] && { [ "$QDEC" = "-" ] || [ "$QDEC" = "$QLINK" ]; }
@@ -3885,7 +3949,7 @@ else
         sleep 1
         h1 platform import "$PL2/config.json" >/dev/null 2>&1; h1 enable --port $((QP + 2000)) >/dev/null 2>&1
         for i in $(seq 1 60); do st_of h1 | grep -q '"number":"[1-9]' && st_of h1 | grep -q '"online":true' && break; sleep 0.5; done
-        ( env YCODE_LINK=socket YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$PL2/proj" YCODE_DATA_DIR="$PL2/h1" YCODE_SHOT_DIR="$WORK/shots" \
+        ( env YCODE_LINK=socket $CORE_WAIT_ENV YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$PL2/proj" YCODE_DATA_DIR="$PL2/h1" YCODE_SHOT_DIR="$WORK/shots" \
               YCODE_SELFTEST_REMOTEPAGE=1 YCODE_SELFTEST_LINK=1 "$BIN" > "$PL2/link.out" 2>&1 ) &
         SELP=$!
         LCODE=""

@@ -1336,6 +1336,11 @@ static bool tail_test(void) {
     case 12:
         if (selftest_shooting()) return true;
         data_numbers("matched.pid", &old, &core);
+        if (yc_link_state() != YC_LINK_UP || core == (int)yb_self_pid()) {   /* (killing it would end this window) */
+            fprintf(stderr, "selftest: no core of its own to kill (link=%d)\n", yc_link_state());
+            if (bid) bot_cmd(CMD_BOT_DELETE, bid, NULL);
+            phase = 15; break;
+        }
         if (old && core) yb_pid_kill(core);
         phase = 13; break;
     case 13:
