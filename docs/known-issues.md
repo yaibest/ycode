@@ -7,6 +7,7 @@
 **已知问题（已记录，待修；设计和顺序见 `research/ycode-root与会话草稿设计.html`）**
 - `cui_tests` 的 6 条下拉选择失败（见上面“构建与测试”）。
 - **libnpf 绕开 VPN 时连不到另一块本地网卡上的对端**（2026-12-14，`tools/orb-e2e.sh` 发现）：VPN 占着默认路由时，libnpf 内置的钩子（`vpnbypass.c`）把它的 UDP 套接字绑到物理网卡（macOS 的 `IP_BOUND_IF`）。这样到虚拟机网桥（OrbStack、Parallels）或别的本地网卡上的对端的包出不去，直连一直“没有回应”。现在只有测试用的开关 `YCODE_NPF_NO_BYPASS=1`（窗口和主机两边：`npf_udp_hook_set` 换成什么都不做的钩子，跟着路由表走）。该在 libnpf 里修：目的地址在某块非隧道网卡的直连网段里时不绑；或者 ycode 自己的钩子按对端地址决定。 原因（2026-12-23）：钩子建套接字时不知道目的地址，只能按默认路由选网卡（`vpnbypass.c` 的 `npf_vpn_bypass`），所以要改接口才能按对端决定。
+- 经 libnpf 传大文件，电脑很忙时可能掉到每秒几十 KB，忙完也不恢复（2026-12-31 在自测里抓到一次：同一台电脑上三份自测并行，经本机的中转，60 MB 传了 8 分钟还没完；平时约 5 MB/s）。那时 AnLiu（BBR）的 `min_rtt` 是 1 ms，实际往返 158 ms，按 1 ms 算出的窗口只有 11 个包，窗口小又让量到的带宽低，互相锁住。内容没错、没断，只是慢；断开重连会重新量。不是文件传输这一层的（它的窗口是满的），走 libnpf 的都可能遇到；真实网络上没见过，也没专门试。要改在 libnpf 里，还没改
 
 
 - **`git diff` 会占一下 `index.lock`**（2026-12-28）：core 跑的 git 都带 `GIT_OPTIONAL_LOCKS=0`，`git status` 因此不写 index；但 `git diff` 跟工作区比时不看它，只要有“时间变了、内容没变”的文件，就重写一次 index。正好同时提交的人或 agent 会看到 “index.lock: File exists”。窗口很小：旁边一直跑这种 diff，150 次提交一次也没撞上。`-c diff.autoRefreshIndex=false` 不能用：那样只碰过时间的文件会被当成改过列出来。真要避开，得让 diff 用 index 的一份拷贝（`GIT_INDEX_FILE`）。

@@ -545,6 +545,7 @@ void ui_rtools_test_look(ui_rtools_look *o) {
     o->tasks = yr_tasks_list(yr_tools_tasks(yc_rtools_engine(e->t)), l, YR_TASKS_KEEP);
     for (int i = 0; i < o->tasks; i++) {
         o->going += l[i].state < YR_TK_DONE;
+        o->moved += l[i].bytes;
         o->done += l[i].state == YR_TK_DONE;
         o->failed += l[i].state == YR_TK_FAILED;
         o->asks += l[i].state == YR_TK_ASK;

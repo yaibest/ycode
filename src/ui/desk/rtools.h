@@ -34,7 +34,7 @@ bool ui_rtools_put(const char *const *paths, int n, const char *dir);
 bool ui_rtools_get(const char *const *paths, int n);
 
 /* self tests */
-typedef struct { int tasks, going, done, failed, asks, rules, listening; bool ask_open; char last_url[256], said[400], why[600] /* the first file not copied, else the first port not listened on */; } ui_rtools_look;
+typedef struct { int tasks, going, done, failed, asks, rules, listening; unsigned long long moved /* bytes of all the tasks */; bool ask_open; char last_url[256], said[400], why[600] /* the first file not copied, else the first port not listened on */; } ui_rtools_look;
 void ui_rtools_test_look(ui_rtools_look *l);
 void ui_rtools_test_answer(bool yes);       /* the link's question, as its buttons */
 #endif
