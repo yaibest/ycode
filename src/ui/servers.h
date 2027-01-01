@@ -28,6 +28,7 @@ struct yyjson_val *ui_srv_conf(void);                           /* RK_SSHCONF de
 
 /* views/serversview.c */
 void ui_servers_page(cui_ctx *ui);        /* the settings' body: its own scrolls */
+void ui_servers_actions(cui_ctx *ui);     /* import, add: at the end of the settings' tabs row, over the list */
 void ui_srvlog_page(cui_ctx *ui);
 const char *ui_servers_shown(void);       /* the server whose details are shown: its name (the breadcrumb's), NULL the list */
 void ui_servers_show(const char *id);     /* its details; NULL the list */

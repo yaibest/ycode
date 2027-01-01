@@ -1,9 +1,9 @@
 #!/bin/bash
 # The servers in the window (plan 22; docs/servers.md): the self test YCODE_SELFTEST_SERVERS, "many" (140 servers in a
-# small window), "lab" (from an empty list against a real sshd), "term" (a terminal there), "env" (an SSH
+# small window), "plain" (20 imported ones, no group), "lab" (from an empty list against a real sshd), "term" (a terminal there), "env" (an SSH
 # environment on it), "exec" (an agent's commands there, their requests), "files" (its files). Everything in a temporary folder.
-# Usage: tests/ssh/ui-check.sh [build dir] [a lab dir that is up, or -] [a folder for the shots] [many|lab|term|env|exec|files: only that]
-# WINDOW=1100x600 the window's size; BIG=300 the MB of the file "files" sends (a debug build's speed); YCODE_LANG=zh-CN, YCODE_DARK=1 as everywhere. No docker: only "many".
+# Usage: tests/ssh/ui-check.sh [build dir] [a lab dir that is up, or -] [a folder for the shots] [many|plain|lab|term|env|exec|files: only that]
+# WINDOW=1100x600 the window's size; BIG=300 the MB of the file "files" sends (a debug build's speed); YCODE_LANG=zh-CN, YCODE_DARK=1 as everywhere. No docker: only "many" and "plain".
 set -u
 export YCODE_HIDDEN=${YCODE_HIDDEN:-1}   # nothing on this computer's screen (tests/run.sh, tests/offscreen.sh)
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -51,6 +51,19 @@ with open(d + "/ssh/config", "w") as f:
     for i in range(90): f.write("Host box-%02d\n  HostName 198.51.100.%d\n  User ops\n" % (i, i + 1))
 P
     ui "$d" many
+}
+plain() {
+    local d=$W/plain
+    fresh "$d"
+    "$PY" -I - "$d" <<'P'
+import json, sys
+names = ["102windev", "115", "115-dev-trtionserver", "116", "116-dev-ai", "117", "4x5090", "67-server", "hk-2h4g"] + ["box-%02d" % i for i in range(11)]
+out = [dict(id="plain%03d" % i, name=n if i != 5 else "117 test", alias=n if i != 5 else "", user="" if i != 5 else "sxc", host="" if i != 5 else "192.0.2.117", port=0 if i != 5 else 22,
+    auth=0 if i != 5 else 1, group="", tag=0, level={2: 2, 5: 3}.get(i, 0), projects=[1] if i == 5 else [], last_at=1766400000 - i * 90000 if i % 3 else 0) for i, n in enumerate(names)]
+json.dump(dict(version=1, servers=out), open(sys.argv[1] + "/data/servers.json", "w"))
+open(sys.argv[1] + "/ssh/config", "w").write("".join("Host %s\n  HostName 198.51.100.%d\n" % (n, i + 1) for i, n in enumerate(names)))
+P
+    ui "$d" plain
 }
 lab_up() {   # the sshd, once
     if [ "$LAB" = - ]; then
@@ -105,9 +118,9 @@ S
     SSHPROG=$r/ssh
 }
 # the modes at once, each in its own folder (their output whole, in turn)
-modes=${ONLY:-many lab term env exec files}
-[ "$modes" = many ] || lab_up
-for m in $modes; do ( if [ "$m" = many ]; then many; else real "$m"; fi; exit $status ) > "$W/$m.txt" 2>&1 & pids="${pids:-} $!"; done
+modes=${ONLY:-many plain lab term env exec files}
+case "$modes" in many|plain|"many plain") ;; *) lab_up ;; esac
+for m in $modes; do ( case $m in many|plain) $m ;; *) real "$m" ;; esac; exit $status ) > "$W/$m.txt" 2>&1 & pids="${pids:-} $!"; done
 for p in $pids; do wait "$p" || status=1; done
 for m in $modes; do cat "$W/$m.txt"; done
 exit $status

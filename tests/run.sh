@@ -3517,7 +3517,7 @@ else
         "$ROOT/tests/ssh/lab.sh" down "$LABD"
     elif [ $r = 77 ]; then
         echo "skip  servers: with a real sshd (no docker)"
-        "$ROOT/tests/ssh/ui-check.sh" "$(dirname "$BIN")" - "$WORK/shots/servers" many || fail=1
+        "$ROOT/tests/ssh/ui-check.sh" "$(dirname "$BIN")" - "$WORK/shots/servers" "many plain" || fail=1
     else echo "FAIL  servers: the lab did not start: $labup"; fail=1; fi
 fi
 

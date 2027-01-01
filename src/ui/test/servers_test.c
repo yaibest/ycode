@@ -1,5 +1,5 @@
 /* The self test's servers (YCODE_SELFTEST_SERVERS; plan 22, docs/servers.md): "many": a list of 140 given by its data
- * folder, looked at in a small window (only the rows in view built), its details, the dialogs; "lab": from an empty list
+ * folder, looked at in a small window (only the rows in view built), its details, the dialogs; "plain": 20 imported ones in no group; "lab": from an empty list
  * against a real sshd (tests/ssh/lab.sh; YCODE_SELFTEST_SRV_PORT): imported, one added by hand, its fingerprint, a wrong
  * password, the right one, the activity, deleted; "term": a server's terminal there; "env": an SSH environment on one of them; "exec": an agent's commands there; "files": its files. Each step waits for what it needs, 20 s at most. */
 #include "ui/ui_internal.h"
@@ -66,7 +66,32 @@ static int many(bool busy) {
     case 13: if (!after(0.5)) return 0; selftest_shot("servers-delete"); go(14); return 0;
     case 14: ui_server_test_close(); ui_srvlog_show(NULL); go(15); return 0;
     case 15: if (!after(0.6)) return 0; selftest_shot("servers-log-empty"); go(16); return 0;
-    case 16: ui_settings_close(); return 1;
+    case 16: ui_settings_close(); ui_env_connect_test(1, true); go(17); return 0;   /* the connect dialog, each way; then another: laid out as ever */
+    case 17: if (!after(0.5)) return 0; selftest_shot("servers-connect-direct"); go(18); return 0;
+    case 18: ui_env_connect_test(2, true); go(19); return 0;
+    case 19: if (!after(0.5)) return 0; selftest_shot("servers-connect-platform"); go(20); return 0;
+    case 20: ui_env_connect_test(0, false); ui_server_note_open(id); go(21); return 0;
+    case 21: if (!after(0.5)) return 0; selftest_shot("servers-note"); go(22); return 0;
+    case 22: ui_server_test_close(); return 1;
+    }
+    return 0;
+}
+
+/* a list as it is imported: aliases of the ssh config, none in a group: one box, no group's name over it */
+static int plain(bool busy) {
+    const ui_srv *s;
+    int n = ui_srv_list(&s, NULL);
+    if (busy) return 0;
+    switch (ph) {
+    case 0: if (!n) return 0; ui_settings_open(SET_PAGE_SERVERS); go(1); return 0;
+    case 1:
+        if (!after(0.8)) return 0;
+        if (ui_servers_test_rows() < 3) return fail("rows built");
+        selftest_shot("servers-plain"); go(2); return 0;
+    case 2: yb_snprintf(id, sizeof id, "%s", s[2].id); ui_servers_show(id); go(3); return 0;   /* (agents may use it) */
+    case 3: if (!after(0.6)) return 0; selftest_shot("servers-plain-detail"); go(4); return 0;
+    case 4: ui_servers_show(NULL); ui_settings_open(SET_PAGE_ENVS); go(5); return 0;   /* (a page of settings as the others are, to see beside it) */
+    case 5: if (!after(0.6)) return 0; selftest_shot("servers-plain-envs"); ui_settings_close(); return 1;
     }
     return 0;
 }
@@ -112,7 +137,8 @@ static int lab(bool busy) {
         go(12);
         return 0;
     }
-    case 12: { const ui_srv *x = ui_srv_find(id); if (!x || x->level != YC_SRV_LEVEL_READ || !x->password || !after(0.5)) return 0; selftest_shot("servers-level"); go(13); return 0; }
+    case 12: { const ui_srv *x = ui_srv_find(id); if (!x || x->level != YC_SRV_LEVEL_READ || !x->password || !after(0.5)) return 0; selftest_shot("servers-level"); ui_servers_test_scroll(100000); go(19); return 0; }
+    case 19: if (!after(0.5)) return 0; selftest_shot("servers-recent"); go(13); return 0;   /* (its end: what was done there) */
     case 13: ui_srv_send(YC_SRV_FORGET, id, NULL); go(14); return 0;
     case 14: { const ui_srv *x = ui_srv_find(id); if (x && x->password) return 0; ui_srvlog_show(id); go(15); return 0; }
     case 15: if (!after(0.6) || ui_srvlog_test_rows() < 1) return 0; ui_srvlog_test_open(0); go(16); return 0;
@@ -510,5 +536,5 @@ static int files(bool busy) {
 
 int ui_servers_selftest(bool busy) {
     const char *mode = getenv("YCODE_SELFTEST_SERVERS");
-    return !strcmp(mode, "lab") ? lab(busy) : !strcmp(mode, "term") ? term(busy) : !strcmp(mode, "exec") ? exec(busy) : !strcmp(mode, "env") ? env(busy) : !strcmp(mode, "files") ? files(busy) : many(busy);
+    return !strcmp(mode, "lab") ? lab(busy) : !strcmp(mode, "term") ? term(busy) : !strcmp(mode, "exec") ? exec(busy) : !strcmp(mode, "env") ? env(busy) : !strcmp(mode, "files") ? files(busy) : !strcmp(mode, "plain") ? plain(busy) : many(busy);
 }

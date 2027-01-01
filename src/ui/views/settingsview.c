@@ -1446,9 +1446,13 @@ static void tabs(cui_ctx *ui, int n) {
         labels[k] = yc_tr(tab_title(NAV[n].pages[k]));
         if (NAV[n].pages[k] == V.page) at = k;
     }
-    cui_row(ui, .width = CUI_FILL, .pad_left = BODY_PAD, .pad_right = BODY_PAD, .pad_bottom = 12) {
+    cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 8, .pad_left = BODY_PAD, .pad_right = BODY_PAD, .pad_bottom = 12) {
         cui_push_id_int(ui, n);
         if (kit_segmented(ui, "settings-tabs", labels, np, &at)) { V.page = NAV[n].pages[at]; V.tab[n] = V.page; }
+        if (V.page == SET_PAGE_SERVERS) {   /* (what the page is for, over its list) */
+            cui_box(ui, .width = CUI_FILL) {}
+            ui_servers_actions(ui);
+        }
         cui_pop_id(ui);
     }
 }

@@ -75,7 +75,7 @@ srv-fingerprint = 主机指纹
 srv-fingerprint-none = 还不知道：第一次连接时会问你。
 srv-proxy = 连接时会先运行：{ $cmd }
 
-srv-group-agent = agent
+srv-group-agent = Agent
 srv-agent-level-title = agent 在这台服务器上
 srv-projects = 哪些项目的会话能用
 srv-projects-none = 还没有选项目，现在没有会话能用它。
@@ -96,7 +96,6 @@ srv-own-tell = 提醒我
 srv-own-refuse = 拒绝
 srv-group-recent = 最近的操作
 srv-log-all = 全部记录
-srv-group-delete = 删除
 srv-delete-row = 从 YCode 里删除
 srv-delete-row-desc = 不动服务器，也不改 ssh 配置。操作记录会保留。
 
@@ -181,6 +180,9 @@ srvlog-note = agent 经 YCode 执行的每条命令、上传、下载都在这�
 srvlog-more = 显示更多
 srvlog-running = 进行中
 srvlog-ok = 成功
+srvlog-is-failed = 失败
+srvlog-is-refused = 被拒绝
+srvlog-is-stopped = 已停止
 srvlog-exit = 退出码 { $n }
 srvlog-unknown = 不知道结果
 srvlog-kind-test = 测试连接

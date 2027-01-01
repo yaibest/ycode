@@ -15,9 +15,10 @@
 #include <yyjson.h>
 
 #define SRV_MAX 512            /* the core keeps no more (YC_SRV_MAX) */
-#define PAD 24.0f              /* the settings' body's side (settingsview.c BODY_PAD) */
+#define PAD 20.0f              /* the settings' body's side (settingsview.c BODY_PAD) */
+#define GAP 16.0f              /* between two sections (settingsview.c GROUP_GAP) */
 #define INSET KIT_SETTING_INSET
-#define GROUP_H 32.0f
+#define GROUP_H 40.0f          /* a group's name, the first row of its box: a setting's height */
 #define ROW_H 54.0f
 #define LOG_H 34.0f
 #define LOG_PAGES 20           /* pages of the activity shown at most; past them the search narrows it */
@@ -147,9 +148,11 @@ static const char *tag_name(int t) { return t == YC_SRV_TAG_TEST ? TR(srv_tag_te
 /* "deploy@10.0.0.2:22 · key login · via bastion · last connected 09:12" */
 static void row_words(const ui_srv *s, char *out, size_t cap) {
     char when[32], how[200];
-    if (s->alias[0]) TRF(how, sizeof how, srv_how_config, TS("name", s->alias));
+    bool same = s->alias[0] && !strcmp(s->login, s->alias);   /* (an imported one's address is its alias, often its name too: said once) */
+    if (s->alias[0] && !strcmp(s->name, s->alias)) yb_snprintf(how, sizeof how, "%s", TR(srv_from_config));
+    else if (s->alias[0]) TRF(how, sizeof how, srv_how_config, TS("name", s->alias));
     else yb_snprintf(how, sizeof how, "%s", s->auth == YC_SRV_AUTH_PASSWORD ? TR(srv_how_password) : s->auth == YC_SRV_AUTH_KEY ? TR(srv_how_key) : TR(srv_how_auto));
-    size_t k = (size_t)yb_snprintf(out, cap, "%s \xc2\xb7 %s", s->login, how);
+    size_t k = (size_t)yb_snprintf(out, cap, "%s%s%s", same ? "" : s->login, same ? "" : " \xc2\xb7 ", how);
     if (s->jump[0] && k + 8 < cap) k += (size_t)yb_snprintf(out + k, cap - k, " \xc2\xb7 %s", TRS(srv_via, TS("jump", s->jump)));
     if (k + 8 >= cap) return;
     if (s->last_at) { ui_srv_time(s->last_at, when, sizeof when); yb_snprintf(out + k, cap - k, " \xc2\xb7 %s", TRS(srv_last, TS("when", when))); }
@@ -158,14 +161,13 @@ static void row_words(const ui_srv *s, char *out, size_t cap) {
 
 /* ---- a row ---- */
 
-typedef struct { char name[256], words[700], agent[120], tag[40]; bool first, last, hovered, production, warn, dim; float keep; } srv_paint;
+typedef struct { char name[256], words[700], agent[120], tag[40]; bool ruled, grouped, hovered, production, warn; float keep; } srv_paint;
 
-/* the group's box behind a row: its corners round at the group's ends, a rule between two */
-static void paint_box(cui_ctx *ui, cui_rect r, bool first, bool last) {
-    const kit_palette *p = kit_pal();
-    float t = first ? KIT_RADIUS_CARD : 0, b = last ? KIT_RADIUS_CARD : 0;
-    cui_draw_rect(ui, r, (cui_corners){ t, t, b, b }, kit_c(p->group_bg));
-    if (!first) cui_draw_rect(ui, (cui_rect){ r.x + INSET, r.y, r.w - 2 * INSET, 1 }, CUI_CORNERS(0), kit_c(p->separator));
+/* a row in a section's box (kit_section: its color, line and corners), under a rule from its text on unless it is the
+ * first; what lights up under the pointer stays clear of the rules */
+static void paint_ground(cui_ctx *ui, cui_rect r, float text_x, bool ruled, bool hovered) {
+    if (ruled) cui_draw_rect(ui, (cui_rect){ text_x, r.y, r.x + r.w - INSET - text_x, 1 }, CUI_CORNERS(0), kit_c(kit_pal()->popup_rule));
+    kit_row_band(ui, (cui_rect){ r.x, r.y + 3, r.w, r.h - 5 }, false, false, hovered);
 }
 
 static void line_at(cui_ctx *ui, const char *s, float size, kit_color c, float x, float y, float h, float max) {
@@ -177,14 +179,13 @@ static void line_at(cui_ctx *ui, const char *s, float size, kit_color c, float x
 static void paint_srv(cui_ctx *ui, cui_rect r, void *user) {
     const srv_paint *s = user;
     const kit_palette *p = kit_pal();
-    paint_box(ui, r, s->first, s->last);
-    kit_row_band(ui, r, false, false, s->hovered);
-    float right = r.x + r.w - s->keep, x = r.x + INSET, top = r.y + 8;
-    if (r.w >= NARROW - 80) {   /* what agents may do, at the right */
+    float right = r.x + r.w - s->keep, x = s->grouped ? kit_level_x(kit_band_of(r), 1) : r.x + INSET, top = r.y + 8;   /* (a level in from its group's name) */
+    paint_ground(ui, r, x, s->ruled, s->hovered);
+    if (s->agent[0] && r.w >= NARROW - 40) {   /* what agents may do, at the right */
         float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, s->agent, -1).width, most = r.w * 0.34f;
         if (w > most) w = most;
         right -= w;
-        line_at(ui, s->agent, KIT_FONT_SMALL, s->warn ? p->warning : s->dim ? p->text_dim : p->text_muted, right, r.y, r.h, w + 1);
+        line_at(ui, s->agent, KIT_FONT_SMALL, s->warn ? p->warning : p->text_muted, right, r.y, r.h, w + 1);
         right -= 16;
     }
     float tw = s->tag[0] ? cui_measure_text(ui, CUI_FONT_BODY, 11, s->tag, -1).width + 12 : 0, max = right - x - (tw ? tw + 8 : 0);
@@ -208,14 +209,14 @@ void ui_server_terminal(const char *id) {
     if (ui_term_open_server(root, s->id, s->name)) ui_settings_close();
 }
 
-static void srv_row(cui_ctx *ui, const ui_srv *s, bool first, bool last) {
-    srv_paint g = { .first = first, .last = last, .production = s->tag == YC_SRV_TAG_PRODUCTION, .keep = 78 };
+static void srv_row(cui_ctx *ui, const ui_srv *s, bool grouped, bool ruled) {
+    srv_paint g = { .grouped = grouped, .ruled = ruled, .production = s->tag == YC_SRV_TAG_PRODUCTION, .keep = 78 };
     yb_snprintf(g.name, sizeof g.name, "%s", s->name);
     yb_snprintf(g.tag, sizeof g.tag, "%s", tag_name(s->tag));
     row_words(s, g.words, sizeof g.words);
-    g.dim = s->level == YC_SRV_LEVEL_OFF;
-    g.warn = !g.dim && !s->projects;
-    if (g.dim) yb_snprintf(g.agent, sizeof g.agent, "%s", TR(srv_level_off));
+    bool on = s->level != YC_SRV_LEVEL_OFF;   /* (said of those agents may use: the others are as they were added) */
+    g.warn = on && !s->projects;
+    if (!on) g.agent[0] = 0;
     else if (g.warn) yb_snprintf(g.agent, sizeof g.agent, "%s", TR(srv_agent_no_project));
     else TRF(g.agent, sizeof g.agent, srv_agent_level, TS("level", level_name(s->level)));
     char id[24];
@@ -224,7 +225,7 @@ static void srv_row(cui_ctx *ui, const ui_srv *s, bool first, bool last) {
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(ROW_H)) {
         g.hovered = kit_hovering(ui, "row");
         if (kit_painted(ui, "row", CUI_FILL, CUI_PX(ROW_H), paint_srv, &g, sizeof g).clicked) ui_servers_show(id);
-        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END, .pad_right = 10, .gap = 2) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END, .pad_right = INSET - 6, .gap = 2) {
             if (kit_icon_button(ui, CUI_ICON_SQUARE_TERMINAL, TR(srv_open_terminal))) ui_server_terminal(id);
             kit_dropdown(ui, "more", .icon = CUI_ICON_ELLIPSIS, .tip = TR(srv_menu), .placement = CUI_PLACE_BOTTOM_END, .width = 190) {
                 if (kit_menu_item(ui, TR(srv_open_detail))) ui_servers_show(id);
@@ -287,12 +288,10 @@ static void list_page(cui_ctx *ui) {
     const ui_srv *s;
     int state, n = ui_srv_list(&s, &state);
     if (state == UI_SRV_READY && !n) { empty_page(ui); return; }
-    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .pad_left = PAD, .pad_right = PAD, .pad_bottom = 6) {
+    cui_row(ui, .width = CUI_FILL, .pad_left = PAD, .pad_right = PAD, .pad_bottom = 12) {
         cui_push_id(ui, "own-search");   /* (the settings window has a search field of its own) */
         kit_search_field(ui, "srv-search", V.query, sizeof V.query, TR(srv_search), false, NULL);
         cui_pop_id(ui);
-        if (kit_button(ui, "import", TR(srv_import), KIT_BUTTON_NEUTRAL, state == UI_SRV_READY)) ui_server_import_open();
-        if (kit_button(ui, "add", TR(srv_add), KIT_BUTTON_PRIMARY, state == UI_SRV_READY)) ui_server_add_open();
     }
     if (state == UI_SRV_LOADING) {
         const ui_res *r = ui_res_use(ui_rkey(RK_SERVERS, 0), YC_PRIO_VISIBLE);
@@ -308,31 +307,36 @@ static void list_page(cui_ctx *ui) {
     float from = si.y - 40, to = si.y + (si.view_h > 0 ? si.view_h : 800) + 40, y = 0;
     cui_scroll(ui, .id = "servers-list", .width = CUI_FILL, .height = CUI_FILL) {
         cui_column(ui, .width = CUI_FILL, .pad_left = PAD, .pad_right = PAD, .pad_bottom = 24) {
-            if (!nh) kit_text(ui, TRS(srv_no_match, TS("q", q)), .tone = KIT_TONE_MUTED);
+            if (!nh) kit_section(ui, NULL) kit_setting_empty(ui, TRS(srv_no_match, TS("q", q)));
+            bool grouped = n && (s[0].group[0] || s[n - 1].group[0]);   /* (by group: none named, one box with no name over it) */
             for (int a = 0; a < nh;) {
                 int b = a;
                 const char *name = s[hit[a]].group;
                 while (b < nh && !strcmp(s[hit[b]].group, name)) b++;
-                bool open = q[0] || folded_at(name) < 0;
+                bool open = !grouped || q[0] || folded_at(name) < 0;
                 char count[16], gid[80];
                 yb_snprintf(count, sizeof count, "%d", b - a);
                 yb_snprintf(gid, sizeof gid, "group-%.60s", name);
                 float fold = 1;
-                if (kit_group(ui, gid, open, &fold, .title = name[0] ? name : TR(srv_group_none), .count = count, .box = KIT_NO_BOX, .flush = true, .height = GROUP_H) && !q[0]) fold_flip(name);
-                y += GROUP_H;
-                float full = (float)(b - a) * ROW_H, h = full * fold;
-                if (h > 0.5f) {
-                    int va, vb;
-                    window_of(y, ROW_H, b - a, from, to < y + h ? to : y + h, &va, &vb);
-                    cui_box(ui, .width = CUI_FILL, .height = CUI_PX(h), .clip = true, .pad_left = KIT_LEVEL_PAD(0)) {   /* (their box under the group's name) */
-                        if (va) cui_gap(ui, (float)va * ROW_H);
-                        for (int k = va; k < vb; k++) srv_row(ui, &s[hit[a + k]], k == 0, k == b - a - 1);
-                        if (vb < b - a) cui_gap(ui, (float)(b - a - vb) * ROW_H);
+                float h = 0;
+                kit_section(ui, NULL) {
+                    if (grouped) {
+                        if (kit_group(ui, gid, open, &fold, .title = name[0] ? name : TR(srv_group_none), .count = count, .box = KIT_NO_BOX, .height = GROUP_H) && !q[0]) fold_flip(name);
+                        y += GROUP_H;
+                    }
+                    h = (float)(b - a) * ROW_H * fold;
+                    if (h > 0.5f) {
+                        int va, vb;
+                        window_of(y, ROW_H, b - a, from, to < y + h ? to : y + h, &va, &vb);
+                        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(h), .clip = true) {
+                            if (va) cui_gap(ui, (float)va * ROW_H);
+                            for (int k = va; k < vb; k++) srv_row(ui, &s[hit[a + k]], grouped, grouped || k > 0);
+                            if (vb < b - a) cui_gap(ui, (float)(b - a - vb) * ROW_H);
+                        }
                     }
                 }
-                y += h;
-                cui_gap(ui, 8);
-                y += 8;
+                cui_gap(ui, GAP);
+                y += h + GAP;
                 a = b;
             }
         }
@@ -345,9 +349,9 @@ static const char *status_word(yyjson_val *o, bool *bad) {
     int st = num(o, "status"), ex = num(o, "exit");
     *bad = st == YC_SRVLOG_FAILED || st == YC_SRVLOG_REFUSED || (st == YC_SRVLOG_DONE && ex);
     if (st == YC_SRVLOG_RUNNING) return TR(srvlog_running);
-    if (st == YC_SRVLOG_FAILED) return TR(srvlog_failed);
-    if (st == YC_SRVLOG_STOPPED) return TR(srvlog_stopped);
-    if (st == YC_SRVLOG_REFUSED) return TR(srvlog_refused);
+    if (st == YC_SRVLOG_FAILED) return TR(srvlog_is_failed);
+    if (st == YC_SRVLOG_STOPPED) return TR(srvlog_is_stopped);
+    if (st == YC_SRVLOG_REFUSED) return TR(srvlog_is_refused);
     if (st == YC_SRVLOG_UNKNOWN) return TR(srvlog_unknown);
     return ex ? TRS(srvlog_exit, TN("n", ex)) : TR(srvlog_ok);
 }
@@ -379,19 +383,22 @@ static const char *by_word(yyjson_val *o, bool brief) {
     return TR(srvlog_by_nobody);
 }
 
-typedef struct { char when[32], name[128], what[460], by[64], result[64], took[32]; bool first, last, hovered, bad, mono, here; } log_paint;
+typedef struct { char when[32], name[128], what[460], by[64], result[64], took[32]; bool ruled, hovered, bad, mono, here; } log_paint;
 
 static void paint_log(cui_ctx *ui, cui_rect r, void *user) {
     const log_paint *g = user;
     const kit_palette *p = kit_pal();
-    paint_box(ui, r, g->first, g->last);
-    kit_row_band(ui, r, false, false, g->hovered);
-    bool wide = r.w >= NARROW - 48;
+    paint_ground(ui, r, r.x + INSET, g->ruled, g->hovered);
+    bool wide = r.w >= NARROW - 40;
     float x = r.x + INSET, end = r.x + r.w - INSET;
     line_at(ui, g->when, KIT_FONT_SMALL, p->text_dim, x, r.y, r.h, 78);
     x += 84;
     if (!g->here) { float w = wide ? 116 : 84; line_at(ui, g->name, KIT_FONT_SMALL, p->text_muted, x, r.y, r.h, w - 10); x += w; }
-    if (wide) { end -= 48; line_at(ui, g->took, KIT_FONT_SMALL, p->text_dim, end, r.y, r.h, 48); end -= 8; }
+    if (wide) {   /* (numbers: their ends under one another) */
+        float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, g->took, -1).width;
+        line_at(ui, g->took, KIT_FONT_SMALL, p->text_dim, end - (w < 48 ? w : 48), r.y, r.h, 49);
+        end -= 56;
+    }
     end -= 74;
     line_at(ui, g->result, KIT_FONT_SMALL, g->bad ? p->error : p->text_muted, end, r.y, r.h, 72);
     end -= 8;
@@ -417,7 +424,7 @@ static const char *output(cui_ctx *ui, const char *s) {   /* without the empty l
     return c;
 }
 
-static void log_detail(cui_ctx *ui, yyjson_val *row, bool last) {
+static void log_detail(cui_ctx *ui, yyjson_val *row) {
     static yyjson_doc *doc;
     static uint64_t ver;
     static int64_t whose;
@@ -433,8 +440,7 @@ static void log_detail(cui_ctx *ui, yyjson_val *row, bool last) {
     k += (size_t)yb_snprintf(meta + k, sizeof meta - k, " \xc2\xb7 %s", by_word(row, false));
     if (cwd[0]) yb_snprintf(meta + k, sizeof meta - k, " \xc2\xb7 %s", cwd);
     const kit_palette *p = kit_pal();
-    cui_column(ui, .id = "log-detail", .width = CUI_FILL, .bg = kit_c(p->group_bg), .radius_bl = last ? KIT_RADIUS_CARD : 0, .radius_br = last ? KIT_RADIUS_CARD : 0,
-               .pad_left = INSET + KIT_CHILD_INDENT, .pad_right = INSET, .pad_bottom = 12, .gap = 6) {
+    cui_column(ui, .id = "log-detail", .width = CUI_FILL, .pad_left = INSET + KIT_CHILD_INDENT, .pad_right = INSET, .pad_bottom = 12, .gap = 6) {
         int64_t from = yyjson_get_sint(yyjson_obj_get(row, "thread"));
         cui_row(ui, .width = CUI_FILL, .gap = 10) {
             kit_text(ui, meta, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
@@ -448,7 +454,7 @@ static void log_detail(cui_ctx *ui, yyjson_val *row, bool last) {
         cui_scroll_info si = cui_scroll_get(ui, "log-out");
         float h = si.content_h > 0 ? si.content_h : 60;
         if (h > 240) h = 240;
-        cui_box(ui, .width = CUI_FILL, .bg = kit_c(p->editor_bg), .radius = KIT_RADIUS_ROW, .height = CUI_PX(h)) {
+        cui_box(ui, .width = CUI_FILL, .bg = kit_c(p->editor_bg), .border = 1, .border_color = kit_c(p->popup_rule), .radius = KIT_RADIUS_FIELD, .height = CUI_PX(h)) {
             cui_scroll(ui, .id = "log-out", .width = CUI_FILL, .height = CUI_FILL) {
                 cui_column(ui, .width = CUI_FILL, .pad = 10, .gap = 6) {
                     cui_selectable(ui, "log-sel", .gap = 6) {
@@ -473,10 +479,10 @@ static void log_detail(cui_ctx *ui, yyjson_val *row, bool last) {
 }
 
 /* one row (and what is under it when it is open): its height */
-static float log_row(cui_ctx *ui, yyjson_val *o, bool first, bool last, bool here) {
+static float log_row(cui_ctx *ui, yyjson_val *o, bool ruled, bool here) {
     int64_t id = yyjson_get_sint(yyjson_obj_get(o, "id"));
     bool open = L.open == id;
-    log_paint g = { .first = first, .last = last && !open, .here = here, .mono = num(o, "kind") == YC_SRVLOG_EXEC };
+    log_paint g = { .ruled = ruled, .here = here, .mono = num(o, "kind") == YC_SRVLOG_EXEC };
     ui_srv_time(yyjson_get_sint(yyjson_obj_get(o, "at")), g.when, sizeof g.when);
     yb_snprintf(g.name, sizeof g.name, "%s", str(o, "name"));
     what_word(o, g.what, sizeof g.what);
@@ -493,8 +499,8 @@ static float log_row(cui_ctx *ui, yyjson_val *o, bool first, bool last, bool her
         cui_rect d = cui_get_rect(ui, cui_make_id(ui, "log-detail"));
         if (d.h > 0) L.open_h = d.h;
         float full = L.open_h > 0 ? L.open_h : 120;
-        if (fold < 1) { cui_box(ui, .width = CUI_FILL, .height = CUI_PX(full * fold), .clip = true) log_detail(ui, o, last); h += full * fold; }
-        else { log_detail(ui, o, last); h += full; }
+        if (fold < 1) { cui_box(ui, .width = CUI_FILL, .height = CUI_PX(full * fold), .clip = true) log_detail(ui, o); h += full * fold; }
+        else { log_detail(ui, o); h += full; }
     }
     cui_pop_id(ui);
     L.rows++;
@@ -552,7 +558,12 @@ void ui_srvlog_page(cui_ctx *ui) {
         static const int VALUE[4] = { 0, YC_SRVLOG_FAILED, YC_SRVLOG_REFUSED, YC_SRVLOG_STOPPED };
         int at = 0;
         for (int i = 0; i < 4; i++) if (VALUE[i] == L.status) at = i;
-        if (kit_select(ui, "srvlog-status", results, 4, &at, 110)) L.status = VALUE[at];
+        cui_box(ui, .width = CUI_PX(120)) {   /* (a field, as the one beside it) */
+            if (kit_select_field_begin(ui, "srvlog-status", results[at])) {
+                for (int i = 0; i < 4; i++) if (kit_menu_item(ui, results[i], .checked = i == at)) L.status = VALUE[i];
+                kit_menu_end(ui);
+            }
+        }
     }
     size_t k = 0;
     path[0] = 0;
@@ -572,27 +583,27 @@ void ui_srvlog_page(cui_ctx *ui) {
     float from = si.y - 200, to = si.y + (si.view_h > 0 ? si.view_h : 800) + 200, y = 0;
     cui_scroll(ui, .id = "srvlog-list", .width = CUI_FILL, .height = CUI_FILL) {
         cui_column(ui, .width = CUI_FILL, .pad_left = PAD, .pad_right = PAD, .pad_bottom = 24) {
-            if (!yyjson_arr_size(first)) {
-                kit_section(ui, NULL) kit_setting_empty(ui, path[0] ? TR(srvlog_no_match) : TR(srvlog_none));
-            }
-            for (int pg = 0; pg < L.pages; pg++) {
-                bool pmore = false;
-                yyjson_val *rows = pg ? log_page(pg, path, &pmore, NULL) : first, *o;
-                if (!pg) pmore = more;
-                if (!rows) { cui_gap(ui, LOG_H * YC_SRVLOG_PAGE); break; }   /* (on its way: its place) */
-                more = pmore;
-                size_t i, n;
-                float skipped = 0;
-                yyjson_arr_foreach(rows, i, n, o) {
-                    bool open = L.open && yyjson_get_sint(yyjson_obj_get(o, "id")) == L.open;
-                    float h = LOG_H + (open ? (L.open_h > 0 ? L.open_h : 120) : 0);
-                    if (L.open_test >= 0 && !pg && (int)i == L.open_test) { L.open = yyjson_get_sint(yyjson_obj_get(o, "id")); L.open_test = -1; }   /* self test */
-                    if (y + h < from || y > to) { skipped += h; y += h; continue; }
-                    if (skipped > 0) { cui_gap(ui, skipped); skipped = 0; }
-                    y += log_row(ui, o, !pg && i == 0, i == n - 1 && (pg == L.pages - 1 || !pmore), false);
+            if (!yyjson_arr_size(first)) { kit_section(ui, NULL) kit_setting_empty(ui, path[0] ? TR(srvlog_no_match) : TR(srvlog_none)); }
+            else kit_section(ui, NULL) {
+                for (int pg = 0; pg < L.pages; pg++) {
+                    bool pmore = false;
+                    yyjson_val *rows = pg ? log_page(pg, path, &pmore, NULL) : first, *o;
+                    if (!pg) pmore = more;
+                    if (!rows) { cui_gap(ui, LOG_H * YC_SRVLOG_PAGE); break; }   /* (on its way: its place) */
+                    more = pmore;
+                    size_t i, n;
+                    float skipped = 0;
+                    yyjson_arr_foreach(rows, i, n, o) {
+                        bool open = L.open && yyjson_get_sint(yyjson_obj_get(o, "id")) == L.open;
+                        float h = LOG_H + (open ? (L.open_h > 0 ? L.open_h : 120) : 0);
+                        if (L.open_test >= 0 && !pg && (int)i == L.open_test) { L.open = yyjson_get_sint(yyjson_obj_get(o, "id")); L.open_test = -1; }   /* self test */
+                        if (y + h < from || y > to) { skipped += h; y += h; continue; }
+                        if (skipped > 0) { cui_gap(ui, skipped); skipped = 0; }
+                        y += log_row(ui, o, pg || i, false);
+                    }
+                    if (skipped > 0) cui_gap(ui, skipped);
+                    if (!pmore) break;
                 }
-                if (skipped > 0) cui_gap(ui, skipped);
-                if (!pmore) break;
             }
             cui_gap(ui, 10);
             if (more && L.pages < LOG_PAGES) cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER) {
@@ -657,12 +668,19 @@ static void state_line(cui_ctx *ui, yyjson_val *o) {
     else kit_text(ui, TR(srv_never), .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
 }
 
-/* a row whose control needs the whole width: its name and words, the control under them */
-static void wide_row(cui_ctx *ui, const char *id, const char *label, const char *desc, const char *const *labels, int n, int *at, bool *changed) {
-    kit_setting_begin_ex(ui, id, label, &(kit_setting_opts){ .description = desc });
-    kit_setting_end(ui);
+/* a choice of a few: at the row's right as every setting's, under its name and words when that leaves them too little */
+static void choice_row(cui_ctx *ui, const char *id, const char *label, const char *desc, const char *const *labels, int n, int *at, bool *changed) {
+    float room = cui_scroll_get(ui, "server-detail").view_w - 2 * PAD - 2 * INSET;
     cui_push_id(ui, id);
-    cui_row(ui, .width = CUI_FILL, .pad_left = INSET, .pad_right = INSET, .pad_bottom = 12) { *changed = kit_segmented_in(ui, "seg", labels, n, at, 560); }
+    float w = cui_get_rect(ui, cui_make_id(ui, "seg")).w;   /* (as laid out last, the same in both places) */
+    cui_pop_id(ui);
+    bool under = room > 0 && room - w < 240;
+    kit_setting_begin_ex(ui, id, label, &(kit_setting_opts){ .description = desc });
+    if (!under) *changed = kit_segmented_in(ui, "seg", labels, n, at, 560);
+    kit_setting_end(ui);
+    if (!under) return;
+    cui_push_id(ui, id);
+    cui_row(ui, .width = CUI_FILL, .pad_left = INSET, .pad_right = INSET, .pad_bottom = 12) { *changed = kit_segmented_in(ui, "seg", labels, n, at, room < 560 ? room : 560); }
     cui_pop_id(ui);
 }
 
@@ -710,7 +728,7 @@ static void agent_part(cui_ctx *ui, yyjson_val *o, const char *id) {
         const char *levels[YC_SRV_LEVELS] = { TR(srv_level_off), TR(srv_level_ask), TR(srv_level_read), TR(srv_level_all) };
         const char *descs[YC_SRV_LEVELS] = { TR(srv_level_off_desc), TR(srv_level_ask_desc), TR(srv_level_read_desc), TR(srv_level_all_desc) };
         int at = level;
-        wide_row(ui, "level", TR(srv_agent_level_title), descs[level < YC_SRV_LEVELS ? level : 0], levels, YC_SRV_LEVELS, &at, &changed);
+        choice_row(ui, "level", TR(srv_agent_level_title), descs[level < YC_SRV_LEVELS ? level : 0], levels, YC_SRV_LEVELS, &at, &changed);
         if (changed) {
             if (production && at == YC_SRV_LEVEL_ALL) { yb_replace(&M.toast_text, TR(srv_level_no_all)); M.toast_tone = 0; }
             else ui_srv_set_int(id, "level", at);
@@ -761,7 +779,7 @@ static void agent_part(cui_ctx *ui, yyjson_val *o, const char *id) {
         }
         const char *owns[2] = { TR(srv_own_tell), TR(srv_own_refuse) };
         at = num(o, "own_ssh") == YC_SRV_OWN_REFUSE;
-        wide_row(ui, "own", TR(srv_own_ssh), TR(srv_own_ssh_desc), owns, 2, &at, &changed);
+        choice_row(ui, "own", TR(srv_own_ssh), TR(srv_own_ssh_desc), owns, 2, &at, &changed);
         if (changed) ui_srv_set_int(id, "own_ssh", at ? YC_SRV_OWN_REFUSE : YC_SRV_OWN_TELL);
     }
 }
@@ -776,7 +794,7 @@ static void recent_part(cui_ctx *ui, const char *id) {
     kit_section_head_end(ui);
     if (!rows) cui_gap(ui, LOG_H);
     else if (!shown) kit_setting_empty(ui, TR(srvlog_none));
-    else yyjson_arr_foreach(rows, i, n, o) { if (i >= 3) break; log_row(ui, o, i == 0, i == shown - 1, true); }
+    else yyjson_arr_foreach(rows, i, n, o) { if (i >= 3) break; log_row(ui, o, i > 0, true); }
     kit_section_end(ui);
 }
 
@@ -799,7 +817,7 @@ static void detail_page(cui_ctx *ui) {
     cui_push_id(ui, id);
     if (V.jump > 0) { cui_scroll_jump(ui, "server-detail", V.jump); V.jump = 0; }
     cui_scroll(ui, .id = "server-detail", .width = CUI_FILL, .height = CUI_FILL) {
-        cui_column(ui, .width = CUI_FILL, .pad_left = PAD, .pad_right = PAD, .pad_bottom = 24, .gap = 12) {
+        cui_column(ui, .width = CUI_FILL, .pad_left = PAD, .pad_right = PAD, .pad_bottom = 24, .gap = GAP) {
             if (!o) {
                 const ui_res *r = ui_res_use((yc_rkey){ RK_SERVER, 0, 0, id }, YC_PRIO_VISIBLE);
                 ui_res_wait(ui, r, "server-loading", 8, 54, 12);
@@ -817,7 +835,7 @@ static void detail_page(cui_ctx *ui) {
                 connection_part(ui, o, id);
                 agent_part(ui, o, id);
                 recent_part(ui, id);
-                kit_section(ui, TR(srv_group_delete)) {
+                kit_section(ui, NULL) {
                     kit_setting_begin_ex(ui, "delete", TR(srv_delete_row), &(kit_setting_opts){ .description = TR(srv_delete_row_desc) });
                     if (kit_button(ui, "go", TR(srv_delete_item), KIT_BUTTON_DANGER, !here.broken)) ui_server_delete_open(id);
                     kit_setting_end(ui);
@@ -826,6 +844,14 @@ static void detail_page(cui_ctx *ui) {
         }
     }
     cui_pop_id(ui);
+}
+
+void ui_servers_actions(cui_ctx *ui) {
+    const ui_srv *s;
+    int state, n = ui_srv_list(&s, &state);
+    if (state == UI_SRV_READY && !n) return;   /* (the empty page has them, larger) */
+    if (kit_button(ui, "import", TR(srv_import), KIT_BUTTON_NEUTRAL, state == UI_SRV_READY)) ui_server_import_open();
+    if (kit_button(ui, "add", TR(srv_add), KIT_BUTTON_PRIMARY, state == UI_SRV_READY)) ui_server_add_open();
 }
 
 void ui_servers_page(cui_ctx *ui) {

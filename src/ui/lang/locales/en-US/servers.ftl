@@ -96,7 +96,6 @@ srv-own-tell = Tell me
 srv-own-refuse = Refuse
 srv-group-recent = Latest Activity
 srv-log-all = All Activity
-srv-group-delete = Delete
 srv-delete-row = Remove from YCode
 srv-delete-row-desc = The server and the ssh configuration are not touched. Its activity stays.
 
@@ -184,6 +183,9 @@ srvlog-note = Every command, upload and download agents make through YCode is he
 srvlog-more = Show More
 srvlog-running = running
 srvlog-ok = done
+srvlog-is-failed = failed
+srvlog-is-refused = refused
+srvlog-is-stopped = stopped
 srvlog-exit = exit { $n }
 srvlog-unknown = not known
 srvlog-kind-test = Connection test

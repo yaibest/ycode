@@ -31,6 +31,14 @@
 | `proto/sshtext.c` | core 和窗口都要用的纯函数：读地址（也认粘贴的 `ssh -p …`）、判断出错原因 |
 | `ui/views/serversview.c`、`serverdlg.c` | 设置里的“服务器”和“操作记录”；添加、导入、密码、指纹、项目、说明、删除的对话框 |
 
+## 设置页的样子（2027-01-02）
+
+- 和其他设置页同一套：左右留 20，框一律用 `kit_section`，节间 16；视图里不自己画底色和圆角。行由 `paint_ground` 画：只有分隔线和悬停的底色（让开分隔线）。
+- **列表**：“导入…”“添加服务器…”在标签那一行的行尾（`ui_servers_actions`，由 `settingsview.c` 的 `tabs` 放），搜索独占一行。有分组时一组一个框，组名是框里的第一行，下面的行缩进一级；一个分组都没有时只有一个框，不写“其他”。
+- 行里不重复：从 ssh 配置导入、名字和别名相同的，第二行只写“来自 ssh 配置”。右边只写给 agent 用的那些（档位，或橙色的“还没选项目”），没开放的不写。
+- **详情**：几选一的控件放在行尾（`choice_row`），剩给文字的不到 240 才落到下面一行。
+- 列表和操作记录都在框里虚拟化：看不见的行用空白占位，框的高度照样对。
+
 ## 终端标签（第 3 步）
 
 - 就是普通的终端，只是 PTY 里跑的是 `ssh -tt`：`CMD_TERM_OPEN` 的 s1 空、s2 是服务器 id。属于打开它的那个 root 的面板，本机的工作目录是家目录；槽位、多窗口共用、尺寸的规则和本机 shell 一样（`docs/search-git-terminal.md`）。
@@ -101,7 +109,7 @@
 - `tests/ssh/lab.sh up|down <目录>`（`exec` 和 `files` 同时跑时各用一个：两边都在改同一个家目录）：一次性的 Debian 12 `sshd`（docker，只听 `127.0.0.1`）。账号 `dev`（密码 `lab-pw-1`，sudo 要密码）、`ops`（免密 sudo）、`keyonly`，和六种登录 shell 的 `s_*`；`lab.sh mate <目录>` 再加一个 `mate`（密钥登录，sudo 要密码）。没有 docker 退出 77。
 - `tests/ssh/core-check.sh [构建目录] [lab 目录]`：`ycoded` 加 `ycode_wireclient`，约 12 s。
 - `tests/ssh/exec-check.sh [构建目录] [lab 目录]`：agent 用工具，core 这一层：`tests/mock_claude.py` 的 “ycode ops: …” 照 Claude Code 的样子调工具，`wireclient` 当人来答（`perm` 等一条审批，`noperm` 断言没有）。分六部分，文件是第 5（agent）、第 6（人）部分，第 6 部分最后单独跑；约 70 s，`MB=1024` 换传输的大小；`PART=n` 只跑一部分，`KEEP=1` 留下数据目录。
-- `tests/ssh/ui-check.sh [构建目录] [lab 目录|-] [截图目录] [many|lab|term|env|exec|files]`：窗口，六种同时跑。`many` 是 140 台；`files` 传一个 `BIG` MB（默认 300）的文件，release 构建太快，看不到进度，用调试构建跑；`WINDOW=1100x600`、`YCODE_LANG=zh-CN`、`YCODE_DARK=1` 换着看。
+- `tests/ssh/ui-check.sh [构建目录] [lab 目录|-] [截图目录] [many|plain|lab|term|env|exec|files]`：窗口，七种同时跑。`many` 是 140 台，还会打开连接远程的三种对话框；`plain` 是 20 台没有分组、从 ssh 配置导入的；`files` 传一个 `BIG` MB（默认 300）的文件，release 构建太快，看不到进度，用调试构建跑；`WINDOW=1100x600`、`YCODE_LANG=zh-CN`、`YCODE_DARK=1` 换着看。
 - `tests/ssh/shells.sh`：引号在六种登录 shell 上的情况。
 - 单元：`YCODE_UNIT_ONLY=ssh build/ycode_unit`；fuzz：`sshconf`、`readonly`、`sftp`。
 - 真实的 Claude（haiku）和 Codex（gpt-5.6-luna）各跑过一次（12-23，最低的思考层级）：每条命令只问一次，结果对。传文件的工具用 haiku 再跑过一次：上传、列、下载各问一次，来回的文件一样。
