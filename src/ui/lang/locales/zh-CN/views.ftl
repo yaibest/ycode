@@ -167,6 +167,7 @@ env-localhost = 这个地址在远程机器上，不在这台电脑上。
 env-how-ssh = SSH
 env-how-direct = 直连
 env-direct-desc = 不经平台，直接连到网络里的另一台 YCode：在那台机器上执行 "ycode remote enable"，再用 "ycode remote key" 取得密钥。
+env-pair-desc = 经平台连到另一台 YCode，不在同一个网络也行：在那台机器上执行 "ycode remote pair"，把它给出的链接粘贴到这里。
 env-direct-host = 地址
 env-direct-port = 端口
 env-direct-key = 密钥

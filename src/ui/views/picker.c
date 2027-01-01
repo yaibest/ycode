@@ -715,6 +715,7 @@ static void nav_card(cui_ctx *ui, float width) {
     if (sel >= n) sel = n ? n - 1 : 0;
     const kit_palette *p = kit_pal();
     float w = width - 48 < PICKER_W ? width - 48 : PICKER_W;
+    int chosen = -1;
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_top = 8) {
         cui_column(ui, .id = "nav-card", .width = CUI_PX(w), .bg = kit_c(p->popup_bg), .border = 1, .border_color = kit_c(p->popup_border),
                    .radius = KIT_RADIUS_POPUP, .elevation = CUI_ELEVATION_FLOATING, .pad = PICKER_PAD) {
@@ -740,7 +741,7 @@ static void nav_card(cui_ctx *ui, float width) {
                     np.hovered = kit_hovering(ui, id);
                     cui_canvas_result r = kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_nav_row, &np, sizeof np);
                     if (r.hovered && !h.here) kit_tooltip(ui, h.path, UI_K_NONE);
-                    if (r.clicked) { ui_nav_choose(i); was_open = false; return; }
+                    if (r.clicked) chosen = i;
                 }
                 if (!n) {
                     cui_box(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW), .pad_x = 8) {
@@ -750,6 +751,7 @@ static void nav_card(cui_ctx *ui, float width) {
             }
         }
     }
+    if (chosen >= 0) { ui_nav_choose(chosen); was_open = false; }
 }
 
 /* the card, in the main card's top layer; width: the main card's */

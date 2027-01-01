@@ -191,4 +191,12 @@ while IFS= read -r hit; do
     status=1
 done < <(grep -rnE 'kit_icon_chevron\(.*[A-Za-z_)] \* 1\.57' src/ui --include='*.c' | grep -v 'KIT_LEVEL_CHEVRON' | grep -v '^src/ui/views/workhead\.c:')
 
+# a block macro (kit_dialog, cui_row, ...) is not left by a return: its end would not run (docs/design/ui/surfaces.md)
+if command -v python3 >/dev/null; then
+    while IFS= read -r hit; do
+        echo "check-deps: $hit"
+        status=1
+    done < <(find src/ui -name '*.c' -print0 | xargs -0 python3 -I tools/check-blocks.py)
+fi
+
 exit $status

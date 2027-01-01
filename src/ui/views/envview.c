@@ -34,7 +34,7 @@ static struct {
 
 void ui_env_open_list(void) { V.list = true; }
 
-void ui_env_connect_test(int how, bool open) {   /* self test: the dialog open on SSH (0) or direct (1), filled */
+void ui_env_connect_test(int how, bool open) {   /* self test: the dialog open on SSH (0), direct (1) or a platform (2), filled */
     ui_env_open_connect();
     V.connect = open;
     V.how = how;
@@ -200,85 +200,94 @@ static void repick_dialog(cui_ctx *ui) {   /* an environment whose server was de
     if (!open) V.repick[0] = 0;
 }
 
+/* on a platform: the host's pairing link (`ycode remote pair`), or its number and pairing password */
+static void connect_platform(cui_ctx *ui) {
+    char pid[17] = "", code[32] = "";
+    unsigned long long number = 0;
+    bool link = sscanf(V.pair, "ycode://pair/%16[0-9a-f]/%llu/%31[A-Za-z0-9-]", pid, &number, code) == 3;
+    if (!link) number = strtoull(V.pair, NULL, 10);
+    bool known = false;
+    for (int i = 0; i < M.nplatforms; i++) if (link ? !strcmp(M.platforms[i].id, pid) : true) known = true;
+    kit_form(ui, TR(env_platform_pair), NULL) kit_input(ui, "env-pair", V.pair, sizeof V.pair, .framed = true, .autofocus = V.focus, .placeholder = "ycode://pair/\xe2\x80\xa6");
+    if (!link) kit_form(ui, TR(env_platform_password), NULL) kit_input(ui, "env-ppass", V.ppass, sizeof V.ppass, .framed = true, .password = true);
+    if (!known || !M.nplatforms) kit_form(ui, TR(env_platform_link), NULL) {
+        const char *use = ui_platform_field(ui, "env-plat", V.plat, sizeof V.plat, true);   /* (views/platfield.c) */
+        if (use) { ui_env_add_platform(use); V.plat[0] = 0; }   /* kept now: EV_ENVS brings it back, "known" then */
+    }
+    kit_form(ui, TR(env_connect_name), NULL) kit_input(ui, "env-pname", V.name, sizeof V.name, .framed = true, .placeholder = TR(env_connect_name_hint));
+    V.focus = false;
+    bool platok = !strncmp(V.plat, "ycode://platform/", 17) || V.plat[0] == '{';   /* (an address: looked up first, by the field) */
+    bool can = number && (known || platok) && (link || V.ppass[0]);
+    kit_dialog_footer(ui) {
+        if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) V.connect = false;
+        if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, can)) {
+            if (platok) ui_env_add_platform(V.plat);   /* (kept first: the environment's link needs it) */
+            if (link && known) ui_env_pair_link(V.pair, V.name);
+            else V.pending = true;   /* its platform comes back with EV_ENVS: added then (ui_env_dialogs) */
+            if (!V.pending) { memset(V.ppass, 0, sizeof V.ppass); V.pair[0] = 0; }
+            V.connect = false;
+        }
+    }
+}
+
+/* direct (libnpf, no platform): the host's address, its port and key (`ycode remote key` there) */
+static void connect_direct(cui_ctx *ui) {
+    char route[512] = "";
+    bool ok = direct_route(route, sizeof route);
+    kit_form(ui, TR(env_direct_host), NULL) kit_input(ui, "env-dhost", V.dhost, sizeof V.dhost, .framed = true, .autofocus = V.focus, .placeholder = "192.168.1.20");
+    kit_form(ui, TR(env_direct_port), NULL) kit_input(ui, "env-dport", V.dport, sizeof V.dport, .framed = true, .placeholder = "47391");
+    kit_form(ui, TR(env_direct_key), NULL) kit_input(ui, "env-dkey", V.dkey, sizeof V.dkey, .framed = true, .password = true);
+    kit_form(ui, TR(env_connect_name), NULL) kit_input(ui, "env-dname", V.name, sizeof V.name, .framed = true, .placeholder = V.dhost[0] ? V.dhost : TR(env_connect_name_hint));
+    V.focus = false;
+    kit_dialog_footer(ui) {
+        if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) V.connect = false;
+        if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, ok)) {
+            ui_env_add(V.name[0] ? V.name : V.dhost, route, true);
+            memset(V.dkey, 0, sizeof V.dkey);   /* (kept by this computer's core only) */
+            V.connect = false;
+        }
+    }
+    memset(route, 0, sizeof route);
+}
+
+static void connect_by_ssh(cui_ctx *ui) {
+    const ui_srv *srvs, *srv = NULL;
+    int nsrvs = ui_srv_home_list(&srvs), ev = 0;
+    for (int i = 0; i < nsrvs && !srv; i++) if (!strcmp(srvs[i].id, V.server)) srv = &srvs[i];
+    if (nsrvs) kit_form(ui, TR(env_connect_server), NULL) {   /* one of the servers this computer knows (its settings' page): its address, key and password are the list's */
+        if (ui_server_field_home(ui, "env-server", V.server, sizeof V.server, TR(env_connect_by_hand))) {
+            srv = NULL;
+            for (int i = 0; i < nsrvs && !srv; i++) if (!strcmp(srvs[i].id, V.server)) srv = &srvs[i];
+            if (!V.name[0] || !strcmp(V.name, V.auto_name)) yb_snprintf(V.name, sizeof V.name, "%s", srv ? srv->name : "");   /* (one typed stays) */
+            yb_snprintf(V.auto_name, sizeof V.auto_name, "%s", srv ? srv->name : "");
+        }
+    }
+    kit_form(ui, TR(env_connect_target), NULL) {
+        if (srv) {
+            static char login[400];   /* (read when the frame is drawn) */
+            yb_snprintf(login, sizeof login, "%s", srv->login);
+            kit_input(ui, "env-target-of", login, sizeof login, .framed = true, .disabled = true);
+        } else ev = kit_input(ui, "env-target", V.target, sizeof V.target, .framed = true, .autofocus = V.focus, .placeholder = "user@host");
+    }
+    kit_form(ui, TR(env_connect_name), NULL) kit_input(ui, "env-name", V.name, sizeof V.name, .framed = true, .placeholder = V.target[0] ? V.target : TR(env_connect_name_hint));
+    V.focus = false;
+    if ((ev & CUI_SUBMITTED) && V.target[0]) connect_ssh(NULL);
+    kit_dialog_footer(ui) {
+        if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) V.connect = false;
+        if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, srv || (!V.server[0] && V.target[0]))) connect_ssh(srv ? srv->id : NULL);
+    }
+}
+
 static void connect_dialog(cui_ctx *ui) {
-    kit_dialog(ui, TR(env_connect_title), &V.connect, .size = KIT_DIALOG_FORM, .description = V.how ? TR(env_direct_desc) : TR(env_connect_desc)) {
+    const char *descs[3] = { TR(env_connect_desc), TR(env_direct_desc), TR(env_pair_desc) };
+    kit_dialog(ui, TR(env_connect_title), &V.connect, .size = KIT_DIALOG_FORM, .description = descs[V.how]) {
 #ifdef YCODE_NPF
         const char *hows[3] = { TR(env_how_ssh), TR(env_how_direct), TR(env_how_platform) };
         kit_segmented(ui, "env-how", hows, 3, &V.how);
 #endif
-        if (V.how == 2) {   /* on a platform: the host's pairing link (`ycode remote pair`), or its number and pairing password */
-            char pid[17] = "", code[32] = "";
-            unsigned long long number = 0;
-            bool link = sscanf(V.pair, "ycode://pair/%16[0-9a-f]/%llu/%31[A-Za-z0-9-]", pid, &number, code) == 3;
-            if (!link) number = strtoull(V.pair, NULL, 10);
-            bool known = false;
-            for (int i = 0; i < M.nplatforms; i++) if (link ? !strcmp(M.platforms[i].id, pid) : true) known = true;
-            kit_form(ui, TR(env_platform_pair), NULL) kit_input(ui, "env-pair", V.pair, sizeof V.pair, .framed = true, .autofocus = V.focus, .placeholder = "ycode://pair/\xe2\x80\xa6");
-            if (!link) kit_form(ui, TR(env_platform_password), NULL) kit_input(ui, "env-ppass", V.ppass, sizeof V.ppass, .framed = true, .password = true);
-            if (!known || !M.nplatforms) kit_form(ui, TR(env_platform_link), NULL) {
-                const char *use = ui_platform_field(ui, "env-plat", V.plat, sizeof V.plat, true);   /* (views/platfield.c) */
-                if (use) { ui_env_add_platform(use); V.plat[0] = 0; }   /* kept now: EV_ENVS brings it back, "known" then */
-            }
-            kit_form(ui, TR(env_connect_name), NULL) kit_input(ui, "env-pname", V.name, sizeof V.name, .framed = true, .placeholder = TR(env_connect_name_hint));
-            V.focus = false;
-            bool platok = !strncmp(V.plat, "ycode://platform/", 17) || V.plat[0] == '{';   /* (an address: looked up first, by the field) */
-            bool can = number && (known || platok) && (link || V.ppass[0]);
-            kit_dialog_footer(ui) {
-                if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) V.connect = false;
-                if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, can)) {
-                    if (platok) ui_env_add_platform(V.plat);   /* (kept first: the environment's link needs it) */
-                    if (link && known) ui_env_pair_link(V.pair, V.name);
-                    else V.pending = true;   /* its platform comes back with EV_ENVS: added then (ui_env_dialogs) */
-                    if (!V.pending) { memset(V.ppass, 0, sizeof V.ppass); V.pair[0] = 0; }
-                    V.connect = false;
-                }
-            }
-            return;
-        }
-        if (V.how == 1) {   /* direct (libnpf, no platform): the host's address, its port and key (`ycode remote key` there) */
-            char route[512] = "";
-            bool ok = direct_route(route, sizeof route);
-            kit_form(ui, TR(env_direct_host), NULL) kit_input(ui, "env-dhost", V.dhost, sizeof V.dhost, .framed = true, .autofocus = V.focus, .placeholder = "192.168.1.20");
-            kit_form(ui, TR(env_direct_port), NULL) kit_input(ui, "env-dport", V.dport, sizeof V.dport, .framed = true, .placeholder = "47391");
-            kit_form(ui, TR(env_direct_key), NULL) kit_input(ui, "env-dkey", V.dkey, sizeof V.dkey, .framed = true, .password = true);
-            kit_form(ui, TR(env_connect_name), NULL) kit_input(ui, "env-dname", V.name, sizeof V.name, .framed = true, .placeholder = V.dhost[0] ? V.dhost : TR(env_connect_name_hint));
-            V.focus = false;
-            kit_dialog_footer(ui) {
-                if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) V.connect = false;
-                if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, ok)) {
-                    ui_env_add(V.name[0] ? V.name : V.dhost, route, true);
-                    memset(V.dkey, 0, sizeof V.dkey);   /* (kept by this computer's core only) */
-                    V.connect = false;
-                }
-            }
-            memset(route, 0, sizeof route);
-            return;
-        }
-        const ui_srv *srvs, *srv = NULL;
-        int nsrvs = ui_srv_home_list(&srvs), ev = 0;
-        for (int i = 0; i < nsrvs && !srv; i++) if (!strcmp(srvs[i].id, V.server)) srv = &srvs[i];
-        if (nsrvs) kit_form(ui, TR(env_connect_server), NULL) {   /* one of the servers this computer knows (its settings' page): its address, key and password are the list's */
-            if (ui_server_field_home(ui, "env-server", V.server, sizeof V.server, TR(env_connect_by_hand))) {
-                srv = NULL;
-                for (int i = 0; i < nsrvs && !srv; i++) if (!strcmp(srvs[i].id, V.server)) srv = &srvs[i];
-                if (!V.name[0] || !strcmp(V.name, V.auto_name)) yb_snprintf(V.name, sizeof V.name, "%s", srv ? srv->name : "");   /* (one typed stays) */
-                yb_snprintf(V.auto_name, sizeof V.auto_name, "%s", srv ? srv->name : "");
-            }
-        }
-        kit_form(ui, TR(env_connect_target), NULL) {
-            if (srv) {
-                static char login[400];   /* (read when the frame is drawn) */
-                yb_snprintf(login, sizeof login, "%s", srv->login);
-                kit_input(ui, "env-target-of", login, sizeof login, .framed = true, .disabled = true);
-            } else ev = kit_input(ui, "env-target", V.target, sizeof V.target, .framed = true, .autofocus = V.focus, .placeholder = "user@host");
-        }
-        kit_form(ui, TR(env_connect_name), NULL) kit_input(ui, "env-name", V.name, sizeof V.name, .framed = true, .placeholder = V.target[0] ? V.target : TR(env_connect_name_hint));
-        V.focus = false;
-        if ((ev & CUI_SUBMITTED) && V.target[0]) connect_ssh(NULL);
-        kit_dialog_footer(ui) {
-            if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) V.connect = false;
-            if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, srv || (!V.server[0] && V.target[0]))) connect_ssh(srv ? srv->id : NULL);
-        }
+        if (V.how == 2) connect_platform(ui);
+        else if (V.how == 1) connect_direct(ui);
+        else connect_by_ssh(ui);
     }
 }
 
@@ -455,6 +464,7 @@ void ui_envs_page(cui_ctx *ui) {
         if (kit_button(ui, "env-add-go", TR(env_connect_new), KIT_BUTTON_NEUTRAL, true)) { ui_settings_close(); ui_env_open_connect(); }   /* (its dialog is the window's) */
         kit_setting_end(ui);
     }
+    cui_gap(ui, 16);   /* (settingsview.c GROUP_GAP) */
     kit_section(ui, TR(env_platforms_title)) {
         kit_section_note(ui, TR(env_platforms_note));
         if (!M.nplatforms) kit_setting_empty(ui, TR(env_platforms_none));

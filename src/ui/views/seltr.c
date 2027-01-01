@@ -131,6 +131,7 @@ static void body(cui_ctx *ui) {
     bool running = have && (d.state == UI_TRS_WAITING || d.state == UI_TRS_RUNNING);
     char head[192];
     TRF(head, sizeof head, chat_translation_head, TS("lang", ui_translate_lang_label(S.lang)));
+    bool closed = false;
     cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 6) {
         if (have && d.model && *d.model) {
             char both[320];
@@ -138,8 +139,9 @@ static void body(cui_ctx *ui) {
             kit_text(ui, both, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
         } else kit_text(ui, head, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
         if (have && d.state == UI_TRS_DONE && d.text && kit_copy_button(ui, "seltr-copy", d.text)) kit_toast(ui, TR(common_copied), 1);
-        if (kit_icon_button(ui, CUI_ICON_X, TR(win_close))) { close_now(); cui_popover_close(ui, SL_POP); return; }
+        closed = kit_icon_button(ui, CUI_ICON_X, TR(win_close));
     }
+    if (closed) { close_now(); cui_popover_close(ui, SL_POP); return; }
     if (have && d.state == UI_TRS_ERROR) {
         kit_alert(ui, TR(chat_translate_failed), d.error ? yc_tr_core_rot(d.error) : NULL, KIT_TONE_ERROR);
         if (kit_button(ui, "seltr-retry", TR(chat_translate_retry), KIT_BUTTON_NEUTRAL, true)) ask();

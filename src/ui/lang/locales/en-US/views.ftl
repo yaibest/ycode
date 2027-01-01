@@ -176,6 +176,7 @@ env-localhost = That address is on the remote machine, not this computer.
 env-how-ssh = SSH
 env-how-direct = Direct
 env-direct-desc = Straight to a YCode on your network, with no platform: on that machine run "ycode remote enable", then "ycode remote key" for the key.
+env-pair-desc = Through a platform, from any network: on that machine run "ycode remote pair", and paste the link it gives here.
 env-direct-host = Address
 env-direct-port = Port
 env-direct-key = Key

@@ -1815,6 +1815,7 @@ enum {
     TR_env_manage_rename,
     TR_env_manage_save,
     TR_env_manage_title,
+    TR_env_pair_desc,
     TR_env_platform_desc,
     TR_env_platform_forget,
     TR_env_platform_in_use,
