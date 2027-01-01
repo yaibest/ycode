@@ -328,7 +328,7 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 ### 测试
 
 - `tests/tools-check.sh [ycode 或 ycoded]`（约 20 s，不开窗口）：窗口的引擎（`tests/toolsclient.c`）对真的 core：文件夹来回、各断开一次接着传、端口、只在本机听、权限、旧版本、辅助进程被杀。
-- `tests/rtools-ui-check.sh [构建目录] [截图目录] [ssh npf plat view old light dark]`（并行，约 1 分钟；`plat` 是经本机自己起的平台、只走中转，没有平台的二进制就跳过）：窗口里拖进文件树、60 MB 传到一半断线接着传、存到“下载”、终端和会话里的链接、没人听、切走切回；只能查看、旧版本、深浅主题的小窗口截图。
+- `tests/rtools-ui-check.sh [构建目录] [截图目录] [ssh npf plat view old light dark]`（并行，约 1 分钟；`plat` 是经本机自己起的平台、只走中转，没有平台的二进制就跳过）：窗口里拖进文件树、60 MB 传到一半断线接着传（等它看有没有进展：60 秒没有新的字节才算失败，忙的电脑上慢不算）、存到“下载”、终端和会话里的链接、没人听、切走切回；只能查看、旧版本、深浅主题的小窗口截图。
 - `tests/desk-ui-check.sh` 打开远程桌面里的两个标签。`tests/run.sh` 三个都跑。
 - **真的另一台电脑**（2026-12-31，`YCODE_RTOOLS_ONLY=away`）：这台 Mac 的窗口经真的 ssh 连 102windev（Windows，MSVC Debug）和一台 Linux 容器（arm64，`ycoded` Release）：拖进文件夹、拿回来逐字节一样、localhost 链接、没人听、切走切回，都通过；Windows 自己当窗口、直连本机另一份数据目录，同样通过。Linux 当窗口只编译过，没跑。经公网的平台和真实的 NAT 没试（本机的平台只走中转试过）。
 

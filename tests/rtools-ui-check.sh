@@ -26,13 +26,19 @@ clean() {
     [ "$fail" = 0 ] && [ -z "${KEEP:-}" ] && { sleep 0.5; rm -rf "$W"; } || echo "      kept: $W"
 }
 trap clean EXIT
-free_port() { "$PY" -I -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])'; }
+# a free one below those the system gives out: the system's next is another run's too, asked at the same moment
+free_port() { "$PY" -I -c 'import random,socket
+while True:
+    p=random.randrange(20000,32000); s=socket.socket()
+    try: s.bind(("127.0.0.1",p))
+    except OSError: continue
+    print(p); break'; }
 
 mkdir -p "$SHOTS" "$W/web" "$W/from/a folder/in" "$W/from/many/sub" "$W/from2/many"
 echo "a page there" > "$W/web/page.txt"
 # ports nobody listens on (the system's: the port here has another number, as the far side is this same computer), one a run: side by
-# side they would take each other's 8000 and something here
-nobody() { "$PY" -I -c "import socket,sys;f=[p for p in range(81,1023) if all(socket.socket().connect_ex(('127.0.0.1',q)) for q in (p,8000+p))];print(f[int(sys.argv[1])*20])" "$1"; }
+# side they would take each other's 8000 and something here (any of its 300: another checkout's tests may run meanwhile)
+nobody() { "$PY" -I -c "import random,socket,sys;k=81+300*int(sys.argv[1]);print(random.choice([p for p in range(k,k+300) if all(socket.socket().connect_ex(('127.0.0.1',q)) for q in (p,8000+p))]))" "$1"; }
 head -c 200000 /dev/urandom > "$W/from/a folder/a b.txt"
 for i in $(seq 1 20); do echo "x $i" > "$W/from/a folder/in/x$i.txt"; done
 for i in $(seq 1 120); do echo "many $i" > "$W/from/many/report-$i.txt"; echo "newer $i" > "$W/from2/many/report-$i.txt"; done
@@ -64,7 +70,10 @@ one() {   # one <name> <ssh|npf> [VAR=value ...]: a far side and a window of its
         for _ in $(seq 1 100); do "$PBIN" config --data "$d/pd" > "$d/config.json" 2>/dev/null && [ -s "$d/config.json" ] && break; sleep 0.1; done
         { $far "$BIN" remote platform import "$d/config.json"; $far "$BIN" remote enable --port $dp --host 127.0.0.1; $far "$BIN" remote login me@example.com secret123; } > "$d/enable.out" 2>&1
         for _ in $(seq 1 300); do grep -q '"online":true,"owner":"[^"]' "$d/there/remote/host-status.json" 2>/dev/null && break; sleep 0.2; done
-        target=$($far "$BIN" remote pair --uses 1 2>&1 | tee -a "$d/enable.out" | grep -o 'ycode://pair/[^ ]*' | head -1)
+        for _ in 1 2 3; do   # (right after the login a busy computer's platform refuses one now and then)
+            target=$($far "$BIN" remote pair --uses 1 2>&1 | tee -a "$d/enable.out" | grep -o 'ycode://pair/[^ ]*' | head -1)
+            [ -n "$target" ] && break; sleep 2
+        done
         [ -n "$target" ] || { echo "FAIL  rtools: $name: not on its platform"; cat "$d/there/remote/host-status.json"; tail -n 5 "$d/serve.log" "$d/enable.out" "$d/there/remote-host.log"; fail=1; return; }
         set -- "$@" YCODE_SELFTEST_PLATFORM="$d/config.json" NPF_TEST_PUNCH_FAIL=1
     fi

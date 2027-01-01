@@ -35,8 +35,8 @@ static void go(int to) { ph = to; at = yb_now(); }
 static double past(void) { return yb_now() - at; }
 static bool up(void) { return M.env[0] && yc_link_state() == YC_LINK_UP && M.core.remote && M.nprojects > 0; }
 static int fail(const char *what) {
-    fprintf(stderr, "selftest: rtools failed at %d: %s (tasks %d going %d done %d failed %d asks %d, rules %d listening %d, no \"%s\", said \"%s\", first wrong \"%s\")\n", ph, what,
-            L.tasks, L.going, L.done, L.failed, L.asks, L.rules, L.listening, ui_rtools_no(), L.said, L.why);
+    fprintf(stderr, "selftest: rtools failed at %d: %s (tasks %d going %d done %d failed %d asks %d moved %llu, rules %d listening %d, no \"%s\", said \"%s\", first wrong \"%s\")\n", ph, what,
+            L.tasks, L.going, L.done, L.failed, L.asks, L.moved, L.rules, L.listening, ui_rtools_no(), L.said, L.why);
     selftest_shot("rtools-fail");
     return -1;
 }
@@ -77,7 +77,10 @@ int ui_rtools_selftest(cui_ctx *ui, bool busy) {
     if (busy) return 0;
     ui_rtools_test_look(&L);
     const char *there = up() && M.projects[0].path ? M.projects[0].path : "";
-    if (ph && past() > 60) return fail("too long");
+    static unsigned long long moved;   /* a file under way is waited for as long as its bytes go on: on a busy computer they are slow */
+    static double moved_at;
+    if (L.moved != moved) { moved = L.moved; moved_at = yb_now(); }
+    if (ph && (past() > 600 || (past() > 60 && yb_now() - moved_at > 60))) return fail("too long");
     switch (ph) {
     case 0:
         if (!M.nprojects) return 0;
