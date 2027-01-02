@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Writes a home folder of agent CLI session files for the usage statistics' self test (USAGESTATS): Claude Code's
 projects/*.jsonl (with the repeated content blocks it writes), Codex's rollout files (one compressed when zstd is
-installed), omp's sessions; a year of days, a dozen models, forty projects, some of it today.
+installed), omp's sessions; a year of days, a dozen models, forty projects, some of it today. Last calendar year has
+all forty whatever today is (in January this year has next to none yet).
 
     tests/usage_logs.py <home>          prints the totals it wrote, "claude_requests=N codex_requests=N omp_requests=N"
 """
@@ -69,4 +70,14 @@ with open(os.path.join(d, "omp-1.jsonl"), "w") as f:
         f.write(json.dumps({"type": "message", "id": f"e{r}", "timestamp": iso(now - 600 + r), "message": {"role": "assistant", "provider": "openai-codex",
                 "model": "gpt-6.2-astra", "usage": {"input": 1000, "output": 200, "cacheRead": 50000, "cacheWrite": 0, "cost": {"total": 0.05}}}}) + "\n")
         counts["omp"] += 1
+# last year, a session of each project: a week and more apart, the first in January and the last in December
+year = time.localtime(now).tm_year - 1
+for s in range(40):
+    proj = f"/work/project-{s:02d}"
+    t = time.mktime((year, 1, 5 + s * 9, 12, 0, 0, 0, 0, -1))
+    with open(os.path.join(home, ".claude", "projects", proj.replace("/", "-"), f"session-last-{s}.jsonl"), "w") as f:
+        f.write(json.dumps({"type": "assistant", "timestamp": iso(t), "sessionId": f"l{s}", "cwd": proj, "requestId": f"req_l{s}",
+                            "message": {"id": f"msg_l{s}", "model": MODELS[s % len(MODELS)], "role": "assistant", "content": [{"type": "text", "text": "..."}],
+                                        "usage": {"input_tokens": 300, "output_tokens": 2000, "cache_read_input_tokens": 200000, "cache_creation_input_tokens": 5000}}}) + "\n")
+        counts["claude"] += 1
 print(" ".join(f"{k}_requests={v}" for k, v in counts.items()))

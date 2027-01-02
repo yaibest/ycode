@@ -4119,12 +4119,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_USAGESTATS") && yb_now() - S.step_t > 1.5) {
             /* batch 13: the Usage page's statistics over tests/usage_logs.py's home (YCODE_IMPORT_HOME): the core indexed them
-             * (YCODE_USAGE_DELAY_MS soon); a week's figures, bars, calendar and ranking (shot usage-stats), then a year by
+             * (YCODE_USAGE_DELAY_MS soon); a week's figures, bars, calendar and ranking (shot usage-stats), then last year by
              * project: 53 weeks, forty projects and more in a list that scrolls (shot usage-stats-year) */
             static int phase, tiles, bars, rank, days, ybars, yrank, cbars, asked = -1;
             static float overflow;
             static double at;
-            if (phase == 0) { ui_usage_page_part(0); ui_usage_test_set(1, 0); ui_settings_open(SET_PAGE_USAGE); at = yb_now(); phase = 1; break; }
+            if (phase == 0) { ui_usage_page_part(0); ui_usage_test_set(1, 0, 0); ui_settings_open(SET_PAGE_USAGE); at = yb_now(); phase = 1; break; }
             if (phase == 1) {
                 ui_usage_test_stats(&tiles, &bars, &rank, &days);
                 if (STILL_WAITING(tiles < 5 || bars < 7 || rank < 1 || days < 371, at, 20)) break;
@@ -4145,7 +4145,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("usage-stats-bottom");
                 phase = 21; break;
             }
-            if (phase == 21) { if (S.shot_pending) break; ui_settings_test_scroll(1); ui_usage_test_set(3, 4); at = yb_now(); phase = 3; break; }
+            if (phase == 21) { if (S.shot_pending) break; ui_settings_test_scroll(1); ui_usage_test_set(3, 1, 4); at = yb_now(); phase = 3; break; }
             if (phase == 3) {
                 int t2, d2;
                 ui_usage_test_stats(&t2, &ybars, &yrank, &d2);
@@ -4154,7 +4154,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("usage-stats-year");
                 phase = 4; break;
             }
-            if (phase == 4) { if (S.shot_pending) break; ui_usage_test_set(-1, 0); ui_usage_test_period(3, true); at = yb_now(); phase = 5; break; }   /* the last 30 days, its popover open */
+            if (phase == 4) { if (S.shot_pending) break; ui_usage_test_set(-1, 0, 0); ui_usage_test_period(3, true); at = yb_now(); phase = 5; break; }   /* the last 30 days, its popover open */
             if (phase == 5) {
                 int t2, r2, d2;
                 ui_usage_test_stats(&t2, &cbars, &r2, &d2);

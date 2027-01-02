@@ -184,7 +184,7 @@ static struct {
 } V = { .range = R_WEEK };
 
 void ui_usage_test_stats(int *tiles, int *bars, int *rank, int *days) { *tiles = V.test_tiles; *bars = V.test_bars; *rank = V.test_rank; *days = V.test_days; }
-void ui_usage_test_set(int range, int group) { if (range >= 0) V.range = range, V.back = 0; if (group >= 0) V.group = group; }
+void ui_usage_test_set(int range, int back, int group) { if (range >= 0) V.range = range, V.back = back; if (group >= 0) V.group = group; }
 static int test_open_period;
 static void preset_take(int k);
 void ui_usage_test_period(int preset, bool open) { if (preset >= 0) preset_take(preset); test_open_period = open; }
