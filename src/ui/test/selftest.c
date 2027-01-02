@@ -8296,8 +8296,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.6;
             break;
         }
-        if (getenv("YCODE_SELFTEST_TERMSELECT") && yb_now() - S.step_t > 1.5) {   /* the terminal: a drag, a double click, ⌘C, typing clears it, past the top scrolls, the wheel while held */
-            static int phase, col, row, drag, word, copied, cleared, autoscroll, wheel, lines_auto, lines_wheel, ctrlc = 1;
+        if (getenv("YCODE_SELFTEST_TERMSELECT") && yb_now() - S.step_t > 1.5) {   /* the terminal: a drag, a double click, ⌘C, typing clears it, ⌘V (Ctrl+V on Windows), past the top scrolls, the wheel while held */
+            static int phase, col, row, drag, word, copied, cleared, pasted, autoscroll, wheel, lines_auto, lines_wheel, ctrlc = 1;
             static float px, py;
             static char *clip_was;
             int64_t tt = ui_term_root();
@@ -8388,8 +8388,33 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 sel = term_test_selected(tt, slot);
                 cleared = !sel;
                 free(sel);
-                cui_input_key(ui, CUI_KEY_BACKSPACE, true, 0);
-                cui_input_key(ui, CUI_KEY_BACKSPACE, false, 0);
+                /* the clipboard of this computer, by the key: put back at once, so a shell sent the key itself (^V) and reading the
+                 * clipboard on its own does not pass for it */
+                const char *c = cui_get_clipboard_text(ui);
+                clip_was = yb_strdup(c ? c : "");
+                cui_set_clipboard_text(ui, "zqpaste");
+#if defined(__APPLE__)
+                int mods = CUI_MOD_SUPER;
+#elif defined(_WIN32)
+                int mods = CUI_MOD_CTRL;
+#else
+                int mods = CUI_MOD_CTRL | CUI_MOD_SHIFT;
+#endif
+                cui_input_key(ui, CUI_KEY_V, true, mods);
+                cui_input_key(ui, CUI_KEY_V, false, mods);
+                cui_set_clipboard_text(ui, clip_was);
+                free(clip_was);
+                clip_was = NULL;
+                TS_NEXT(24);
+                break;
+            }
+            if (phase == 24) {   /* its echo, 5 s at most; then the line is emptied */
+                static double t24;
+                int c2, r2;
+                if (!t24) t24 = yb_now();
+                pasted = term_test_find(tt, slot, "xzqpaste", &c2, &r2);
+                if (!pasted && yb_now() - t24 < 5) break;
+                for (int i = 0; i < 8; i++) { cui_input_key(ui, CUI_KEY_BACKSPACE, true, 0); cui_input_key(ui, CUI_KEY_BACKSPACE, false, 0); }
 #ifdef _WIN32
                 const char *cmd = "1..300\r";   /* (PowerShell) */
 #else
@@ -8437,8 +8462,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             for (const char *c = sel; c && *c; c++) lines_wheel += *c == '\n';
             wheel = lines_wheel >= 15;
             free(sel);
-            fprintf(stderr, "selftest: termselect drag=%d word=%d copied=%d ctrlc=%d cleared=%d autoscroll=%d wheel=%d (lines %d, %d of %d rows)\n", drag, word,
-                    copied, ctrlc, cleared, autoscroll, wheel, lines_auto, lines_wheel, rows);
+            fprintf(stderr, "selftest: termselect drag=%d word=%d copied=%d ctrlc=%d cleared=%d pasted=%d autoscroll=%d wheel=%d (lines %d, %d of %d rows)\n", drag, word,
+                    copied, ctrlc, cleared, pasted, autoscroll, wheel, lines_auto, lines_wheel, rows);
 #undef TS_NEXT
             M.term_open = false;
             clear_env("YCODE_SELFTEST_TERMSELECT");
