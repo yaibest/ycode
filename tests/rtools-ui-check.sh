@@ -43,6 +43,9 @@ head -c 200000 /dev/urandom > "$W/from/a folder/a b.txt"
 for i in $(seq 1 20); do echo "x $i" > "$W/from/a folder/in/x$i.txt"; done
 for i in $(seq 1 120); do echo "many $i" > "$W/from/many/report-$i.txt"; echo "newer $i" > "$W/from2/many/report-$i.txt"; done
 head -c 60000000 /dev/urandom > "$W/from/big.bin"
+# (plat's is small: a platform gives an account on its free plan 15 s of a call at full speed through its relay, then 128 kbit/s;
+# 60 MB took longer than that on a busy computer, and what was left would have needed half an hour)
+mkdir -p "$W/from/plat" && head -c 15000000 "$W/from/big.bin" > "$W/from/plat/big.bin"
 
 one() {   # one <name> <ssh|npf> [VAR=value ...]: a far side and a window of its own
     local name=$1 way=$2 d="$W/$1" target out nobody web; shift 2
@@ -99,7 +102,7 @@ one() {   # one <name> <ssh|npf> [VAR=value ...]: a far side and a window of its
     fi
     out=$(env HOME="$d/home" YCODE_AGENT=mock YCODE_SELFTEST="$d/proj" YCODE_DATA_DIR="$d/win" YCODE_TRASH_DIR="$d/trash" YCODE_SHOT_DIR="$SHOTS/$name" YCODE_NO_TRAY=1 YCODE_SSH="$d/ssh" \
           YCODE_SELFTEST_RTOOLS="$target" YCODE_RTOOLS_DROP="$W/from/a folder" YCODE_RTOOLS_PORTS="$web,$nobody" YCODE_RTOOLS_DOWN="$d/home/Downloads" \
-          YCODE_RTOOLS_LINK2="http://127.0.0.1:$web/page.txt?again" ${CUT:+YCODE_RTOOLS_CUT="$d/cut" YCODE_RTOOLS_BIG="$W/from/big.bin"} "$@" "$BIN" 2>&1; echo "exit=$?")
+          YCODE_RTOOLS_LINK2="http://127.0.0.1:$web/page.txt?again" ${CUT:+YCODE_RTOOLS_CUT="$d/cut" YCODE_RTOOLS_BIG="$W/from$([ "$way" = plat ] && echo /plat)/big.bin"} "$@" "$BIN" 2>&1; echo "exit=$?")
     echo "$out" > "$d/win.log"
     grep "selftest: rtools" <<<"$out" | sed 's/^/      /'
     if [ "$way" = plat ]; then   # (never straight: every byte went through the relay)
