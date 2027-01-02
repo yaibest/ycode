@@ -35,6 +35,7 @@ TAG=yx$$   # in every command that lasts: what is left of this run there
 mkdir -p "$D" "$P" "$W/ssh" "$W/trash"
 (cd "$P" && echo '# demo' > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
 ssh-keyscan -p "$PORT" 127.0.0.1 2>/dev/null > "$W/ssh/known_hosts"
+[ "$(grep -vc "^#" "$W/ssh/known_hosts")" -ge 3 ] || { echo "FAIL  servers, an agent: part ${PART:-} did not get the server's keys (each connection would wait for the person to trust them)"; exit 1; }
 sed "s|UserKnownHostsFile .*|UserKnownHostsFile \"$W/ssh/known_hosts\"|" "$LAB/config" > "$W/ssh/config"
 printf '[{"id":"mock-claude","name":"Mock Claude","command":"%s","args":["-I","%s/tests/mock_claude.py"],"driver":"claude"}]' "$PY" "$ROOT" > "$D/agents.json"
 "$PY" -I - "$D/servers.json" "$PORT" "$LAB/id_ed25519" <<'P'

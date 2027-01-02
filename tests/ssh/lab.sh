@@ -8,7 +8,7 @@ cmd=${1:-}; dir=${2:-}
 [ -n "$dir" ] || { echo "usage: lab.sh up|down <dir>" >&2; exit 2; }
 export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin"
 command -v docker >/dev/null && docker info >/dev/null 2>&1 || { echo "ssh lab: no docker here" >&2; exit 77; }
-image=ycode-ssh-lab:1
+image=ycode-ssh-lab:2   # (another number when the Dockerfile changes)
 case $cmd in
   up)
     mkdir -p "$dir"; chmod 700 "$dir"

@@ -12,5 +12,7 @@ RUN ln -s /bin/busybox /usr/local/bin/ash && mkdir -p /run/sshd && ssh-keygen -A
  && touch /home/s_zsh/.zshrc \
  && printf 'PasswordAuthentication no\nMatch User dev\n  PasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/lab.conf \
  && : > /etc/motd
+# many connections at once (the parts of a test run side by side): by default from the 10th not yet logged in on, some are dropped
+RUN echo 'MaxStartups 200' > /etc/ssh/sshd_config.d/many.conf
 COPY keys.sh /keys.sh
 CMD ["/bin/sh", "/keys.sh"]
